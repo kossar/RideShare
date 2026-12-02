@@ -1,12 +1,16 @@
+using RideShare.Application.DTOs.Ad;
+using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Domain.Entities;
 
 namespace RideShare.Application.Interfaces;
 
 public interface ITransportOfferRepository
 {
-    Task<IReadOnlyList<TransportOffer>> GetActiveAdsAsync(Guid? userId = null, CancellationToken cancellationToken = default);
-    Task<IReadOnlyList<TransportOffer>> GetLatestActiveAdsAsync(int count, CancellationToken cancellationToken = default);
-    Task<TransportOffer?> GetByIdAsync(Guid id, Guid? userId = null, CancellationToken cancellationToken = default);
+    Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, int page, int pageSize, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<TransportAdListModel>> GetLatestActiveAdsAsync(int count, Guid? viewerUserId, CancellationToken cancellationToken = default);
+    Task<TransportOfferModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<TransportOffer?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
     Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
     TransportOffer Add(TransportOffer transportOffer);
     void Update(TransportOffer transportOffer);

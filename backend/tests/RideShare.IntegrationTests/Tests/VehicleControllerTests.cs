@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.IntegrationTests.Factories;
@@ -62,10 +63,10 @@ public class VehicleControllerTests : IClassFixture<VehicleWebApplicationFactory
         //ASSERT
         response.EnsureSuccessStatusCode();
         var body = await response.Content.ReadAsStringAsync();
-        var data = JsonHelper.DeserializeWithWebDefaults<IEnumerable<VehicleModel>>(body);
+        var data = JsonHelper.DeserializeWithWebDefaults<PagedResult<VehicleModel>>(body);
 
         Assert.NotNull(data);
-        Assert.True(data?.Any());
+        Assert.True(data?.Items.Any());
     }
 
     [Fact]
@@ -78,7 +79,7 @@ public class VehicleControllerTests : IClassFixture<VehicleWebApplicationFactory
         var dto = new CreateUpdateVehicleModel
         {
             Make = "BMW",
-            Model = "XĀ¤",
+            Model = "XÄ€Ā¤",
             Number = "FFF000"
         };
         // ACT
@@ -106,7 +107,7 @@ public class VehicleControllerTests : IClassFixture<VehicleWebApplicationFactory
         var dto = new CreateUpdateVehicleModel
         {
             Make = "BMW",
-            Model = "XĀ¤",
+            Model = "XÄ€Ā¤",
             Number = "FFF000"
         };
 
@@ -139,7 +140,7 @@ public class VehicleControllerTests : IClassFixture<VehicleWebApplicationFactory
         var dto = new CreateUpdateVehicleModel
         {
             Make = "BMW",
-            Model = "XĀ¤",
+            Model = "XÄ€Ā¤",
             Number = null!
         };
         // ACT

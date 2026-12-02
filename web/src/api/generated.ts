@@ -138,10 +138,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets all locations owned by the current user. */
+        /** Gets a paginated list of locations owned by the current user. */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    page?: number;
+                    pageSize?: number;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -154,7 +157,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"][];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Location.CreateUpdateLocationModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
                     };
                 };
                 /** @description Unauthorized */
@@ -343,10 +346,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets all public TransportNeed ads. */
+        /** Gets a paginated list of public TransportNeed ads. */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    page?: number;
+                    pageSize?: number;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -359,7 +365,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["RideShare.Application.DTOs.Ad.TransportAdListModel"][];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Ad.TransportAdListModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
                     };
                 };
             };
@@ -428,10 +434,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets all TransportNeeds owned by the authenticated user. */
+        /** Gets a paginated list of TransportNeeds owned by the authenticated user. */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    page?: number;
+                    pageSize?: number;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -444,7 +453,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["RideShare.Application.DTOs.Ad.TransportAdListModel"][];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Ad.TransportAdListModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
                     };
                 };
                 /** @description Unauthorized */
@@ -605,10 +614,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets all public TransportOffer ads. */
+        /** Gets a paginated list of public TransportOffer ads. */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    page?: number;
+                    pageSize?: number;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -621,7 +633,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["RideShare.Application.DTOs.Ad.TransportAdListModel"][];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Ad.TransportAdListModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
                     };
                 };
             };
@@ -681,10 +693,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets all TransportOffers owned by the authenticated user. */
+        /** Gets a paginated list of TransportOffers owned by the authenticated user. */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    page?: number;
+                    pageSize?: number;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -697,7 +712,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["RideShare.Application.DTOs.Ad.TransportAdListModel"][];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Ad.TransportAdListModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
                     };
                 };
                 /** @description Unauthorized */
@@ -809,7 +824,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets the latest public transport offers and transport needs. */
+        /** Gets the latest public transport offers and transport needs (count clamped to 1..50). */
         get: {
             parameters: {
                 query?: {
@@ -847,10 +862,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets all vehicles owned by the current user. */
+        /** Gets a paginated list of vehicles owned by the current user. */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    page?: number;
+                    pageSize?: number;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -863,7 +881,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["RideShare.Application.DTOs.Vehicle.VehicleModel"][];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Vehicle.VehicleModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
                     };
                 };
             };
@@ -1086,6 +1104,39 @@ export interface components {
         };
         "RideShare.Application.DTOs.Common.Message": {
             messages?: string[] | null;
+        };
+        "RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Ad.TransportAdListModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+            items?: components["schemas"]["RideShare.Application.DTOs.Ad.TransportAdListModel"][] | null;
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            pageSize?: number;
+            /** Format: int32 */
+            totalCount?: number;
+            /** Format: int32 */
+            readonly totalPages?: number;
+        };
+        "RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Location.CreateUpdateLocationModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+            items?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"][] | null;
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            pageSize?: number;
+            /** Format: int32 */
+            totalCount?: number;
+            /** Format: int32 */
+            readonly totalPages?: number;
+        };
+        "RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Vehicle.VehicleModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+            items?: components["schemas"]["RideShare.Application.DTOs.Vehicle.VehicleModel"][] | null;
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            pageSize?: number;
+            /** Format: int32 */
+            totalCount?: number;
+            /** Format: int32 */
+            readonly totalPages?: number;
         };
         "RideShare.Application.DTOs.Identity.JwtResponse": {
             token?: string | null;

@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Vehicle;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
 using RideShare.Infrastructure.Persistence;
@@ -14,40 +16,72 @@ public class VehicleRepository : IVehicleRepository
         _dbContext = dbContext;
     }
 
-    public async Task<IReadOnlyList<Vehicle>> GetAllByUserAsync(Guid userId, CancellationToken cancellationToken = default)
+    public async Task<PagedResult<VehicleModel>> GetPagedByUserAsync(
+        Guid userId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default)
     {
-        return await _dbContext.Vehicle
+        var query = _dbContext.Vehicle
             .AsNoTracking()
-            .Where(v => !v.IsDeleted && v.UserId == userId)
+            .Where(v => !v.IsDeleted && v.UserId == userId);
+
+        var totalCount = await query.CountAsync(cancellationToken);
+        var items = await query
+            .OrderByDescending(v => v.CreatedAt)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(v => new VehicleModel
+            {
+                Id = v.Id,
+                UserId = v.UserId,
+                Make = v.Make,
+                Model = v.Model,
+                Number = v.Number
+            })
             .ToListAsync(cancellationToken);
+
+        return new PagedResult<VehicleModel>
+        {
+            Items = items,
+            Page = page,
+            PageSize = pageSize,
+            TotalCount = totalCount
+        };
     }
 
-    public async Task<Vehicle?> GetByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    public Task<VehicleModel?> GetDtoByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        return await _dbContext.Vehicle
+        return _dbContext.Vehicle
             .AsNoTracking()
+            .Where(v => !v.IsDeleted && v.Id == id && v.UserId == userId)
+            .Select(v => new VehicleModel
+            {
+                Id = v.Id,
+                UserId = v.UserId,
+                Make = v.Make,
+                Model = v.Model,
+                Number = v.Number
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public Task<Vehicle?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    {
+        return _dbContext.Vehicle
             .FirstOrDefaultAsync(v => !v.IsDeleted && v.Id == id && v.UserId == userId, cancellationToken);
     }
 
-    public async Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    public Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        return await _dbContext.Vehicle
+        return _dbContext.Vehicle
             .AsNoTracking()
             .AnyAsync(v => !v.IsDeleted && v.Id == id && v.UserId == userId, cancellationToken);
     }
 
-    public Vehicle Add(Vehicle vehicle)
-    {
-        return _dbContext.Vehicle.Add(vehicle).Entity;
-    }
+    public Vehicle Add(Vehicle vehicle) => _dbContext.Vehicle.Add(vehicle).Entity;
 
-    public void Update(Vehicle vehicle)
-    {
-        _dbContext.Vehicle.Update(vehicle);
-    }
+    public void Update(Vehicle vehicle) => _dbContext.Vehicle.Update(vehicle);
 
-    public void Remove(Vehicle vehicle)
-    {
-        _dbContext.Vehicle.Remove(vehicle);
-    }
+    public void Remove(Vehicle vehicle) => _dbContext.Vehicle.Remove(vehicle);
 }

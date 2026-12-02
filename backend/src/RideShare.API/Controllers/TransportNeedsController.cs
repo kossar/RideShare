@@ -30,28 +30,34 @@ public class TransportNeedsController : ControllerBase
     }
 
     /// <summary>
-    /// Gets all public TransportNeed ads.
+    /// Gets a paginated list of public TransportNeed ads.
     /// </summary>
     [HttpGet]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(IEnumerable<TransportAdListModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PagedResult<TransportAdListModel>), StatusCodes.Status200OK)]
     [AllowAnonymous]
-    public async Task<ActionResult<IEnumerable<TransportAdListModel>>> GetTransportNeeds(CancellationToken cancellationToken)
+    public async Task<ActionResult<PagedResult<TransportAdListModel>>> GetTransportNeeds(
+        [FromQuery] int page = PaginationParams.DefaultPage,
+        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
+        CancellationToken cancellationToken = default)
     {
-        var ads = await _transportNeedService.GetPublicAdsAsync(User.GetUserId(), cancellationToken);
+        var ads = await _transportNeedService.GetPublicAdsAsync(User.GetUserId(), page, pageSize, cancellationToken);
         return Ok(ads);
     }
 
     /// <summary>
-    /// Gets all TransportNeeds owned by the authenticated user.
+    /// Gets a paginated list of TransportNeeds owned by the authenticated user.
     /// </summary>
     [HttpGet("mine")]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(IEnumerable<TransportAdListModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PagedResult<TransportAdListModel>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
-    public async Task<ActionResult<IEnumerable<TransportAdListModel>>> GetMyTransportNeeds(CancellationToken cancellationToken)
+    public async Task<ActionResult<PagedResult<TransportAdListModel>>> GetMyTransportNeeds(
+        [FromQuery] int page = PaginationParams.DefaultPage,
+        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
+        CancellationToken cancellationToken = default)
     {
-        var ads = await _transportNeedService.GetUserAdsAsync(User.GetUserId()!.Value, cancellationToken);
+        var ads = await _transportNeedService.GetUserAdsAsync(User.GetUserId()!.Value, page, pageSize, cancellationToken);
         return Ok(ads);
     }
 

@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using RideShare.Application.DTOs.Ad;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.TransportNeed;
@@ -62,8 +63,8 @@ public class IdorAuthorizationTests : IClassFixture<AccountWebApplicationFactory
         // User B must not see User A's location in GET list or GET {id}
         var listResp = await userB.GetAsync("api/v1/Locations");
         listResp.EnsureSuccessStatusCode();
-        var listB = await listResp.GetResultAsync<List<CreateUpdateLocationModel>>();
-        Assert.DoesNotContain(listB, l => l.Id == locationA.Id);
+        var listB = await listResp.GetResultAsync<PagedResult<CreateUpdateLocationModel>>();
+        Assert.DoesNotContain(listB.Items, l => l.Id == locationA.Id);
 
         Assert.Equal(HttpStatusCode.NotFound, (await userB.GetAsync($"api/v1/Locations/{locationA.Id}")).StatusCode);
 
@@ -131,14 +132,14 @@ public class IdorAuthorizationTests : IClassFixture<AccountWebApplicationFactory
         var needA = await createResp.GetResultAsync<TransportNeedModel>();
 
         // User B CAN see User A's public ad in GET /TransportNeeds
-        var publicList = await (await userB.GetAsync("api/v1/TransportNeeds")).GetResultAsync<List<TransportAdListModel>>();
-        Assert.Contains(publicList, n => n.Id == needA.Id);
+        var publicList = await (await userB.GetAsync("api/v1/TransportNeeds")).GetResultAsync<PagedResult<TransportAdListModel>>();
+        Assert.Contains(publicList.Items, n => n.Id == needA.Id);
 
         // User B's /mine must NOT contain User A's ad, while User A's /mine DOES
-        var userBMine = await (await userB.GetAsync("api/v1/TransportNeeds/mine")).GetResultAsync<List<TransportAdListModel>>();
-        Assert.Empty(userBMine);
-        var userAMine = await (await userA.GetAsync("api/v1/TransportNeeds/mine")).GetResultAsync<List<TransportAdListModel>>();
-        Assert.Contains(userAMine, n => n.Id == needA.Id);
+        var userBMine = await (await userB.GetAsync("api/v1/TransportNeeds/mine")).GetResultAsync<PagedResult<TransportAdListModel>>();
+        Assert.Empty(userBMine.Items);
+        var userAMine = await (await userA.GetAsync("api/v1/TransportNeeds/mine")).GetResultAsync<PagedResult<TransportAdListModel>>();
+        Assert.Contains(userAMine.Items, n => n.Id == needA.Id);
 
         // User B must NOT be able to PUT or DELETE User A's TransportNeed
         var putResp = await userB.PutAsJsonAsync($"api/v1/TransportNeeds/{needA.Id}", needA);
@@ -169,11 +170,11 @@ public class IdorAuthorizationTests : IClassFixture<AccountWebApplicationFactory
         var offerA = await createResp.GetResultAsync<TransportOfferModel>();
 
         // User B CAN browse User A's public offer, but /mine is empty for User B
-        var publicList = await (await userB.GetAsync("api/v1/TransportOffers")).GetResultAsync<List<TransportAdListModel>>();
-        Assert.Contains(publicList, o => o.Id == offerA.Id);
+        var publicList = await (await userB.GetAsync("api/v1/TransportOffers")).GetResultAsync<PagedResult<TransportAdListModel>>();
+        Assert.Contains(publicList.Items, o => o.Id == offerA.Id);
 
-        var userBMine = await (await userB.GetAsync("api/v1/TransportOffers/mine")).GetResultAsync<List<TransportAdListModel>>();
-        Assert.Empty(userBMine);
+        var userBMine = await (await userB.GetAsync("api/v1/TransportOffers/mine")).GetResultAsync<PagedResult<TransportAdListModel>>();
+        Assert.Empty(userBMine.Items);
 
         // User B must NOT be able to DELETE User A's TransportOffer
         Assert.Equal(HttpStatusCode.NotFound, (await userB.DeleteAsync($"api/v1/TransportOffers/{offerA.Id}")).StatusCode);

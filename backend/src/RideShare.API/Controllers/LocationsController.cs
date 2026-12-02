@@ -29,15 +29,18 @@ public class LocationsController : ControllerBase
     }
 
     /// <summary>
-    /// Gets all locations owned by the current user.
+    /// Gets a paginated list of locations owned by the current user.
     /// </summary>
     [HttpGet]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(List<CreateUpdateLocationModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PagedResult<CreateUpdateLocationModel>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
-    public async Task<ActionResult<IEnumerable<CreateUpdateLocationModel>>> GetLocations(CancellationToken cancellationToken)
+    public async Task<ActionResult<PagedResult<CreateUpdateLocationModel>>> GetLocations(
+        [FromQuery] int page = PaginationParams.DefaultPage,
+        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
+        CancellationToken cancellationToken = default)
     {
-        var locations = await _locationService.GetAllByUserAsync(User.GetUserId()!.Value, cancellationToken);
+        var locations = await _locationService.GetAllByUserAsync(User.GetUserId()!.Value, page, pageSize, cancellationToken);
         return Ok(locations);
     }
 

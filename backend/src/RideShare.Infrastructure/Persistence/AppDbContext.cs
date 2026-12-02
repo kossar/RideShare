@@ -91,6 +91,8 @@ public class AppDbContext : IdentityDbContext<
 
         builder.Entity<TransportNeed>().Property(n => n.Price).HasPrecision(9, 2);
         builder.Entity<TransportNeed>().Property(n => n.Description).HasMaxLength(512);
+        builder.Entity<TransportNeed>().HasIndex(n => new { n.IsDeleted, n.IsAd, n.StartAt, n.CreatedAt });
+        builder.Entity<TransportNeed>().HasIndex(n => new { n.UserId, n.IsDeleted });
 
         // TransportOffer
         builder.Entity<TransportOffer>()
@@ -115,6 +117,8 @@ public class AppDbContext : IdentityDbContext<
 
         builder.Entity<TransportOffer>().Property(o => o.Price).HasPrecision(9, 2);
         builder.Entity<TransportOffer>().Property(o => o.Description).HasMaxLength(512);
+        builder.Entity<TransportOffer>().HasIndex(o => new { o.IsDeleted, o.IsAd, o.StartAt, o.CreatedAt });
+        builder.Entity<TransportOffer>().HasIndex(o => new { o.UserId, o.IsDeleted });
 
         // Schedule
         builder.Entity<Schedule>().Property(s => s.Name).HasMaxLength(128);
@@ -128,6 +132,7 @@ public class AppDbContext : IdentityDbContext<
         builder.Entity<Vehicle>().Property(v => v.Make).HasMaxLength(128);
         builder.Entity<Vehicle>().Property(v => v.Model).HasMaxLength(128);
         builder.Entity<Vehicle>().Property(v => v.Number).HasMaxLength(32);
+        builder.Entity<Vehicle>().HasIndex(v => new { v.UserId, v.IsDeleted, v.CreatedAt });
 
         // Location
         builder.Entity<Location>()
@@ -140,6 +145,7 @@ public class AppDbContext : IdentityDbContext<
         builder.Entity<Location>().Property(l => l.City).HasMaxLength(128);
         builder.Entity<Location>().Property(l => l.Address).HasMaxLength(256);
         builder.Entity<Location>().Property(l => l.Description).HasMaxLength(512);
+        builder.Entity<Location>().HasIndex(l => new { l.UserId, l.IsDeleted, l.CreatedAt });
 
         // QuestionAnswer
         builder.Entity<QuestionAnswer>()

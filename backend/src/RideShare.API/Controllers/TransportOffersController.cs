@@ -30,28 +30,34 @@ public class TransportOffersController : ControllerBase
     }
 
     /// <summary>
-    /// Gets all public TransportOffer ads.
+    /// Gets a paginated list of public TransportOffer ads.
     /// </summary>
     [HttpGet]
     [AllowAnonymous]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(IEnumerable<TransportAdListModel>), StatusCodes.Status200OK)]
-    public async Task<ActionResult<IEnumerable<TransportAdListModel>>> GetTransportOffers(CancellationToken cancellationToken)
+    [ProducesResponseType(typeof(PagedResult<TransportAdListModel>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PagedResult<TransportAdListModel>>> GetTransportOffers(
+        [FromQuery] int page = PaginationParams.DefaultPage,
+        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
+        CancellationToken cancellationToken = default)
     {
-        var ads = await _transportOfferService.GetPublicAdsAsync(User.GetUserId(), cancellationToken);
+        var ads = await _transportOfferService.GetPublicAdsAsync(User.GetUserId(), page, pageSize, cancellationToken);
         return Ok(ads);
     }
 
     /// <summary>
-    /// Gets all TransportOffers owned by the authenticated user.
+    /// Gets a paginated list of TransportOffers owned by the authenticated user.
     /// </summary>
     [HttpGet("mine")]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(IEnumerable<TransportAdListModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PagedResult<TransportAdListModel>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
-    public async Task<ActionResult<IEnumerable<TransportAdListModel>>> GetMyTransportOffers(CancellationToken cancellationToken)
+    public async Task<ActionResult<PagedResult<TransportAdListModel>>> GetMyTransportOffers(
+        [FromQuery] int page = PaginationParams.DefaultPage,
+        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
+        CancellationToken cancellationToken = default)
     {
-        var ads = await _transportOfferService.GetUserAdsAsync(User.GetUserId()!.Value, cancellationToken);
+        var ads = await _transportOfferService.GetUserAdsAsync(User.GetUserId()!.Value, page, pageSize, cancellationToken);
         return Ok(ads);
     }
 

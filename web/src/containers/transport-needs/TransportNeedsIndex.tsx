@@ -13,13 +13,13 @@ const TransportNeedsIndex = () => {
   const [transportNeeds, setTransportNeeds] = useState([] as ITransportAdListItem[]);
 
   const loadData = async () => {
-    const result = await BaseService.getAll<ITransportAdListItem>(
+    const result = await BaseService.getPaged<ITransportAdListItem>(
       CTransportNeeds,
       appState.auth.token
     );
 
     if (result.ok && result.data) {
-      setTransportNeeds(result.data);
+      setTransportNeeds(result.data.items);
     }
   };
 

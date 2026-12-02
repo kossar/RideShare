@@ -13,13 +13,13 @@ const TransportOffersIndex = () => {
   const [transportOffers, setTransportOffers] = useState([] as ITransportAdListItem[]);
 
   const loadData = async () => {
-    const result = await BaseService.getAll<ITransportAdListItem>(
+    const result = await BaseService.getPaged<ITransportAdListItem>(
       CTransportOffers,
       appState.auth.token
     );
 
     if (result.ok && result.data) {
-      setTransportOffers(result.data);
+      setTransportOffers(result.data.items);
     }
   };
 

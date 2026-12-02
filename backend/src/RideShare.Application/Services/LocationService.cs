@@ -1,3 +1,4 @@
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.Interfaces;
 using RideShare.Application.Mappings;
@@ -13,16 +14,19 @@ public class LocationService : ILocationService
         _unitOfWork = unitOfWork;
     }
 
-    public async Task<IReadOnlyList<CreateUpdateLocationModel>> GetAllByUserAsync(Guid userId, CancellationToken cancellationToken = default)
+    public Task<PagedResult<CreateUpdateLocationModel>> GetAllByUserAsync(
+        Guid userId,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        CancellationToken cancellationToken = default)
     {
-        var locations = await _unitOfWork.Locations.GetAllByUserAsync(userId, cancellationToken);
-        return locations.Select(l => l.ToDto()).ToList();
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+        return _unitOfWork.Locations.GetPagedByUserAsync(userId, normalizedPage, normalizedPageSize, cancellationToken);
     }
 
-    public async Task<CreateUpdateLocationModel?> GetByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    public Task<CreateUpdateLocationModel?> GetByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        var location = await _unitOfWork.Locations.GetByIdAsync(id, userId, cancellationToken);
-        return location?.ToDto();
+        return _unitOfWork.Locations.GetDtoByIdAsync(id, userId, cancellationToken);
     }
 
     public async Task<CreateUpdateLocationModel> CreateAsync(CreateUpdateLocationModel model, Guid userId, CancellationToken cancellationToken = default)
@@ -49,7 +53,7 @@ public class LocationService : ILocationService
 
     public async Task<bool> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        var location = await _unitOfWork.Locations.GetByIdAsync(id, userId, cancellationToken);
+        var location = await _unitOfWork.Locations.GetByIdForDeleteAsync(id, userId, cancellationToken);
         if (location == null)
         {
             return false;
