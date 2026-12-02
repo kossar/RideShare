@@ -15,6 +15,11 @@ public class LocationWebApplicationFactory<TStartup> : WebApplicationFactory<TSt
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        builder.UseSetting("JWT:Key", "IntegrationTestSigningKey_NotForProductionUse_32Bytes!");
+        builder.UseSetting("JWT:Issuer", "rideshare.ee");
+        builder.UseSetting("JWT:ExpireDays", "7");
+        builder.UseSetting("Cors:AllowedOrigins:0", "http://localhost:3000");
+
         builder.ConfigureServices(services =>
         {
             // find the dbcontext

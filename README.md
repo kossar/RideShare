@@ -29,6 +29,15 @@ See [`docs/adr/README.md`](docs/adr/README.md) for the recorded architectural de
 - PostgreSQL 14+ (local database `ridesharedb`)
 
 ### Backend (`/backend`)
+
+Configure local secrets once (never commit passwords or JWT keys — see `backend/API/appsettings.Development.example.json`):
+```bash
+cd backend/API
+dotnet user-secrets set "ConnectionStrings:Connection" "Host=localhost;Port=5432;Database=ridesharedb;Username=postgres;Password=<your-password>"
+dotnet user-secrets set "JWT:Key" "<at-least-32-random-characters>"
+```
+
+Then build, test, and run:
 ```bash
 cd backend
 dotnet build RideShare.sln
