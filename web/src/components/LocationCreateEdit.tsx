@@ -1,5 +1,5 @@
 import { Box, TextField, Typography } from "@mui/material";
-import { ILocationCreateEditProps } from "../types/ILocationCreateEdtiProps";
+import { ILocationCreateEditProps } from "../types/ILocationCreateEditProps";
 
 const LocationCreateEdit = (props: ILocationCreateEditProps) => {
   return (
@@ -12,12 +12,12 @@ const LocationCreateEdit = (props: ILocationCreateEditProps) => {
       }}
     >
       <Typography variant="caption" component={"p"}>
-        Tärniga tähistatud väljad on kohustuslikud.
+        TĆ¤rniga tĆ¤histatud vĆ¤ljad on kohustuslikud.
       </Typography>
       <TextField
         id="country"
         label="Riik"
-        helperText="Tühjaks jätmisel määratakse riigiks Eesti"
+        helperText="TĆ¼hjaks jĆ¤tmisel mĆ¤Ć¤ratakse riigiks Eesti"
         aria-describedby="Alguskoha riik"
         variant="standard"
         fullWidth

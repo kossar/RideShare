@@ -1,5 +1,4 @@
 import { ILocation, ILocationAdd } from "../dto/ILocation";
-import { ITransport, ITransportAdd } from "../dto/ITransport";
 import { ITransportNeed } from "../dto/ITransportNeed";
 import { ITransportOffer } from "../dto/ITransportOffer";
 import { IVehicle } from "../dto/IVehicle";

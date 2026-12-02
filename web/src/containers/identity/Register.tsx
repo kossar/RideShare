@@ -1,79 +1,65 @@
 import {
-  Container,
+  Box,
+  Button,
   Card,
   CardContent,
-  Typography,
-  Box,
-  TextField,
-  FormGroup,
-  FormControlLabel,
   Checkbox,
-  Button,
+  CircularProgress,
+  Container,
   Divider,
+  FormControlLabel,
+  FormGroup,
+  TextField,
+  Typography,
 } from "@mui/material";
 import { useContext, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Link as RouterLink, useNavigate } from "react-router-dom";
 import Errors from "../../components/Errors";
 import { CRegister } from "../../configuration";
-import { AppContext, IAppState } from "../../context/AppContext";
-import { IRegisterInfo } from "../../dto/IRegisterInfo";
+import { AppContext } from "../../context/AppContext";
+import { saveAuthState } from "../../helpers/authStorage";
 import { ValidationInitializer } from "../../helpers/ValidationInitializer";
-import { AccountService } from "../../services/AccountService";
 import { BaseService } from "../../services/BaseService";
 import { IAuth } from "../../types/IAuth";
 import { IMessages } from "../../types/IMessages";
-
-export interface IRegisterProps {
-  values: IRegisterInfo;
-  confirmPassword: string;
-  displayPwMatchError: string;
-  handleChange: (target: HTMLInputElement) => void;
-  register: (e: React.MouseEvent<HTMLButtonElement>) => void;
-}
-
-const initialRegisterValues: IRegisterInfo = {
-  email: "",
-  firstname: "",
-  lastname: "",
-  phoneNumber: "",
-  password: "",
-  passwordConfirmation: "",
-};
+import { RegisterFormValues, registerSchema } from "../../validation/schemas";
 
 const Register = () => {
   const appState = useContext(AppContext);
-  const [registerValues, setFormValues] = useState(initialRegisterValues);
-
-  //var validationState = ValidationInitializer.initialRegisterValidationState()
-  const [confirmPw, setConfirmPassword] = useState("");
-  const [registerErrors, setRegisterErrors] = useState(
-    ValidationInitializer.initialRegisterValidationState()
-  );
+  const [rememberMe, setRememberMe] = useState(true);
   const [displayBackEndErrors, setDisplayBackEndErrors] = useState(false);
   const [errorMessages, setErrorMessages] = useState(ValidationInitializer.initMessages());
   const navigate = useNavigate();
 
-  const goToHome = () => {
-    navigate("/");
-  };
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<RegisterFormValues>({
+    resolver: zodResolver(registerSchema),
+    defaultValues: {
+      firstname: "",
+      lastname: "",
+      phoneNumber: "",
+      email: "",
+      password: "",
+      passwordConfirmation: "",
+    },
+  });
 
-  const register = async (e: React.MouseEvent<HTMLButtonElement>) => {
-    e.preventDefault();
-    const validation = AccountService.validateRegister(registerValues);
-    setRegisterErrors(validation);
-    if (validation.anyError) {
-      return;
-    }
+  const onSubmit = async (values: RegisterFormValues) => {
     setDisplayBackEndErrors(false);
-    const result = await BaseService.post<IAuth | IMessages>(registerValues, CRegister);
+    const result = await BaseService.post<IAuth | IMessages>(values, CRegister);
     if (result.ok && result.data) {
-      const newState: IAuth = result.data as IAuth;
+      const newState = result.data as IAuth;
       appState.setState(newState);
-      goToHome();
+      saveAuthState(newState, rememberMe);
+      navigate("/");
     } else {
-      const newMessages = result.messages ?? ["Registreerimine ebaõnnestus."];
       setDisplayBackEndErrors(true);
-      setErrorMessages({ messages: newMessages });
+      setErrorMessages({ messages: result.messages ?? ["Registreerimine ebaõnnestus."] });
     }
   };
 
@@ -86,130 +72,107 @@ const Register = () => {
           </Typography>
           <Box
             component="form"
+            noValidate
             autoComplete="off"
+            onSubmit={handleSubmit(onSubmit)}
             px={2}
-            sx={{
-              "& .MuiTextField-root": { my: 1 },
-            }}
+            sx={{ "& .MuiTextField-root": { my: 1 } }}
           >
             <TextField
               required
-              error={registerErrors.firstNameError}
-              aria-errormessage="Eesnimi on kohustuslik"
-              helperText={registerErrors.firstNameError ? registerErrors.firstNameErrorText : null}
               id="register-firstName"
               label="Eesnimi"
-              aria-describedby="Eesnimi registreerimiseks"
               variant="standard"
               fullWidth
-              sx={{ my: 1 }}
-              value={registerValues.firstname}
-              onChange={(e) => setFormValues({ ...registerValues, firstname: e.target.value })}
+              error={Boolean(errors.firstname)}
+              helperText={errors.firstname?.message}
+              {...register("firstname")}
             />
             <TextField
               required
               id="register-LastName"
               label="Perekonnanimi"
-              aria-describedby="Perekonnanimi registreerimiseks"
               variant="standard"
               fullWidth
-              sx={{ my: 1 }}
-              value={registerValues.lastname}
-              onChange={(e) => setFormValues({ ...registerValues, lastname: e.target.value })}
-              error={registerErrors.lastNameError}
-              aria-errormessage={registerErrors.lastNameErrorText}
-              helperText={registerErrors.lastNameError ? registerErrors.lastNameErrorText : null}
+              error={Boolean(errors.lastname)}
+              helperText={errors.lastname?.message}
+              {...register("lastname")}
             />
             <TextField
               required
               id="phone-number"
               label="Telefon"
-              aria-describedby="Telefoni number registreerimiseks"
-              type={"tel"}
+              type="tel"
               variant="standard"
               fullWidth
-              sx={{ my: 1 }}
-              value={registerValues.phoneNumber}
-              onChange={(e) => setFormValues({ ...registerValues, phoneNumber: e.target.value })}
-              error={registerErrors.phoneError}
-              aria-errormessage={registerErrors.phoneErrorText}
-              helperText={registerErrors.phoneError ? registerErrors.phoneErrorText : null}
+              error={Boolean(errors.phoneNumber)}
+              helperText={errors.phoneNumber?.message}
+              {...register("phoneNumber")}
             />
             <TextField
               required
               id="register-email"
               label="E-mail"
-              aria-describedby="E-mail registreerimiseks"
-              type={"email"}
+              type="email"
               variant="standard"
               fullWidth
-              sx={{ my: 1 }}
-              value={registerValues.email}
-              onChange={(e) => setFormValues({ ...registerValues, email: e.target.value })}
-              error={registerErrors.emailError}
-              aria-errormessage={registerErrors.emailErrorText}
-              helperText={registerErrors.emailError ? registerErrors.emailErrorText : null}
+              error={Boolean(errors.email)}
+              helperText={errors.email?.message}
+              {...register("email")}
             />
             <TextField
               required
               id="register-password"
               label="Parool"
               type="password"
-              autoComplete="current-password"
-              aria-describedby="Parool sisselogimiseks"
+              autoComplete="new-password"
               variant="standard"
               fullWidth
-              sx={{ my: 1 }}
-              value={registerValues.password}
-              onChange={(e) => setFormValues({ ...registerValues, password: e.target.value })}
-              error={registerErrors.passwordError}
-              aria-errormessage={registerErrors.passwordErrorText}
-              helperText={registerErrors.passwordErrorText}
+              error={Boolean(errors.password)}
+              helperText={errors.password?.message}
+              {...register("password")}
             />
             <TextField
               required
               id="register-password-confirmation"
               label="Parooli kinnitus"
               type="password"
-              autoComplete="current-password"
-              aria-describedby="Parooli kinnitus registreerimiseks"
+              autoComplete="new-password"
               variant="standard"
               fullWidth
-              sx={{ my: 1 }}
-              value={registerValues.passwordConfirmation}
-              onChange={(e) =>
-                setFormValues({ ...registerValues, passwordConfirmation: e.target.value })
-              }
-              error={registerErrors.passwordConfirmationError}
-              aria-errormessage={registerErrors.passwordConfirmationErrorText}
-              helperText={registerErrors.passwordConfirmationErrorText}
+              error={Boolean(errors.passwordConfirmation)}
+              helperText={errors.passwordConfirmation?.message}
+              {...register("passwordConfirmation")}
             />
             <FormGroup>
               <FormControlLabel
-                control={<Checkbox defaultChecked aria-describedby="Jää sisselogituks" />}
+                control={
+                  <Checkbox
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                  />
+                }
                 label="Jäta mind meelde"
               />
             </FormGroup>
             {displayBackEndErrors ? <Errors messages={errorMessages.messages} /> : null}
             <Button
-              title="Registreeru"
               variant="contained"
               type="submit"
               size="large"
               sx={{ my: 2 }}
-              aria-describedby="Registreeru nupp"
               fullWidth
-              onClick={(e) => register(e)}
+              disabled={isSubmitting}
+              startIcon={isSubmitting ? <CircularProgress size={18} color="inherit" /> : null}
             >
               Registreeru
             </Button>
             <Box>
               <Divider />
-
               <Typography variant="h6" gutterBottom component="p" my={2}>
                 Konto juba olemas?
               </Typography>
-              <Button title="Logi sisse" variant="contained" size="medium" href="/identity/login">
+              <Button component={RouterLink} to="/identity/login" variant="contained" size="medium">
                 Logi sisse
               </Button>
             </Box>

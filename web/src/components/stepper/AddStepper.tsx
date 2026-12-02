@@ -5,9 +5,9 @@ import Step from "@mui/material/Step";
 import StepLabel from "@mui/material/StepLabel";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
-import { AddSteperProps } from "../../types/AddStepperProps";
+import { AddStepperProps } from "../../types/AddStepperProps";
 
-export default function AddStepper(props: AddSteperProps) {
+export default function AddStepper(props: AddStepperProps) {
   const [skipped, setSkipped] = React.useState(new Set<number>());
 
   const isStepSkipped = (step: number) => {
@@ -80,7 +80,7 @@ export default function AddStepper(props: AddSteperProps) {
             <Button
               onClick={props.activeStep === props.steps.length - 1 ? props.submit : handleNext}
             >
-              {props.activeStep === props.steps.length - 1 ? "Lõpeta ja salvesta" : "Järgmine"}
+              {props.activeStep === props.steps.length - 1 ? "LĆµpeta ja salvesta" : "JĆ¤rgmine"}
             </Button>
           </Box>
         </React.Fragment>

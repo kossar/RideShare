@@ -1,59 +1,56 @@
 import { useContext, useState } from "react";
-import { AppContext, IAppState } from "../../context/AppContext";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Link as RouterLink, useNavigate } from "react-router-dom";
+import {
+  Box,
+  Button,
+  Card,
+  CardContent,
+  Checkbox,
+  CircularProgress,
+  Container,
+  Divider,
+  FormControlLabel,
+  FormGroup,
+  TextField,
+  Typography,
+} from "@mui/material";
+import { AppContext } from "../../context/AppContext";
 import { BaseService } from "../../services/BaseService";
 import { IMessages } from "../../types/IMessages";
 import { CLogin } from "../../configuration";
 import Errors from "../../components/Errors";
 import { ValidationInitializer } from "../../helpers/ValidationInitializer";
 import { IAuth } from "../../types/IAuth";
-import { ILoginInfo } from "../../dto/ILoginInfo";
-import { useNavigate } from "react-router-dom";
-import {
-  Card,
-  CardContent,
-  Typography,
-  CardActions,
-  Button,
-  Container,
-  Box,
-  TextField,
-  Divider,
-  Checkbox,
-  FormControlLabel,
-  FormGroup,
-} from "@mui/material";
-
-export interface ILoginProps {
-  values: ILoginInfo;
-  handleChange: (target: HTMLInputElement | HTMLTextAreaElement) => void;
-  login: (e: React.MouseEvent<HTMLButtonElement>) => void;
-}
-
-const initialLoginValues: ILoginInfo = {
-  email: "",
-  password: "",
-};
+import { saveAuthState } from "../../helpers/authStorage";
+import { LoginFormValues, loginSchema } from "../../validation/schemas";
 
 const Login = () => {
   const appState = useContext(AppContext);
-  const [loginValues, setFormValues] = useState(initialLoginValues);
+  const [rememberMe, setRememberMe] = useState(true);
   const [displayBackEndErrors, setDisplayBackEndErrors] = useState(false);
   const [errorMessages, setErrorMessages] = useState(ValidationInitializer.initMessages());
-  const navigation = useNavigate();
+  const navigate = useNavigate();
 
-  const goToHome = () => {
-    navigation("/");
-  };
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<LoginFormValues>({
+    resolver: zodResolver(loginSchema),
+    defaultValues: { email: "", password: "" },
+  });
 
-  const login = async (e: React.MouseEvent<HTMLButtonElement>) => {
-    e.preventDefault();
+  const onSubmit = async (values: LoginFormValues) => {
     setDisplayBackEndErrors(false);
-    const result = await BaseService.post<IAuth | IMessages>(loginValues, CLogin);
+    const result = await BaseService.post<IAuth | IMessages>(values, CLogin);
 
     if (result.ok && result.data) {
-      const newState: IAuth = result.data as IAuth;
+      const newState = result.data as IAuth;
       appState.setState(newState);
-      goToHome();
+      saveAuthState(newState, rememberMe);
+      navigate("/");
     } else {
       setDisplayBackEndErrors(true);
       setErrorMessages({ messages: result.messages ?? ["Sisselogimine ebaõnnestus."] });
@@ -70,21 +67,22 @@ const Login = () => {
           {displayBackEndErrors && <Errors messages={errorMessages.messages} />}
           <Box
             component="form"
+            noValidate
             autoComplete="off"
+            onSubmit={handleSubmit(onSubmit)}
             px={2}
-            sx={{
-              "& .MuiTextField-root": { my: 1 },
-            }}
+            sx={{ "& .MuiTextField-root": { my: 1 } }}
           >
             <TextField
               required
               id="login-email"
               label="E-mail"
+              type="email"
               variant="standard"
               fullWidth
-              sx={{ my: 1 }}
-              value={loginValues.email}
-              onChange={(e) => setFormValues({ ...loginValues, email: e.target.value })}
+              error={Boolean(errors.email)}
+              helperText={errors.email?.message}
+              {...register("email")}
             />
             <TextField
               required
@@ -92,41 +90,45 @@ const Login = () => {
               label="Parool"
               type="password"
               autoComplete="current-password"
-              aria-labelledby="Parool"
               variant="standard"
               fullWidth
-              sx={{ my: 1 }}
-              value={loginValues.password}
-              onChange={(e) => setFormValues({ ...loginValues, password: e.target.value })}
+              error={Boolean(errors.password)}
+              helperText={errors.password?.message}
+              {...register("password")}
             />
             <FormGroup>
               <FormControlLabel
-                control={<Checkbox id="stay-loggedIn" defaultChecked />}
+                control={
+                  <Checkbox
+                    id="stay-loggedIn"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                  />
+                }
                 label="Jäta mind meelde"
               />
             </FormGroup>
             <Button
-              title="Logi sisse"
+              type="submit"
               variant="contained"
               size="large"
               sx={{ my: 2 }}
-              aria-describedby="Logi sisse nupp"
               fullWidth
-              onClick={(e) => login(e)}
+              disabled={isSubmitting}
+              startIcon={isSubmitting ? <CircularProgress size={18} color="inherit" /> : null}
             >
               Logi sisse
             </Button>
             <Box>
               <Divider />
-
               <Typography variant="h6" gutterBottom component="p" my={2}>
                 Kontot veel ei ole?
               </Typography>
               <Button
-                title="Logi sisse"
+                component={RouterLink}
+                to="/identity/register"
                 variant="contained"
                 size="medium"
-                href="/identity/register"
               >
                 Registreeru
               </Button>
@@ -135,7 +137,6 @@ const Login = () => {
         </CardContent>
       </Card>
     </Container>
-    // <LoginView values={loginValues} handleChange={} login={login} />
   );
 };
 
