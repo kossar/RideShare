@@ -5,7 +5,7 @@
     <AnalysisLevel>latest-recommended</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <!-- TODO(#19): Remove once upgraded to .NET 10 LTS and vulnerable NuGet packages are replaced -->
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902;NU1903;NU1904;NETSDK1138</WarningsNotAsErrors>
+    <!-- TODO(#22): Remove NU1903 exemption once AutoMapper 14 (last free Apache-2.0 version) is removed in Clean Architecture refactor -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1903</WarningsNotAsErrors>
   </PropertyGroup>
 </Project>

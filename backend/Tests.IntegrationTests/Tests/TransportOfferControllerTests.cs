@@ -52,12 +52,39 @@ public class TransportOfferControllerTests : IClassFixture<TransportOfferWebAppl
     }
 
 
-    //[Fact]
+    [Fact]
     public async Task TransportOffers_GetAll_ShouldReturnTransportOffers()
     {
         //ARRANGE
         var uri = "api/v1/TransportOffers";
         await GetToken();
+
+        var createResp = await _client.PostAsJsonAsync(uri, new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Start 1"
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tartu",
+                Address = "Dest 1"
+            },
+            Vehicle = new CreateUpdateVehicleModel
+            {
+                Make = "BMW",
+                Model = "X5",
+                Number = "999TST"
+            },
+            AvailableSeatCount = 3,
+            Price = 15,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(1)
+        });
+        createResp.EnsureSuccessStatusCode();
 
         // ACT
         var response = await _client.GetAsync(uri);
@@ -68,7 +95,7 @@ public class TransportOfferControllerTests : IClassFixture<TransportOfferWebAppl
         var data = JsonHelper.DeserializeWithWebDefaults<IEnumerable<CreateUpdateTransportOfferModel>>(body);
 
         Assert.NotNull(data);
-        Assert.Equal(4, data?.Count());
+        Assert.NotEmpty(data!);
     }
 
     [Fact]

@@ -24,7 +24,7 @@ See [`docs/adr/README.md`](docs/adr/README.md) for the recorded architectural de
 ## Quick Start
 
 ### Prerequisites
-- .NET SDK (currently .NET 6.0; upgrading to .NET 10 LTS in [#19](https://github.com/kossar/RideShare/issues/19))
+- .NET 10 LTS SDK (pinned via `backend/global.json`)
 - Node.js 18+ & npm
 - PostgreSQL 14+ (local database `ridesharedb`)
 

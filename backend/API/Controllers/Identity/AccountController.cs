@@ -1,6 +1,7 @@
 using System.Net.Mail;
 using API.DTO.v1.Models;
 using API.DTO.v1.Models.Identity;
+using Asp.Versioning;
 using Domain.App.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -70,9 +71,9 @@ namespace API.Controllers.Identity
                 var claimsPrincipal = await _signInManager.CreateUserPrincipalAsync(appUser);
                 var jwt = Extensions.Base.IdentityExtensions.GenerateJwt(
                     claimsPrincipal.Claims,
-                    _configuration["JWT:Key"],
-                    _configuration["JWT:Issuer"],
-                    _configuration["JWT:Issuer"],
+                    _configuration["JWT:Key"]!,
+                    _configuration["JWT:Issuer"]!,
+                    _configuration["JWT:Issuer"]!,
                     DateTime.UtcNow.AddDays(_configuration.GetValue("JWT:ExpireDays", 7))
                 );
                 _logger.LogInformation("WebApi login succeeded. User {User}", dto.Email);
@@ -144,9 +145,9 @@ namespace API.Controllers.Identity
                 var claimsPrincipal = await _signInManager.CreateUserPrincipalAsync(appUser);
                 var jwt = Extensions.Base.IdentityExtensions.GenerateJwt(
                     claimsPrincipal.Claims,
-                    _configuration["JWT:Key"],
-                    _configuration["JWT:Issuer"],
-                    _configuration["JWT:Issuer"],
+                    _configuration["JWT:Key"]!,
+                    _configuration["JWT:Issuer"]!,
+                    _configuration["JWT:Issuer"]!,
                     DateTime.UtcNow.AddDays(_configuration.GetValue("JWT:ExpireDays", 7))
                 );
                 _logger.LogInformation("WebApi login after registration. User {User}", dto.Email);
