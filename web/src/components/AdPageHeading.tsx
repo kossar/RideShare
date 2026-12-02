@@ -3,11 +3,7 @@ import { useContext } from "react";
 import { NavLink } from "react-router-dom";
 import { AppContext } from "../context/AppContext";
 
-const AdPageHeading = (props: {
-  title: string;
-  buttonName: string;
-  uri: string;
-}) => {
+const AdPageHeading = (props: { title: string; buttonName: string; uri: string }) => {
   const appState = useContext(AppContext);
 
   return (
@@ -18,8 +14,8 @@ const AdPageHeading = (props: {
         </Typography>
       </Grid>
       {appState.auth.token !== null ? (
-        <Grid item xs={12} md={5} sx={{alignContent: 'center'}}>
-          <Box sx={{ mt: { xs: 1, md: 0 }, display: 'flex', justifyContent: 'flex-end' }}>
+        <Grid item xs={12} md={5} sx={{ alignContent: "center" }}>
+          <Box sx={{ mt: { xs: 1, md: 0 }, display: "flex", justifyContent: "flex-end" }}>
             <Button
               title={props.buttonName}
               variant="contained"

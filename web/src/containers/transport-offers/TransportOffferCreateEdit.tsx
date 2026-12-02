@@ -25,12 +25,9 @@ import { IVehicleValidationProps } from "../../types/IVehicleValidationProps";
 
 const steps = ["Alguskoht", "Sihtkoht", "Sõiduk", "Üldandmed", "Üle vaatamine"];
 const initialTransportOffer = CreateInitialObjects.initTransportOffer();
-const initialTransportOfferErrors =
-  ValidationInitializer.initialTransportOfferValidationState();
-const initialLocationErrors =
-  ValidationInitializer.initialLocationValidationState();
-const initialVehicleErrors =
-  ValidationInitializer.initialVehicleValidationState();
+const initialTransportOfferErrors = ValidationInitializer.initialTransportOfferValidationState();
+const initialLocationErrors = ValidationInitializer.initialLocationValidationState();
+const initialVehicleErrors = ValidationInitializer.initialVehicleValidationState();
 
 const getStepItem = (
   activeStep: number,
@@ -44,7 +41,6 @@ const getStepItem = (
   editVehicle: (vehicle: IVehicle) => void,
   editTransportOffer: (transportOffer: ITransportOffer) => void
 ) => {
-  console.log("Get step item");
   switch (activeStep) {
     case 0:
       return (
@@ -80,9 +76,7 @@ const getStepItem = (
         />
       );
     default:
-      return (
-        <TransportOfferCreateEditSummary transportOffer={transportOffer} />
-      );
+      return <TransportOfferCreateEditSummary transportOffer={transportOffer} />;
   }
 };
 const TransportOfferCreateEdit = () => {
@@ -97,15 +91,9 @@ const TransportOfferCreateEdit = () => {
 
   const [activeStep, setActiveStep] = useState(0);
   const [transportOffer, setTransportOffer] = useState(initialTransportOffer);
-  const [transportOfferErrors, setTransportOfferErrors] = useState(
-    initialTransportOfferErrors
-  );
-  const [startLocationErrors, setStartLocationErrors] = useState(
-    initialLocationErrors
-  );
-  const [destinationLocationErrors, setDestinationLocationErrors] = useState(
-    initialLocationErrors
-  );
+  const [transportOfferErrors, setTransportOfferErrors] = useState(initialTransportOfferErrors);
+  const [startLocationErrors, setStartLocationErrors] = useState(initialLocationErrors);
+  const [destinationLocationErrors, setDestinationLocationErrors] = useState(initialLocationErrors);
   const [vehicleErrors, setVehicleErrors] = useState(initialVehicleErrors);
 
   const editStartLocation = (location: ILocation): void => {
@@ -128,9 +116,7 @@ const TransportOfferCreateEdit = () => {
     if (step > activeStep) {
       switch (step - 1) {
         case 0:
-          const startLocationValidationResult = locationValidation(
-            transportOffer.startLocation
-          );
+          const startLocationValidationResult = locationValidation(transportOffer.startLocation);
           setStartLocationErrors(startLocationValidationResult);
 
           if (!startLocationValidationResult.anyError) {
@@ -147,17 +133,14 @@ const TransportOfferCreateEdit = () => {
           }
           return;
         case 2:
-          const vehicleValidationResult = vehicleValidation(
-            transportOffer.vehicle
-          );
+          const vehicleValidationResult = vehicleValidation(transportOffer.vehicle);
           setVehicleErrors(vehicleValidationResult);
           if (!vehicleValidationResult.anyError) {
             setActiveStep(step);
           }
           return;
         case 3:
-          const transportOfferValidationResult =
-            transportOfferValidation(transportOffer);
+          const transportOfferValidationResult = transportOfferValidation(transportOffer);
 
           setTransportOfferErrors(transportOfferValidationResult);
           if (!transportOfferValidationResult.anyError) {
@@ -205,7 +188,6 @@ const TransportOfferCreateEdit = () => {
       appState.auth.token!
     );
     if (transportOfferResult.ok && transportOfferResult.data) {
-      console.log("all added");
     }
   };
 
@@ -219,7 +201,7 @@ const TransportOfferCreateEdit = () => {
             activeStep={activeStep}
             setActiveStep={setStep}
             submit={addItem}
-            />
+          />
         </CardContent>
       </Card>
     </Container>

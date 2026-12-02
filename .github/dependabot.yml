@@ -1,11 +1,13 @@
 version: 2
+# Temporarily paused (open-pull-requests-limit: 0) until M2 coordinated upgrades
+# (#19 .NET 10 LTS and #20 Vite migration) are completed.
 updates:
   - package-ecosystem: "nuget"
     directory: "/backend"
     schedule:
       interval: "weekly"
       day: "monday"
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 0
     labels:
       - "type:upgrade"
       - "area:backend"
@@ -20,7 +22,7 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 0
     labels:
       - "type:upgrade"
       - "area:web"
@@ -35,7 +37,7 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     labels:
       - "type:ci"
       - "area:repo"

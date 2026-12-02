@@ -1,4 +1,3 @@
-
 export interface IMessages {
-    messages: Array<string>;
+  messages: Array<string>;
 }

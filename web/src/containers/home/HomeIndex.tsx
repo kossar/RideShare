@@ -1,10 +1,7 @@
 import { AppContext } from "../../context/AppContext";
 import { useContext, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import {
-  Container,
-  Typography,
-} from "@mui/material";
+import { Container, Typography } from "@mui/material";
 import Welcome from "../../components/home/Welcome";
 import CardContainer from "../../components/card/CardContainer";
 import { ITransportAdListItem } from "../../dto/ITransportAdListModel";
@@ -24,7 +21,6 @@ const HomeIndex = () => {
     );
 
     if (result.ok && result.data) {
-      console.log(result.data);
       setItems(result.data);
     }
   };

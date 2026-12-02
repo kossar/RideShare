@@ -1,5 +1,5 @@
 export interface IAuth {
-    token: string | null;
-    firstname: string;
-    lastname: string;
+  token: string | null;
+  firstname: string;
+  lastname: string;
 }

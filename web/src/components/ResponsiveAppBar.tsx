@@ -14,14 +14,7 @@ import MenuItem from "@mui/material/MenuItem";
 import Drawer from "@mui/material/Drawer";
 import InboxIcon from "@mui/icons-material/MoveToInbox";
 import MailIcon from "@mui/icons-material/Mail";
-import {
-  List,
-  ListItem,
-  ListItemIcon,
-  ListItemText,
-  Divider,
-  makeStyles,
-} from "@mui/material";
+import { List, ListItem, ListItemIcon, ListItemText, Divider, makeStyles } from "@mui/material";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { deepPurple, teal } from "@mui/material/colors";
 import { AppContext } from "../context/AppContext";
@@ -33,37 +26,35 @@ const ResponsiveAppBar = () => {
   const [isOpen, setState] = React.useState(false);
   const appState = useContext(AppContext);
   const avatarText = () => {
-    if(appState.auth.token && appState.auth.firstname.length > 0 && appState.auth.lastname.length > 0){
+    if (
+      appState.auth.token &&
+      appState.auth.firstname.length > 0 &&
+      appState.auth.lastname.length > 0
+    ) {
       var firstLetter = appState.auth.firstname.toUpperCase()[0];
       var lastLetter = appState.auth.lastname.toUpperCase()[0];
       return `${firstLetter}${lastLetter}`;
     }
-    return 'XX';
-  }
-  const toggleDrawer =
-    (open: boolean) => (event: React.KeyboardEvent | React.MouseEvent) => {
-      if (
-        event.type === "keydown" &&
-        ((event as React.KeyboardEvent).key === "Tab" ||
-          (event as React.KeyboardEvent).key === "Shift")
-      ) {
-        return;
-      }
+    return "XX";
+  };
+  const toggleDrawer = (open: boolean) => (event: React.KeyboardEvent | React.MouseEvent) => {
+    if (
+      event.type === "keydown" &&
+      ((event as React.KeyboardEvent).key === "Tab" ||
+        (event as React.KeyboardEvent).key === "Shift")
+    ) {
+      return;
+    }
 
-      setState(open);
-    };
+    setState(open);
+  };
 
-  const [anchorElNav, setAnchorElNav] = React.useState<null | HTMLElement>(
-    null
-  );
-  const [anchorElUser, setAnchorElUser] = React.useState<null | HTMLElement>(
-    null
-  );
+  const [anchorElNav, setAnchorElNav] = React.useState<null | HTMLElement>(null);
+  const [anchorElUser, setAnchorElUser] = React.useState<null | HTMLElement>(null);
 
   const handleOpenNavMenu = (event: React.MouseEvent<HTMLElement>) => {
     // setAnchorElNav(event.currentTarget);
     toggleDrawer(true);
-    console.log("open");
   };
 
   const handleOpenUserMenu = (event: React.MouseEvent<HTMLElement>) => {
@@ -81,9 +72,9 @@ const ResponsiveAppBar = () => {
   const navigate = useNavigate();
 
   const handleLogOut = () => {
-    appState.setState({firstname: '', lastname: '', token: null});
-    navigate('/');
-  }
+    appState.setState({ firstname: "", lastname: "", token: null });
+    navigate("/");
+  };
   return (
     <AppBar position="static">
       <Container maxWidth="xl">
@@ -186,7 +177,7 @@ const ResponsiveAppBar = () => {
                     </Button>
                   </ListItem>
                   <ListItem>
-                  <Button
+                    <Button
                       title="Logi välja"
                       variant="text"
                       size="small"

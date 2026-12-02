@@ -1,12 +1,4 @@
-import {
-  Card,
-  CardHeader,
-  CardContent,
-  Grid,
-  Button,
-  Typography,
-  Box,
-} from "@mui/material";
+import { Card, CardHeader, CardContent, Grid, Button, Typography, Box } from "@mui/material";
 import { blue, teal } from "@mui/material/colors";
 import { useContext } from "react";
 import { AppContext } from "../../context/AppContext";
@@ -41,23 +33,15 @@ const CardContainer = (props: ITransportAdCardProps) => {
         title={adTitle}
         titleTypographyProps={{ color: "white", typography: "h6" }}
         color="white"
-        subheader={`Lisatud: ${ToTextHelper.dateToText(
-          props.transportAd.createdAt
-        )}`}
+        subheader={`Lisatud: ${ToTextHelper.dateToText(props.transportAd.createdAt)}`}
         subheaderTypographyProps={{ color: "white", typography: "body2" }}
       />
 
       <CardContent>
         <Grid container>
           <Grid item xs={12} md={6}>
-            <CardText
-              name={"Alguskoht:"}
-              content={props.transportAd.startLocationCity}
-            />
-            <CardText
-              name={"Sihtkoht:"}
-              content={props.transportAd.destinationLocationCity}
-            />
+            <CardText name={"Alguskoht:"} content={props.transportAd.startLocationCity} />
+            <CardText name={"Sihtkoht:"} content={props.transportAd.destinationLocationCity} />
             <CardText
               name={"Algusaeg:"}
               content={ToTextHelper.dateToText(props.transportAd.startAt)}
@@ -80,19 +64,14 @@ const CardContainer = (props: ITransportAdCardProps) => {
                 justifyContent: { xs: "flex-start", md: "flex-end" },
               }}
             >
-              <CardPriceText
-                name={"Hind:"}
-                content={`${props.transportAd.price} €`}
-              />
+              <CardPriceText name={"Hind:"} content={`${props.transportAd.price} €`} />
               <Typography
                 variant="body2"
                 component={"p"}
                 mr={1}
                 sx={{ display: { xs: "flex", md: "none" } }}
               >
-                {`Lisatud: ${ToTextHelper.dateToText(
-                  props.transportAd.createdAt
-                )}`}
+                {`Lisatud: ${ToTextHelper.dateToText(props.transportAd.createdAt)}`}
               </Typography>
             </Box>
 
@@ -107,12 +86,7 @@ const CardContainer = (props: ITransportAdCardProps) => {
                   justifyContent: "flex-end",
                 }}
               >
-                <Button
-                  title="Vaata"
-                  variant="contained"
-                  size="medium"
-                  sx={{ px: 4 }}
-                >
+                <Button title="Vaata" variant="contained" size="medium" sx={{ px: 4 }}>
                   Vaata
                 </Button>
               </Box>

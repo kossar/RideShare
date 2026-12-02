@@ -10,16 +10,13 @@ import { BaseService } from "../../services/BaseService";
 const TransportOffersIndex = () => {
   const appState = useContext(AppContext);
 
-  const [transportOffers, setTransportOffers] = useState(
-    [] as ITransportAdListItem[]
-  );
+  const [transportOffers, setTransportOffers] = useState([] as ITransportAdListItem[]);
 
   const loadData = async () => {
     let result = await BaseService.getAll<ITransportAdListItem>(
       CTransportOffers,
       appState.auth.token
     );
-    console.log(result);
 
     if (result.ok && result.data) {
       setTransportOffers(result.data);
@@ -30,15 +27,9 @@ const TransportOffersIndex = () => {
     loadData();
   }, []);
 
-  console.log(appState);
-
   return (
     <Container maxWidth="sm" component="div">
-      <AdPageHeading
-        title="Pakkumised"
-        buttonName="Paku küüti"
-        uri="/transportoffers/create"
-      />
+      <AdPageHeading title="Pakkumised" buttonName="Paku küüti" uri="/transportoffers/create" />
       <>
         {transportOffers.map((transportOffer) => (
           <CardContainer key={transportOffer.id} transportAd={transportOffer} />
