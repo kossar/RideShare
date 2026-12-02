@@ -2,6 +2,9 @@ import { useContext, useState } from "react";
 import { AppContext, IAppState } from "../../context/AppContext";
 import { BaseService } from "../../services/BaseService";
 import { IMessages } from "../../types/IMessages";
+import { CLogin } from "../../configuration";
+import Errors from "../../components/Errors";
+import { ValidationInitializer } from "../../helpers/ValidationInitializer";
 import { IAuth } from "../../types/IAuth";
 import { ILoginInfo } from "../../dto/ILoginInfo";
 import { useNavigate } from "react-router-dom";
@@ -34,10 +37,9 @@ const initialLoginValues: ILoginInfo = {
 const Login = () => {
   const appState = useContext(AppContext);
   const [loginValues, setFormValues] = useState(initialLoginValues);
+  const [displayBackEndErrors, setDisplayBackEndErrors] = useState(false);
+  const [errorMessages, setErrorMessages] = useState(ValidationInitializer.initMessages());
   const navigation = useNavigate();
-  // const goToPreviousPath = () => {
-  //     history.goBack()
-  // }
 
   const goToHome = () => {
     navigation("/");
@@ -45,13 +47,16 @@ const Login = () => {
 
   const login = async (e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
-    let result = await BaseService.post<IAuth | IMessages>(loginValues, "Account/Login");
+    setDisplayBackEndErrors(false);
+    const result = await BaseService.post<IAuth | IMessages>(loginValues, CLogin);
 
     if (result.ok && result.data) {
       const newState: IAuth = result.data as IAuth;
       appState.setState(newState);
-
       goToHome();
+    } else {
+      setDisplayBackEndErrors(true);
+      setErrorMessages({ messages: result.messages ?? ["Sisselogimine ebaõnnestus."] });
     }
   };
 
@@ -62,6 +67,7 @@ const Login = () => {
           <Typography variant="h4" component="h1" gutterBottom px={2}>
             Logi sisse
           </Typography>
+          {displayBackEndErrors && <Errors messages={errorMessages.messages} />}
           <Box
             component="form"
             autoComplete="off"

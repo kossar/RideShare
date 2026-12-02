@@ -59,19 +59,21 @@ const Register = () => {
 
   const register = async (e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
-    setRegisterErrors({ ...AccountService.validateRegister(registerValues) });
-    if (registerErrors.anyError) {
+    const validation = AccountService.validateRegister(registerValues);
+    setRegisterErrors(validation);
+    if (validation.anyError) {
       return;
     }
-    let result = await BaseService.post<IAuth | IMessages>(registerValues, CRegister);
+    setDisplayBackEndErrors(false);
+    const result = await BaseService.post<IAuth | IMessages>(registerValues, CRegister);
     if (result.ok && result.data) {
       const newState: IAuth = result.data as IAuth;
       appState.setState(newState);
       goToHome();
     } else {
-      let newMessages = [...errorMessages.messages, ...(result.messages as string[])];
+      const newMessages = result.messages ?? ["Registreerimine ebaõnnestus."];
       setDisplayBackEndErrors(true);
-      setErrorMessages({ ...errorMessages, messages: newMessages });
+      setErrorMessages({ messages: newMessages });
     }
   };
 
