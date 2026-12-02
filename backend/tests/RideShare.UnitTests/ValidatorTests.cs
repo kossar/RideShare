@@ -1,0 +1,137 @@
+using FluentAssertions;
+using RideShare.Application.DTOs.Identity;
+using RideShare.Application.DTOs.Location;
+using RideShare.Application.DTOs.TransportNeed;
+using RideShare.Application.DTOs.TransportOffer;
+using RideShare.Application.DTOs.Vehicle;
+using RideShare.Application.Validators;
+using Xunit;
+
+namespace RideShare.UnitTests;
+
+public class ValidatorTests
+{
+    [Fact]
+    public void LoginValidator_AcceptsValidAndRejectsMissingFields()
+    {
+        var validator = new LoginValidator();
+
+        validator.Validate(new Login { Email = "a@b.ee", Password = "secret" }).IsValid.Should().BeTrue();
+        validator.Validate(new Login { Email = "", Password = "" }).IsValid.Should().BeFalse();
+        validator.Validate(new Login { Email = new string('a', 129), Password = "secret" }).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void RegisterValidator_EnforcesEmailNamesPasswordAndConfirmation()
+    {
+        var validator = new RegisterValidator();
+
+        var valid = new Register
+        {
+            Email = "user@rideshare.ee",
+            Firstname = "Ott",
+            Lastname = "Kossar",
+            Password = "Password1",
+            PasswordConfirmation = "Password1"
+        };
+        validator.Validate(valid).IsValid.Should().BeTrue();
+
+        valid.Email = "not-an-email";
+        validator.Validate(valid).IsValid.Should().BeFalse();
+
+        valid.Email = "user@rideshare.ee";
+        valid.Password = "short";
+        valid.PasswordConfirmation = "short";
+        validator.Validate(valid).IsValid.Should().BeFalse();
+
+        valid.Password = "Password1";
+        valid.PasswordConfirmation = "Mismatch1";
+        validator.Validate(valid).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void CreateUpdateLocationModelValidator_EnforcesRequiredAndMaxLengths()
+    {
+        var validator = new CreateUpdateLocationModelValidator();
+
+        var valid = new CreateUpdateLocationModel
+        {
+            Country = "Estonia",
+            City = "Tallinn",
+            Address = "Viru 1"
+        };
+        validator.Validate(valid).IsValid.Should().BeTrue();
+
+        valid.Country = "";
+        validator.Validate(valid).IsValid.Should().BeFalse();
+
+        valid.Country = "Estonia";
+        valid.Description = new string('x', 513);
+        validator.Validate(valid).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void VehicleValidators_EnforceNumberRequiredAndMaxLengths()
+    {
+        var createValidator = new CreateUpdateVehicleModelValidator();
+        var modelValidator = new VehicleModelValidator();
+
+        createValidator.Validate(new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "123ABC" }).IsValid.Should().BeTrue();
+        createValidator.Validate(new CreateUpdateVehicleModel { Number = "" }).IsValid.Should().BeFalse();
+        createValidator.Validate(new CreateUpdateVehicleModel { Number = new string('1', 33) }).IsValid.Should().BeFalse();
+
+        modelValidator.Validate(new VehicleModel { Id = Guid.NewGuid(), Number = "123ABC" }).IsValid.Should().BeTrue();
+        modelValidator.Validate(new VehicleModel { Id = Guid.NewGuid(), Number = "" }).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void TransportNeedValidators_EnforcePositivePersonCountNonNegativePriceAndLocations()
+    {
+        var validator = new CreateUpdateTransportNeedModelValidator();
+        var valid = new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "A" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "B" },
+            PersonCount = 2,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(1)
+        };
+        validator.Validate(valid).IsValid.Should().BeTrue();
+
+        valid.PersonCount = 0;
+        validator.Validate(valid).IsValid.Should().BeFalse();
+
+        valid.PersonCount = 2;
+        valid.Price = -1m;
+        validator.Validate(valid).IsValid.Should().BeFalse();
+
+        valid.Price = 10m;
+        valid.StartLocation = null!;
+        validator.Validate(valid).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void TransportOfferValidator_EnforcesSeatsPriceVehicleAndLocations()
+    {
+        var validator = new CreateUpdateTransportOfferModelValidator();
+        var valid = new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "A" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "B" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "XC60", Number = "777AAA" },
+            AvailableSeatCount = 3,
+            Price = 20m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(1)
+        };
+        validator.Validate(valid).IsValid.Should().BeTrue();
+
+        valid.AvailableSeatCount = 0;
+        validator.Validate(valid).IsValid.Should().BeFalse();
+
+        valid.AvailableSeatCount = 3;
+        valid.Vehicle = null!;
+        validator.Validate(valid).IsValid.Should().BeFalse();
+    }
+}

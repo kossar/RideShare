@@ -94,7 +94,8 @@ public class TransportNeedsControllerTests : IClassFixture<TransportNeedWebAppli
             PersonCount = 1,
             Price = 2,
             IsAd = true,
-            Description = null
+            Description = null,
+            StartAt = DateTime.UtcNow.AddDays(1)
         };
         // ACT
         var response = await _client.PostAsJsonAsync(uri, dto);
@@ -137,7 +138,8 @@ public class TransportNeedsControllerTests : IClassFixture<TransportNeedWebAppli
             PersonCount = 1,
             Price = 2,
             IsAd = true,
-            Description = null
+            Description = null,
+            StartAt = DateTime.UtcNow.AddDays(1)
         };
 
         // ACT
@@ -178,7 +180,8 @@ public class TransportNeedsControllerTests : IClassFixture<TransportNeedWebAppli
             PersonCount = 1,
             Price = 2,
             IsAd = true,
-            Description = null
+            Description = null,
+            StartAt = DateTime.UtcNow.AddDays(1)
         };
 
         // ACT
