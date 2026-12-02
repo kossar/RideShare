@@ -25,7 +25,7 @@ See [`docs/adr/README.md`](docs/adr/README.md) for the recorded architectural de
 
 ### Prerequisites
 - .NET 10 LTS SDK (pinned via `backend/global.json`)
-- Node.js 18+ & npm
+- Node.js 22 LTS & npm
 - PostgreSQL 14+ (local database `ridesharedb`)
 
 ### Backend (`/backend`)
@@ -49,8 +49,8 @@ dotnet run --project API/API.csproj
 ```bash
 cd web
 cp .env.example .env.local
-npm ci --legacy-peer-deps
-npm start
+npm ci
+npm run dev
 ```
 
 ## Contributing & Workflow

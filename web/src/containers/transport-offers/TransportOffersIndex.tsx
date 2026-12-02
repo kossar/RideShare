@@ -13,7 +13,7 @@ const TransportOffersIndex = () => {
   const [transportOffers, setTransportOffers] = useState([] as ITransportAdListItem[]);
 
   const loadData = async () => {
-    let result = await BaseService.getAll<ITransportAdListItem>(
+    const result = await BaseService.getAll<ITransportAdListItem>(
       CTransportOffers,
       appState.auth.token
     );

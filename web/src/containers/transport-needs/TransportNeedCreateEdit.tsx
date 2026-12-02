@@ -93,7 +93,7 @@ const TransportNeedCreateEdit = () => {
   const setStep = (step: number) => {
     if (step > activeStep) {
       switch (step - 1) {
-        case 0:
+        case 0: {
           const startLocationValidationResult = locationValidation(transportNeed.startLocation);
           setStartLocationErrors(startLocationValidationResult);
 
@@ -101,7 +101,8 @@ const TransportNeedCreateEdit = () => {
             setActiveStep(step);
           }
           return;
-        case 1:
+        }
+        case 1: {
           const destinationLocationValidationResult = locationValidation(
             transportNeed.destinationLocation
           );
@@ -110,7 +111,8 @@ const TransportNeedCreateEdit = () => {
             setActiveStep(step);
           }
           return;
-        case 2:
+        }
+        case 2: {
           const transportNeedValidationResult = transportNeedValidation(transportNeed);
 
           setTransportNeedErrors(transportNeedValidationResult);
@@ -118,6 +120,7 @@ const TransportNeedCreateEdit = () => {
             setActiveStep(step);
           }
           return;
+        }
       }
 
       return;
@@ -155,6 +158,7 @@ const TransportNeedCreateEdit = () => {
       appState.auth.token!
     );
     if (transportNeedResult.ok && transportNeedResult.data) {
+      navigate("/transport-needs");
     }
   };
   return (

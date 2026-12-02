@@ -31,8 +31,8 @@ const ResponsiveAppBar = () => {
       appState.auth.firstname.length > 0 &&
       appState.auth.lastname.length > 0
     ) {
-      var firstLetter = appState.auth.firstname.toUpperCase()[0];
-      var lastLetter = appState.auth.lastname.toUpperCase()[0];
+      const firstLetter = appState.auth.firstname.toUpperCase()[0];
+      const lastLetter = appState.auth.lastname.toUpperCase()[0];
       return `${firstLetter}${lastLetter}`;
     }
     return "XX";

@@ -8,8 +8,7 @@ export function resolveApiBaseUrl(rawUrl?: string): string {
   return trimmed.endsWith("/") ? trimmed : `${trimmed}/`;
 }
 
-// TODO(#20): Rename REACT_APP_API_BASE_URL -> VITE_API_BASE_URL during Vite migration
-export const ApiBaseUrl = resolveApiBaseUrl(process.env.REACT_APP_API_BASE_URL);
+export const ApiBaseUrl = resolveApiBaseUrl(import.meta.env.VITE_API_BASE_URL);
 
 export const CVersion = "v1/";
 export const CApiBaseUrl = ApiBaseUrl + CVersion;

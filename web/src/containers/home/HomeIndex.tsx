@@ -15,7 +15,7 @@ const HomeIndex = () => {
   const navigate = useNavigate();
 
   const loadData = async () => {
-    let result = await BaseService.getAll<ITransportAdListItem>(
+    const result = await BaseService.getAll<ITransportAdListItem>(
       `${CTransportAds}${10}`,
       appState.auth.token
     );

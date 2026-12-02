@@ -34,12 +34,12 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
           cache-dependency-path: "web/package-lock.json"
 
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps
+        run: npm ci
 
       - name: Check formatting (Prettier)
         run: npm run format:check
@@ -54,12 +54,7 @@ jobs:
         run: npm run test:ci
 
       - name: Production build
-        env:
-          # TODO(#20): Remove CI=false override after Vite migration & unused-var cleanup
-          CI: "false"
         run: npm run build
 
-      - name: Audit npm vulnerabilities (advisory until #20)
-        # TODO(#20): Remove continue-on-error once CRA is replaced with Vite
-        continue-on-error: true
+      - name: Audit npm vulnerabilities
         run: npm audit --audit-level=high
