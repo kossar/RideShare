@@ -32,6 +32,7 @@ csharp_prefer_braces = true:suggestion
 # Legacy/noise analyzer adjustments (re-evaluate after #22 Clean Architecture refactor)
 dotnet_diagnostic.CA1051.severity = suggestion
 dotnet_diagnostic.CA1848.severity = suggestion
+dotnet_diagnostic.CA1873.severity = suggestion
 dotnet_diagnostic.CA1050.severity = none
 
 # Allow underscores in test method names (standard xUnit convention)
