@@ -1,0 +1,44 @@
+name: Feature Request
+description: Propose a new feature or enhancement
+title: "[Feature]: "
+labels: ["type:feature"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - backend (/backend)
+        - web (/web)
+        - contracts (/contracts)
+        - mobile (/mobile)
+        - full-stack
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / User Goal
+      description: What user problem does this solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Outline API endpoints, UI changes, and contract impacts.
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      placeholder: |
+        - [ ] Implementation matches spec
+        - [ ] Unit / integration tests added
+        - [ ] OpenAPI contract & docs updated (if applicable)
+    validations:
+      required: true

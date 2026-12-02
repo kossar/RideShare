@@ -1,0 +1,42 @@
+name: Tech Debt / Harness / Refactor
+description: Track refactoring, dependency upgrades, performance, or mechanical checks
+title: "[Tech Debt]: "
+labels: ["type:refactor"]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - harness / mechanical check
+        - security hardening
+        - dependency / runtime upgrade
+        - architecture refactor
+        - performance optimization
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Current State & Risk
+      description: Reference exact files, metrics, or audit findings.
+    validations:
+      required: true
+
+  - type: textarea
+    id: target
+    attributes:
+      label: Target State
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      placeholder: |
+        - [ ] Mechanical checks / tests pass
+        - [ ] Documentation / ADR updated (if applicable)
+    validations:
+      required: true

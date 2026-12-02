@@ -1,0 +1,54 @@
+name: Bug Report
+description: Report a bug in RideShare (backend, web, contracts, or CI)
+title: "[Bug]: "
+labels: ["type:bug", "status:ready"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - backend (/backend)
+        - web (/web)
+        - contracts (/contracts)
+        - mobile (/mobile)
+        - repo / CI
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: Clear and concise description of what is broken.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Go to '...'
+        2. Run / click '...'
+        3. Observe error '...'
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      placeholder: |
+        - [ ] Bug is fixed
+        - [ ] Regression test added
+        - [ ] Local verify script & CI pass
+    validations:
+      required: true

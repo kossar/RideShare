@@ -1,30 +1,48 @@
 # RideShare
 
-Monorepo for the RideShare platform.
+Monorepo for the RideShare ride-sharing platform.
 
 ## Repository Structure
 
 ```text
 /backend     # .NET Web API & domain/data layers
-/web         # React + TypeScript web application (imported from kossar/RideShare-FE)
+/web         # React + TypeScript web application
 /contracts   # Exported OpenAPI specs & generated shared API clients
-/docs        # Architecture Decision Records (docs/adr/) & project documentation
+/docs        # Architecture Decision Records (docs/adr/) & technical guides
 ```
 
 *(Future `/mobile` apps will live alongside `/web` and consume `/contracts`.)*
 
+## Architecture & Decisions
+
+See [`docs/adr/README.md`](docs/adr/README.md) for the recorded architectural decisions:
+- **ADR-001:** Single monorepo structure
+- **ADR-002:** Target .NET 10 LTS backend runtime
+- **ADR-003:** 4-project Clean Architecture (`Domain`, `Application`, `Infrastructure`, `API`)
+- **ADR-004:** Vite + Vitest web toolchain & OpenAPI contract testing
+
 ## Quick Start
+
+### Prerequisites
+- .NET SDK (currently .NET 6.0; upgrading to .NET 10 LTS in [#19](https://github.com/kossar/RideShare/issues/19))
+- Node.js 18+ & npm
+- PostgreSQL 14+ (local database `ridesharedb`)
 
 ### Backend (`/backend`)
 ```bash
 cd backend
-dotnet build API/API.csproj
+dotnet build RideShare.sln
+dotnet test RideShare.sln
 dotnet run --project API/API.csproj
 ```
 
 ### Web Frontend (`/web`)
 ```bash
 cd web
-npm install --legacy-peer-deps
+npm ci --legacy-peer-deps
 npm start
 ```
+
+## Contributing & Workflow
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for branch conventions, `status:*` issue labels, and mechanical verification requirements.
