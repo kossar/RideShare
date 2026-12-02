@@ -32,7 +32,7 @@ public class ApplicationData
             FirstName = "user",
             LastName = "user",
             IsDeleted = false,
-            CreatedAt = DateTime.Now
+            CreatedAt = DateTime.UtcNow
 
         };
         _ctx.Users.Add(user);
@@ -53,7 +53,7 @@ public class ApplicationData
         {
             Id = Guid.NewGuid(),
             IsDeleted = false,
-            CreatedAt = DateTime.Now,
+            CreatedAt = DateTime.UtcNow,
             UserId = userId,
             User = null,
             Country = "Eesti",
@@ -66,7 +66,7 @@ public class ApplicationData
         {
             Id = Guid.NewGuid(),
             IsDeleted = true,
-            CreatedAt = DateTime.Now,
+            CreatedAt = DateTime.UtcNow,
             UserId = userId,
             User = null,
             Country = "Eesti",
@@ -79,7 +79,7 @@ public class ApplicationData
         {
             Id = TestConstants.TransportNeedStartLocationId,
             IsDeleted = false,
-            CreatedAt = DateTime.Now,
+            CreatedAt = DateTime.UtcNow,
             UserId = userId,
             User = null,
             Country = "Eesti",
@@ -92,7 +92,7 @@ public class ApplicationData
         {
             Id = TestConstants.TransportNeedDestinationLocationId,
             IsDeleted = false,
-            CreatedAt = DateTime.Now,
+            CreatedAt = DateTime.UtcNow,
             UserId = userId,
             User = null,
             Country = "Eesti",
@@ -105,7 +105,7 @@ public class ApplicationData
         {
             Id = TestConstants.TransportOfferStartLocationId,
             IsDeleted = false,
-            CreatedAt = DateTime.Now,
+            CreatedAt = DateTime.UtcNow,
             UserId = userId,
             User = null,
             Country = "Eesti",
@@ -119,7 +119,7 @@ public class ApplicationData
         {
             Id = TestConstants.TransportOfferDestinationLocationId,
             IsDeleted = false,
-            CreatedAt = DateTime.Now,
+            CreatedAt = DateTime.UtcNow,
             UserId = userId,
             User = null,
             Country = "Eesti",
@@ -135,7 +135,7 @@ public class ApplicationData
         _ctx.Vehicle.Add(new Vehicle
         {
             Id = Guid.NewGuid(),
-            CreatedAt = DateTime.Now,
+            CreatedAt = DateTime.UtcNow,
             UserId = userId,
             Make = "Audi",
             Model = "A6",
@@ -144,7 +144,7 @@ public class ApplicationData
         _ctx.Vehicle.Add(new Vehicle
         {
             Id = Guid.NewGuid(),
-            CreatedAt = DateTime.Now,
+            CreatedAt = DateTime.UtcNow,
             UserId = userId,
             Make = "Volvo",
             Model = "XC60",
@@ -154,7 +154,7 @@ public class ApplicationData
         _ctx.Vehicle.Add(new Vehicle
         {
             Id = TestConstants.TransportOfferVehicleId,
-            CreatedAt = DateTime.Now,
+            CreatedAt = DateTime.UtcNow,
             UserId = userId,
             Make = "Volvo",
             Model = "Offer vehicle",

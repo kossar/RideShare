@@ -17,23 +17,17 @@ using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
 
-public class CriticalBugRegressionTests :
-    IClassFixture<LocationWebApplicationFactory<Program>>,
-    IClassFixture<TransportOfferWebApplicationFactory<Program>>,
-    IClassFixture<TransportNeedWebApplicationFactory<Program>>
+public class CriticalBugRegressionTests : IClassFixture<RideShareWebApplicationFactory>
 {
-    private readonly LocationWebApplicationFactory<Program> _locationFactory;
-    private readonly TransportOfferWebApplicationFactory<Program> _offerFactory;
-    private readonly TransportNeedWebApplicationFactory<Program> _needFactory;
+    private readonly RideShareWebApplicationFactory _locationFactory;
+    private readonly RideShareWebApplicationFactory _offerFactory;
+    private readonly RideShareWebApplicationFactory _needFactory;
 
-    public CriticalBugRegressionTests(
-        LocationWebApplicationFactory<Program> locationFactory,
-        TransportOfferWebApplicationFactory<Program> offerFactory,
-        TransportNeedWebApplicationFactory<Program> needFactory)
+    public CriticalBugRegressionTests(RideShareWebApplicationFactory factory)
     {
-        _locationFactory = locationFactory;
-        _offerFactory = offerFactory;
-        _needFactory = needFactory;
+        _locationFactory = factory;
+        _offerFactory = factory;
+        _needFactory = factory;
     }
 
     [Fact]

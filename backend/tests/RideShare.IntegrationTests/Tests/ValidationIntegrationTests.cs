@@ -12,11 +12,11 @@ using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
 
-public class ValidationIntegrationTests : IClassFixture<LocationWebApplicationFactory<Program>>
+public class ValidationIntegrationTests : IClassFixture<RideShareWebApplicationFactory>
 {
-    private readonly LocationWebApplicationFactory<Program> _factory;
+    private readonly RideShareWebApplicationFactory _factory;
 
-    public ValidationIntegrationTests(LocationWebApplicationFactory<Program> factory)
+    public ValidationIntegrationTests(RideShareWebApplicationFactory factory)
     {
         _factory = factory;
     }
