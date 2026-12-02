@@ -16,6 +16,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi.Writers;
+using Swashbuckle.AspNetCore.Swagger;
 using Swashbuckle.AspNetCore.SwaggerGen;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -144,6 +146,31 @@ builder.Services.Configure<RequestLocalizationOptions>(options =>
 });
 
 var app = builder.Build();
+
+var exportOpenApiIndex = Array.IndexOf(args, "--export-openapi");
+if (exportOpenApiIndex >= 0)
+{
+    var outputPath = exportOpenApiIndex + 1 < args.Length
+        ? args[exportOpenApiIndex + 1]
+        : throw new ArgumentException("Missing output path after --export-openapi.");
+
+    var swaggerProvider = app.Services.GetRequiredService<ISwaggerProvider>();
+    var document = swaggerProvider.GetSwagger("v1");
+    using var stringWriter = new StringWriter(CultureInfo.InvariantCulture) { NewLine = "\n" };
+    var jsonWriter = new OpenApiJsonWriter(stringWriter);
+    document.SerializeAsV3(jsonWriter);
+    stringWriter.Write("\n");
+
+    var fullOutputPath = Path.GetFullPath(outputPath);
+    var directory = Path.GetDirectoryName(fullOutputPath);
+    if (!string.IsNullOrEmpty(directory))
+    {
+        Directory.CreateDirectory(directory);
+    }
+
+    File.WriteAllText(fullOutputPath, stringWriter.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+    return;
+}
 
 var apiVersionDescriptionProvider = app.Services.GetRequiredService<IApiVersionDescriptionProvider>();
 // Configure the HTTP request pipeline.

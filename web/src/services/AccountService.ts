@@ -1,3 +1,4 @@
+import type { JwtResponse, LoginRequest, RegisterRequest } from "../api/types";
 import { CLogin, CRegister } from "../configuration";
 import { ILoginInfo } from "../dto/ILoginInfo";
 import { IRegisterInfo } from "../dto/IRegisterInfo";
@@ -11,9 +12,20 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export abstract class AccountService {
   static async register(registerInfo: IRegisterInfo): Promise<IMessages | IAuth> {
-    const response = await BaseService.post<IAuth>(registerInfo, CRegister);
+    const payload: RegisterRequest = {
+      email: registerInfo.email,
+      password: registerInfo.password,
+      passwordConfirmation: registerInfo.passwordConfirmation,
+      firstname: registerInfo.firstname,
+      lastname: registerInfo.lastname,
+    };
+    const response = await BaseService.post<JwtResponse>(payload, CRegister);
     if (response.ok && response.data) {
-      return response.data;
+      return {
+        token: response.data.token ?? "",
+        firstname: response.data.firstname ?? "",
+        lastname: response.data.lastname ?? "",
+      };
     }
     return { messages: response.messages ?? ["Registration failed."] };
   }
@@ -60,9 +72,17 @@ export abstract class AccountService {
   }
 
   static async login(loginInfo: ILoginInfo): Promise<IMessages | IAuth> {
-    const response = await BaseService.post<IAuth>(loginInfo, CLogin);
+    const payload: LoginRequest = {
+      email: loginInfo.email,
+      password: loginInfo.password,
+    };
+    const response = await BaseService.post<JwtResponse>(payload, CLogin);
     if (response.ok && response.data) {
-      return response.data;
+      return {
+        token: response.data.token ?? "",
+        firstname: response.data.firstname ?? "",
+        lastname: response.data.lastname ?? "",
+      };
     }
     return { messages: response.messages ?? ["Login failed."] };
   }
