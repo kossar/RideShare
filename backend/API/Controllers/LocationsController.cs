@@ -38,23 +38,22 @@ public class LocationsController : ControllerBase
 
     // GET: API/Locations
     /// <summary>
-    /// Gets all locations.
+    /// Gets all locations owned by the current user.
     /// </summary>
     /// <returns>List of API.DTO.v1.Locations</returns>
-    [HttpGet]
     [HttpGet]
     [Produces("application/json")]
     [ProducesResponseType(typeof(List<CreateUpdateLocationModel>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<IEnumerable<CreateUpdateLocationModel>>> GetLocations()
     {
-        return Ok((await _bll.Locations.GetAllAsync())
+        return Ok((await _bll.Locations.GetAllAsync(User.GetUserId()!.Value))
             .Select(l => _locationMapper.Map(l)));
     }
 
     // GET: API/Locations/5
     /// <summary>
-    /// Get one location.
+    /// Get one location owned by the current user.
     /// </summary>
     /// <param name="id">GUID</param>
     /// <returns>API.DTO.v1.Location</returns>
@@ -64,7 +63,7 @@ public class LocationsController : ControllerBase
     [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<CreateUpdateLocationModel>> GetLocation(Guid id)
     {
-        var location = await _bll.Locations.FirstOrDefaultAsync(id);
+        var location = await _bll.Locations.FirstOrDefaultAsync(id, User.GetUserId()!.Value);
 
         if (location == null)
         {
@@ -77,7 +76,7 @@ public class LocationsController : ControllerBase
     // PUT: API/Locations/5
     // To protect from overposting attacks, see https://go.microsoft.com/fwlink/?linkid=2123754
     /// <summary>
-    /// Update location.
+    /// Update location owned by the current user.
     /// </summary>
     /// <param name="id">GUID</param>
     /// <param name="createUpdateLocation">API.DTO.v1.Location</param>
@@ -87,6 +86,7 @@ public class LocationsController : ControllerBase
     [Produces("application/json")]
     [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> PutLocation(Guid id, CreateUpdateLocationModel createUpdateLocation)
     {
         if (id != createUpdateLocation.Id)
@@ -94,13 +94,17 @@ public class LocationsController : ControllerBase
             return BadRequest(new Message("Cannot update. Id: " + id + " not found."));
         }
 
+        var userId = User.GetUserId()!.Value;
+        if (!await _bll.Locations.ExistsAsync(id, userId))
+        {
+            return NotFound(new Message("Cannot update. Cannot find id: " + id));
+        }
+
         var bllLocation = _locationMapper.Map(createUpdateLocation)!;
+        bllLocation.UserId = userId;
 
         _bll.Locations.Update(bllLocation);
-
-
         await _bll.SaveChangesAsync();
-
 
         return NoContent();
     }
@@ -140,13 +144,14 @@ public class LocationsController : ControllerBase
     [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteLocation(Guid id)
     {
-        var location = await _bll.Locations.FirstOrDefaultAsync(id);
+        var userId = User.GetUserId()!.Value;
+        var location = await _bll.Locations.FirstOrDefaultAsync(id, userId);
         if (location == null)
         {
             return NotFound(new Message("Cant delete. Cannot find id: " + id));
         }
 
-        _bll.Locations.Remove(location);
+        _bll.Locations.Remove(location, userId);
         await _bll.SaveChangesAsync();
 
         return NoContent();

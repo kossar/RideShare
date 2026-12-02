@@ -35,30 +35,35 @@ public class TransportNeedsController : ControllerBase
 
     // GET: api/TransportNeeds
     /// <summary>
-    /// Gets all TransportNeeds that contains User id.
+    /// Gets all public TransportNeed ads.
     /// </summary>
-    /// <returns>List of API.DTO.v1.Models.TransportNeed.TransportNeedDto</returns>
+    /// <returns>List of API.DTO.v1.Models.Ad.TransportAdListModel</returns>
     [HttpGet]
     [Produces("application/json")]
     [ProducesResponseType(typeof(IEnumerable<API.DTO.v1.Models.Ad.TransportAdListModel>), StatusCodes.Status200OK)]
     [AllowAnonymous]
     public async Task<ActionResult<IEnumerable<API.DTO.v1.Models.Ad.TransportAdListModel>>> GetTransportNeeds()
     {
-        Guid userId = User.GetUserId() != null ? User.GetUserId()!.Value : default;
+        var viewerUserId = User.GetUserId() ?? default;
+        return Ok((await _bll.TransportNeeds.GetAllWithIncludingsAsync())
+            .Select(n => _transportNeedMapper.MapTransportNeedToAdListItem(n, viewerUserId)));
+    }
+
+    // GET: api/TransportNeeds/mine
+    /// <summary>
+    /// Gets all TransportNeeds owned by the authenticated user.
+    /// </summary>
+    /// <returns>List of API.DTO.v1.Models.Ad.TransportAdListModel</returns>
+    [HttpGet("mine")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(IEnumerable<API.DTO.v1.Models.Ad.TransportAdListModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<IEnumerable<API.DTO.v1.Models.Ad.TransportAdListModel>>> GetMyTransportNeeds()
+    {
+        var userId = User.GetUserId()!.Value;
         return Ok((await _bll.TransportNeeds.GetAllWithIncludingsAsync(userId))
             .Select(n => _transportNeedMapper.MapTransportNeedToAdListItem(n, userId)));
     }
-
-    // GET: api/TransportNeeds
-    // Gets all TransportNeeds that contains User id.
-    //[HttpGet("user")]
-    //[Produces("application/json")]
-    //[ProducesResponseType(typeof(IEnumerable<API.DTO.v1.Models.Ad.TransportAdListModel>), StatusCodes.Status200OK)]
-    //public async Task<ActionResult<IEnumerable<API.DTO.v1.Models.Ad.TransportAdListModel>>> GetUserTransportNeeds()
-    //{
-    //    return Ok((await _bll.TransportNeeds.GetAllWithIncludingsAsync(User.GetUserId()!.Value))
-    //        .Select(n => _transportNeedMapper.Map(n)));
-    //}
 
     // GET: api/TransportNeeds/5
     /// <summary>
@@ -73,7 +78,7 @@ public class TransportNeedsController : ControllerBase
     [AllowAnonymous]
     public async Task<ActionResult<API.DTO.v1.Models.TransportNeed.TransportNeedModel>> GetTransportNeed(Guid id)
     {
-        var bllTransportNeed = await _bll.TransportNeeds.FirstOrDefaultAsync(id, User.GetUserId() ?? default);
+        var bllTransportNeed = await _bll.TransportNeeds.FirstOrDefaultAsync(id);
 
         if (bllTransportNeed == null)
         {
@@ -87,7 +92,7 @@ public class TransportNeedsController : ControllerBase
     // PUT: api/TransportNeeds/5
     // To protect from overposting attacks, see https://go.microsoft.com/fwlink/?linkid=2123754
     /// <summary>
-    /// Update TransportNeed.
+    /// Update TransportNeed owned by the current user.
     /// </summary>
     /// <param name="id">GUID</param>
     /// <param name="transportNeed">API.DTO.v1.Models.TransportNeed.TransportNeedDto</param>
@@ -97,6 +102,7 @@ public class TransportNeedsController : ControllerBase
     [Produces("application/json")]
     [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(API.DTO.v1.Models.Message), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(API.DTO.v1.Models.Message), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> PutTransportNeed(Guid id, API.DTO.v1.Models.TransportNeed.TransportNeedModel transportNeed)
     {
@@ -105,10 +111,16 @@ public class TransportNeedsController : ControllerBase
             return BadRequest(new Message("Cannot update. Id: " + id + " not found."));
         }
 
+        var userId = User.GetUserId()!.Value;
+        if (!await _bll.TransportNeeds.ExistsAsync(id, userId))
+        {
+            return NotFound(new Message("Cannot update. Cannot find id: " + id));
+        }
+
         var bllTransportNeed = _transportNeedMapper.Map(transportNeed)!;
+        bllTransportNeed.UserId = userId;
         _bll.TransportNeeds.Update(bllTransportNeed);
         await _bll.SaveChangesAsync();
-
 
         return NoContent();
     }
@@ -156,13 +168,14 @@ public class TransportNeedsController : ControllerBase
     [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> DeleteTransportNeed(Guid id)
     {
-        var transportNeed = await _bll.TransportNeeds.FirstOrDefaultAsync(id);
+        var userId = User.GetUserId()!.Value;
+        var transportNeed = await _bll.TransportNeeds.FirstOrDefaultAsync(id, userId);
         if (transportNeed == null)
         {
             return NotFound(new Message("Cant delete. Cannot find id: " + id));
         }
 
-        _bll.TransportNeeds.Remove(transportNeed, User.GetUserId()!.Value);
+        _bll.TransportNeeds.Remove(transportNeed, userId);
         await _bll.SaveChangesAsync();
 
         return NoContent();

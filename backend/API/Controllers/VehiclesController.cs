@@ -43,24 +43,23 @@ public class VehiclesController : ControllerBase
     [ProducesResponseType(typeof(List<VehicleModel>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IEnumerable<VehicleModel>>> GetVehicles()
     {
-        Console.WriteLine("APi call");
         return Ok((await _bll.Vehicles.GetAllAsync(User.GetUserId()!.Value))
             .Select(v => _vehicleMapper.Map(v)));
     }
 
     // GET: api/Vehicles/5
     /// <summary>
-    /// Get Vehicle by Id
+    /// Get Vehicle by Id owned by the current user
     /// </summary>
     /// <param name="id">GUID</param>
     /// <returns>API.DTO.v1.Models.Vehicle.VehicleDto</returns>
     [HttpGet("{id}")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(VehicleModel), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(VehicleModel), StatusCodes.Status200OK)]
     public async Task<ActionResult<VehicleModel>> GetVehicle(Guid id)
     {
-        var vehicle = await _bll.Vehicles.FirstOrDefaultAsync(id);
+        var vehicle = await _bll.Vehicles.FirstOrDefaultAsync(id, User.GetUserId()!.Value);
 
         if (vehicle == null)
         {
@@ -74,7 +73,7 @@ public class VehiclesController : ControllerBase
     // PUT: api/Vehicles/5
     // To protect from overposting attacks, see https://go.microsoft.com/fwlink/?linkid=2123754
     /// <summary>
-    /// Update Vehicle
+    /// Update Vehicle owned by the current user
     /// </summary>
     /// <param name="id">GUID</param>
     /// <param name="vehicle">API.DTO.v1.Models.Vehicle.VehicleDto</param>
@@ -84,6 +83,7 @@ public class VehiclesController : ControllerBase
     [Produces("application/json")]
     [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> PutVehicle(Guid id, VehicleModel vehicle)
     {
@@ -92,7 +92,14 @@ public class VehiclesController : ControllerBase
             return BadRequest(new Message("Cannot update. Id: " + id + " not found."));
         }
 
+        var userId = User.GetUserId()!.Value;
+        if (!await _bll.Vehicles.ExistsAsync(id, userId))
+        {
+            return NotFound(new Message("Cannot update. Cannot find id: " + id));
+        }
+
         var bllVehicle = _vehicleMapper.Map(vehicle)!;
+        bllVehicle.UserId = userId;
         _bll.Vehicles.Update(bllVehicle);
 
         await _bll.SaveChangesAsync();
@@ -139,13 +146,14 @@ public class VehiclesController : ControllerBase
     [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<VehicleModel>> DeleteVehicle(Guid id)
     {
-        var vehicle = await _bll.Vehicles.FirstOrDefaultAsync(id);
+        var userId = User.GetUserId()!.Value;
+        var vehicle = await _bll.Vehicles.FirstOrDefaultAsync(id, userId);
         if (vehicle == null)
         {
             return NotFound(new Message("Cant delete. Cannot find id: " + id));
         }
 
-        var deletedVehicle = await _bll.Vehicles.RemoveAsync(id, User.GetUserId()!.Value);
+        var deletedVehicle = _bll.Vehicles.Remove(vehicle, userId);
         await _bll.SaveChangesAsync();
 
         var returnVehicle = _vehicleMapper.Map(deletedVehicle);

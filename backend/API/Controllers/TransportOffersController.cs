@@ -35,52 +35,49 @@ public class TransportOffersController : ControllerBase
 
     // GET: api/TransportOffers
     /// <summary>
-    /// Get all TransportOffers
+    /// Get all public TransportOffer ads
     /// </summary>
-    ///// <returns>List of API.DTO.v1.Models.TransportOffer.TransportOfferDto</returns>
+    /// <returns>List of API.DTO.v1.Models.Ad.TransportAdListModel</returns>
     [HttpGet]
     [AllowAnonymous]
     [Produces("application/json")]
     [ProducesResponseType(typeof(IEnumerable<API.DTO.v1.Models.Ad.TransportAdListModel>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IEnumerable<API.DTO.v1.Models.Ad.TransportAdListModel>>> GetTransportOffers()
     {
-        Guid userId = User.GetUserId() != null ? User.GetUserId()!.Value : default;
+        var viewerUserId = User.GetUserId();
+        var res = (await _bll.TransportOffers.GetAllWithIncludingsAsync())
+            .Select(t => _transportOfferMapper.MapTransportOfferToListItem(t, viewerUserId));
+        return Ok(res);
+    }
+
+    // GET: api/TransportOffers/mine
+    /// <summary>
+    /// Get all TransportOffers owned by the authenticated user
+    /// </summary>
+    /// <returns>List of API.DTO.v1.Models.Ad.TransportAdListModel</returns>
+    [HttpGet("mine")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(IEnumerable<API.DTO.v1.Models.Ad.TransportAdListModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<IEnumerable<API.DTO.v1.Models.Ad.TransportAdListModel>>> GetMyTransportOffers()
+    {
+        var userId = User.GetUserId()!.Value;
         var res = (await _bll.TransportOffers.GetAllWithIncludingsAsync(userId))
             .Select(t => _transportOfferMapper.MapTransportOfferToListItem(t, userId));
         return Ok(res);
-
     }
-
-    //// GET: api/TransportOffers
-    ///// <summary>
-    ///// Get all User TransportOffers
-    ///// </summary>
-    ///// <returns>List of API.DTO.v1.Models.TransportOffer.TransportOfferDto</returns>
-    //[HttpGet("user")]
-    //[AllowAnonymous]
-    //[Produces("application/json")]
-    //[ProducesResponseType(typeof(List<TransportOfferDto>), StatusCodes.Status200OK)]
-    //public async Task<ActionResult<IEnumerable<TransportOfferDto>>> GetUserTransportOffers()
-    //{
-    //    var res = (await _bll.TransportOffers.GetAllAsync(User.GetUserId()!.Value))
-    //        .Select(t => _transportOfferMapper.Map(t));
-    //    var listItems = res.Select(TransportOfferMapper.MapToListItem);
-    //    // return Ok((await _bll.TransportOffers.GetAllAsync(User.GetUserId()!.Value))
-    //    //     .Select(t => _transportOfferMapper.Map(t)));
-    //    return Ok(listItems);
-    //}
 
     // GET: api/TransportOffers/5
     /// <summary>
-    /// Get all TransportOffers
+    /// Get TransportOffer by Id
     /// </summary>
     /// <param name="id">GUID</param>
-    /// <returns>List of TransportOffers</returns>
+    /// <returns>TransportOfferModel</returns>
     [HttpGet("{id}")]
     [AllowAnonymous]
     [Produces("application/json")]
     [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(List<TransportOfferModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(TransportOfferModel), StatusCodes.Status200OK)]
     public async Task<ActionResult<TransportOfferModel>> GetTransportOffer(Guid id)
     {
 
@@ -158,13 +155,14 @@ public class TransportOffersController : ControllerBase
     [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> DeleteTransportOffer(Guid id)
     {
-        var transportOffer = await _bll.TransportOffers.FirstOrDefaultAsync(id);
+        var userId = User.GetUserId()!.Value;
+        var transportOffer = await _bll.TransportOffers.FirstOrDefaultAsync(id, userId);
         if (transportOffer == null)
         {
             return NotFound(new Message("Cant delete. Cannot find id: " + id));
         }
 
-        _bll.TransportOffers.Remove(transportOffer, User.GetUserId()!.Value);
+        _bll.TransportOffers.Remove(transportOffer, userId);
         await _bll.SaveChangesAsync();
 
         return NoContent();
