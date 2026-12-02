@@ -94,7 +94,7 @@ public class BaseRepository<TDalEntity, TDomainEntity, TKey, TDbContext> : IBase
 
     public virtual TDalEntity Remove(TDalEntity entity, TKey? userId = default)
     {
-        if (userId != null && typeof(IDomainUserId<TKey>).IsAssignableFrom(typeof(TDomainEntity)) && !((IDomainUserId<TKey>)entity).UserId.Equals(userId))
+        if (userId != null && !userId.Equals(default) && typeof(IDomainUserId<TKey>).IsAssignableFrom(typeof(TDomainEntity)) && !((IDomainUserId<TKey>)entity).UserId.Equals(userId))
         {
             throw new AuthenticationException("Bad user id inside entity to be deleted.");
             // TODO: load entity from the db, check that userId inside entity is correct.
@@ -120,16 +120,10 @@ public class BaseRepository<TDalEntity, TDomainEntity, TKey, TDbContext> : IBase
 
     public virtual async Task<bool> ExistsAsync(TKey id, TKey? userId = default)
     {
-        if (userId == null || userId.Equals(default))
-            // no ownership control, userId was null or default
-            return await RepoDbSet.AnyAsync(e => e.Id.Equals(id));
-
-        // we have userid and it is not null or default (null or 0) - so we should check for appuserid also
-        // does the entity actually implement the correct interface
-        if (!typeof(IDomainUserId<TKey>).IsAssignableFrom(typeof(TDomainEntity)))
+        if (userId != null && !userId.Equals(default) && !typeof(IDomainUserId<TKey>).IsAssignableFrom(typeof(TDomainEntity)))
             throw new AuthenticationException(
                 $"Entity {typeof(TDomainEntity).Name} does not implement required interface: {typeof(IDomainUserId<TKey>).Name} for AppUserId check");
-        return await RepoDbSet.AnyAsync(e =>
-            e.Id.Equals(id) && ((IDomainUserId<TKey>)e).UserId.Equals(userId));
+
+        return await CreateQuery(userId).AnyAsync(e => e.Id.Equals(id));
     }
 }

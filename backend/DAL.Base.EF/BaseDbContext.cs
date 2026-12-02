@@ -110,6 +110,7 @@ namespace DAL.Base.EF
                             break;
                         case EntityState.Deleted:
                             entity.State = EntityState.Modified;
+                            domainEntity.IsDeleted = true;
                             domainEntity.DeletedAt = DateTime.UtcNow;
                             break;
                     }

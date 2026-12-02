@@ -150,7 +150,7 @@ public class AppDbContext : BaseDbContext<User, Role, UserRole, IdentityUserClai
             .HasMaxLength(512);
 
         builder.Entity<QuestionAnswer>()
-            .Property(l => l.Question)
+            .Property(l => l.Answer)
             .HasMaxLength(2048);
     }
 }

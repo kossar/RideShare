@@ -73,7 +73,7 @@ public class TransportNeedsController : ControllerBase
     [AllowAnonymous]
     public async Task<ActionResult<API.DTO.v1.Models.TransportNeed.TransportNeedModel>> GetTransportNeed(Guid id)
     {
-        var bllTransportNeed = await _bll.TransportNeeds.FirstOrDefaultAsync(id, User.GetUserId()!.Value); // TODO: check
+        var bllTransportNeed = await _bll.TransportNeeds.FirstOrDefaultAsync(id, User.GetUserId() ?? default);
 
         if (bllTransportNeed == null)
         {
