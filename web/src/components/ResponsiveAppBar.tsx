@@ -52,9 +52,8 @@ const ResponsiveAppBar = () => {
   const [anchorElNav, setAnchorElNav] = React.useState<null | HTMLElement>(null);
   const [anchorElUser, setAnchorElUser] = React.useState<null | HTMLElement>(null);
 
-  const handleOpenNavMenu = (event: React.MouseEvent<HTMLElement>) => {
-    // setAnchorElNav(event.currentTarget);
-    toggleDrawer(true);
+  const handleOpenNavMenu = () => {
+    setState(true);
   };
 
   const handleOpenUserMenu = (event: React.MouseEvent<HTMLElement>) => {
@@ -62,8 +61,7 @@ const ResponsiveAppBar = () => {
   };
 
   const handleCloseNavMenu = () => {
-    // setAnchorElNav(null);
-    toggleDrawer(false);
+    setState(false);
   };
 
   const handleCloseUserMenu = () => {
@@ -265,7 +263,7 @@ const ResponsiveAppBar = () => {
             </Button>
             {appState.auth.token !== null ? (
               <Tooltip title="Ava seaded">
-                <IconButton>
+                <IconButton onClick={handleOpenUserMenu} aria-label="Kasutaja menüü">
                   <Typography
                     variant="button"
                     display="block"
@@ -318,7 +316,7 @@ const ResponsiveAppBar = () => {
                   või
                 </Typography>
                 <Button
-                  title="Logi sisse"
+                  title="Registreeru"
                   variant="contained"
                   size="small"
                   component={NavLink}
@@ -353,11 +351,14 @@ const ResponsiveAppBar = () => {
               open={Boolean(anchorElUser)}
               onClose={handleCloseUserMenu}
             >
-              {settings.map((setting) => (
-                <MenuItem key={setting} onClick={handleCloseUserMenu}>
-                  <Typography textAlign="center">{setting}</Typography>
-                </MenuItem>
-              ))}
+              <MenuItem
+                onClick={() => {
+                  handleCloseUserMenu();
+                  handleLogOut();
+                }}
+              >
+                <Typography textAlign="center">Logi välja</Typography>
+              </MenuItem>
             </Menu>
           </Box>
         </Toolbar>

@@ -29,7 +29,7 @@ const TransportOfferCreateEditSummary = (props: { transportOffer: ITransportOffe
       />
       <SummaryLine
         itemName="Aeg:"
-        mainText={format(props.transportOffer.startAt!, "MM.dd.yyyy hh:MM")}
+        mainText={ToTextHelper.dateToText(props.transportOffer.startAt)}
       />
       <SummaryLine
         itemName="Vabu kohti:"

@@ -7,40 +7,32 @@ import { IMessages } from "../types/IMessages";
 import { IRegisterValidationProps } from "../types/IRegisterValidationProps";
 import { BaseService } from "./BaseService";
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export abstract class AccountService {
-  static async register(
-    registerInfo: IRegisterInfo
-  ): Promise<IMessages | IAuth | IRegisterValidationProps> {
-    var response = await BaseService.post<IAuth | IMessages>(registerInfo, CRegister);
-    if (response.ok) {
-      let auth = response.data as IAuth;
-      return auth;
+  static async register(registerInfo: IRegisterInfo): Promise<IMessages | IAuth> {
+    const response = await BaseService.post<IAuth>(registerInfo, CRegister);
+    if (response.ok && response.data) {
+      return response.data;
     }
-    return response.data as IMessages;
+    return { messages: response.messages ?? ["Registration failed."] };
   }
 
   public static validateRegister(registerInfo: IRegisterInfo): IRegisterValidationProps {
-    let validation = ValidationInitializer.initialRegisterValidationState();
-    validation.firstNameError =
-      registerInfo.firstname === undefined || registerInfo.firstname.length < 2;
-    validation.lastNameError =
-      registerInfo.lastname === undefined || registerInfo.lastname.length < 2;
-    validation.emailError = registerInfo.email === undefined || registerInfo.email.length < 2;
-    validation.phoneError =
-      registerInfo.phoneNumber === undefined || registerInfo.phoneNumber.length < 2;
+    const validation = ValidationInitializer.initialRegisterValidationState();
+    const firstName = registerInfo.firstname?.trim() ?? "";
+    const lastName = registerInfo.lastname?.trim() ?? "";
+    const email = registerInfo.email?.trim() ?? "";
+    const phone = registerInfo.phoneNumber?.trim() ?? "";
+
+    validation.firstNameError = firstName.length < 2;
+    validation.lastNameError = lastName.length < 2;
+    validation.emailError = !EMAIL_REGEX.test(email);
+    validation.phoneError = phone.length < 2;
     validation.passwordError = this.validatePassword(registerInfo.password);
     validation.passwordConfirmationError =
+      !registerInfo.passwordConfirmation ||
       registerInfo.password !== registerInfo.passwordConfirmation;
-
-    // if(!validation.passwordError
-    //     && !validation.passwordConfirmationError
-    //     && registerInfo.password != registerInfo.passwordConfirmation)
-    // {
-    //     validation.passwordError = true;
-    //     validation.passwordConfirmationError = true;
-    //     validation.passwordErrorText = "Parool ja parooli kinnitus ei ühti"
-    //     validation.passwordConfirmationErrorText = "Parool ja parooli kinnitus ei ühti"
-    // }
 
     validation.anyError =
       validation.firstNameError ||
@@ -53,31 +45,25 @@ export abstract class AccountService {
     return validation;
   }
 
-  private static validatePassword(input: string | undefined): boolean {
-    if (input === undefined || input.length < 8) {
-      return false;
+  /**
+   * Returns `true` when the password is INVALID (error state), `false` when valid.
+   * Requires at least 8 characters, one uppercase letter, one lowercase letter, and one digit.
+   */
+  public static validatePassword(input: string | undefined): boolean {
+    if (!input || input.length < 8) {
+      return true;
     }
-    let str = String(input);
-    let hasNumber = false;
-    let hasCapitalAndLower = false;
-    for (let i = 0; i < str.length; i++) {
-      if (!isNaN(Number(str.charAt(i)))) {
-        //if the string is a number, do the following
-        hasNumber = true;
-        break;
-      }
-    }
-    if (isNaN(Number(input))) {
-      hasCapitalAndLower = input !== input.toUpperCase();
-    }
-    return !hasNumber && !hasCapitalAndLower;
+    const hasDigit = /\d/.test(input);
+    const hasUpper = /[A-Z]/.test(input);
+    const hasLower = /[a-z]/.test(input);
+    return !(hasDigit && hasUpper && hasLower);
   }
+
   static async login(loginInfo: ILoginInfo): Promise<IMessages | IAuth> {
-    var response = await BaseService.post<IAuth | IMessages>(loginInfo, CLogin);
-    if (response.ok) {
-      let auth = response.data as IAuth;
-      return auth;
+    const response = await BaseService.post<IAuth>(loginInfo, CLogin);
+    if (response.ok && response.data) {
+      return response.data;
     }
-    return response.data as IMessages;
+    return { messages: response.messages ?? ["Login failed."] };
   }
 }

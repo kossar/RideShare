@@ -1,7 +1,12 @@
 import Axios, { AxiosError, AxiosRequestConfig } from "axios";
-import { ApiBaseUrl, CApiBaseUrl } from "../configuration";
+import { CApiBaseUrl } from "../configuration";
 import { IFetchResponse } from "../types/IFetchResponse";
 import { IMessages } from "../types/IMessages";
+
+interface IProblemDetails {
+  title?: string;
+  detail?: string;
+}
 
 export abstract class BaseService {
   protected static axios = Axios.create({
@@ -13,13 +18,32 @@ export abstract class BaseService {
 
   protected static getAxiosConfiguration(jwt?: string | null): AxiosRequestConfig | undefined {
     if (!jwt) return undefined;
-    const config: AxiosRequestConfig = {
+    return {
       headers: {
         Authorization: "Bearer " + jwt,
       },
     };
+  }
 
-    return config;
+  protected static buildEntityUrl(apiEndPoint: string, id: string): string {
+    const base = apiEndPoint.endsWith("/") ? apiEndPoint : `${apiEndPoint}/`;
+    return `${base}${id}`;
+  }
+
+  protected static extractErrorMessages(error: AxiosError): string[] {
+    const data = error.response?.data as (Partial<IMessages> & IProblemDetails) | undefined;
+    const messages = data?.messages;
+    if (Array.isArray(messages) && messages.length > 0) {
+      return messages;
+    }
+    const title = data?.title;
+    if (typeof title === "string" && title.trim().length > 0) {
+      return [title];
+    }
+    if (!error.response) {
+      return ["Server is unreachable. Please check your connection and try again."];
+    }
+    return [error.response.statusText || error.message || "An unexpected error occurred."];
   }
 
   static async delete<TEntity>(
@@ -27,13 +51,14 @@ export abstract class BaseService {
     id: string,
     jwt: string
   ): Promise<IFetchResponse<TEntity>> {
-    let url = apiEndPoint;
-    url = url + id;
     try {
-      const response = await this.axios.delete(url, BaseService.getAxiosConfiguration(jwt));
+      const response = await this.axios.delete(
+        this.buildEntityUrl(apiEndPoint, id),
+        BaseService.getAxiosConfiguration(jwt)
+      );
       if (response.status >= 200 && response.status < 300) {
         return {
-          ok: response.status < 300,
+          ok: true,
           statusCode: response.status,
           data: response.data,
         };
@@ -41,14 +66,14 @@ export abstract class BaseService {
       return {
         ok: false,
         statusCode: response.status,
-        messages: [response.statusText],
+        messages: [response.statusText || "Delete failed."],
       };
     } catch (err) {
-      let error = err as AxiosError;
+      const error = err as AxiosError;
       return {
         ok: false,
-        statusCode: 0,
-        messages: (error.response?.data as IMessages).messages,
+        statusCode: error.response?.status ?? 0,
+        messages: this.extractErrorMessages(error),
       };
     }
   }
@@ -56,19 +81,19 @@ export abstract class BaseService {
   static async put<TEntity>(
     apiEndPoint: string,
     id: string,
-    entity: any,
+    entity: unknown,
     jwt: string
   ): Promise<IFetchResponse<TEntity>> {
     try {
       const response = await this.axios.put(
-        apiEndPoint + id,
-        JSON.stringify(entity),
+        this.buildEntityUrl(apiEndPoint, id),
+        entity,
         BaseService.getAxiosConfiguration(jwt)
       );
 
       if (response.status >= 200 && response.status < 300) {
         return {
-          ok: response.status < 300,
+          ok: true,
           statusCode: response.status,
           data: response.data,
         };
@@ -76,32 +101,32 @@ export abstract class BaseService {
       return {
         ok: false,
         statusCode: response.status,
-        messages: [response.statusText],
+        messages: [response.statusText || "Update failed."],
       };
     } catch (err) {
-      let error = err as AxiosError;
+      const error = err as AxiosError;
       return {
         ok: false,
-        statusCode: 0,
-        messages: (error.response?.data as IMessages).messages,
+        statusCode: error.response?.status ?? 0,
+        messages: this.extractErrorMessages(error),
       };
     }
   }
 
   static async post<TEntity>(
-    entity: any,
+    entity: unknown,
     apiEndPoint: string,
     jwt?: string
   ): Promise<IFetchResponse<TEntity>> {
     try {
       const response = await this.axios.post(
         apiEndPoint,
-        JSON.stringify(entity),
+        entity,
         BaseService.getAxiosConfiguration(jwt)
       );
       if (response.status >= 200 && response.status < 300) {
         return {
-          ok: response.status < 300,
+          ok: true,
           statusCode: response.status,
           data: response.data,
         };
@@ -110,15 +135,14 @@ export abstract class BaseService {
       return {
         ok: false,
         statusCode: response.status,
-        messages: [response.statusText],
+        messages: [response.statusText || "Request failed."],
       };
     } catch (err) {
-      let error = err as AxiosError;
+      const error = err as AxiosError;
       return {
         ok: false,
-        statusCode: 0,
-        // messages: (error.response?.data as unknown as IMessages).messages
-        messages: (error.response?.data as IMessages).messages,
+        statusCode: error.response?.status ?? 0,
+        messages: this.extractErrorMessages(error),
       };
     }
   }
@@ -128,22 +152,22 @@ export abstract class BaseService {
     jwt?: string | null
   ): Promise<IFetchResponse<TEntity[]>> {
     try {
-      let response = await this.axios.get<TEntity[]>(
+      const response = await this.axios.get<TEntity[]>(
         apiEndPoint,
         BaseService.getAxiosConfiguration(jwt)
       );
 
       return {
-        ok: response.status < 300,
+        ok: response.status >= 200 && response.status < 300,
         statusCode: response.status,
         data: response.data,
       };
     } catch (err) {
-      let error = err as AxiosError;
+      const error = err as AxiosError;
       return {
         ok: false,
-        statusCode: error.response?.status ?? 500,
-        messages: (error.response?.data as IMessages).messages,
+        statusCode: error.response?.status ?? 0,
+        messages: this.extractErrorMessages(error),
       };
     }
   }
@@ -154,22 +178,22 @@ export abstract class BaseService {
     jwt?: string
   ): Promise<IFetchResponse<TEntity>> {
     try {
-      let response = await this.axios.get<TEntity>(
-        apiEndPoint + id,
+      const response = await this.axios.get<TEntity>(
+        this.buildEntityUrl(apiEndPoint, id),
         BaseService.getAxiosConfiguration(jwt)
       );
 
       return {
-        ok: response.status < 300,
+        ok: response.status >= 200 && response.status < 300,
         statusCode: response.status,
         data: response.data,
       };
     } catch (err) {
-      let error = err as AxiosError;
+      const error = err as AxiosError;
       return {
         ok: false,
-        statusCode: error.response?.status ?? 500,
-        messages: (error.response?.data as IMessages).messages,
+        statusCode: error.response?.status ?? 0,
+        messages: this.extractErrorMessages(error),
       };
     }
   }
