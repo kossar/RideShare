@@ -16,6 +16,7 @@ public class AccountWebApplicationFactory<TStartup> : WebApplicationFactory<TSta
         builder.UseSetting("JWT:Issuer", "rideshare.ee");
         builder.UseSetting("JWT:ExpireDays", "7");
         builder.UseSetting("Cors:AllowedOrigins:0", "http://localhost:3000");
+        builder.UseSetting("RateLimiting:Enabled", "false");
 
         builder.ConfigureServices(services =>
         {
