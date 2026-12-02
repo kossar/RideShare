@@ -10,16 +10,13 @@ import { BaseService } from "../../services/BaseService";
 const TransportNeedsIndex = () => {
   const appState = useContext(AppContext);
 
-  const [transportNeeds, setTransportNeeds] = useState(
-    [] as ITransportAdListItem[]
-  );
+  const [transportNeeds, setTransportNeeds] = useState([] as ITransportAdListItem[]);
 
   const loadData = async () => {
     let result = await BaseService.getAll<ITransportAdListItem>(
       CTransportNeeds,
       appState.auth.token
     );
-    console.log(result);
 
     if (result.ok && result.data) {
       setTransportNeeds(result.data);
@@ -30,15 +27,9 @@ const TransportNeedsIndex = () => {
     loadData();
   }, []);
 
-  console.log(appState);
-
   return (
     <Container maxWidth="sm" component="div">
-      <AdPageHeading
-        title="Soovid"
-        buttonName="Tahan küüti"
-        uri="/transportneeds/create"
-      />
+      <AdPageHeading title="Soovid" buttonName="Tahan küüti" uri="/transportneeds/create" />
       <>
         {transportNeeds.map((transportNeed) => (
           <CardContainer key={transportNeed.id} transportAd={transportNeed} />

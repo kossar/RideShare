@@ -18,7 +18,7 @@ const SummaryLine = (props: {
             <Typography variant="subtitle2" component={"p"}>
               {props.mainText}
             </Typography>
-            {(props.subText && props.subText.length > 0) && (
+            {props.subText && props.subText.length > 0 && (
               <Typography variant="subtitle2" component={"p"}>
                 {props.subText}
               </Typography>

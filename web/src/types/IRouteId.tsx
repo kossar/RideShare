@@ -1,3 +1,3 @@
-export interface IRouteId{
-    id: string;
+export interface IRouteId {
+  id: string;
 }

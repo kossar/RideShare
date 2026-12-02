@@ -45,105 +45,90 @@ const Login = () => {
 
   const login = async (e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
-    let result = await BaseService.post<IAuth | IMessages>(
-      loginValues,
-      "Account/Login"
-    );
+    let result = await BaseService.post<IAuth | IMessages>(loginValues, "Account/Login");
 
     if (result.ok && result.data) {
       const newState: IAuth = result.data as IAuth;
       appState.setState(newState);
 
-      console.log(appState);
       goToHome();
     }
   };
 
   return (
     <Container maxWidth="sm" component="div">
-    <Card sx={{ my: 6 }}>
-      <CardContent>
-        <Typography variant="h4" component="h1" gutterBottom px={2}>
-          Logi sisse
-        </Typography>
-        <Box
-          component="form"
-          autoComplete="off"
-          px={2}
-          sx={{
-            "& .MuiTextField-root": { my: 1 },
-          }}
-        >
-          <TextField
-            required
-            id="login-email"
-            label="E-mail"
-            variant="standard"
-            fullWidth
-            sx={{ my: 1 }}
-            value={loginValues.email}
-            onChange={(e) => setFormValues({...loginValues, email: e.target.value})}
-          />
-          <TextField
-            required
-            id="login-password"
-            label="Parool"
-            type="password"
-            autoComplete="current-password"
-            aria-labelledby="Parool"
-            aria-target="login-password"
-            variant="standard"
-            fullWidth
-            sx={{ my: 1 }}
-            value={loginValues.password}
-            onChange={(e) => setFormValues({...loginValues, password: e.target.value})}
-          />
-          <FormGroup>
-            <FormControlLabel
-              control={
-                <Checkbox
-                id="stay-loggedIn"
-                  defaultChecked
-                />
-              }
-              label="Jäta mind meelde"
-            />
-          </FormGroup>
-          <Button
-            title="Logi sisse"
-            variant="contained"
-            size="large"
-            sx={{ my: 2 }}
-            aria-describedby="Logi sisse nupp"
-            fullWidth
-            onClick={(e) => login(e)}
-          >
+      <Card sx={{ my: 6 }}>
+        <CardContent>
+          <Typography variant="h4" component="h1" gutterBottom px={2}>
             Logi sisse
-          </Button>
-          <Box>
-            <Divider />
-
-            <Typography
-              variant="h6"
-              gutterBottom
-              component="p"
-              my={2}
-            >
-              Kontot veel ei ole?
-            </Typography>
+          </Typography>
+          <Box
+            component="form"
+            autoComplete="off"
+            px={2}
+            sx={{
+              "& .MuiTextField-root": { my: 1 },
+            }}
+          >
+            <TextField
+              required
+              id="login-email"
+              label="E-mail"
+              variant="standard"
+              fullWidth
+              sx={{ my: 1 }}
+              value={loginValues.email}
+              onChange={(e) => setFormValues({ ...loginValues, email: e.target.value })}
+            />
+            <TextField
+              required
+              id="login-password"
+              label="Parool"
+              type="password"
+              autoComplete="current-password"
+              aria-labelledby="Parool"
+              variant="standard"
+              fullWidth
+              sx={{ my: 1 }}
+              value={loginValues.password}
+              onChange={(e) => setFormValues({ ...loginValues, password: e.target.value })}
+            />
+            <FormGroup>
+              <FormControlLabel
+                control={<Checkbox id="stay-loggedIn" defaultChecked />}
+                label="Jäta mind meelde"
+              />
+            </FormGroup>
             <Button
               title="Logi sisse"
               variant="contained"
-              size="medium"
-              href="/identity/register"
+              size="large"
+              sx={{ my: 2 }}
+              aria-describedby="Logi sisse nupp"
+              fullWidth
+              onClick={(e) => login(e)}
             >
-              Registreeru
+              Logi sisse
             </Button>
+            <Box>
+              <Divider />
+
+              <Typography variant="h6" gutterBottom component="p" my={2}>
+                Kontot veel ei ole?
+              </Typography>
+              <Button
+                title="Logi sisse"
+                variant="contained"
+                size="medium"
+                href="/identity/register"
+              >
+                Registreeru
+              </Button>
+            </Box>
           </Box>
-        </Box>
-      </CardContent>
-    </Card>
-  </Container>
+        </CardContent>
+      </Card>
+    </Container>
     // <LoginView values={loginValues} handleChange={} login={login} />
   );
 };

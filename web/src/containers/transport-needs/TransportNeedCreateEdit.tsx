@@ -1,11 +1,5 @@
 import { Card, CardContent, Container } from "@mui/material";
-import {
-  ReactElement,
-  useCallback,
-  useContext,
-  useEffect,
-  useState,
-} from "react";
+import { ReactElement, useCallback, useContext, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import LocationCreateEdit from "../../components/LocationCreateEdit";
 import TransportNeedMainCreateEdit from "../../components/TransportNeedMainCreateEdit";
@@ -17,20 +11,15 @@ import { ILocation } from "../../dto/ILocation";
 import { ITransportNeed } from "../../dto/ITransportNeed";
 import { CreateInitialObjects } from "../../helpers/CreateInitialObjects";
 import { ValidationInitializer } from "../../helpers/ValidationInitializer";
-import {
-  locationValidation,
-  transportNeedValidation,
-} from "../../helpers/Validator";
+import { locationValidation, transportNeedValidation } from "../../helpers/Validator";
 import { BaseService } from "../../services/BaseService";
 import { ILocationValidationProps } from "../../types/ILocationValidationProps";
 import { ITransportNeedValidationProps } from "../../types/ITransportNeedValidationProps";
 
 const steps = ["Alguskoht", "Sihtkoht", "Üldandmed", "Üle vaatamine"];
 const initialTransportNeed = CreateInitialObjects.initTransportNeed();
-const initialTransportNeedErrors =
-  ValidationInitializer.initialTransportNeedValidationState();
-const initialLocationErrors =
-  ValidationInitializer.initialLocationValidationState();
+const initialTransportNeedErrors = ValidationInitializer.initialTransportNeedValidationState();
+const initialLocationErrors = ValidationInitializer.initialLocationValidationState();
 
 const getStepItem = (
   activeStep: number,
@@ -42,7 +31,6 @@ const getStepItem = (
   editDestinationLocation: (location: ILocation) => void,
   editTransportNeed: (transportNeed: ITransportNeed) => void
 ) => {
-  console.log("Get step item");
   switch (activeStep) {
     case 0:
       return (
@@ -86,15 +74,9 @@ const TransportNeedCreateEdit = () => {
 
   const [activeStep, setActiveStep] = useState(0);
   const [transportNeed, setTransportNeed] = useState(initialTransportNeed);
-  const [transportNeedErrors, setTransportNeedErrors] = useState(
-    initialTransportNeedErrors
-  );
-  const [startLocationErrors, setStartLocationErrors] = useState(
-    initialLocationErrors
-  );
-  const [destinationLocationErrors, setDestinationLocationErrors] = useState(
-    initialLocationErrors
-  );
+  const [transportNeedErrors, setTransportNeedErrors] = useState(initialTransportNeedErrors);
+  const [startLocationErrors, setStartLocationErrors] = useState(initialLocationErrors);
+  const [destinationLocationErrors, setDestinationLocationErrors] = useState(initialLocationErrors);
 
   const editStartLocation = (location: ILocation): void => {
     setTransportNeed({ ...transportNeed, startLocation: location });
@@ -112,9 +94,7 @@ const TransportNeedCreateEdit = () => {
     if (step > activeStep) {
       switch (step - 1) {
         case 0:
-          const startLocationValidationResult = locationValidation(
-            transportNeed.startLocation
-          );
+          const startLocationValidationResult = locationValidation(transportNeed.startLocation);
           setStartLocationErrors(startLocationValidationResult);
 
           if (!startLocationValidationResult.anyError) {
@@ -131,8 +111,7 @@ const TransportNeedCreateEdit = () => {
           }
           return;
         case 2:
-          const transportNeedValidationResult =
-            transportNeedValidation(transportNeed);
+          const transportNeedValidationResult = transportNeedValidation(transportNeed);
 
           setTransportNeedErrors(transportNeedValidationResult);
           if (!transportNeedValidationResult.anyError) {
@@ -176,7 +155,6 @@ const TransportNeedCreateEdit = () => {
       appState.auth.token!
     );
     if (transportNeedResult.ok && transportNeedResult.data) {
-      console.log("all added");
     }
   };
   return (

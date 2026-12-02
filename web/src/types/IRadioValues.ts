@@ -1,5 +1,5 @@
 export interface IRadioValues {
-    name: string;
-    positive: string;
-    negative: string;
+  name: string;
+  positive: string;
+  negative: string;
 }

@@ -1,7 +1,7 @@
 import { Box, FormControl, InputLabel, NativeSelect, TextField, Typography } from "@mui/material";
 import { AdapterDateFns } from "@mui/x-date-pickers/AdapterDateFns";
-import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
-import { DatePicker } from '@mui/x-date-pickers/DatePicker';
+import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
+import { DatePicker } from "@mui/x-date-pickers/DatePicker";
 import { useState } from "react";
 import { ITransportNeedCreateEditProps } from "../types/ITransportNeedCreateEditProps";
 import { DateTimePicker } from "@mui/x-date-pickers";
@@ -17,20 +17,25 @@ const TransportOfferMainCreateEdit = (props: ITransportOfferCreateEditProps) => 
         "& .MuiTextField-root": { my: 1 },
       }}
     >
-      <Typography variant="caption" component={"p"} my={2} color='palette.info'>
-          Tärniga tähistatud väljad on kohustuslikud*
+      <Typography variant="caption" component={"p"} my={2} color="palette.info">
+        Tärniga tähistatud väljad on kohustuslikud*
       </Typography>
       <TextField
         required
         id="seat-count"
         label="Vabu kohti"
-        type={'number'}
+        type={"number"}
         aria-describedby="Inimeste arv"
         variant="standard"
         fullWidth
         sx={{ my: 1 }}
         value={props.transportOffer.availableSeatCount}
-        onChange={(e) => props.setTransportOffer({...props.transportOffer, availableSeatCount: Number(e.target.value)})}
+        onChange={(e) =>
+          props.setTransportOffer({
+            ...props.transportOffer,
+            availableSeatCount: Number(e.target.value),
+          })
+        }
       />
       <TextField
         id="price"
@@ -42,7 +47,9 @@ const TransportOfferMainCreateEdit = (props: ITransportOfferCreateEditProps) => 
         fullWidth
         sx={{ my: 1 }}
         value={props.transportOffer.price}
-        onChange={(e) => props.setTransportOffer({...props.transportOffer, price: Number(e.target.value)})}
+        onChange={(e) =>
+          props.setTransportOffer({ ...props.transportOffer, price: Number(e.target.value) })
+        }
       />
       <TextField
         required
@@ -55,7 +62,9 @@ const TransportOfferMainCreateEdit = (props: ITransportOfferCreateEditProps) => 
         fullWidth
         sx={{ my: 1 }}
         value={props.transportOffer.description}
-        onChange={(e) => props.setTransportOffer({...props.transportOffer, description: e.target.value})}
+        onChange={(e) =>
+          props.setTransportOffer({ ...props.transportOffer, description: e.target.value })
+        }
       />
       {/* <FormControl fullWidth>
         <InputLabel variant="standard" htmlFor="uncontrolled-native">
@@ -74,7 +83,7 @@ const TransportOfferMainCreateEdit = (props: ITransportOfferCreateEditProps) => 
         </NativeSelect>
       </FormControl> */}
       <LocalizationProvider dateAdapter={AdapterDateFns}>
-      {/* <DatePicker
+        {/* <DatePicker
         label="Basic example"
         value={props.transportNeed.startAt}
         onChange={(newValue) => {
@@ -82,18 +91,17 @@ const TransportOfferMainCreateEdit = (props: ITransportOfferCreateEditProps) => 
         }}
         renderInput={(params) => <TextField {...params} variant='standard'/>}
       /> */}
-      <DateTimePicker
-        label="Basic example"
-        value={props.transportOffer.startAt}
-        onChange={(newValue) => {
-          props.setTransportOffer({...props.transportOffer, startAt: newValue})
-        }}
-        renderInput={(params) => <TextField {...params} variant='standard'/>}
-      />
-    </LocalizationProvider>
+        <DateTimePicker
+          label="Basic example"
+          value={props.transportOffer.startAt}
+          onChange={(newValue) => {
+            props.setTransportOffer({ ...props.transportOffer, startAt: newValue });
+          }}
+          renderInput={(params) => <TextField {...params} variant="standard" />}
+        />
+      </LocalizationProvider>
     </Box>
   );
 };
 
 export default TransportOfferMainCreateEdit;
-

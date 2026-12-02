@@ -1,15 +1,11 @@
-import {
-  List,
-} from "@mui/material";
+import { List } from "@mui/material";
 import { ITransportNeed } from "../dto/ITransportNeed";
 import { ToTextHelper } from "../helpers/ToTextHelper";
 import SummaryLine from "./SummaryLine";
-import { format } from 'date-fns'
+import { format } from "date-fns";
 import { ITransportOffer } from "../dto/ITransportOffer";
 
-const TransportOfferCreateEditSummary = (props: {
-  transportOffer: ITransportOffer;
-}) => {
+const TransportOfferCreateEditSummary = (props: { transportOffer: ITransportOffer }) => {
   return (
     <List
       sx={{
@@ -19,40 +15,28 @@ const TransportOfferCreateEditSummary = (props: {
     >
       <SummaryLine
         itemName="Alguskoht:"
-        mainText={ToTextHelper.locationToText(
-          props.transportOffer.startLocation
-        )}
+        mainText={ToTextHelper.locationToText(props.transportOffer.startLocation)}
         subText={props.transportOffer.startLocation.description}
       />
       <SummaryLine
         itemName="Sihtkoht:"
-        mainText={ToTextHelper.locationToText(
-          props.transportOffer.destinationLocation
-        )}
+        mainText={ToTextHelper.locationToText(props.transportOffer.destinationLocation)}
         subText={props.transportOffer.destinationLocation.description}
       />
       <SummaryLine
         itemName="Sõiduk:"
-        mainText={ToTextHelper.vehicleToText(
-          props.transportOffer.vehicle
-        )}
+        mainText={ToTextHelper.vehicleToText(props.transportOffer.vehicle)}
       />
       <SummaryLine
         itemName="Aeg:"
-        mainText={format(props.transportOffer.startAt!, 'MM.dd.yyyy hh:MM')}
+        mainText={format(props.transportOffer.startAt!, "MM.dd.yyyy hh:MM")}
       />
-       <SummaryLine
+      <SummaryLine
         itemName="Vabu kohti:"
         mainText={props.transportOffer.availableSeatCount.toString()}
       />
-      <SummaryLine
-        itemName="Hind:"
-        mainText={props.transportOffer.price?.toString()}
-      />
-      <SummaryLine
-        itemName="Kommentaar:"
-        mainText={props.transportOffer.description}
-      />
+      <SummaryLine itemName="Hind:" mainText={props.transportOffer.price?.toString()} />
+      <SummaryLine itemName="Kommentaar:" mainText={props.transportOffer.description} />
     </List>
   );
 };
