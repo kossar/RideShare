@@ -73,3 +73,23 @@ jobs:
         # TODO(#19): Remove continue-on-error once upgraded to .NET 10 LTS
         continue-on-error: true
         run: dotnet list RideShare.sln package --vulnerable --include-transitive
+
+  docker-build:
+    name: Docker Build (API)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build API Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          file: backend/API/Dockerfile
+          push: false
+          load: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
