@@ -128,7 +128,8 @@ public class TransportOfferControllerTests : IClassFixture<TransportOfferWebAppl
             AvailableSeatCount = 1,
             Price = 10,
             IsAd = true,
-            Description = null
+            Description = null,
+            StartAt = DateTime.UtcNow.AddDays(1)
         };
         // ACT
         var response = await _client.PostAsJsonAsync(uri, dto);
