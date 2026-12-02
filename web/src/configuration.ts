@@ -1,5 +1,15 @@
-export const ApiBaseUrl = "https://localhost:44377/api/";
-//export const ApiBaseUrl = "https://localhost:5001/api/v1/";
+const DEFAULT_API_BASE_URL = "https://localhost:44377/api/";
+
+export function resolveApiBaseUrl(rawUrl?: string): string {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) {
+    return DEFAULT_API_BASE_URL;
+  }
+  return trimmed.endsWith("/") ? trimmed : `${trimmed}/`;
+}
+
+// TODO(#20): Rename REACT_APP_API_BASE_URL -> VITE_API_BASE_URL during Vite migration
+export const ApiBaseUrl = resolveApiBaseUrl(process.env.REACT_APP_API_BASE_URL);
 
 export const CVersion = "v1/";
 export const CApiBaseUrl = ApiBaseUrl + CVersion;
