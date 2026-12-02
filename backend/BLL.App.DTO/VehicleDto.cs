@@ -1,4 +1,4 @@
-﻿using BLL.App.DTO.Common;
+using BLL.App.DTO.Common;
 using BLL.App.DTO.Identity;
 
 namespace BLL.App.DTO;

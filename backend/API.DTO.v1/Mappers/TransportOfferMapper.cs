@@ -1,4 +1,4 @@
-﻿using API.DTO.v1.Models.TransportOffer;
+using API.DTO.v1.Models.TransportOffer;
 using AutoMapper;
 using BLL.App.DTO;
 

@@ -141,7 +141,7 @@ app.UseRouting();
 
 app.UseRequestLocalization(
     app.Services
-        .GetService<IOptions<RequestLocalizationOptions>>()?.Value
+        .GetRequiredService<IOptions<RequestLocalizationOptions>>().Value
 );
 
 app.UseAuthentication();
@@ -150,4 +150,8 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+/// <summary>
+/// Application entry point exposed for integration testing.
+/// </summary>
 public partial class Program { }

@@ -1,4 +1,4 @@
-﻿using DAL.App.EF;
+using DAL.App.EF;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -27,9 +27,9 @@ public class TransportOfferWebApplicationFactory<TStartup> : WebApplicationFacto
             services.AddDbContext<DbContext>(options =>
             {
                 // do we need unique db?
-                options.UseInMemoryDatabase(builder.GetSetting("test_database_name"));
+                options.UseInMemoryDatabase(builder.GetSetting("test_database_name") ?? Guid.NewGuid().ToString());
             });
-            
+
             var sp = services.BuildServiceProvider();
             using var scope = sp.CreateScope();
             var scopedServices = scope.ServiceProvider;

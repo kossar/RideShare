@@ -1,4 +1,4 @@
-﻿namespace API.DTO.v1.Models;
+namespace API.DTO.v1.Models;
 
 public class Message
 {

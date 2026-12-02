@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 using Contracts.Domain.Base;
 using Microsoft.AspNetCore.Identity;
 

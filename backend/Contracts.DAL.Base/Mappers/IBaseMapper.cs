@@ -1,4 +1,4 @@
-﻿namespace Contracts.DAL.Base.Mappers;
+namespace Contracts.DAL.Base.Mappers;
 
 public interface IBaseMapper<TLeftObject, TRightObject>
 {

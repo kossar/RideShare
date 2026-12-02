@@ -1,6 +1,6 @@
-﻿namespace API.DTO.v1.Models.Transport;
+namespace API.DTO.v1.Models.Transport;
 
 public class TransportModel
 {
-    
+
 }

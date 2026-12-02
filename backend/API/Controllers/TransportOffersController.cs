@@ -1,5 +1,5 @@
-﻿using API.DTO.v1.Models;
 using API.DTO.v1.Mappers;
+using API.DTO.v1.Models;
 using API.DTO.v1.Models.TransportOffer;
 using AutoMapper;
 using Contracts.BLL.App;
@@ -10,9 +10,9 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace API.Controllers;
 
-     /// <summary>
-     /// TransportOffers controller
-     /// </summary>
+/// <summary>
+/// TransportOffers controller
+/// </summary>
 [ApiVersion("1.0")]
 [Route("api/v{version:apiVersion}/[controller]")]
 [ApiController]
@@ -96,12 +96,7 @@ public class TransportOffersController : ControllerBase
 
     // PUT: api/TransportOffers/5
     // To protect from overposting attacks, see https://go.microsoft.com/fwlink/?linkid=2123754
-    /// <summary>
-    /// Update TransportOffer
-    /// </summary>
-    /// <param name="id">GUID</param>
-    /// <param name="transportOffer">API.DTO.v1.Models.TransportOffer.TransportOfferDto</param>
-    /// <returns>NoContent</returns>
+    // Update TransportOffer
     //[HttpPut("{id}")]
     //[Consumes("application/json")]
     //[Produces("application/json")]

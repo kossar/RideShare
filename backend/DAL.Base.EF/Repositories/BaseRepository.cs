@@ -1,4 +1,4 @@
-﻿using System.Linq;
+using System.Linq;
 using System.Security.Authentication;
 using Contracts.DAL.Base.Mappers;
 using Contracts.DAL.Base.Repositories;
@@ -114,7 +114,7 @@ public class BaseRepository<TDalEntity, TDomainEntity, TKey, TDbContext> : IBase
     public virtual async Task<TDalEntity> RemoveAsync(TKey id, TKey? userId = default)
     {
         var entity = await FirstOrDefaultAsync(id, userId);
-        if (entity == null) throw new NullReferenceException($"Entity with id {id} not found.");
+        if (entity == null) throw new KeyNotFoundException($"Entity with id {id} not found.");
         return Remove(entity!, userId);
     }
 

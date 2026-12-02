@@ -1,4 +1,4 @@
-﻿namespace API.DTO.v1.Models.TransportNeed;
+namespace API.DTO.v1.Models.TransportNeed;
 
 public class TransportNeedModel : CreateUpdateTransportNeedModel
 {

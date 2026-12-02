@@ -1,4 +1,4 @@
-﻿using API.DTO.v1.Models.Location;
+using API.DTO.v1.Models.Location;
 
 namespace API.DTO.v1.Models.TransportNeed;
 

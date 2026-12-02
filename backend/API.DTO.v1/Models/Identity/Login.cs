@@ -1,4 +1,4 @@
-﻿namespace API.DTO.v1.Models.Identity;
+namespace API.DTO.v1.Models.Identity;
 
 public class Login
 {

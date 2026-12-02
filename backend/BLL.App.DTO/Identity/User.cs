@@ -1,4 +1,4 @@
-﻿
+
 namespace BLL.App.DTO.Identity;
 
 public class UserDto

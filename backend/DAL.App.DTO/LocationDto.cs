@@ -1,4 +1,4 @@
-﻿using DAL.App.DTO.Common;
+using DAL.App.DTO.Common;
 using DAL.App.DTO.Identity;
 
 namespace DAL.App.DTO

@@ -1,4 +1,4 @@
-﻿using Domain.Base;
+using Domain.Base;
 using Domain.Base.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -51,7 +51,7 @@ namespace DAL.Base.EF
             {
                 relationship.DeleteBehavior = DeleteBehavior.Restrict;
             }
-            
+
             // do not allow EF to create multiple FK-s, use existing RoleId and UserId
             builder.Entity<TUserRole>()
                 .HasOne(x => x.User)

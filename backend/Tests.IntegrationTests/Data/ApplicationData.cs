@@ -1,4 +1,4 @@
-﻿using DAL.App.EF;
+using DAL.App.EF;
 using Domain.App;
 using Domain.App.Identity;
 using Microsoft.AspNetCore.Identity;
@@ -19,7 +19,7 @@ public class ApplicationData
         var userId = InitializeUser();
         InitializeLocations(userId);
         InitializeVehicles(userId);
-    } 
+    }
 
     private Guid InitializeUser()
     {

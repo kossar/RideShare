@@ -1,5 +1,5 @@
-﻿using API.DTO.v1.Models;
 using API.DTO.v1.Mappers;
+using API.DTO.v1.Models;
 using AutoMapper;
 using Contracts.BLL.App;
 using Extensions.Base;
@@ -50,10 +50,7 @@ public class TransportNeedsController : ControllerBase
     }
 
     // GET: api/TransportNeeds
-    /// <summary>
-    /// Gets all TransportNeeds that contains User id.
-    /// </summary>
-    /// <returns>List of API.DTO.v1.Models.TransportNeed.TransportNeedDto</returns>
+    // Gets all TransportNeeds that contains User id.
     //[HttpGet("user")]
     //[Produces("application/json")]
     //[ProducesResponseType(typeof(IEnumerable<API.DTO.v1.Models.Ad.TransportAdListModel>), StatusCodes.Status200OK)]

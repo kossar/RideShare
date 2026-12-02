@@ -1,4 +1,4 @@
-﻿namespace API.DTO.v1.Models.Location;
+namespace API.DTO.v1.Models.Location;
 
 public class CreateUpdateLocationModel
 {

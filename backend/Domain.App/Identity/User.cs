@@ -1,4 +1,4 @@
-﻿using Domain.Base.Identity;
+using Domain.Base.Identity;
 
 namespace Domain.App.Identity;
 

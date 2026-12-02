@@ -1,4 +1,4 @@
-﻿using AutoMapper;
+using AutoMapper;
 using Contracts.DAL.Base.Mappers;
 
 namespace DAL.App.EF.Mappers;

@@ -1,4 +1,4 @@
-﻿using Contracts.DAL.Base;
+using Contracts.DAL.Base;
 
 namespace DAL.Base;
 

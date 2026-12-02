@@ -1,4 +1,4 @@
-﻿namespace BLL.App.DTO.Enums;
+namespace BLL.App.DTO.Enums;
 
 public enum ETransportStatus
 {

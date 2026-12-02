@@ -1,4 +1,4 @@
-﻿namespace DAL.App.DTO.Enums;
+namespace DAL.App.DTO.Enums;
 
 public enum ETransportStatus
 {

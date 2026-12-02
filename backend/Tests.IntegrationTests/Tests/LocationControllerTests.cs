@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using API.DTO.v1.Models.Identity;
@@ -17,7 +17,7 @@ public class LocationControllerTests : IClassFixture<LocationWebApplicationFacto
     private readonly HttpClient _client;
     private readonly ITestOutputHelper _testOutputHelper;
 
-    private string? _token = null;
+    private string? _token;
     public LocationControllerTests(LocationWebApplicationFactory<Program> factory, ITestOutputHelper testOutputHelper)
     {
         _factory = factory;
@@ -28,10 +28,10 @@ public class LocationControllerTests : IClassFixture<LocationWebApplicationFacto
                 builder.UseSetting("test_database_name", Guid.NewGuid().ToString());
             })
             .CreateClient(new WebApplicationFactoryClientOptions()
-                {
-                    // dont follow redirects
-                    AllowAutoRedirect = false
-                }
+            {
+                // dont follow redirects
+                AllowAutoRedirect = false
+            }
             );
 
     }
@@ -93,7 +93,7 @@ public class LocationControllerTests : IClassFixture<LocationWebApplicationFacto
         var data = JsonHelper.DeserializeWithWebDefaults<CreateUpdateLocationModel>(body);
 
         Assert.NotNull(data);
-        Assert.NotNull(data.Id);
+        Assert.NotNull(data!.Id);
         Assert.Equal(dto.Country, data?.Country);
         Assert.Equal(dto.Province, data?.Province);
         Assert.Equal(dto.City, data?.City);
@@ -117,7 +117,7 @@ public class LocationControllerTests : IClassFixture<LocationWebApplicationFacto
         };
 
         // ACT
-       
+
         var response = await _client.PostAsJsonAsync(uri, dto);
         response.EnsureSuccessStatusCode();
         var body = await response.Content.ReadAsStringAsync();

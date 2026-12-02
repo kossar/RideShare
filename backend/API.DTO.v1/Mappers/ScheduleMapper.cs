@@ -1,4 +1,4 @@
-﻿using API.DTO.v1.Models.Schedule;
+using API.DTO.v1.Models.Schedule;
 using AutoMapper;
 
 namespace API.DTO.v1.Mappers;
