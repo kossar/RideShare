@@ -6,7 +6,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 run_backend() {
   echo "==> Backend: dotnet format --verify-no-changes"
-  (cd "$REPO_ROOT/backend" && dotnet format RideShare.sln --verify-no-changes --exclude DAL.App.EF/Migrations)
+  (cd "$REPO_ROOT/backend" && dotnet format RideShare.sln --verify-no-changes --exclude src/RideShare.Infrastructure/Persistence/Migrations)
 
   echo "==> Backend: dotnet build (0 warnings)"
   (cd "$REPO_ROOT/backend" && dotnet build RideShare.sln --configuration Release)

@@ -1,0 +1,23 @@
+using RideShare.Domain.Common;
+using RideShare.Domain.Identity;
+
+namespace RideShare.Domain.Entities;
+
+public class TransportNeed : DomainEntity
+{
+    public Guid UserId { get; set; }
+    public User? User { get; set; }
+    public Guid StartLocationId { get; set; }
+    public Location? StartLocation { get; set; }
+    public Guid DestinationLocationId { get; set; }
+    public Location? DestinationLocation { get; set; }
+    public Guid? ScheduleId { get; set; }
+    public Schedule? Schedule { get; set; }
+    public int PersonCount { get; set; }
+    public decimal Price { get; set; }
+    public bool IsAd { get; set; }
+    public string? Description { get; set; }
+    public DateTime StartAt { get; set; }
+
+    public ICollection<Transport>? Transports { get; set; }
+}

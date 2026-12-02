@@ -58,7 +58,7 @@ jobs:
         run: dotnet restore RideShare.sln
 
       - name: Check formatting (dotnet format)
-        run: dotnet format RideShare.sln --verify-no-changes --exclude DAL.App.EF/Migrations
+        run: dotnet format RideShare.sln --verify-no-changes --exclude src/RideShare.Infrastructure/Persistence/Migrations
 
       - name: Build solution (0 warnings)
         run: dotnet build RideShare.sln --configuration Release --no-restore
@@ -68,9 +68,7 @@ jobs:
           ConnectionStrings__Connection: "Host=localhost;Port=5432;Database=ridesharedb;Username=postgres;Password=ci_test_password"
         run: dotnet test RideShare.sln --configuration Release --no-build --verbosity normal
 
-      - name: Audit NuGet vulnerabilities (AutoMapper 14 advisory until #22)
-        # TODO(#22): Remove continue-on-error once AutoMapper is removed in 4-project refactor
-        continue-on-error: true
+      - name: Audit NuGet vulnerabilities
         run: dotnet list RideShare.sln package --vulnerable --include-transitive
 
   docker-build:
@@ -87,7 +85,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: backend
-          file: backend/API/Dockerfile
+          file: backend/src/RideShare.API/Dockerfile
           push: false
           load: false
           cache-from: type=gha

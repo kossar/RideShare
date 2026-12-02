@@ -44,7 +44,7 @@ if ($Scope -in @("all", "backend")) {
     Push-Location (Join-Path $repoRoot "backend")
     try {
         Invoke-Step "Backend: dotnet format --verify-no-changes" {
-            dotnet format RideShare.sln --verify-no-changes --exclude DAL.App.EF/Migrations
+            dotnet format RideShare.sln --verify-no-changes --exclude src/RideShare.Infrastructure/Persistence/Migrations
         }
         Invoke-Step "Backend: dotnet build (0 warnings)" {
             dotnet build RideShare.sln --configuration Release

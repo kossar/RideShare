@@ -1,0 +1,181 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+using RideShare.Domain.Common;
+using RideShare.Domain.Entities;
+using RideShare.Domain.Identity;
+
+namespace RideShare.Infrastructure.Persistence;
+
+public class AppDbContext : IdentityDbContext<
+    User,
+    Role,
+    Guid,
+    IdentityUserClaim<Guid>,
+    UserRole,
+    IdentityUserLogin<Guid>,
+    IdentityRoleClaim<Guid>,
+    IdentityUserToken<Guid>>
+{
+    public DbSet<Transport> Transports { get; set; } = default!;
+    public DbSet<TransportNeed> TransportNeed { get; set; } = default!;
+    public DbSet<TransportOffer> TransportOffer { get; set; } = default!;
+    public DbSet<Location> Location { get; set; } = default!;
+    public DbSet<Vehicle> Vehicle { get; set; } = default!;
+    public DbSet<Schedule> Schedule { get; set; } = default!;
+    public DbSet<QuestionAnswer> QuestionAnswer { get; set; } = default!;
+
+    public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
+    {
+    }
+
+    protected override void OnModelCreating(ModelBuilder builder)
+    {
+        base.OnModelCreating(builder);
+
+        builder.Entity<IdentityUserClaim<Guid>>().ToTable("UserClaim");
+        builder.Entity<IdentityUserLogin<Guid>>().ToTable("UserLogin");
+        builder.Entity<IdentityRoleClaim<Guid>>().ToTable("RoleClaim");
+        builder.Entity<IdentityUserToken<Guid>>().ToTable("UserToken");
+        builder.Entity<Role>().ToTable("Role");
+        builder.Entity<User>().ToTable("User");
+        builder.Entity<UserRole>().ToTable("UserRole");
+
+        foreach (var relationship in builder.Model.GetEntityTypes().SelectMany(e => e.GetForeignKeys()))
+        {
+            relationship.DeleteBehavior = DeleteBehavior.Restrict;
+        }
+
+        builder.Entity<UserRole>()
+            .HasOne(x => x.User)
+            .WithMany(x => x!.UserRoles)
+            .HasForeignKey(x => x.UserId);
+
+        builder.Entity<UserRole>()
+            .HasOne(x => x.Role)
+            .WithMany(x => x!.UserRoles)
+            .HasForeignKey(x => x.RoleId);
+
+        builder.Entity<User>().Property(u => u.FirstName).HasMaxLength(128);
+        builder.Entity<User>().Property(u => u.LastName).HasMaxLength(128);
+        builder.Entity<User>().Property(u => u.Email).HasMaxLength(128);
+        builder.Entity<User>().Property(u => u.PhoneNumber).HasMaxLength(64);
+        builder.Entity<Role>().Property(r => r.DisplayName).HasMaxLength(64);
+
+        // Transport
+        builder.Entity<Transport>()
+            .HasOne(t => t.TransportNeed)
+            .WithMany(n => n.Transports)
+            .HasForeignKey(t => t.TransportNeedId);
+
+        builder.Entity<Transport>()
+            .HasOne(t => t.TransportOffer)
+            .WithMany(o => o.Transports)
+            .HasForeignKey(t => t.TransportOfferId);
+
+        // TransportNeed
+        builder.Entity<TransportNeed>()
+            .HasOne(t => t.StartLocation)
+            .WithMany(l => l.TransportNeedStartLocations)
+            .HasForeignKey(t => t.StartLocationId);
+
+        builder.Entity<TransportNeed>()
+            .HasOne(t => t.DestinationLocation)
+            .WithMany(l => l.TransportNeedDestinationLocations)
+            .HasForeignKey(t => t.DestinationLocationId);
+
+        builder.Entity<TransportNeed>()
+            .HasOne(t => t.Schedule)
+            .WithMany(s => s.TransportNeeds)
+            .HasForeignKey(t => t.ScheduleId);
+
+        builder.Entity<TransportNeed>().Property(n => n.Price).HasPrecision(9, 2);
+        builder.Entity<TransportNeed>().Property(n => n.Description).HasMaxLength(512);
+
+        // TransportOffer
+        builder.Entity<TransportOffer>()
+            .HasOne(t => t.StartLocation)
+            .WithMany(l => l.TransportOfferStartLocations)
+            .HasForeignKey(t => t.StartLocationId);
+
+        builder.Entity<TransportOffer>()
+            .HasOne(t => t.DestinationLocation)
+            .WithMany(l => l.TransportOfferDestinationLocations)
+            .HasForeignKey(t => t.DestinationLocationId);
+
+        builder.Entity<TransportOffer>()
+            .HasOne(t => t.Vehicle)
+            .WithMany(v => v.TransportOffers)
+            .HasForeignKey(t => t.VehicleId);
+
+        builder.Entity<TransportOffer>()
+            .HasOne(t => t.Schedule)
+            .WithMany(s => s.TransportOffers)
+            .HasForeignKey(t => t.ScheduleId);
+
+        builder.Entity<TransportOffer>().Property(o => o.Price).HasPrecision(9, 2);
+        builder.Entity<TransportOffer>().Property(o => o.Description).HasMaxLength(512);
+
+        // Schedule
+        builder.Entity<Schedule>().Property(s => s.Name).HasMaxLength(128);
+
+        // Vehicle
+        builder.Entity<Vehicle>()
+            .HasOne(v => v.User)
+            .WithMany(u => u.Vehicles)
+            .HasForeignKey(v => v.UserId);
+
+        builder.Entity<Vehicle>().Property(v => v.Make).HasMaxLength(128);
+        builder.Entity<Vehicle>().Property(v => v.Model).HasMaxLength(128);
+        builder.Entity<Vehicle>().Property(v => v.Number).HasMaxLength(32);
+
+        // Location
+        builder.Entity<Location>()
+            .HasOne(l => l.User)
+            .WithMany(u => u.Locations)
+            .HasForeignKey(l => l.UserId);
+
+        builder.Entity<Location>().Property(l => l.Country).HasMaxLength(128);
+        builder.Entity<Location>().Property(l => l.Province).HasMaxLength(128);
+        builder.Entity<Location>().Property(l => l.City).HasMaxLength(128);
+        builder.Entity<Location>().Property(l => l.Address).HasMaxLength(256);
+        builder.Entity<Location>().Property(l => l.Description).HasMaxLength(512);
+
+        // QuestionAnswer
+        builder.Entity<QuestionAnswer>()
+            .HasOne(q => q.User)
+            .WithMany(u => u.QuestionAnswers)
+            .HasForeignKey(q => q.UserId);
+
+        builder.Entity<QuestionAnswer>().Property(q => q.Question).HasMaxLength(512);
+        builder.Entity<QuestionAnswer>().Property(q => q.Answer).HasMaxLength(2048);
+    }
+
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
+        SaveChangesAsync(acceptAllChangesOnSuccess: true, cancellationToken: cancellationToken);
+
+    public override async Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken = default)
+    {
+        foreach (var entry in ChangeTracker.Entries<DomainEntity>().ToList())
+        {
+            switch (entry.State)
+            {
+                case EntityState.Added:
+                    entry.Entity.CreatedAt = DateTime.UtcNow;
+                    break;
+                case EntityState.Modified:
+                    entry.Entity.ModifiedAt = DateTime.UtcNow;
+                    break;
+                case EntityState.Deleted:
+                    entry.State = EntityState.Modified;
+                    entry.Entity.IsDeleted = true;
+                    entry.Entity.DeletedAt = DateTime.UtcNow;
+                    break;
+            }
+        }
+
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+}

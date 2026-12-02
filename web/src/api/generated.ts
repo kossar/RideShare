@@ -24,7 +24,7 @@ export interface paths {
             /** @description Login credentials. */
             requestBody?: {
                 content: {
-                    "application/json": components["schemas"]["API.DTO.v1.Models.Identity.Login"];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.Login"];
                 };
             };
             responses: {
@@ -34,7 +34,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Identity.JwtResponse"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.JwtResponse"];
                     };
                 };
                 /** @description Unauthorized */
@@ -43,7 +43,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Message"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
                     };
                 };
                 /** @description Locked */
@@ -52,7 +52,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Message"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
                     };
                 };
                 /** @description Too Many Requests */
@@ -92,7 +92,7 @@ export interface paths {
             /** @description Register dto object. */
             requestBody?: {
                 content: {
-                    "application/json": components["schemas"]["API.DTO.v1.Models.Identity.Register"];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.Register"];
                 };
             };
             responses: {
@@ -102,7 +102,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Identity.JwtResponse"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.JwtResponse"];
                     };
                 };
                 /** @description Bad Request */
@@ -111,7 +111,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Message"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
                     };
                 };
                 /** @description Too Many Requests */
@@ -131,7 +131,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/API/v1/Locations": {
+    "/api/v1/Locations": {
         parameters: {
             query?: never;
             header?: never;
@@ -154,7 +154,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Location.CreateUpdateLocationModel"][];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"][];
                     };
                 };
                 /** @description Unauthorized */
@@ -167,7 +167,7 @@ export interface paths {
             };
         };
         put?: never;
-        /** Saves new location. */
+        /** Creates a new location. */
         post: {
             parameters: {
                 query?: never;
@@ -175,10 +175,9 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            /** @description API.DTO.v1.LocationAdd */
             requestBody?: {
                 content: {
-                    "application/json": components["schemas"]["API.DTO.v1.Models.Location.CreateUpdateLocationModel"];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
                 };
             };
             responses: {
@@ -188,7 +187,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Location.CreateUpdateLocationModel"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
                     };
                 };
                 /** @description Bad Request */
@@ -197,7 +196,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Message"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
                     };
                 };
                 /** @description Not Found */
@@ -206,7 +205,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Message"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
                     };
                 };
             };
@@ -217,20 +216,19 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/API/v1/Locations/{id}": {
+    "/api/v1/Locations/{id}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Get one location owned by the current user. */
+        /** Gets one location owned by the current user. */
         get: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @description GUID */
                     id: string;
                 };
                 cookie?: never;
@@ -243,7 +241,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Location.CreateUpdateLocationModel"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
                     };
                 };
                 /** @description Not Found */
@@ -252,26 +250,24 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Message"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
                     };
                 };
             };
         };
-        /** Update location owned by the current user. */
+        /** Updates a location owned by the current user. */
         put: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @description GUID */
                     id: string;
                 };
                 cookie?: never;
             };
-            /** @description API.DTO.v1.Location */
             requestBody?: {
                 content: {
-                    "application/json": components["schemas"]["API.DTO.v1.Models.Location.CreateUpdateLocationModel"];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
                 };
             };
             responses: {
@@ -288,7 +284,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Message"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
                     };
                 };
                 /** @description Not Found */
@@ -297,19 +293,18 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Message"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
                     };
                 };
             };
         };
         post?: never;
-        /** Deletes location. */
+        /** Deletes a location owned by the current user. */
         delete: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @description GUID */
                     id: string;
                 };
                 cookie?: never;
@@ -329,9 +324,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "text/plain": components["schemas"]["API.DTO.v1.Models.Message"];
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Message"];
-                        "text/json": components["schemas"]["API.DTO.v1.Models.Message"];
+                        "text/plain": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                        "text/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
                     };
                 };
             };
@@ -364,13 +359,13 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Ad.TransportAdListModel"][];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Ad.TransportAdListModel"][];
                     };
                 };
             };
         };
         put?: never;
-        /** Saves new TransportNeed. */
+        /** Creates a new TransportNeed. */
         post: {
             parameters: {
                 query?: never;
@@ -380,7 +375,7 @@ export interface paths {
             };
             requestBody?: {
                 content: {
-                    "application/json": components["schemas"]["API.DTO.v1.Models.TransportNeed.CreateUpdateTransportNeedModel"];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel"];
                 };
             };
             responses: {
@@ -390,7 +385,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.TransportNeed.TransportNeedModel"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.TransportNeed.TransportNeedModel"];
                     };
                 };
                 /** @description Bad Request */
@@ -415,7 +410,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Message"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
                     };
                 };
             };
@@ -449,7 +444,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Ad.TransportAdListModel"][];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Ad.TransportAdListModel"][];
                     };
                 };
                 /** @description Unauthorized */
@@ -476,13 +471,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets TransportNeed by ID */
+        /** Gets a TransportNeed by ID. */
         get: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @description GUID */
                     id: string;
                 };
                 cookie?: never;
@@ -495,7 +489,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.TransportNeed.TransportNeedModel"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.TransportNeed.TransportNeedModel"];
                     };
                 };
                 /** @description Not Found */
@@ -504,26 +498,24 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Message"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
                     };
                 };
             };
         };
-        /** Update TransportNeed owned by the current user. */
+        /** Updates a TransportNeed owned by the current user. */
         put: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @description GUID */
                     id: string;
                 };
                 cookie?: never;
             };
-            /** @description API.DTO.v1.Models.TransportNeed.TransportNeedDto */
             requestBody?: {
                 content: {
-                    "application/json": components["schemas"]["API.DTO.v1.Models.TransportNeed.TransportNeedModel"];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.TransportNeed.TransportNeedModel"];
                 };
             };
             responses: {
@@ -540,7 +532,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Message"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
                     };
                 };
                 /** @description Unauthorized */
@@ -556,19 +548,18 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Message"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
                     };
                 };
             };
         };
         post?: never;
-        /** Deletes TransportNeed */
+        /** Deletes a TransportNeed owned by the current user. */
         delete: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @description GUID */
                     id: string;
                 };
                 cookie?: never;
@@ -595,9 +586,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "text/plain": components["schemas"]["API.DTO.v1.Models.Message"];
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Message"];
-                        "text/json": components["schemas"]["API.DTO.v1.Models.Message"];
+                        "text/plain": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                        "text/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
                     };
                 };
             };
@@ -614,7 +605,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get all public TransportOffer ads */
+        /** Gets all public TransportOffer ads. */
         get: {
             parameters: {
                 query?: never;
@@ -630,13 +621,13 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Ad.TransportAdListModel"][];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Ad.TransportAdListModel"][];
                     };
                 };
             };
         };
         put?: never;
-        /** Save new TransportOffer */
+        /** Creates a new TransportOffer. */
         post: {
             parameters: {
                 query?: never;
@@ -644,10 +635,9 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            /** @description API.DTO.v1.Models.TransportOffer.TransportOfferDtoAdd */
             requestBody?: {
                 content: {
-                    "application/json": components["schemas"]["API.DTO.v1.Models.TransportOffer.CreateUpdateTransportOfferModel"];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel"];
                 };
             };
             responses: {
@@ -657,7 +647,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.TransportOffer.TransportOfferModel"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.TransportOffer.TransportOfferModel"];
                     };
                 };
                 /** @description Unauthorized */
@@ -673,7 +663,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Message"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
                     };
                 };
             };
@@ -691,7 +681,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get all TransportOffers owned by the authenticated user */
+        /** Gets all TransportOffers owned by the authenticated user. */
         get: {
             parameters: {
                 query?: never;
@@ -707,7 +697,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Ad.TransportAdListModel"][];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Ad.TransportAdListModel"][];
                     };
                 };
                 /** @description Unauthorized */
@@ -734,13 +724,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get TransportOffer by Id */
+        /** Gets a TransportOffer by ID. */
         get: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @description GUID */
                     id: string;
                 };
                 cookie?: never;
@@ -753,7 +742,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.TransportOffer.TransportOfferModel"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.TransportOffer.TransportOfferModel"];
                     };
                 };
                 /** @description Not Found */
@@ -762,20 +751,19 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Message"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
                     };
                 };
             };
         };
         put?: never;
         post?: never;
-        /** Delete TransportOffer */
+        /** Deletes a TransportOffer owned by the current user. */
         delete: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @description GUID */
                     id: string;
                 };
                 cookie?: never;
@@ -802,9 +790,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "text/plain": components["schemas"]["API.DTO.v1.Models.Message"];
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Message"];
-                        "text/json": components["schemas"]["API.DTO.v1.Models.Message"];
+                        "text/plain": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                        "text/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
                     };
                 };
             };
@@ -821,7 +809,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get all Transport that are connected to User */
+        /** Gets the latest public transport offers and transport needs. */
         get: {
             parameters: {
                 query?: {
@@ -839,7 +827,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Ad.TransportAdListModel"][];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Ad.TransportAdListModel"][];
                     };
                 };
             };
@@ -859,7 +847,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Vehicles */
+        /** Gets all vehicles owned by the current user. */
         get: {
             parameters: {
                 query?: never;
@@ -875,13 +863,13 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Vehicle.VehicleModel"][];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Vehicle.VehicleModel"][];
                     };
                 };
             };
         };
         put?: never;
-        /** Save new Vehicle */
+        /** Creates a new vehicle. */
         post: {
             parameters: {
                 query?: never;
@@ -889,10 +877,9 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            /** @description API.DTO.v1.Models.Vehicle.VehicleDtoAdd */
             requestBody?: {
                 content: {
-                    "application/json": components["schemas"]["API.DTO.v1.Models.Vehicle.CreateUpdateVehicleModel"];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"];
                 };
             };
             responses: {
@@ -902,7 +889,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Vehicle.VehicleModel"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Vehicle.VehicleModel"];
                     };
                 };
                 /** @description Unauthorized */
@@ -918,7 +905,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Message"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
                     };
                 };
             };
@@ -936,13 +923,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Vehicle by Id owned by the current user */
+        /** Gets a vehicle by ID owned by the current user. */
         get: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @description GUID */
                     id: string;
                 };
                 cookie?: never;
@@ -955,7 +941,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Vehicle.VehicleModel"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Vehicle.VehicleModel"];
                     };
                 };
                 /** @description Not Found */
@@ -964,26 +950,24 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Message"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
                     };
                 };
             };
         };
-        /** Update Vehicle owned by the current user */
+        /** Updates a vehicle owned by the current user. */
         put: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @description GUID */
                     id: string;
                 };
                 cookie?: never;
             };
-            /** @description API.DTO.v1.Models.Vehicle.VehicleDto */
             requestBody?: {
                 content: {
-                    "application/json": components["schemas"]["API.DTO.v1.Models.Vehicle.VehicleModel"];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Vehicle.VehicleModel"];
                 };
             };
             responses: {
@@ -1000,7 +984,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Message"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
                     };
                 };
                 /** @description Unauthorized */
@@ -1016,19 +1000,18 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Message"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
                     };
                 };
             };
         };
         post?: never;
-        /** Delete Vehicle */
+        /** Deletes a vehicle owned by the current user. */
         delete: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @description GUID */
                     id: string;
                 };
                 cookie?: never;
@@ -1041,9 +1024,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "text/plain": components["schemas"]["API.DTO.v1.Models.Vehicle.VehicleModel"];
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Vehicle.VehicleModel"];
-                        "text/json": components["schemas"]["API.DTO.v1.Models.Vehicle.VehicleModel"];
+                        "text/plain": components["schemas"]["RideShare.Application.DTOs.Vehicle.VehicleModel"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Vehicle.VehicleModel"];
+                        "text/json": components["schemas"]["RideShare.Application.DTOs.Vehicle.VehicleModel"];
                     };
                 };
                 /** @description Unauthorized */
@@ -1059,9 +1042,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "text/plain": components["schemas"]["API.DTO.v1.Models.Message"];
-                        "application/json": components["schemas"]["API.DTO.v1.Models.Message"];
-                        "text/json": components["schemas"]["API.DTO.v1.Models.Message"];
+                        "text/plain": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                        "text/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
                     };
                 };
             };
@@ -1075,7 +1058,17 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        "API.DTO.v1.Models.Ad.TransportAdListModel": {
+        "Microsoft.AspNetCore.Mvc.ProblemDetails": {
+            type?: string | null;
+            title?: string | null;
+            /** Format: int32 */
+            status?: number | null;
+            detail?: string | null;
+            instance?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        "RideShare.Application.DTOs.Ad.TransportAdListModel": {
             /** Format: uuid */
             id?: string;
             startLocationCity?: string | null;
@@ -1091,23 +1084,26 @@ export interface components {
             createdAt?: string;
             userCanView?: boolean;
         };
-        "API.DTO.v1.Models.Identity.JwtResponse": {
+        "RideShare.Application.DTOs.Common.Message": {
+            messages?: string[] | null;
+        };
+        "RideShare.Application.DTOs.Identity.JwtResponse": {
             token?: string | null;
             firstname?: string | null;
             lastname?: string | null;
         };
-        "API.DTO.v1.Models.Identity.Login": {
+        "RideShare.Application.DTOs.Identity.Login": {
             email?: string | null;
             password?: string | null;
         };
-        "API.DTO.v1.Models.Identity.Register": {
+        "RideShare.Application.DTOs.Identity.Register": {
             email?: string | null;
             password?: string | null;
             passwordConfirmation?: string | null;
             firstname?: string | null;
             lastname?: string | null;
         };
-        "API.DTO.v1.Models.Location.CreateUpdateLocationModel": {
+        "RideShare.Application.DTOs.Location.CreateUpdateLocationModel": {
             /** Format: uuid */
             id?: string | null;
             country?: string | null;
@@ -1116,12 +1112,9 @@ export interface components {
             address?: string | null;
             description?: string | null;
         };
-        "API.DTO.v1.Models.Message": {
-            messages?: string[] | null;
-        };
-        "API.DTO.v1.Models.TransportNeed.CreateUpdateTransportNeedModel": {
-            startLocation?: components["schemas"]["API.DTO.v1.Models.Location.CreateUpdateLocationModel"];
-            destinationLocation?: components["schemas"]["API.DTO.v1.Models.Location.CreateUpdateLocationModel"];
+        "RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel": {
+            startLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
+            destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
             /** Format: int32 */
             personCount?: number;
             /** Format: double */
@@ -1131,9 +1124,9 @@ export interface components {
             /** Format: date-time */
             startAt?: string;
         };
-        "API.DTO.v1.Models.TransportNeed.TransportNeedModel": {
-            startLocation?: components["schemas"]["API.DTO.v1.Models.Location.CreateUpdateLocationModel"];
-            destinationLocation?: components["schemas"]["API.DTO.v1.Models.Location.CreateUpdateLocationModel"];
+        "RideShare.Application.DTOs.TransportNeed.TransportNeedModel": {
+            startLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
+            destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
             /** Format: int32 */
             personCount?: number;
             /** Format: double */
@@ -1147,10 +1140,10 @@ export interface components {
             /** Format: uuid */
             userId?: string;
         };
-        "API.DTO.v1.Models.TransportOffer.CreateUpdateTransportOfferModel": {
-            startLocation?: components["schemas"]["API.DTO.v1.Models.Location.CreateUpdateLocationModel"];
-            destinationLocation?: components["schemas"]["API.DTO.v1.Models.Location.CreateUpdateLocationModel"];
-            vehicle?: components["schemas"]["API.DTO.v1.Models.Vehicle.CreateUpdateVehicleModel"];
+        "RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel": {
+            startLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
+            destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
+            vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"];
             /** Format: int32 */
             availableSeatCount?: number;
             /** Format: double */
@@ -1160,10 +1153,10 @@ export interface components {
             /** Format: date-time */
             startAt?: string;
         };
-        "API.DTO.v1.Models.TransportOffer.TransportOfferModel": {
-            startLocation?: components["schemas"]["API.DTO.v1.Models.Location.CreateUpdateLocationModel"];
-            destinationLocation?: components["schemas"]["API.DTO.v1.Models.Location.CreateUpdateLocationModel"];
-            vehicle?: components["schemas"]["API.DTO.v1.Models.Vehicle.CreateUpdateVehicleModel"];
+        "RideShare.Application.DTOs.TransportOffer.TransportOfferModel": {
+            startLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
+            destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
+            vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"];
             /** Format: int32 */
             availableSeatCount?: number;
             /** Format: double */
@@ -1177,14 +1170,14 @@ export interface components {
             /** Format: uuid */
             userId?: string;
         };
-        "API.DTO.v1.Models.Vehicle.CreateUpdateVehicleModel": {
+        "RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel": {
             /** Format: uuid */
             id?: string | null;
             make?: string | null;
             model?: string | null;
             number?: string | null;
         };
-        "API.DTO.v1.Models.Vehicle.VehicleModel": {
+        "RideShare.Application.DTOs.Vehicle.VehicleModel": {
             /** Format: uuid */
             id?: string;
             /** Format: uuid */
@@ -1192,16 +1185,6 @@ export interface components {
             make?: string | null;
             model?: string | null;
             number?: string | null;
-        };
-        "Microsoft.AspNetCore.Mvc.ProblemDetails": {
-            type?: string | null;
-            title?: string | null;
-            /** Format: int32 */
-            status?: number | null;
-            detail?: string | null;
-            instance?: string | null;
-        } & {
-            [key: string]: unknown;
         };
     };
     responses: never;

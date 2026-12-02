@@ -1,0 +1,118 @@
+using Asp.Versioning;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using RideShare.API.Configuration;
+using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Location;
+using RideShare.Application.Services;
+
+namespace RideShare.API.Controllers;
+
+/// <summary>
+/// Locations controller for Create, Read, Update, and Delete operations.
+/// </summary>
+[ApiVersion("1.0")]
+[Route("api/v{version:apiVersion}/[controller]")]
+[ApiController]
+[Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+public class LocationsController : ControllerBase
+{
+    private readonly ILocationService _locationService;
+
+    /// <summary>
+    /// Initializes a new instance of <see cref="LocationsController"/>.
+    /// </summary>
+    public LocationsController(ILocationService locationService)
+    {
+        _locationService = locationService;
+    }
+
+    /// <summary>
+    /// Gets all locations owned by the current user.
+    /// </summary>
+    [HttpGet]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(List<CreateUpdateLocationModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<IEnumerable<CreateUpdateLocationModel>>> GetLocations(CancellationToken cancellationToken)
+    {
+        var locations = await _locationService.GetAllByUserAsync(User.GetUserId()!.Value, cancellationToken);
+        return Ok(locations);
+    }
+
+    /// <summary>
+    /// Gets one location owned by the current user.
+    /// </summary>
+    [HttpGet("{id}")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(CreateUpdateLocationModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<CreateUpdateLocationModel>> GetLocation(Guid id, CancellationToken cancellationToken)
+    {
+        var location = await _locationService.GetByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
+        if (location == null)
+        {
+            return NotFound(new Message("Cannot find this id: " + id));
+        }
+
+        return location;
+    }
+
+    /// <summary>
+    /// Updates a location owned by the current user.
+    /// </summary>
+    [HttpPut("{id}")]
+    [Consumes("application/json")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> PutLocation(Guid id, CreateUpdateLocationModel createUpdateLocation, CancellationToken cancellationToken)
+    {
+        if (id != createUpdateLocation.Id)
+        {
+            return BadRequest(new Message("Cannot update. Id: " + id + " not found."));
+        }
+
+        var updated = await _locationService.UpdateAsync(id, createUpdateLocation, User.GetUserId()!.Value, cancellationToken);
+        if (!updated)
+        {
+            return NotFound(new Message("Cannot update. Cannot find id: " + id));
+        }
+
+        return NoContent();
+    }
+
+    /// <summary>
+    /// Creates a new location.
+    /// </summary>
+    [HttpPost]
+    [Consumes("application/json")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(CreateUpdateLocationModel), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<CreateUpdateLocationModel>> PostLocation(CreateUpdateLocationModel createUpdateLocation, CancellationToken cancellationToken)
+    {
+        var created = await _locationService.CreateAsync(createUpdateLocation, User.GetUserId()!.Value, cancellationToken);
+        return CreatedAtAction(nameof(GetLocation), new { id = created.Id }, created);
+    }
+
+    /// <summary>
+    /// Deletes a location owned by the current user.
+    /// </summary>
+    [HttpDelete("{id}")]
+    [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeleteLocation(Guid id, CancellationToken cancellationToken)
+    {
+        var deleted = await _locationService.DeleteAsync(id, User.GetUserId()!.Value, cancellationToken);
+        if (!deleted)
+        {
+            return NotFound(new Message("Cant delete. Cannot find id: " + id));
+        }
+
+        return NoContent();
+    }
+}
