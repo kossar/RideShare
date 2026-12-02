@@ -1,3 +1,4 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Json;
 using API.DTO.v1;
@@ -45,8 +46,8 @@ public class AccountControllerTests : IClassFixture<AccountWebApplicationFactory
         var dto = new Register
         {
             Email = "test1@test.ee",
-            Password = "Test123",
-            PasswordConfirmation = "Test123",
+            Password = "Test1234",
+            PasswordConfirmation = "Test1234",
             Firstname = "Test",
             Lastname = "Kasutaja"
         };
@@ -131,8 +132,8 @@ public class AccountControllerTests : IClassFixture<AccountWebApplicationFactory
         var firstDto = new Register
         {
             Email = "testFirst@test.ee",
-            Password = "Test123",
-            PasswordConfirmation = "Test123",
+            Password = "Test1234",
+            PasswordConfirmation = "Test1234",
             Firstname = "Test",
             Lastname = "Kasutaja"
         };
@@ -140,8 +141,8 @@ public class AccountControllerTests : IClassFixture<AccountWebApplicationFactory
         var secondDto = new Register
         {
             Email = "testFirst@test.ee",
-            Password = "Test123",
-            PasswordConfirmation = "Test123",
+            Password = "Test1234",
+            PasswordConfirmation = "Test1234",
             Firstname = "Test 2",
             Lastname = "Kasutaja 2"
         };
@@ -256,8 +257,8 @@ public class AccountControllerTests : IClassFixture<AccountWebApplicationFactory
         var dto = new Register
         {
             Email = "test9@test.ee",
-            Password = "Test12",
-            PasswordConfirmation = "Test12",
+            Password = "Test123",
+            PasswordConfirmation = "Test123",
             Firstname = "Test",
             Lastname = "Kasutaja"
         };
@@ -344,8 +345,8 @@ public class AccountControllerTests : IClassFixture<AccountWebApplicationFactory
         var registerDto = new Register
         {
             Email = "test14@test.ee",
-            Password = "Test123",
-            PasswordConfirmation = "Test123",
+            Password = "Test1234",
+            PasswordConfirmation = "Test1234",
             Firstname = "Test",
             Lastname = "Kasutaja"
         };
@@ -355,7 +356,7 @@ public class AccountControllerTests : IClassFixture<AccountWebApplicationFactory
         var loginDto = new Login()
         {
             Email = "test14@test.ee",
-            Password = "Test123"
+            Password = "Test1234"
         };
         // ACT
         var registerResponse = await _client.PostAsJsonAsync(registerUri, registerDto);
@@ -374,43 +375,107 @@ public class AccountControllerTests : IClassFixture<AccountWebApplicationFactory
         Assert.NotNull(loginResponseData?.Token);
         Assert.Equal(registerDto.Firstname, loginResponseData?.Firstname);
         Assert.Equal(registerDto.Lastname, loginResponseData?.Lastname);
+
+        var token = new JwtSecurityTokenHandler().ReadJwtToken(loginResponseData!.Token);
+        var expectedUtcExpiry = DateTime.UtcNow.AddDays(7);
+        Assert.InRange(token.ValidTo, expectedUtcExpiry.AddMinutes(-2), expectedUtcExpiry.AddMinutes(2));
     }
 
     [Fact]
-    public async Task Login_WrongEmail_ShouldNotLogIn()
+    public async Task Login_WrongEmail_ShouldReturnUnauthorized()
     {
-
-        // ARRANGE 
-        var registerUri = "api/v1/Account/Register";
-
-        var registerDto = new Register
-        {
-            Email = "test15@test",
-            Password = "Test123",
-            PasswordConfirmation = "Test123",
-            Firstname = "Test",
-            Lastname = "Kasutaja"
-        };
-
         var loginUri = "api/v1/Account/Login";
-
-        var loginDto = new Login()
+        var loginDto = new Login
         {
-            Email = "test15@test",
-            Password = "Test123"
+            Email = "nonexistent-user@test.ee",
+            Password = "Test1234"
         };
-        // ACT
-        var registerResponse = await _client.PostAsJsonAsync(registerUri, registerDto);
 
         var loginResponse = await _client.PostAsJsonAsync(loginUri, loginDto);
 
-        // ASSERT
+        Assert.Equal(HttpStatusCode.Unauthorized, loginResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_WrongPassword_ShouldReturnUnauthorized()
+    {
+        var registerDto = new Register
+        {
+            Email = "wrongpw@test.ee",
+            Password = "Test1234",
+            PasswordConfirmation = "Test1234",
+            Firstname = "Test",
+            Lastname = "User"
+        };
+        var registerResponse = await _client.PostAsJsonAsync("api/v1/Account/Register", registerDto);
         registerResponse.EnsureSuccessStatusCode();
 
+        var loginResponse = await _client.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = "wrongpw@test.ee",
+            Password = "WrongPassword99"
+        });
 
-        var body = await loginResponse.Content.ReadAsStringAsync();
-        _testOutputHelper.WriteLine(loginResponse.StatusCode.ToString());
-        var loginResponseData = JsonHelper.DeserializeWithWebDefaults<JwtResponse>(body);
+        Assert.Equal(HttpStatusCode.Unauthorized, loginResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_RepeatedFailedAttempts_ShouldLockOutAccount()
+    {
+        var email = $"lockout-{Guid.NewGuid()}@test.ee";
+        var registerResponse = await _client.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = email,
+            Password = "Test1234",
+            PasswordConfirmation = "Test1234",
+            Firstname = "Lockout",
+            Lastname = "User"
+        });
+        registerResponse.EnsureSuccessStatusCode();
+
+        HttpResponseMessage? lastResponse = null;
+        for (var i = 0; i < 5; i++)
+        {
+            lastResponse = await _client.PostAsJsonAsync("api/v1/Account/Login", new Login
+            {
+                Email = email,
+                Password = "WrongPassword99"
+            });
+        }
+
+        Assert.NotNull(lastResponse);
+        Assert.Equal(HttpStatusCode.Locked, lastResponse!.StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_ExceedingRateLimit_ShouldReturnTooManyRequests()
+    {
+        using var rateLimitedClient = _factory
+            .WithWebHostBuilder(builder =>
+            {
+                builder.UseSetting("test_database_name", Guid.NewGuid().ToString());
+                builder.UseSetting("RateLimiting:Enabled", "true");
+                builder.UseSetting("RateLimiting:AuthPermitLimit", "2");
+                builder.UseSetting("RateLimiting:AuthWindowSeconds", "60");
+            })
+            .CreateClient(new WebApplicationFactoryClientOptions
+            {
+                AllowAutoRedirect = false
+            });
+
+        var payload = new Login
+        {
+            Email = "ratelimit@test.ee",
+            Password = "WrongPassword99"
+        };
+
+        var r1 = await rateLimitedClient.PostAsJsonAsync("api/v1/Account/Login", payload);
+        var r2 = await rateLimitedClient.PostAsJsonAsync("api/v1/Account/Login", payload);
+        var r3 = await rateLimitedClient.PostAsJsonAsync("api/v1/Account/Login", payload);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, r1.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, r2.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, r3.StatusCode);
     }
     #endregion
 }

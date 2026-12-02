@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace API.Controllers.Identity
 {
     /// <summary>
-    /// Controller for Login and Register
+    /// Controller for Login and Register.
     /// </summary>
     [ApiController]
     [ApiVersion("1.0")]
@@ -23,10 +23,10 @@ namespace API.Controllers.Identity
         /// <summary>
         /// Constructor of account controller.
         /// </summary>
-        /// <param name="signInManager"></param>
-        /// <param name="userManager"></param>
-        /// <param name="logger"></param>
-        /// <param name="configuration"></param>
+        /// <param name="signInManager">Identity sign-in manager.</param>
+        /// <param name="userManager">Identity user manager.</param>
+        /// <param name="logger">Logger instance.</param>
+        /// <param name="configuration">Application configuration.</param>
         public AccountController(SignInManager<User> signInManager, UserManager<User> userManager,
             ILogger<AccountController> logger, IConfiguration configuration)
         {
@@ -37,27 +37,34 @@ namespace API.Controllers.Identity
         }
 
         /// <summary>
-        /// Logging in endpoint. 
+        /// Logging in endpoint.
         /// </summary>
-        /// <param name="dto"></param>
-        /// <returns>JWT token</returns>
+        /// <param name="dto">Login credentials.</param>
+        /// <returns>JWT token response or error.</returns>
         [HttpPost]
         [Produces("application/json")]
         [Consumes("application/json")]
         [ProducesResponseType(typeof(JwtResponse), StatusCodes.Status200OK)]
-        [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(Message), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(Message), StatusCodes.Status423Locked)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
         public async Task<ActionResult<JwtResponse>> Login([FromBody] Login dto)
         {
             var appUser = await _userManager.FindByEmailAsync(dto.Email);
-            // TODO: wait a random time here to fool timing attacks
-            await Task.Delay(10);
             if (appUser == null)
             {
                 _logger.LogWarning("WebApi login failed. User {User} not found", dto.Email);
-                return NotFound(new Message("User/Password problem!"));
+                return Unauthorized(new Message("Invalid email or password."));
             }
 
-            var result = await _signInManager.CheckPasswordSignInAsync(appUser, dto.Password, false);
+            var result = await _signInManager.CheckPasswordSignInAsync(appUser, dto.Password, lockoutOnFailure: true);
+            if (result.IsLockedOut)
+            {
+                _logger.LogWarning("WebApi login blocked. User {User} is locked out", dto.Email);
+                return StatusCode(StatusCodes.Status423Locked,
+                    new Message("Account is temporarily locked due to multiple failed login attempts."));
+            }
+
             if (result.Succeeded)
             {
                 var claimsPrincipal = await _signInManager.CreateUserPrincipalAsync(appUser);
@@ -66,10 +73,10 @@ namespace API.Controllers.Identity
                     _configuration["JWT:Key"],
                     _configuration["JWT:Issuer"],
                     _configuration["JWT:Issuer"],
-                    DateTime.Now.AddDays(_configuration.GetValue<int>("JWT:ExpireDays"))
-                    );
-                _logger.LogInformation("WebApi login. User {User}", dto.Email);
-                return Ok(new JwtResponse()
+                    DateTime.UtcNow.AddDays(_configuration.GetValue("JWT:ExpireDays", 7))
+                );
+                _logger.LogInformation("WebApi login succeeded. User {User}", dto.Email);
+                return Ok(new JwtResponse
                 {
                     Token = jwt,
                     Firstname = appUser.FirstName,
@@ -78,57 +85,49 @@ namespace API.Controllers.Identity
             }
 
             _logger.LogWarning("WebApi login failed. User {User} - bad password", dto.Email);
-            return NotFound(new Message("User/Password problem!"));
+            return Unauthorized(new Message("Invalid email or password."));
         }
-
 
         /// <summary>
         /// User registration endpoint.
         /// </summary>
         /// <param name="dto">Register dto object.</param>
-        /// <returns>JWT, AppUser FirstName, AppUser LastName or Bad Request</returns>
+        /// <returns>JWT, AppUser FirstName, AppUser LastName or Bad Request.</returns>
         [HttpPost]
         [Produces("application/json")]
         [Consumes("application/json")]
         [ProducesResponseType(typeof(JwtResponse), StatusCodes.Status200OK)]
-        [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
         [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
         public async Task<ActionResult<JwtResponse>> Register([FromBody] Register dto)
         {
-            //Regex regex = new Regex("^[a-zA-Z0-9+_.-]+@[a-zA-Z0-9.-]+$");
-            //Regex regex = new Regex("([-!#-'*+/-9=?A-Z^-~]+(\\.[-!#-'*+/-9=?A-Z^-~]+)*|\"([]!#-[^-~ \\t]|(\\\\[\\t -~]))+\")@[0-9A-Za-z]([0-9A-Za-z-]{0,61}[0-9A-Za-z])?(\\.[0-9A-Za-z]([0-9A-Za-z-]{0,61}[0-9A-Za-z])?)+/");
-            //Regex regex = new Regex("/^\\w+([\\.-]?\\w+)*@\\w+([\\.-]?\\w+)*(\\.\\w{2,3})+$/");
-            //if (!regex.Match(dto.Email).Success)
-            //{
-            //    return BadRequest(new Message("Email ei ole korrektne!"));
-            //}
             try
             {
-                var address = new MailAddress(dto.Email).Address;
+                _ = new MailAddress(dto.Email).Address;
             }
             catch (FormatException)
             {
-                return BadRequest(new Message("Email ei ole korrektne!"));
+                return BadRequest(new Message("Email is not valid."));
             }
-            if (string.IsNullOrEmpty(dto.Firstname) || string.IsNullOrEmpty(dto.Lastname))
+
+            if (string.IsNullOrWhiteSpace(dto.Firstname) || string.IsNullOrWhiteSpace(dto.Lastname))
             {
-                return BadRequest(new Message("Eesnimi ja perekonnanimi ei tohi olla tühjad."));
+                return BadRequest(new Message("First name and last name are required."));
             }
 
             if (dto.Password != dto.PasswordConfirmation)
             {
-                return BadRequest(new Message("Paroolid ei ühti."));
+                return BadRequest(new Message("Passwords do not match."));
             }
 
-            var appUser = await _userManager.FindByEmailAsync(dto.Email);
-            // TODO: wait a random time here to fool timing attacks
-            if (appUser != null)
+            var existingUser = await _userManager.FindByEmailAsync(dto.Email);
+            if (existingUser != null)
             {
-                _logger.LogWarning(" User {User} already registered", dto.Email);
-                return BadRequest(new Message("User already registered"));
+                _logger.LogWarning("Registration attempt for existing user {User}", dto.Email);
+                return BadRequest(new Message("Registration failed. Please check your details and try again."));
             }
 
-            appUser = new Domain.App.Identity.User()
+            var appUser = new User
             {
                 Email = dto.Email,
                 UserName = dto.Email,
@@ -140,38 +139,27 @@ namespace API.Controllers.Identity
 
             if (result.Succeeded)
             {
-                _logger.LogInformation("User {Email} created a new account with password", appUser.Email);
+                _logger.LogInformation("User {Email} created a new account", appUser.Email);
 
-                var user = await _userManager.FindByEmailAsync(appUser.Email);
-                if (user != null)
+                var claimsPrincipal = await _signInManager.CreateUserPrincipalAsync(appUser);
+                var jwt = Extensions.Base.IdentityExtensions.GenerateJwt(
+                    claimsPrincipal.Claims,
+                    _configuration["JWT:Key"],
+                    _configuration["JWT:Issuer"],
+                    _configuration["JWT:Issuer"],
+                    DateTime.UtcNow.AddDays(_configuration.GetValue("JWT:ExpireDays", 7))
+                );
+                _logger.LogInformation("WebApi login after registration. User {User}", dto.Email);
+                return Ok(new JwtResponse
                 {
-                    var claimsPrincipal = await _signInManager.CreateUserPrincipalAsync(user);
-                    var jwt = Extensions.Base.IdentityExtensions.GenerateJwt(
-                        claimsPrincipal.Claims,
-                        _configuration["JWT:Key"],
-                        _configuration["JWT:Issuer"],
-                        _configuration["JWT:Issuer"],
-                        DateTime.Now.AddDays(_configuration.GetValue<int>("JWT:ExpireDays"))
-                    );
-                    _logger.LogInformation("WebApi login. User {User}", dto.Email);
-                    return Ok(new JwtResponse()
-                    {
-                        Token = jwt,
-                        Firstname = appUser.FirstName,
-                        Lastname = appUser.LastName,
-                    });
-
-                }
-                else
-                {
-                    _logger.LogInformation("User {Email} not found after creation", appUser.Email);
-                    return BadRequest(new Message("User not found after creation!"));
-                }
+                    Token = jwt,
+                    Firstname = appUser.FirstName,
+                    Lastname = appUser.LastName,
+                });
             }
 
             var errors = result.Errors.Select(error => error.Description).ToList();
-            return BadRequest(new Message() { Messages = errors });
+            return BadRequest(new Message { Messages = errors });
         }
-
     }
 }

@@ -7,6 +7,7 @@ using Contracts.BLL.App;
 using Contracts.DAL.App;
 using DAL.App.EF;
 using Domain.App.Identity;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Localization;
 using Microsoft.AspNetCore.Mvc;
@@ -41,10 +42,31 @@ if (string.IsNullOrWhiteSpace(jwtIssuer))
         "JWT:Issuer must be configured in appsettings or environment variable JWT__Issuer.");
 }
 
+builder.Services
+    .AddIdentity<User, Role>(options =>
+    {
+        options.SignIn.RequireConfirmedAccount = false;
+        options.Password.RequiredLength = 8;
+        options.Password.RequireDigit = true;
+        options.Password.RequireUppercase = true;
+        options.Password.RequireLowercase = true;
+        options.Password.RequireNonAlphanumeric = false;
+        options.User.RequireUniqueEmail = true;
+        options.Lockout.AllowedForNewUsers = true;
+        options.Lockout.MaxFailedAccessAttempts = 5;
+        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+    })
+    .AddEntityFrameworkStores<AppDbContext>()
+    .AddDefaultTokenProviders();
+
 JwtSecurityTokenHandler.DefaultInboundClaimTypeMap.Clear();
 builder.Services
-    .AddAuthentication()
-    .AddCookie(options => { options.SlidingExpiration = true; })
+    .AddAuthentication(options =>
+    {
+        options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+        options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+        options.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
+    })
     .AddJwtBearer(options =>
     {
         options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
@@ -57,20 +79,6 @@ builder.Services
             ClockSkew = TimeSpan.Zero
         };
     });
-builder.Services
-    .AddIdentity<User, Role>(options =>
-    {
-        options.SignIn.RequireConfirmedAccount = false;
-        options.Password.RequiredLength = 7;
-        options.Password.RequireDigit = true;
-        options.Password.RequireUppercase = true;
-        options.Password.RequireLowercase = true;
-        options.Password.RequireNonAlphanumeric = false;
-        options.User.RequireUniqueEmail = true;
-    })
-    .AddDefaultUI()
-    .AddEntityFrameworkStores<AppDbContext>()
-    .AddDefaultTokenProviders();
 
 builder.Services.AddControllers();
 builder.Services.AddHealthChecks();
@@ -180,6 +188,7 @@ app.UseRequestLocalization(
         .GetRequiredService<IOptions<RequestLocalizationOptions>>().Value
 );
 
+app.UseMiddleware<AuthRateLimitingMiddleware>();
 app.UseAuthentication();
 app.UseAuthorization();
 
