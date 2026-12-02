@@ -58,6 +58,7 @@ builder.Services
     .AddDefaultTokenProviders();
 
 builder.Services.AddControllers();
+builder.Services.AddHealthChecks();
 builder.Services.AddCors(options =>
     {
         options.AddPolicy("CorsAllowAll", builder =>
@@ -148,6 +149,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapHealthChecks("/health");
 
 app.Run();
 
