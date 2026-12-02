@@ -12,15 +12,11 @@ import Button from "@mui/material/Button";
 import Tooltip from "@mui/material/Tooltip";
 import MenuItem from "@mui/material/MenuItem";
 import Drawer from "@mui/material/Drawer";
-import InboxIcon from "@mui/icons-material/MoveToInbox";
-import MailIcon from "@mui/icons-material/Mail";
-import { List, ListItem, ListItemIcon, ListItemText, Divider, makeStyles } from "@mui/material";
-import { Link, NavLink, useNavigate } from "react-router-dom";
-import { deepPurple, teal } from "@mui/material/colors";
+import { List, ListItem, ListItemText, Divider } from "@mui/material";
+import { NavLink, useNavigate } from "react-router-dom";
+import { teal } from "@mui/material/colors";
 import { AppContext } from "../context/AppContext";
 import { useContext } from "react";
-
-const settings = ["Profile", "Account", "Dashboard", "ut"];
 
 const ResponsiveAppBar = () => {
   const [isOpen, setState] = React.useState(false);
@@ -49,12 +45,7 @@ const ResponsiveAppBar = () => {
     setState(open);
   };
 
-  const [anchorElNav, setAnchorElNav] = React.useState<null | HTMLElement>(null);
   const [anchorElUser, setAnchorElUser] = React.useState<null | HTMLElement>(null);
-
-  const handleOpenNavMenu = () => {
-    setState(true);
-  };
 
   const handleOpenUserMenu = (event: React.MouseEvent<HTMLElement>) => {
     setAnchorElUser(event.currentTarget);
