@@ -15,11 +15,11 @@ using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
 
-public class IdorAuthorizationTests : IClassFixture<AccountWebApplicationFactory<Program>>
+public class IdorAuthorizationTests : IClassFixture<RideShareWebApplicationFactory>
 {
-    private readonly AccountWebApplicationFactory<Program> _factory;
+    private readonly RideShareWebApplicationFactory _factory;
 
-    public IdorAuthorizationTests(AccountWebApplicationFactory<Program> factory)
+    public IdorAuthorizationTests(RideShareWebApplicationFactory factory)
     {
         _factory = factory;
     }

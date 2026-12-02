@@ -16,14 +16,14 @@ using Xunit.Abstractions;
 
 namespace RideShare.IntegrationTests.Tests;
 
-public class TransportOfferControllerTests : IClassFixture<TransportOfferWebApplicationFactory<Program>>
+public class TransportOfferControllerTests : IClassFixture<RideShareWebApplicationFactory>
 {
-    private readonly TransportOfferWebApplicationFactory<Program> _factory;
+    private readonly RideShareWebApplicationFactory _factory;
     private readonly HttpClient _client;
     private readonly ITestOutputHelper _testOutputHelper;
 
     private string? _token;
-    public TransportOfferControllerTests(TransportOfferWebApplicationFactory<Program> factory, ITestOutputHelper testOutputHelper)
+    public TransportOfferControllerTests(RideShareWebApplicationFactory factory, ITestOutputHelper testOutputHelper)
     {
         _factory = factory;
         _testOutputHelper = testOutputHelper;
@@ -160,7 +160,7 @@ public class TransportOfferControllerTests : IClassFixture<TransportOfferWebAppl
     //    var dto = new TransportOfferAddModel
     //    {
     //        Make = "BMW",
-    //        Model = "XÄ€Ā¤",
+    //        Model = "XĆ„ā‚¬Ä€Ā¤",
     //        Number = "FFF000"
     //    };
 
@@ -193,7 +193,7 @@ public class TransportOfferControllerTests : IClassFixture<TransportOfferWebAppl
     //    var dto = new TransportOfferAddModel
     //    {
     //        Make = "BMW",
-    //        Model = "XÄ€Ā¤",
+    //        Model = "XĆ„ā‚¬Ä€Ā¤",
     //        Number = null
     //    };
     //    // ACT

@@ -10,13 +10,13 @@ using Xunit.Abstractions;
 
 namespace RideShare.IntegrationTests.Tests;
 
-public class AccountControllerTests : IClassFixture<AccountWebApplicationFactory<Program>>
+public class AccountControllerTests : IClassFixture<RideShareWebApplicationFactory>
 {
-    private readonly AccountWebApplicationFactory<Program> _factory;
+    private readonly RideShareWebApplicationFactory _factory;
     private readonly HttpClient _client;
     private readonly ITestOutputHelper _testOutputHelper;
 
-    public AccountControllerTests(AccountWebApplicationFactory<Program> factory, ITestOutputHelper testOutputHelper)
+    public AccountControllerTests(RideShareWebApplicationFactory factory, ITestOutputHelper testOutputHelper)
     {
         _factory = factory;
         _testOutputHelper = testOutputHelper;

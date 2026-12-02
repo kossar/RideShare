@@ -5,12 +5,12 @@ using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
 
-public class SecurityConfigTests : IClassFixture<AccountWebApplicationFactory<Program>>
+public class SecurityConfigTests : IClassFixture<RideShareWebApplicationFactory>
 {
-    private readonly AccountWebApplicationFactory<Program> _factory;
+    private readonly RideShareWebApplicationFactory _factory;
     private readonly HttpClient _client;
 
-    public SecurityConfigTests(AccountWebApplicationFactory<Program> factory)
+    public SecurityConfigTests(RideShareWebApplicationFactory factory)
     {
         _factory = factory;
         _client = factory

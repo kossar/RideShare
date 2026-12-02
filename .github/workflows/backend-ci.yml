@@ -63,10 +63,17 @@ jobs:
       - name: Build solution (0 warnings)
         run: dotnet build RideShare.sln --configuration Release --no-restore
 
-      - name: Run tests
+      - name: Run tests with coverage (PostgreSQL 16)
         env:
           ConnectionStrings__Connection: "Host=localhost;Port=5432;Database=ridesharedb;Username=postgres;Password=ci_test_password"
-        run: dotnet test RideShare.sln --configuration Release --no-build --verbosity normal
+        run: dotnet test RideShare.sln --configuration Release --no-build --verbosity normal --collect:"XPlat Code Coverage" --results-directory ./TestResults
+
+      - name: Upload code coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: backend/TestResults/**/coverage.cobertura.xml
+          retention-days: 14
 
       - name: Audit NuGet vulnerabilities
         run: dotnet list RideShare.sln package --vulnerable --include-transitive

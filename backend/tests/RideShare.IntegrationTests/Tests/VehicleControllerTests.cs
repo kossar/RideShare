@@ -12,14 +12,14 @@ using Xunit.Abstractions;
 
 namespace RideShare.IntegrationTests.Tests;
 
-public class VehicleControllerTests : IClassFixture<VehicleWebApplicationFactory<Program>>
+public class VehicleControllerTests : IClassFixture<RideShareWebApplicationFactory>
 {
-    private readonly VehicleWebApplicationFactory<Program> _factory;
+    private readonly RideShareWebApplicationFactory _factory;
     private readonly HttpClient _client;
     private readonly ITestOutputHelper _testOutputHelper;
 
     private string? _token;
-    public VehicleControllerTests(VehicleWebApplicationFactory<Program> factory, ITestOutputHelper testOutputHelper)
+    public VehicleControllerTests(RideShareWebApplicationFactory factory, ITestOutputHelper testOutputHelper)
     {
         _factory = factory;
         _testOutputHelper = testOutputHelper;
@@ -79,7 +79,7 @@ public class VehicleControllerTests : IClassFixture<VehicleWebApplicationFactory
         var dto = new CreateUpdateVehicleModel
         {
             Make = "BMW",
-            Model = "XÄ€Ā¤",
+            Model = "XĆ„ā‚¬Ä€Ā¤",
             Number = "FFF000"
         };
         // ACT
@@ -107,7 +107,7 @@ public class VehicleControllerTests : IClassFixture<VehicleWebApplicationFactory
         var dto = new CreateUpdateVehicleModel
         {
             Make = "BMW",
-            Model = "XÄ€Ā¤",
+            Model = "XĆ„ā‚¬Ä€Ā¤",
             Number = "FFF000"
         };
 
@@ -140,7 +140,7 @@ public class VehicleControllerTests : IClassFixture<VehicleWebApplicationFactory
         var dto = new CreateUpdateVehicleModel
         {
             Make = "BMW",
-            Model = "XÄ€Ā¤",
+            Model = "XĆ„ā‚¬Ä€Ā¤",
             Number = null!
         };
         // ACT

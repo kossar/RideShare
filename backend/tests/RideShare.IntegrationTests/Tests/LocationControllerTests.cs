@@ -12,14 +12,14 @@ using Xunit.Abstractions;
 
 namespace RideShare.IntegrationTests.Tests;
 
-public class LocationControllerTests : IClassFixture<LocationWebApplicationFactory<Program>>
+public class LocationControllerTests : IClassFixture<RideShareWebApplicationFactory>
 {
-    private readonly LocationWebApplicationFactory<Program> _factory;
+    private readonly RideShareWebApplicationFactory _factory;
     private readonly HttpClient _client;
     private readonly ITestOutputHelper _testOutputHelper;
 
     private string? _token;
-    public LocationControllerTests(LocationWebApplicationFactory<Program> factory, ITestOutputHelper testOutputHelper)
+    public LocationControllerTests(RideShareWebApplicationFactory factory, ITestOutputHelper testOutputHelper)
     {
         _factory = factory;
         _testOutputHelper = testOutputHelper;

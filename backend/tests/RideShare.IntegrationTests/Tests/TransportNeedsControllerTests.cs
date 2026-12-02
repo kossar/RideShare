@@ -13,14 +13,14 @@ using Xunit.Abstractions;
 
 namespace RideShare.IntegrationTests.Tests;
 
-public class TransportNeedsControllerTests : IClassFixture<TransportNeedWebApplicationFactory<Program>>
+public class TransportNeedsControllerTests : IClassFixture<RideShareWebApplicationFactory>
 {
-    private readonly TransportNeedWebApplicationFactory<Program> _factory;
+    private readonly RideShareWebApplicationFactory _factory;
     private readonly HttpClient _client;
     private readonly ITestOutputHelper _testOutputHelper;
 
     private string? _token;
-    public TransportNeedsControllerTests(TransportNeedWebApplicationFactory<Program> factory, ITestOutputHelper testOutputHelper)
+    public TransportNeedsControllerTests(RideShareWebApplicationFactory factory, ITestOutputHelper testOutputHelper)
     {
         _factory = factory;
         _testOutputHelper = testOutputHelper;
