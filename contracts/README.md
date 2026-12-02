@@ -1,5 +1,20 @@
 # API Contracts
 
-This directory will hold the backend-exported OpenAPI specification (`openapi.json`) and generated TypeScript API client/types shared by `/web` and future `/mobile` apps.
+This directory holds the backend-exported OpenAPI specification (`openapi.json`), which acts as the single source of truth for `/web` (and future `/mobile`) API types.
 
-See issue [#21](https://github.com/kossar/RideShare/issues/21) for the OpenAPI contract generation and CI drift check setup.
+## Regenerating Contracts
+
+Whenever a backend controller route or API DTO changes, regenerate both `contracts/openapi.json` and `web/src/api/generated.ts`:
+
+- **Windows (PowerShell):**
+  ```powershell
+  .\scripts\generate-contracts.ps1
+  ```
+- **Linux / macOS:**
+  ```bash
+  ./scripts/generate-contracts.sh
+  ```
+
+## CI Drift Check
+
+`.github/workflows/contracts-ci.yml` regenerates `contracts/openapi.json` and `web/src/api/generated.ts` on every pull request touching backend or contract files and fails if `git diff --exit-code` detects uncommitted drift.

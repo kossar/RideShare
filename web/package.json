@@ -26,6 +26,7 @@
     "format": "prettier --write \"src/**/*.{ts,tsx,css,json}\"",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css,json}\"",
     "typecheck": "tsc --noEmit",
+    "generate:api": "openapi-typescript ../contracts/openapi.json -o src/api/generated.ts",
     "prepare": "cd .. && husky"
   },
   "lint-staged": {
@@ -54,6 +55,7 @@
     "husky": "^9.1.7",
     "jsdom": "^25.0.1",
     "lint-staged": "^15.5.2",
+    "openapi-typescript": "^7.13.0",
     "prettier": "^3.10.1",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.32.1",
