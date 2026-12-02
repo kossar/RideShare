@@ -9,7 +9,7 @@ describe("OpenAPI generated contract types", () => {
       "/api/v1/TransportNeeds",
       "/api/v1/TransportOffers",
       "/api/v1/Transports/Latest",
-      "/API/v1/Locations",
+      "/api/v1/Locations",
       "/api/v1/Vehicles",
     ];
 

@@ -30,9 +30,9 @@ See [`docs/adr/README.md`](docs/adr/README.md) for the recorded architectural de
 
 ### Backend (`/backend`)
 
-Configure local secrets once (never commit passwords or JWT keys — see `backend/API/appsettings.Development.example.json`):
+Configure local secrets once (never commit passwords or JWT keys — see `backend/src/RideShare.API/appsettings.Development.example.json`):
 ```bash
-cd backend/API
+cd backend/src/RideShare.API
 dotnet user-secrets set "ConnectionStrings:Connection" "Host=localhost;Port=5432;Database=ridesharedb;Username=postgres;Password=<your-password>"
 dotnet user-secrets set "JWT:Key" "<at-least-32-random-characters>"
 ```
@@ -42,7 +42,7 @@ Then build, test, and run:
 cd backend
 dotnet build RideShare.sln
 dotnet test RideShare.sln
-dotnet run --project API/API.csproj
+dotnet run --project src/RideShare.API/RideShare.API.csproj
 ```
 
 ### Web Frontend (`/web`)

@@ -1,0 +1,15 @@
+using RideShare.Domain.Common;
+using RideShare.Domain.Identity;
+
+namespace RideShare.Domain.Entities;
+
+public class Vehicle : DomainEntity
+{
+    public Guid UserId { get; set; }
+    public User? User { get; set; }
+    public string? Make { get; set; }
+    public string? Model { get; set; }
+    public string Number { get; set; } = default!;
+
+    public ICollection<TransportOffer>? TransportOffers { get; set; }
+}

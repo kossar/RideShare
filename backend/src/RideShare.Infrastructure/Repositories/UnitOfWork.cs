@@ -1,0 +1,26 @@
+using RideShare.Application.Interfaces;
+using RideShare.Infrastructure.Persistence;
+
+namespace RideShare.Infrastructure.Repositories;
+
+public class UnitOfWork : IUnitOfWork
+{
+    private readonly AppDbContext _dbContext;
+
+    public UnitOfWork(AppDbContext dbContext)
+    {
+        _dbContext = dbContext;
+        Locations = new LocationRepository(dbContext);
+        Vehicles = new VehicleRepository(dbContext);
+        TransportNeeds = new TransportNeedRepository(dbContext);
+        TransportOffers = new TransportOfferRepository(dbContext);
+    }
+
+    public ILocationRepository Locations { get; }
+    public IVehicleRepository Vehicles { get; }
+    public ITransportNeedRepository TransportNeeds { get; }
+    public ITransportOfferRepository TransportOffers { get; }
+
+    public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
+        _dbContext.SaveChangesAsync(cancellationToken);
+}

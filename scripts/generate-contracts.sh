@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-API_PROJECT="$REPO_ROOT/backend/API/API.csproj"
+API_PROJECT="$REPO_ROOT/backend/src/RideShare.API/RideShare.API.csproj"
 OPENAPI_PATH="$REPO_ROOT/contracts/openapi.json"
 
 if [[ "${1:-}" != "--no-build" ]]; then

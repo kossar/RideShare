@@ -1,7 +1,7 @@
 {
   "openapi": "3.0.1",
   "info": {
-    "title": "API 1.0",
+    "title": "RideShare API 1.0",
     "version": "1.0"
   },
   "paths": {
@@ -16,7 +16,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/API.DTO.v1.Models.Identity.Login"
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.Login"
               }
             }
           }
@@ -27,7 +27,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Identity.JwtResponse"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.JwtResponse"
                 }
               }
             }
@@ -37,7 +37,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               }
             }
@@ -47,7 +47,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               }
             }
@@ -76,7 +76,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/API.DTO.v1.Models.Identity.Register"
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.Register"
               }
             }
           }
@@ -87,7 +87,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Identity.JwtResponse"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.JwtResponse"
                 }
               }
             }
@@ -97,7 +97,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               }
             }
@@ -115,7 +115,7 @@
         }
       }
     },
-    "/API/v1/Locations": {
+    "/api/v1/Locations": {
       "get": {
         "tags": [
           "Locations"
@@ -129,7 +129,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/API.DTO.v1.Models.Location.CreateUpdateLocationModel"
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
                   }
                 }
               }
@@ -144,13 +144,12 @@
         "tags": [
           "Locations"
         ],
-        "summary": "Saves new location.",
+        "summary": "Creates a new location.",
         "requestBody": {
-          "description": "API.DTO.v1.LocationAdd",
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/API.DTO.v1.Models.Location.CreateUpdateLocationModel"
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
               }
             }
           }
@@ -161,7 +160,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Location.CreateUpdateLocationModel"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
                 }
               }
             }
@@ -171,7 +170,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               }
             }
@@ -181,7 +180,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               }
             }
@@ -189,17 +188,16 @@
         }
       }
     },
-    "/API/v1/Locations/{id}": {
+    "/api/v1/Locations/{id}": {
       "get": {
         "tags": [
           "Locations"
         ],
-        "summary": "Get one location owned by the current user.",
+        "summary": "Gets one location owned by the current user.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
-            "description": "GUID",
             "required": true,
             "schema": {
               "type": "string",
@@ -213,7 +211,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Location.CreateUpdateLocationModel"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
                 }
               }
             }
@@ -223,7 +221,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               }
             }
@@ -234,12 +232,11 @@
         "tags": [
           "Locations"
         ],
-        "summary": "Update location owned by the current user.",
+        "summary": "Updates a location owned by the current user.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
-            "description": "GUID",
             "required": true,
             "schema": {
               "type": "string",
@@ -248,11 +245,10 @@
           }
         ],
         "requestBody": {
-          "description": "API.DTO.v1.Location",
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/API.DTO.v1.Models.Location.CreateUpdateLocationModel"
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
               }
             }
           }
@@ -266,7 +262,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               }
             }
@@ -276,7 +272,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               }
             }
@@ -287,12 +283,11 @@
         "tags": [
           "Locations"
         ],
-        "summary": "Deletes location.",
+        "summary": "Deletes a location owned by the current user.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
-            "description": "GUID",
             "required": true,
             "schema": {
               "type": "string",
@@ -309,17 +304,17 @@
             "content": {
               "text/plain": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               },
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               }
             }
@@ -341,7 +336,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/API.DTO.v1.Models.Ad.TransportAdListModel"
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.TransportAdListModel"
                   }
                 }
               }
@@ -353,13 +348,12 @@
         "tags": [
           "TransportNeeds"
         ],
-        "summary": "Saves new TransportNeed.",
+        "summary": "Creates a new TransportNeed.",
         "requestBody": {
-          "description": "",
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/API.DTO.v1.Models.TransportNeed.CreateUpdateTransportNeedModel"
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel"
               }
             }
           }
@@ -370,7 +364,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.TransportNeed.TransportNeedModel"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportNeed.TransportNeedModel"
                 }
               }
             }
@@ -380,7 +374,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               }
             }
@@ -415,7 +409,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/API.DTO.v1.Models.Ad.TransportAdListModel"
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.TransportAdListModel"
                   }
                 }
               }
@@ -432,12 +426,11 @@
         "tags": [
           "TransportNeeds"
         ],
-        "summary": "Gets TransportNeed by ID",
+        "summary": "Gets a TransportNeed by ID.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
-            "description": "GUID",
             "required": true,
             "schema": {
               "type": "string",
@@ -451,7 +444,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.TransportNeed.TransportNeedModel"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportNeed.TransportNeedModel"
                 }
               }
             }
@@ -461,7 +454,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               }
             }
@@ -472,12 +465,11 @@
         "tags": [
           "TransportNeeds"
         ],
-        "summary": "Update TransportNeed owned by the current user.",
+        "summary": "Updates a TransportNeed owned by the current user.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
-            "description": "GUID",
             "required": true,
             "schema": {
               "type": "string",
@@ -486,11 +478,10 @@
           }
         ],
         "requestBody": {
-          "description": "API.DTO.v1.Models.TransportNeed.TransportNeedDto",
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/API.DTO.v1.Models.TransportNeed.TransportNeedModel"
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportNeed.TransportNeedModel"
               }
             }
           }
@@ -504,7 +495,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               }
             }
@@ -514,7 +505,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               }
             }
@@ -528,12 +519,11 @@
         "tags": [
           "TransportNeeds"
         ],
-        "summary": "Deletes TransportNeed",
+        "summary": "Deletes a TransportNeed owned by the current user.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
-            "description": "GUID",
             "required": true,
             "schema": {
               "type": "string",
@@ -550,17 +540,17 @@
             "content": {
               "text/plain": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               },
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               }
             }
@@ -576,7 +566,7 @@
         "tags": [
           "TransportOffers"
         ],
-        "summary": "Get all public TransportOffer ads",
+        "summary": "Gets all public TransportOffer ads.",
         "responses": {
           "200": {
             "description": "OK",
@@ -585,7 +575,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/API.DTO.v1.Models.Ad.TransportAdListModel"
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.TransportAdListModel"
                   }
                 }
               }
@@ -597,13 +587,12 @@
         "tags": [
           "TransportOffers"
         ],
-        "summary": "Save new TransportOffer",
+        "summary": "Creates a new TransportOffer.",
         "requestBody": {
-          "description": "API.DTO.v1.Models.TransportOffer.TransportOfferDtoAdd",
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/API.DTO.v1.Models.TransportOffer.CreateUpdateTransportOfferModel"
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel"
               }
             }
           }
@@ -614,7 +603,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.TransportOffer.TransportOfferModel"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportOffer.TransportOfferModel"
                 }
               }
             }
@@ -624,7 +613,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               }
             }
@@ -640,7 +629,7 @@
         "tags": [
           "TransportOffers"
         ],
-        "summary": "Get all TransportOffers owned by the authenticated user",
+        "summary": "Gets all TransportOffers owned by the authenticated user.",
         "responses": {
           "200": {
             "description": "OK",
@@ -649,7 +638,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/API.DTO.v1.Models.Ad.TransportAdListModel"
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.TransportAdListModel"
                   }
                 }
               }
@@ -666,12 +655,11 @@
         "tags": [
           "TransportOffers"
         ],
-        "summary": "Get TransportOffer by Id",
+        "summary": "Gets a TransportOffer by ID.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
-            "description": "GUID",
             "required": true,
             "schema": {
               "type": "string",
@@ -685,7 +673,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               }
             }
@@ -695,7 +683,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.TransportOffer.TransportOfferModel"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportOffer.TransportOfferModel"
                 }
               }
             }
@@ -706,12 +694,11 @@
         "tags": [
           "TransportOffers"
         ],
-        "summary": "Delete TransportOffer",
+        "summary": "Deletes a TransportOffer owned by the current user.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
-            "description": "GUID",
             "required": true,
             "schema": {
               "type": "string",
@@ -728,17 +715,17 @@
             "content": {
               "text/plain": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               },
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               }
             }
@@ -754,7 +741,7 @@
         "tags": [
           "Transports"
         ],
-        "summary": "Get all Transport that are connected to User",
+        "summary": "Gets the latest public transport offers and transport needs.",
         "parameters": [
           {
             "name": "count",
@@ -773,7 +760,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/API.DTO.v1.Models.Ad.TransportAdListModel"
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.TransportAdListModel"
                   }
                 }
               }
@@ -787,7 +774,7 @@
         "tags": [
           "Vehicles"
         ],
-        "summary": "Get Vehicles",
+        "summary": "Gets all vehicles owned by the current user.",
         "responses": {
           "200": {
             "description": "OK",
@@ -796,7 +783,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/API.DTO.v1.Models.Vehicle.VehicleModel"
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.VehicleModel"
                   }
                 }
               }
@@ -808,13 +795,12 @@
         "tags": [
           "Vehicles"
         ],
-        "summary": "Save new Vehicle",
+        "summary": "Creates a new vehicle.",
         "requestBody": {
-          "description": "API.DTO.v1.Models.Vehicle.VehicleDtoAdd",
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/API.DTO.v1.Models.Vehicle.CreateUpdateVehicleModel"
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
               }
             }
           }
@@ -825,7 +811,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Vehicle.VehicleModel"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.VehicleModel"
                 }
               }
             }
@@ -835,7 +821,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               }
             }
@@ -851,12 +837,11 @@
         "tags": [
           "Vehicles"
         ],
-        "summary": "Get Vehicle by Id owned by the current user",
+        "summary": "Gets a vehicle by ID owned by the current user.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
-            "description": "GUID",
             "required": true,
             "schema": {
               "type": "string",
@@ -870,7 +855,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               }
             }
@@ -880,7 +865,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Vehicle.VehicleModel"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.VehicleModel"
                 }
               }
             }
@@ -891,12 +876,11 @@
         "tags": [
           "Vehicles"
         ],
-        "summary": "Update Vehicle owned by the current user",
+        "summary": "Updates a vehicle owned by the current user.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
-            "description": "GUID",
             "required": true,
             "schema": {
               "type": "string",
@@ -905,11 +889,10 @@
           }
         ],
         "requestBody": {
-          "description": "API.DTO.v1.Models.Vehicle.VehicleDto",
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/API.DTO.v1.Models.Vehicle.VehicleModel"
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.VehicleModel"
               }
             }
           }
@@ -923,7 +906,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               }
             }
@@ -933,7 +916,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               }
             }
@@ -947,12 +930,11 @@
         "tags": [
           "Vehicles"
         ],
-        "summary": "Delete Vehicle",
+        "summary": "Deletes a vehicle owned by the current user.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
-            "description": "GUID",
             "required": true,
             "schema": {
               "type": "string",
@@ -966,17 +948,17 @@
             "content": {
               "text/plain": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Vehicle.VehicleModel"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.VehicleModel"
                 }
               },
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Vehicle.VehicleModel"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.VehicleModel"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Vehicle.VehicleModel"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.VehicleModel"
                 }
               }
             }
@@ -986,17 +968,17 @@
             "content": {
               "text/plain": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               },
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/API.DTO.v1.Models.Message"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
                 }
               }
             }
@@ -1010,7 +992,34 @@
   },
   "components": {
     "schemas": {
-      "API.DTO.v1.Models.Ad.TransportAdListModel": {
+      "Microsoft.AspNetCore.Mvc.ProblemDetails": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "nullable": true
+          },
+          "title": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "instance": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": { }
+      },
+      "RideShare.Application.DTOs.Ad.TransportAdListModel": {
         "type": "object",
         "properties": {
           "id": {
@@ -1050,7 +1059,20 @@
         },
         "additionalProperties": false
       },
-      "API.DTO.v1.Models.Identity.JwtResponse": {
+      "RideShare.Application.DTOs.Common.Message": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideShare.Application.DTOs.Identity.JwtResponse": {
         "type": "object",
         "properties": {
           "token": {
@@ -1068,7 +1090,7 @@
         },
         "additionalProperties": false
       },
-      "API.DTO.v1.Models.Identity.Login": {
+      "RideShare.Application.DTOs.Identity.Login": {
         "type": "object",
         "properties": {
           "email": {
@@ -1082,7 +1104,7 @@
         },
         "additionalProperties": false
       },
-      "API.DTO.v1.Models.Identity.Register": {
+      "RideShare.Application.DTOs.Identity.Register": {
         "type": "object",
         "properties": {
           "email": {
@@ -1108,7 +1130,7 @@
         },
         "additionalProperties": false
       },
-      "API.DTO.v1.Models.Location.CreateUpdateLocationModel": {
+      "RideShare.Application.DTOs.Location.CreateUpdateLocationModel": {
         "type": "object",
         "properties": {
           "id": {
@@ -1139,27 +1161,14 @@
         },
         "additionalProperties": false
       },
-      "API.DTO.v1.Models.Message": {
-        "type": "object",
-        "properties": {
-          "messages": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "nullable": true
-          }
-        },
-        "additionalProperties": false
-      },
-      "API.DTO.v1.Models.TransportNeed.CreateUpdateTransportNeedModel": {
+      "RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel": {
         "type": "object",
         "properties": {
           "startLocation": {
-            "$ref": "#/components/schemas/API.DTO.v1.Models.Location.CreateUpdateLocationModel"
+            "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
           },
           "destinationLocation": {
-            "$ref": "#/components/schemas/API.DTO.v1.Models.Location.CreateUpdateLocationModel"
+            "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
           },
           "personCount": {
             "type": "integer",
@@ -1183,14 +1192,14 @@
         },
         "additionalProperties": false
       },
-      "API.DTO.v1.Models.TransportNeed.TransportNeedModel": {
+      "RideShare.Application.DTOs.TransportNeed.TransportNeedModel": {
         "type": "object",
         "properties": {
           "startLocation": {
-            "$ref": "#/components/schemas/API.DTO.v1.Models.Location.CreateUpdateLocationModel"
+            "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
           },
           "destinationLocation": {
-            "$ref": "#/components/schemas/API.DTO.v1.Models.Location.CreateUpdateLocationModel"
+            "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
           },
           "personCount": {
             "type": "integer",
@@ -1222,17 +1231,17 @@
         },
         "additionalProperties": false
       },
-      "API.DTO.v1.Models.TransportOffer.CreateUpdateTransportOfferModel": {
+      "RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel": {
         "type": "object",
         "properties": {
           "startLocation": {
-            "$ref": "#/components/schemas/API.DTO.v1.Models.Location.CreateUpdateLocationModel"
+            "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
           },
           "destinationLocation": {
-            "$ref": "#/components/schemas/API.DTO.v1.Models.Location.CreateUpdateLocationModel"
+            "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
           },
           "vehicle": {
-            "$ref": "#/components/schemas/API.DTO.v1.Models.Vehicle.CreateUpdateVehicleModel"
+            "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
           },
           "availableSeatCount": {
             "type": "integer",
@@ -1256,17 +1265,17 @@
         },
         "additionalProperties": false
       },
-      "API.DTO.v1.Models.TransportOffer.TransportOfferModel": {
+      "RideShare.Application.DTOs.TransportOffer.TransportOfferModel": {
         "type": "object",
         "properties": {
           "startLocation": {
-            "$ref": "#/components/schemas/API.DTO.v1.Models.Location.CreateUpdateLocationModel"
+            "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
           },
           "destinationLocation": {
-            "$ref": "#/components/schemas/API.DTO.v1.Models.Location.CreateUpdateLocationModel"
+            "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
           },
           "vehicle": {
-            "$ref": "#/components/schemas/API.DTO.v1.Models.Vehicle.CreateUpdateVehicleModel"
+            "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
           },
           "availableSeatCount": {
             "type": "integer",
@@ -1298,7 +1307,7 @@
         },
         "additionalProperties": false
       },
-      "API.DTO.v1.Models.Vehicle.CreateUpdateVehicleModel": {
+      "RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel": {
         "type": "object",
         "properties": {
           "id": {
@@ -1321,7 +1330,7 @@
         },
         "additionalProperties": false
       },
-      "API.DTO.v1.Models.Vehicle.VehicleModel": {
+      "RideShare.Application.DTOs.Vehicle.VehicleModel": {
         "type": "object",
         "properties": {
           "id": {
@@ -1346,33 +1355,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "Microsoft.AspNetCore.Mvc.ProblemDetails": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string",
-            "nullable": true
-          },
-          "title": {
-            "type": "string",
-            "nullable": true
-          },
-          "status": {
-            "type": "integer",
-            "format": "int32",
-            "nullable": true
-          },
-          "detail": {
-            "type": "string",
-            "nullable": true
-          },
-          "instance": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "additionalProperties": { }
       }
     },
     "securitySchemes": {

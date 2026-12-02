@@ -29,7 +29,7 @@ if ($env:NVM_HOME -and (Test-Path $env:NVM_HOME)) {
     }
 }
 
-$apiProject = Join-Path $repoRoot "backend\API\API.csproj"
+$apiProject = Join-Path $repoRoot "backend\src\RideShare.API\RideShare.API.csproj"
 $openApiPath = Join-Path $repoRoot "contracts\openapi.json"
 
 if (-not $NoBuild) {

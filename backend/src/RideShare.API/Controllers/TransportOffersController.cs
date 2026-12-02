@@ -1,0 +1,109 @@
+using Asp.Versioning;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using RideShare.API.Configuration;
+using RideShare.Application.DTOs.Ad;
+using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.TransportOffer;
+using RideShare.Application.Services;
+
+namespace RideShare.API.Controllers;
+
+/// <summary>
+/// TransportOffers controller.
+/// </summary>
+[ApiVersion("1.0")]
+[Route("api/v{version:apiVersion}/[controller]")]
+[ApiController]
+[Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+public class TransportOffersController : ControllerBase
+{
+    private readonly ITransportOfferService _transportOfferService;
+
+    /// <summary>
+    /// Initializes a new instance of <see cref="TransportOffersController"/>.
+    /// </summary>
+    public TransportOffersController(ITransportOfferService transportOfferService)
+    {
+        _transportOfferService = transportOfferService;
+    }
+
+    /// <summary>
+    /// Gets all public TransportOffer ads.
+    /// </summary>
+    [HttpGet]
+    [AllowAnonymous]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(IEnumerable<TransportAdListModel>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IEnumerable<TransportAdListModel>>> GetTransportOffers(CancellationToken cancellationToken)
+    {
+        var ads = await _transportOfferService.GetPublicAdsAsync(User.GetUserId(), cancellationToken);
+        return Ok(ads);
+    }
+
+    /// <summary>
+    /// Gets all TransportOffers owned by the authenticated user.
+    /// </summary>
+    [HttpGet("mine")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(IEnumerable<TransportAdListModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<IEnumerable<TransportAdListModel>>> GetMyTransportOffers(CancellationToken cancellationToken)
+    {
+        var ads = await _transportOfferService.GetUserAdsAsync(User.GetUserId()!.Value, cancellationToken);
+        return Ok(ads);
+    }
+
+    /// <summary>
+    /// Gets a TransportOffer by ID.
+    /// </summary>
+    [HttpGet("{id}")]
+    [AllowAnonymous]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(TransportOfferModel), StatusCodes.Status200OK)]
+    public async Task<ActionResult<TransportOfferModel>> GetTransportOffer(Guid id, CancellationToken cancellationToken)
+    {
+        var transportOffer = await _transportOfferService.GetByIdAsync(id, cancellationToken);
+        if (transportOffer == null)
+        {
+            return NotFound(new Message("Cannot find this id: " + id));
+        }
+
+        return transportOffer;
+    }
+
+    /// <summary>
+    /// Creates a new TransportOffer.
+    /// </summary>
+    [HttpPost]
+    [Consumes("application/json")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(TransportOfferModel), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<TransportOfferModel>> PostTransportOffer(CreateUpdateTransportOfferModel transportOffer, CancellationToken cancellationToken)
+    {
+        var created = await _transportOfferService.CreateAsync(transportOffer, User.GetUserId()!.Value, cancellationToken);
+        return CreatedAtAction(nameof(GetTransportOffer), new { id = created.Id }, created);
+    }
+
+    /// <summary>
+    /// Deletes a TransportOffer owned by the current user.
+    /// </summary>
+    [HttpDelete("{id}")]
+    [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> DeleteTransportOffer(Guid id, CancellationToken cancellationToken)
+    {
+        var deleted = await _transportOfferService.DeleteAsync(id, User.GetUserId()!.Value, cancellationToken);
+        if (!deleted)
+        {
+            return NotFound(new Message("Cant delete. Cannot find id: " + id));
+        }
+
+        return NoContent();
+    }
+}

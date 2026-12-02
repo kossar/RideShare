@@ -3,21 +3,22 @@ import type { components, paths } from "./generated";
 export type ApiPaths = paths;
 export type ApiSchemas = components["schemas"];
 
-export type LoginRequest = ApiSchemas["API.DTO.v1.Models.Identity.Login"];
-export type RegisterRequest = ApiSchemas["API.DTO.v1.Models.Identity.Register"];
-export type JwtResponse = ApiSchemas["API.DTO.v1.Models.Identity.JwtResponse"];
-export type MessageResponse = ApiSchemas["API.DTO.v1.Models.Message"];
+export type LoginRequest = ApiSchemas["RideShare.Application.DTOs.Identity.Login"];
+export type RegisterRequest = ApiSchemas["RideShare.Application.DTOs.Identity.Register"];
+export type JwtResponse = ApiSchemas["RideShare.Application.DTOs.Identity.JwtResponse"];
+export type MessageResponse = ApiSchemas["RideShare.Application.DTOs.Common.Message"];
 
-export type TransportAdListModel = ApiSchemas["API.DTO.v1.Models.Ad.TransportAdListModel"];
-export type TransportNeedModel = ApiSchemas["API.DTO.v1.Models.TransportNeed.TransportNeedModel"];
+export type TransportAdListModel = ApiSchemas["RideShare.Application.DTOs.Ad.TransportAdListModel"];
+export type TransportNeedModel =
+  ApiSchemas["RideShare.Application.DTOs.TransportNeed.TransportNeedModel"];
 export type CreateUpdateTransportNeedModel =
-  ApiSchemas["API.DTO.v1.Models.TransportNeed.CreateUpdateTransportNeedModel"];
+  ApiSchemas["RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel"];
 export type TransportOfferModel =
-  ApiSchemas["API.DTO.v1.Models.TransportOffer.TransportOfferModel"];
+  ApiSchemas["RideShare.Application.DTOs.TransportOffer.TransportOfferModel"];
 export type CreateUpdateTransportOfferModel =
-  ApiSchemas["API.DTO.v1.Models.TransportOffer.CreateUpdateTransportOfferModel"];
+  ApiSchemas["RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel"];
 export type CreateUpdateLocationModel =
-  ApiSchemas["API.DTO.v1.Models.Location.CreateUpdateLocationModel"];
-export type VehicleModel = ApiSchemas["API.DTO.v1.Models.Vehicle.VehicleModel"];
+  ApiSchemas["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
+export type VehicleModel = ApiSchemas["RideShare.Application.DTOs.Vehicle.VehicleModel"];
 export type CreateUpdateVehicleModel =
-  ApiSchemas["API.DTO.v1.Models.Vehicle.CreateUpdateVehicleModel"];
+  ApiSchemas["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"];

@@ -1,0 +1,119 @@
+using Asp.Versioning;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using RideShare.API.Configuration;
+using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Vehicle;
+using RideShare.Application.Services;
+
+namespace RideShare.API.Controllers;
+
+/// <summary>
+/// Vehicle API controller.
+/// </summary>
+[ApiVersion("1.0")]
+[Route("api/v{version:apiVersion}/[controller]")]
+[ApiController]
+[Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+public class VehiclesController : ControllerBase
+{
+    private readonly IVehicleService _vehicleService;
+
+    /// <summary>
+    /// Initializes a new instance of <see cref="VehiclesController"/>.
+    /// </summary>
+    public VehiclesController(IVehicleService vehicleService)
+    {
+        _vehicleService = vehicleService;
+    }
+
+    /// <summary>
+    /// Gets all vehicles owned by the current user.
+    /// </summary>
+    [HttpGet]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(List<VehicleModel>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IEnumerable<VehicleModel>>> GetVehicles(CancellationToken cancellationToken)
+    {
+        var vehicles = await _vehicleService.GetAllByUserAsync(User.GetUserId()!.Value, cancellationToken);
+        return Ok(vehicles);
+    }
+
+    /// <summary>
+    /// Gets a vehicle by ID owned by the current user.
+    /// </summary>
+    [HttpGet("{id}")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(VehicleModel), StatusCodes.Status200OK)]
+    public async Task<ActionResult<VehicleModel>> GetVehicle(Guid id, CancellationToken cancellationToken)
+    {
+        var vehicle = await _vehicleService.GetByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
+        if (vehicle == null)
+        {
+            return NotFound(new Message("Cannot find this id: " + id));
+        }
+
+        return vehicle;
+    }
+
+    /// <summary>
+    /// Updates a vehicle owned by the current user.
+    /// </summary>
+    [HttpPut("{id}")]
+    [Consumes("application/json")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> PutVehicle(Guid id, VehicleModel vehicle, CancellationToken cancellationToken)
+    {
+        if (id != vehicle.Id)
+        {
+            return BadRequest(new Message("Cannot update. Id: " + id + " not found."));
+        }
+
+        var updated = await _vehicleService.UpdateAsync(id, vehicle, User.GetUserId()!.Value, cancellationToken);
+        if (!updated)
+        {
+            return NotFound(new Message("Cannot update. Cannot find id: " + id));
+        }
+
+        return NoContent();
+    }
+
+    /// <summary>
+    /// Creates a new vehicle.
+    /// </summary>
+    [HttpPost]
+    [Consumes("application/json")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(VehicleModel), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<VehicleModel>> PostVehicle([FromBody] CreateUpdateVehicleModel createUpdateVehicle, CancellationToken cancellationToken)
+    {
+        var created = await _vehicleService.CreateAsync(createUpdateVehicle, User.GetUserId()!.Value, cancellationToken);
+        return CreatedAtAction(nameof(GetVehicle), new { id = created.Id }, created);
+    }
+
+    /// <summary>
+    /// Deletes a vehicle owned by the current user.
+    /// </summary>
+    [HttpDelete("{id}")]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(VehicleModel))]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<VehicleModel>> DeleteVehicle(Guid id, CancellationToken cancellationToken)
+    {
+        var deleted = await _vehicleService.DeleteAsync(id, User.GetUserId()!.Value, cancellationToken);
+        if (deleted == null)
+        {
+            return NotFound(new Message("Cant delete. Cannot find id: " + id));
+        }
+
+        return Ok(deleted);
+    }
+}

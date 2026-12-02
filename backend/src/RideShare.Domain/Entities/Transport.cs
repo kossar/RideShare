@@ -1,0 +1,18 @@
+using RideShare.Domain.Common;
+using RideShare.Domain.Enums;
+using RideShare.Domain.Identity;
+
+namespace RideShare.Domain.Entities;
+
+public class Transport : DomainEntity
+{
+    public Guid UserId { get; set; }
+    public User? User { get; set; }
+    public Guid TransportNeedId { get; set; }
+    public TransportNeed? TransportNeed { get; set; }
+    public Guid TransportOfferId { get; set; }
+    public TransportOffer? TransportOffer { get; set; }
+    public ETransportStatus Status { get; set; }
+
+    public ICollection<Schedule>? Schedules { get; set; }
+}
