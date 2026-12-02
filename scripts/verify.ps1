@@ -21,6 +21,16 @@ if (Test-Path (Join-Path $userDotnet "dotnet.exe")) {
     $env:PATH = "$userDotnet;$env:PATH"
 }
 
+# Prefer Node 22+ from nvm-windows if installed and active node is older
+if ($env:NVM_HOME -and (Test-Path $env:NVM_HOME)) {
+    $node22Dir = Get-ChildItem -Path $env:NVM_HOME -Directory -Filter "v22.*" -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending |
+        Select-Object -First 1
+    if ($node22Dir -and (Test-Path (Join-Path $node22Dir.FullName "node.exe"))) {
+        $env:PATH = "$($node22Dir.FullName);$env:PATH"
+    }
+}
+
 function Invoke-Step {
     param([string]$Title, [scriptblock]$Action)
     Write-Host "`n==> $Title" -ForegroundColor Cyan
@@ -54,10 +64,7 @@ if ($Scope -in @("all", "web")) {
         Invoke-Step "Web: ESLint" { npm run lint }
         Invoke-Step "Web: TypeScript typecheck" { npm run typecheck }
         Invoke-Step "Web: Unit tests" { npm run test:ci }
-        Invoke-Step "Web: Production build" {
-            $env:CI = "false"
-            npm run build
-        }
+        Invoke-Step "Web: Production build" { npm run build }
     } finally {
         Pop-Location
     }

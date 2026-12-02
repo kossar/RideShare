@@ -1,6 +1,5 @@
 import { AppContext } from "../../context/AppContext";
 import { useContext, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { Container, Typography } from "@mui/material";
 import Welcome from "../../components/home/Welcome";
 import CardContainer from "../../components/card/CardContainer";
@@ -12,10 +11,9 @@ const HomeIndex = () => {
   const appState = useContext(AppContext);
 
   const [items, setItems] = useState([] as ITransportAdListItem[]);
-  const navigate = useNavigate();
 
   const loadData = async () => {
-    let result = await BaseService.getAll<ITransportAdListItem>(
+    const result = await BaseService.getAll<ITransportAdListItem>(
       `${CTransportAds}${10}`,
       appState.auth.token
     );

@@ -1,15 +1,24 @@
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { vi } from "vitest";
 import App from "./App";
 import { BaseService } from "./services/BaseService";
 
-jest.mock("./services/BaseService");
+vi.mock("./services/BaseService", () => ({
+  BaseService: {
+    getAll: vi.fn(),
+    get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn(),
+    delete: vi.fn(),
+  },
+}));
 
-const mockedBaseService = BaseService as jest.Mocked<typeof BaseService>;
+const mockedGetAll = vi.mocked(BaseService.getAll);
 
 beforeEach(() => {
-  mockedBaseService.getAll.mockResolvedValue({
+  mockedGetAll.mockResolvedValue({
     ok: true,
     statusCode: 200,
     data: [],
@@ -24,5 +33,5 @@ test("renders RideShare app shell without crashing", async () => {
   );
 
   expect(await screen.findByRole("main")).toBeInTheDocument();
-  expect(mockedBaseService.getAll).toHaveBeenCalled();
+  expect(mockedGetAll).toHaveBeenCalled();
 });

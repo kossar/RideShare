@@ -1,4 +1,4 @@
-import { Box, Button, Container, Typography } from "@mui/material";
+import { Container } from "@mui/material";
 import { useContext, useEffect, useState } from "react";
 import AdPageHeading from "../../components/AdPageHeading";
 import CardContainer from "../../components/card/CardContainer";
@@ -13,7 +13,7 @@ const TransportNeedsIndex = () => {
   const [transportNeeds, setTransportNeeds] = useState([] as ITransportAdListItem[]);
 
   const loadData = async () => {
-    let result = await BaseService.getAll<ITransportAdListItem>(
+    const result = await BaseService.getAll<ITransportAdListItem>(
       CTransportNeeds,
       appState.auth.token
     );

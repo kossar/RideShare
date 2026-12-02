@@ -115,7 +115,7 @@ const TransportOfferCreateEdit = () => {
   const setStep = (step: number) => {
     if (step > activeStep) {
       switch (step - 1) {
-        case 0:
+        case 0: {
           const startLocationValidationResult = locationValidation(transportOffer.startLocation);
           setStartLocationErrors(startLocationValidationResult);
 
@@ -123,7 +123,8 @@ const TransportOfferCreateEdit = () => {
             setActiveStep(step);
           }
           return;
-        case 1:
+        }
+        case 1: {
           const destinationLocationValidationResult = locationValidation(
             transportOffer.destinationLocation
           );
@@ -132,14 +133,16 @@ const TransportOfferCreateEdit = () => {
             setActiveStep(step);
           }
           return;
-        case 2:
+        }
+        case 2: {
           const vehicleValidationResult = vehicleValidation(transportOffer.vehicle);
           setVehicleErrors(vehicleValidationResult);
           if (!vehicleValidationResult.anyError) {
             setActiveStep(step);
           }
           return;
-        case 3:
+        }
+        case 3: {
           const transportOfferValidationResult = transportOfferValidation(transportOffer);
 
           setTransportOfferErrors(transportOfferValidationResult);
@@ -147,6 +150,7 @@ const TransportOfferCreateEdit = () => {
             setActiveStep(step);
           }
           return;
+        }
       }
 
       return;
@@ -188,6 +192,7 @@ const TransportOfferCreateEdit = () => {
       appState.auth.token!
     );
     if (transportOfferResult.ok && transportOfferResult.data) {
+      navigate("/transport-offers");
     }
   };
 

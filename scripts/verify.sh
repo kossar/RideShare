@@ -29,7 +29,7 @@ run_web() {
   (cd "$REPO_ROOT/web" && npm run test:ci)
 
   echo "==> Web: Production build"
-  (cd "$REPO_ROOT/web" && CI=false npm run build)
+  (cd "$REPO_ROOT/web" && npm run build)
 }
 
 case "$SCOPE" in

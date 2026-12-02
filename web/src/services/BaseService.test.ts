@@ -1,9 +1,14 @@
+import { vi } from "vitest";
 import { BaseService } from "./BaseService";
 
 describe("BaseService error handling", () => {
   it("returns structured error response without crashing on network failure", async () => {
-    const postSpy = jest
-      .spyOn((BaseService as unknown as { axios: { post: jest.Mock } }).axios, "post")
+    const postSpy = vi
+      .spyOn(
+        (BaseService as unknown as { axios: { post: (...args: unknown[]) => Promise<unknown> } })
+          .axios,
+        "post"
+      )
       .mockRejectedValueOnce(new Error("Network Error"));
 
     const result = await BaseService.post({ email: "a@b.ee" }, "Account/Login");
@@ -17,8 +22,12 @@ describe("BaseService error handling", () => {
   });
 
   it("extracts ProblemDetails title when API returns RFC 7807 error", async () => {
-    const getSpy = jest
-      .spyOn((BaseService as unknown as { axios: { get: jest.Mock } }).axios, "get")
+    const getSpy = vi
+      .spyOn(
+        (BaseService as unknown as { axios: { get: (...args: unknown[]) => Promise<unknown> } })
+          .axios,
+        "get"
+      )
       .mockRejectedValueOnce({
         response: {
           status: 429,

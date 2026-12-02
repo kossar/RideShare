@@ -1,10 +1,7 @@
-import { Box, FormControl, InputLabel, NativeSelect, TextField, Typography } from "@mui/material";
-import { AdapterDateFns } from "@mui/x-date-pickers/AdapterDateFns";
+import { Box, TextField, Typography } from "@mui/material";
+import { AdapterDateFns } from "@mui/x-date-pickers/AdapterDateFnsV3";
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
-import { DatePicker } from "@mui/x-date-pickers/DatePicker";
-import { useState } from "react";
-import { ITransportNeedCreateEditProps } from "../types/ITransportNeedCreateEditProps";
-import { DateTimePicker } from "@mui/x-date-pickers";
+import { DateTimePicker } from "@mui/x-date-pickers/DateTimePicker";
 import { ITransportOfferCreateEditProps } from "../types/ITransportOfferCreateEditProps";
 
 const TransportOfferMainCreateEdit = (props: ITransportOfferCreateEditProps) => {
@@ -97,7 +94,7 @@ const TransportOfferMainCreateEdit = (props: ITransportOfferCreateEditProps) => 
           onChange={(newValue) => {
             props.setTransportOffer({ ...props.transportOffer, startAt: newValue });
           }}
-          renderInput={(params) => <TextField {...params} variant="standard" />}
+          slotProps={{ textField: { variant: "standard" } }}
         />
       </LocalizationProvider>
     </Box>
