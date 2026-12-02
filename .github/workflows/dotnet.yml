@@ -26,6 +26,9 @@ jobs:
     # This job will run three times, once for each "os" defined
     name: build-and-test-${{matrix.os}}
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
 
     # Each job run contains these five steps
     steps:
