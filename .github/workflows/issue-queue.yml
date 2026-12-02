@@ -1,0 +1,43 @@
+name: Issue Queue Automations
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [master]
+
+permissions:
+  issues: write
+  pull-requests: read
+
+jobs:
+  post-merge-queue:
+    name: Update Labels & Report Next Ready Issue
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Clean up status labels on closed issues & report next queue item
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          # Remove status:in-review / status:in-progress from any issue closed by this PR
+          CLOSED_ISSUES=$(echo "$PR_BODY" | grep -oiE '(closes|fixes|resolves)[[:space:]]+#[0-9]+' | grep -oE '[0-9]+' | sort -u || true)
+          for ISSUE_NUM in $CLOSED_ISSUES; do
+            echo "Cleaning up status labels on closed issue #$ISSUE_NUM"
+            gh issue edit "$ISSUE_NUM" -R "$REPO" --remove-label "status:in-review" || true
+            gh issue edit "$ISSUE_NUM" -R "$REPO" --remove-label "status:in-progress" || true
+          done
+
+          # Report next status:ready issues in the GitHub Actions job summary
+          echo "## Post-Merge Issue Queue (after PR #$PR_NUMBER)" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          READY=$(gh issue list -R "$REPO" --state open --label "status:ready" --limit 10 --json number,title,milestone --jq '.[] | "- #\(.number) [\(.milestone.title // "No Milestone")] \(.title)"')
+          if [ -z "$READY" ]; then
+            echo "No \`status:ready\` issues currently in the queue." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### Ready Issues" >> "$GITHUB_STEP_SUMMARY"
+            echo "$READY" >> "$GITHUB_STEP_SUMMARY"
+          fi
