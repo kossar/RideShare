@@ -94,13 +94,13 @@ public class BaseRepository<TDalEntity, TDomainEntity, TKey, TDbContext> : IBase
 
     public virtual TDalEntity Remove(TDalEntity entity, TKey? userId = default)
     {
-        if (userId != null && !userId.Equals(default) && typeof(IDomainUserId<TKey>).IsAssignableFrom(typeof(TDomainEntity)) && !((IDomainUserId<TKey>)entity).UserId.Equals(userId))
+        var domainEntity = Mapper.Map(entity)!;
+        if (userId != null && !userId.Equals(default) && domainEntity is IDomainUserId<TKey> userEntity && !userEntity.UserId.Equals(userId))
         {
             throw new AuthenticationException("Bad user id inside entity to be deleted.");
-            // TODO: load entity from the db, check that userId inside entity is correct.
         }
 
-        return Mapper.Map(RepoDbSet.Remove(Mapper.Map(entity)!).Entity)!;
+        return Mapper.Map(RepoDbSet.Remove(domainEntity).Entity)!;
     }
 
     public TDalEntity GetUpdatedEntityAfterSaveChanges(TDalEntity entity)
