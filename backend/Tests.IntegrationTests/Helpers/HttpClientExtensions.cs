@@ -8,6 +8,12 @@ public static class HttpClientExtensions
 
 {
 
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        Converters = { new JsonStringEnumConverter() }
+    };
+
     public static async Task<HttpResponseMessage> GetAsync(this HttpClient httpClient, string url, bool ensure = false, CancellationToken cancellationToken = default)
 
     {
@@ -123,21 +129,9 @@ public static class HttpClientExtensions
         await using var stream = await res.Content.ReadAsStreamAsync(cancellationToken);
 
         return (await JsonSerializer.DeserializeAsync<TRes>(
-
             stream,
-
-            new JsonSerializerOptions
-
-            {
-
-                PropertyNameCaseInsensitive = true,
-
-                Converters = { new JsonStringEnumConverter() }
-
-            },
-
+            JsonOptions,
             cancellationToken: cancellationToken
-
         ))!;
 
     }
