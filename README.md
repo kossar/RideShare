@@ -48,6 +48,7 @@ dotnet run --project API/API.csproj
 ### Web Frontend (`/web`)
 ```bash
 cd web
+cp .env.example .env.local
 npm ci --legacy-peer-deps
 npm start
 ```
