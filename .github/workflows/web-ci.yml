@@ -1,0 +1,65 @@
+name: Web CI
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "web/**"
+      - "contracts/**"
+      - ".github/workflows/web-ci.yml"
+  pull_request:
+    branches: [master]
+    paths:
+      - "web/**"
+      - "contracts/**"
+      - ".github/workflows/web-ci.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: web-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-test-build:
+    name: Lint, Typecheck, Test & Build (Web)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: "web/package-lock.json"
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Check formatting (Prettier)
+        run: npm run format:check
+
+      - name: Lint (ESLint)
+        run: npm run lint
+
+      - name: Typecheck (TypeScript)
+        run: npm run typecheck
+
+      - name: Run unit tests
+        run: npm run test:ci
+
+      - name: Production build
+        env:
+          # TODO(#20): Remove CI=false override after Vite migration & unused-var cleanup
+          CI: "false"
+        run: npm run build
+
+      - name: Audit npm vulnerabilities (advisory until #20)
+        # TODO(#20): Remove continue-on-error once CRA is replaced with Vite
+        continue-on-error: true
+        run: npm audit --audit-level=high

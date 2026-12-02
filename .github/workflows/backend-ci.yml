@@ -1,0 +1,75 @@
+name: Backend CI
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "backend/**"
+      - "contracts/**"
+      - ".github/workflows/backend-ci.yml"
+  pull_request:
+    branches: [master]
+    paths:
+      - "backend/**"
+      - "contracts/**"
+      - ".github/workflows/backend-ci.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # TODO(#19): Upgrade to 10.0.x during .NET 10 LTS migration
+  DOTNET_VERSION: "6.0.x"
+
+jobs:
+  build-and-test:
+    name: Build, Format & Test (.NET)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: ridesharedb
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Restore NuGet packages
+        run: dotnet restore RideShare.sln
+
+      - name: Check formatting (dotnet format)
+        run: dotnet format RideShare.sln --verify-no-changes --exclude DAL.App.EF/Migrations
+
+      - name: Build solution (0 warnings)
+        run: dotnet build RideShare.sln --configuration Release --no-restore
+
+      - name: Run tests
+        env:
+          ConnectionStrings__Connection: "Host=localhost;Port=5432;Database=ridesharedb;Username=postgres;Password=ci_test_password"
+        run: dotnet test RideShare.sln --configuration Release --no-build --verbosity normal
+
+      - name: Audit NuGet vulnerabilities (advisory until #19)
+        # TODO(#19): Remove continue-on-error once upgraded to .NET 10 LTS
+        continue-on-error: true
+        run: dotnet list RideShare.sln package --vulnerable --include-transitive

@@ -22,7 +22,9 @@ Every PR must pass all mechanical checks locally and in CI:
 - **Web (`/web`):** lint, format check, `tsc --noEmit`, unit tests, production build
 - **Security:** zero hardcoded secrets, zero `console.log` credential/token leaks
 
-*(A unified `scripts/verify.ps1` / `scripts/verify.sh` entrypoint is being added in #12.)*
+Run the unified local verification script (matches GitHub Actions CI):
+- **Windows (PowerShell):** `.\scripts\verify.ps1` (or `-Scope backend` / `-Scope web`)
+- **Linux / macOS:** `./scripts/verify.sh` (or `backend` / `web`)
 
 ## Architecture Decisions
 Significant structural changes should be documented in [`docs/adr/`](docs/adr/README.md).
