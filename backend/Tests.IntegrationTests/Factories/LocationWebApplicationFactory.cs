@@ -1,4 +1,4 @@
-﻿using DAL.App.EF;
+using DAL.App.EF;
 using Domain.App;
 using Domain.App.Identity;
 using Microsoft.AspNetCore.Hosting;
@@ -30,7 +30,7 @@ public class LocationWebApplicationFactory<TStartup> : WebApplicationFactory<TSt
             services.AddDbContext<DbContext>(options =>
             {
                 // do we need unique db?
-                options.UseInMemoryDatabase(builder.GetSetting("test_database_name"));
+                options.UseInMemoryDatabase(builder.GetSetting("test_database_name") ?? Guid.NewGuid().ToString());
             });
 
 

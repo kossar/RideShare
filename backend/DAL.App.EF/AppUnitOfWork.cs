@@ -1,4 +1,4 @@
-﻿using AutoMapper;
+using AutoMapper;
 using Contracts.DAL.App;
 using Contracts.DAL.App.Repositories;
 using DAL.App.EF.Repositories;
@@ -17,19 +17,19 @@ public class AppUnitOfWork : BaseUnitOfWork<AppDbContext>, IAppUnitOfWork
     public ITransportOfferRepository TransportOffers =>
         GetRepository(() => new TransportOfferRepository(UowDbContext, _mapper));
 
-    public ITransportNeedRepository TransportNeeds => 
+    public ITransportNeedRepository TransportNeeds =>
          GetRepository(() => new TransportNeedRepository(UowDbContext, _mapper));
 
     public ITransportRepository Transports =>
         GetRepository(() => new TransportRepository(UowDbContext, _mapper));
 
-    public IVehicleRepository Vehicles => 
+    public IVehicleRepository Vehicles =>
         GetRepository(() => new VehicleRepository(UowDbContext, _mapper));
 
-    public ILocationRepository Locations => 
+    public ILocationRepository Locations =>
         GetRepository(() => new LocationRepository(UowDbContext, _mapper));
 
-    public IScheduleRepository Schedules => 
+    public IScheduleRepository Schedules =>
         GetRepository(() => new ScheduleRepository(UowDbContext, _mapper));
 
     public IQuestionAnswerRepository QuestionAnswers =>

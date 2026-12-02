@@ -1,6 +1,6 @@
-﻿namespace API.DTO.v1.Models.Schedule;
+namespace API.DTO.v1.Models.Schedule;
 
 public class ScheduleModel
 {
-    
+
 }

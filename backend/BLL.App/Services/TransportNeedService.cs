@@ -1,4 +1,4 @@
-﻿using AutoMapper;
+using AutoMapper;
 using BLL.App.Mappers;
 using BLL.Base.Services;
 using Contracts.BLL.App.Services;
@@ -25,7 +25,7 @@ public class TransportNeedService : BaseEntityService<IAppUnitOfWork, ITransport
     //    {
     //        transportNeeds.Add(dalTransportNeed!);
     //    }
-        
+
     //}
     public async Task<IEnumerable<DALAppDTO.TransportNeedDto>> GetAllWithIncludingsAsync(Guid userId = default, bool noTracking = true)
     {

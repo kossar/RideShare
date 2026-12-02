@@ -1,4 +1,4 @@
-﻿using API.DTO.v1.Models.QuestionAnswer;
+using API.DTO.v1.Models.QuestionAnswer;
 using AutoMapper;
 
 namespace API.DTO.v1.Mappers;

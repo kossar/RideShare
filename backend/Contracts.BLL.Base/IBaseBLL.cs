@@ -1,4 +1,4 @@
-﻿namespace Contracts.BLL.Base;
+namespace Contracts.BLL.Base;
 
 public interface IBaseBLL
 {

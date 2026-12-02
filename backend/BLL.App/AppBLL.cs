@@ -1,4 +1,4 @@
-﻿using AutoMapper;
+using AutoMapper;
 using BLL.App.Services;
 using BLL.Base;
 using Contracts.BLL.App;
@@ -34,7 +34,7 @@ namespace BLL.App
         public IScheduleService Schedules =>
             GetService<IScheduleService>(() => new ScheduleService(Uow, Uow.Schedules, Mapper));
 
-        public IQuestionAnswerService QuestionAnswers=>
+        public IQuestionAnswerService QuestionAnswers =>
             GetService<IQuestionAnswerService>(() => new QuestionAnswerService(Uow, Uow.QuestionAnswers, Mapper));
 
     }

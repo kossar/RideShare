@@ -1,4 +1,4 @@
-﻿using AutoMapper;
+using AutoMapper;
 using BLL.App.DTO;
 
 namespace BLL.App.Mappers;

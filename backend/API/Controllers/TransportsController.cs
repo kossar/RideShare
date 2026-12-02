@@ -1,4 +1,4 @@
-﻿using API.DTO.v1.Mappers;
+using API.DTO.v1.Mappers;
 using AutoMapper;
 using Contracts.BLL.App;
 using Extensions.Base;
@@ -24,8 +24,8 @@ namespace API.Controllers
         /// <summary>
         /// Transports controller constructor. 
         /// </summary>
-        /// <param name="transportMapper"></param>
-        /// <param name="bll"></param>
+        /// <param name="mapper">AutoMapper instance.</param>
+        /// <param name="bll">Application BLL.</param>
         public TransportsController(IMapper mapper, IAppBLL bll)
         {
             _transportMapper = new TransportMapper(mapper);

@@ -1,4 +1,4 @@
-﻿using Contracts.Domain.Base;
+using Contracts.Domain.Base;
 using Microsoft.AspNetCore.Identity;
 
 namespace Domain.Base.Identity;

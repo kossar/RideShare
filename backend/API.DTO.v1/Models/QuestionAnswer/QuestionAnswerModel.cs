@@ -1,6 +1,6 @@
-﻿namespace API.DTO.v1.Models.QuestionAnswer;
+namespace API.DTO.v1.Models.QuestionAnswer;
 
 public class QuestionAnswerModel
 {
-    
+
 }

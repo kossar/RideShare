@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -14,9 +14,12 @@ namespace API.Controllers
     [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
     public class TransportAdsController : ControllerBase
     {
+        /// <summary>
+        /// Initializes a new instance of <see cref="TransportAdsController"/>.
+        /// </summary>
         public TransportAdsController()
         {
-            
+
         }
     }
 }

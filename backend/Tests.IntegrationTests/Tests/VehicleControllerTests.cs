@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using API.DTO.v1.Models.Identity;
@@ -17,7 +17,7 @@ public class VehicleControllerTests : IClassFixture<VehicleWebApplicationFactory
     private readonly HttpClient _client;
     private readonly ITestOutputHelper _testOutputHelper;
 
-    private string? _token = null;
+    private string? _token;
     public VehicleControllerTests(VehicleWebApplicationFactory<Program> factory, ITestOutputHelper testOutputHelper)
     {
         _factory = factory;
@@ -28,10 +28,10 @@ public class VehicleControllerTests : IClassFixture<VehicleWebApplicationFactory
                 builder.UseSetting("test_database_name", "test_db");
             })
             .CreateClient(new WebApplicationFactoryClientOptions()
-                {
-                    // dont follow redirects
-                    AllowAutoRedirect = false
-                }
+            {
+                // dont follow redirects
+                AllowAutoRedirect = false
+            }
             );
     }
 
@@ -111,7 +111,7 @@ public class VehicleControllerTests : IClassFixture<VehicleWebApplicationFactory
         };
 
         // ACT
-       
+
         var response = await _client.PostAsJsonAsync(uri, dto);
         response.EnsureSuccessStatusCode();
         var data = await response.GetResultAsync<VehicleModel>();
@@ -140,7 +140,7 @@ public class VehicleControllerTests : IClassFixture<VehicleWebApplicationFactory
         {
             Make = "BMW",
             Model = "X¤",
-            Number = null
+            Number = null!
         };
         // ACT
         var response = await _client.PostAsJsonAsync(uri, dto);

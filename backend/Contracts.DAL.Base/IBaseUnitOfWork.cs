@@ -1,4 +1,4 @@
-﻿namespace Contracts.DAL.Base
+namespace Contracts.DAL.Base
 {
     public interface IBaseUnitOfWork
     {

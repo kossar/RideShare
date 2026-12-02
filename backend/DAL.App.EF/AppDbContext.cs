@@ -1,4 +1,4 @@
-﻿using DAL.Base.EF;
+using DAL.Base.EF;
 using Domain.App;
 using Domain.App.Identity;
 using Microsoft.AspNetCore.Identity;

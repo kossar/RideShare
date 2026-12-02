@@ -1,4 +1,4 @@
-﻿using AutoMapper;
+using AutoMapper;
 using Contracts.BLL.Base.Mappers;
 
 namespace BLL.App.Mappers;

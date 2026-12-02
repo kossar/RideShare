@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -120,9 +120,9 @@ public static class HttpClientExtensions
 
     {
 
-        await using var stream = await res.Content.ReadAsStreamAsync();
+        await using var stream = await res.Content.ReadAsStreamAsync(cancellationToken);
 
-        return await JsonSerializer.DeserializeAsync<TRes>(
+        return (await JsonSerializer.DeserializeAsync<TRes>(
 
             stream,
 
@@ -138,7 +138,7 @@ public static class HttpClientExtensions
 
             cancellationToken: cancellationToken
 
-        );
+        ))!;
 
     }
 

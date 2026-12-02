@@ -1,4 +1,4 @@
-﻿namespace API.DTO.v1.Models.Vehicle;
+namespace API.DTO.v1.Models.Vehicle;
 
 public class CreateUpdateVehicleModel
 {

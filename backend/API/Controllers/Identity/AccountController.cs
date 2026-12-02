@@ -1,4 +1,4 @@
-﻿using System.Net.Mail;
+using System.Net.Mail;
 using API.DTO.v1.Models;
 using API.DTO.v1.Models.Identity;
 using Domain.App.Identity;

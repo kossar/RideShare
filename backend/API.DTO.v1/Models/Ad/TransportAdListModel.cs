@@ -1,4 +1,4 @@
-﻿namespace API.DTO.v1.Models.Ad;
+namespace API.DTO.v1.Models.Ad;
 
 public class TransportAdListModel
 {

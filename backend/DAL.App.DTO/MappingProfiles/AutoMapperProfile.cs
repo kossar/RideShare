@@ -1,11 +1,11 @@
-﻿using AutoMapper;
+using AutoMapper;
 using DAL.App.DTO.Identity;
 using Domain.App;
 using Domain.App.Identity;
 
 namespace DAL.App.DTO.MappingProfiles;
 
-public class AutoMapperProfile: Profile
+public class AutoMapperProfile : Profile
 {
     public AutoMapperProfile()
     {

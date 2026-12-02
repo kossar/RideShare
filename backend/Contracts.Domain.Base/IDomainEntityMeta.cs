@@ -1,4 +1,4 @@
-﻿namespace Contracts.Domain.Base;
+namespace Contracts.Domain.Base;
 
 public interface IDomainEntityMeta
 {

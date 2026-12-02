@@ -1,4 +1,4 @@
-﻿using API.DTO.v1.Models.Vehicle;
+using API.DTO.v1.Models.Vehicle;
 using AutoMapper;
 
 namespace API.DTO.v1.Mappers;

@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using API.DTO.v1.Models.Identity;
@@ -19,7 +19,7 @@ public class TransportNeedsControllerTests : IClassFixture<TransportNeedWebAppli
     private readonly HttpClient _client;
     private readonly ITestOutputHelper _testOutputHelper;
 
-    private string? _token = null;
+    private string? _token;
     public TransportNeedsControllerTests(TransportNeedWebApplicationFactory<Program> factory, ITestOutputHelper testOutputHelper)
     {
         _factory = factory;
@@ -30,10 +30,10 @@ public class TransportNeedsControllerTests : IClassFixture<TransportNeedWebAppli
                 builder.UseSetting("test_database_name", "transport_need_db");
             })
             .CreateClient(new WebApplicationFactoryClientOptions()
-                {
-                    // dont follow redirects
-                    AllowAutoRedirect = false
-                }
+            {
+                // dont follow redirects
+                AllowAutoRedirect = false
+            }
             );
     }
 

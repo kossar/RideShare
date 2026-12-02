@@ -1,4 +1,4 @@
-﻿using Contracts.Domain.Base;
+using Contracts.Domain.Base;
 using Domain.App.Identity;
 using Domain.Base;
 

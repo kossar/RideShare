@@ -1,4 +1,4 @@
-﻿using Contracts.Domain.Base;
+using Contracts.Domain.Base;
 using Domain.App.Enums;
 using Domain.App.Identity;
 using Domain.Base;
@@ -9,7 +9,7 @@ public class Transport : DomainEntity, IDomainUserId, IDomainUser<User>
 {
     public Guid UserId { get; set; }
     public virtual User? User { get; set; }
-   
+
     public Guid TransportNeedId { get; set; }
     public virtual TransportNeed? TransportNeed { get; set; }
 

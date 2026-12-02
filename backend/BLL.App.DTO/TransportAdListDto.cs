@@ -1,4 +1,4 @@
-﻿namespace BLL.App.DTO;
+namespace BLL.App.DTO;
 
 public class TransportAdListDto
 {

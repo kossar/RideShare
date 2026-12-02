@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Http.Json;
 using API.DTO.v1;
 using API.DTO.v1.Models.Identity;
@@ -26,10 +26,10 @@ public class AccountControllerTests : IClassFixture<AccountWebApplicationFactory
                 builder.UseSetting("test_database_name", "test_db");
             })
             .CreateClient(new WebApplicationFactoryClientOptions()
-                {
-                    // dont follow redirects
-                    AllowAutoRedirect = false
-                }
+            {
+                // dont follow redirects
+                AllowAutoRedirect = false
+            }
             );
     }
 
@@ -330,7 +330,7 @@ public class AccountControllerTests : IClassFixture<AccountWebApplicationFactory
         // ASSERT
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
-    
+
     #endregion
 
     #region Login

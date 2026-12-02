@@ -1,4 +1,4 @@
-﻿using Contracts.Domain.Base;
+using Contracts.Domain.Base;
 
 namespace Domain.Base;
 
