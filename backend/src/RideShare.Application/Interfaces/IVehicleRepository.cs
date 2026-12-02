@@ -1,11 +1,14 @@
+using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Vehicle;
 using RideShare.Domain.Entities;
 
 namespace RideShare.Application.Interfaces;
 
 public interface IVehicleRepository
 {
-    Task<IReadOnlyList<Vehicle>> GetAllByUserAsync(Guid userId, CancellationToken cancellationToken = default);
-    Task<Vehicle?> GetByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
+    Task<PagedResult<VehicleModel>> GetPagedByUserAsync(Guid userId, int page, int pageSize, CancellationToken cancellationToken = default);
+    Task<VehicleModel?> GetDtoByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
+    Task<Vehicle?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
     Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
     Vehicle Add(Vehicle vehicle);
     void Update(Vehicle vehicle);

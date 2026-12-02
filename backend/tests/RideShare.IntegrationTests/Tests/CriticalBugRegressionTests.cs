@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using RideShare.Application.DTOs.Ad;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.TransportOffer;
@@ -123,10 +124,10 @@ public class CriticalBugRegressionTests :
         var resp = await anonClient.GetAsync("api/v1/TransportOffers");
         resp.EnsureSuccessStatusCode();
 
-        var items = await resp.GetResultAsync<List<TransportAdListModel>>();
-        Assert.NotNull(items);
-        Assert.NotEmpty(items);
-        Assert.All(items, item => Assert.False(item.UserCanView));
+        var paged = await resp.GetResultAsync<PagedResult<TransportAdListModel>>();
+        Assert.NotNull(paged);
+        Assert.NotEmpty(paged.Items);
+        Assert.All(paged.Items, item => Assert.False(item.UserCanView));
     }
 
     [Fact]

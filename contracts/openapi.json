@@ -120,17 +120,34 @@
         "tags": [
           "Locations"
         ],
-        "summary": "Gets all locations owned by the current user.",
+        "summary": "Gets a paginated list of locations owned by the current user.",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
-                  }
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Location.CreateUpdateLocationModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
                 }
               }
             }
@@ -327,17 +344,34 @@
         "tags": [
           "TransportNeeds"
         ],
-        "summary": "Gets all public TransportNeed ads.",
+        "summary": "Gets a paginated list of public TransportNeed ads.",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.TransportAdListModel"
-                  }
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Ad.TransportAdListModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
                 }
               }
             }
@@ -400,17 +434,34 @@
         "tags": [
           "TransportNeeds"
         ],
-        "summary": "Gets all TransportNeeds owned by the authenticated user.",
+        "summary": "Gets a paginated list of TransportNeeds owned by the authenticated user.",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.TransportAdListModel"
-                  }
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Ad.TransportAdListModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
                 }
               }
             }
@@ -566,17 +617,34 @@
         "tags": [
           "TransportOffers"
         ],
-        "summary": "Gets all public TransportOffer ads.",
+        "summary": "Gets a paginated list of public TransportOffer ads.",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.TransportAdListModel"
-                  }
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Ad.TransportAdListModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
                 }
               }
             }
@@ -629,17 +697,34 @@
         "tags": [
           "TransportOffers"
         ],
-        "summary": "Gets all TransportOffers owned by the authenticated user.",
+        "summary": "Gets a paginated list of TransportOffers owned by the authenticated user.",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.TransportAdListModel"
-                  }
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Ad.TransportAdListModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
                 }
               }
             }
@@ -741,14 +826,15 @@
         "tags": [
           "Transports"
         ],
-        "summary": "Gets the latest public transport offers and transport needs.",
+        "summary": "Gets the latest public transport offers and transport needs (count clamped to 1..50).",
         "parameters": [
           {
             "name": "count",
             "in": "query",
             "schema": {
               "type": "integer",
-              "format": "int32"
+              "format": "int32",
+              "default": 10
             }
           }
         ],
@@ -774,17 +860,34 @@
         "tags": [
           "Vehicles"
         ],
-        "summary": "Gets all vehicles owned by the current user.",
+        "summary": "Gets a paginated list of vehicles owned by the current user.",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.VehicleModel"
-                  }
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Vehicle.VehicleModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
                 }
               }
             }
@@ -1068,6 +1171,96 @@
               "type": "string"
             },
             "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Ad.TransportAdListModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.TransportAdListModel"
+            },
+            "nullable": true
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int32",
+            "readOnly": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Location.CreateUpdateLocationModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+            },
+            "nullable": true
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int32",
+            "readOnly": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Vehicle.VehicleModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.VehicleModel"
+            },
+            "nullable": true
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int32",
+            "readOnly": true
           }
         },
         "additionalProperties": false

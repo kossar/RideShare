@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using RideShare.Application.DTOs.Ad;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.TransportOffer;
@@ -92,10 +94,10 @@ public class TransportOfferControllerTests : IClassFixture<TransportOfferWebAppl
         //ASSERT
         response.EnsureSuccessStatusCode();
         var body = await response.Content.ReadAsStringAsync();
-        var data = JsonHelper.DeserializeWithWebDefaults<IEnumerable<CreateUpdateTransportOfferModel>>(body);
+        var data = JsonHelper.DeserializeWithWebDefaults<PagedResult<TransportAdListModel>>(body);
 
         Assert.NotNull(data);
-        Assert.NotEmpty(data!);
+        Assert.NotEmpty(data!.Items);
     }
 
     [Fact]
@@ -157,7 +159,7 @@ public class TransportOfferControllerTests : IClassFixture<TransportOfferWebAppl
     //    var dto = new TransportOfferAddModel
     //    {
     //        Make = "BMW",
-    //        Model = "XĀ¤",
+    //        Model = "XÄ€Ā¤",
     //        Number = "FFF000"
     //    };
 
@@ -190,7 +192,7 @@ public class TransportOfferControllerTests : IClassFixture<TransportOfferWebAppl
     //    var dto = new TransportOfferAddModel
     //    {
     //        Make = "BMW",
-    //        Model = "XĀ¤",
+    //        Model = "XÄ€Ā¤",
     //        Number = null
     //    };
     //    // ACT

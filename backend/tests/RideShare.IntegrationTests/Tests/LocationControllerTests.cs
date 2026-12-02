@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
 using RideShare.IntegrationTests.Factories;
@@ -63,10 +64,11 @@ public class LocationControllerTests : IClassFixture<LocationWebApplicationFacto
         //ASSERT
         response.EnsureSuccessStatusCode();
         var body = await response.Content.ReadAsStringAsync();
-        var data = JsonHelper.DeserializeWithWebDefaults<IEnumerable<CreateUpdateLocationModel>>(body);
+        var data = JsonHelper.DeserializeWithWebDefaults<PagedResult<CreateUpdateLocationModel>>(body);
 
         Assert.NotNull(data);
-        Assert.Equal(5, data?.Count());
+        Assert.Equal(5, data?.Items.Count);
+        Assert.Equal(5, data?.TotalCount);
     }
 
     [Fact]

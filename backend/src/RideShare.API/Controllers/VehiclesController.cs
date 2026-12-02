@@ -29,14 +29,17 @@ public class VehiclesController : ControllerBase
     }
 
     /// <summary>
-    /// Gets all vehicles owned by the current user.
+    /// Gets a paginated list of vehicles owned by the current user.
     /// </summary>
     [HttpGet]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(List<VehicleModel>), StatusCodes.Status200OK)]
-    public async Task<ActionResult<IEnumerable<VehicleModel>>> GetVehicles(CancellationToken cancellationToken)
+    [ProducesResponseType(typeof(PagedResult<VehicleModel>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PagedResult<VehicleModel>>> GetVehicles(
+        [FromQuery] int page = PaginationParams.DefaultPage,
+        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
+        CancellationToken cancellationToken = default)
     {
-        var vehicles = await _vehicleService.GetAllByUserAsync(User.GetUserId()!.Value, cancellationToken);
+        var vehicles = await _vehicleService.GetAllByUserAsync(User.GetUserId()!.Value, page, pageSize, cancellationToken);
         return Ok(vehicles);
     }
 

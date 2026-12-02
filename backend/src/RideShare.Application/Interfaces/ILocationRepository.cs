@@ -1,11 +1,14 @@
+using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Location;
 using RideShare.Domain.Entities;
 
 namespace RideShare.Application.Interfaces;
 
 public interface ILocationRepository
 {
-    Task<IReadOnlyList<Location>> GetAllByUserAsync(Guid userId, CancellationToken cancellationToken = default);
-    Task<Location?> GetByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
+    Task<PagedResult<CreateUpdateLocationModel>> GetPagedByUserAsync(Guid userId, int page, int pageSize, CancellationToken cancellationToken = default);
+    Task<CreateUpdateLocationModel?> GetDtoByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
+    Task<Location?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
     Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
     Location Add(Location location);
     void Update(Location location);

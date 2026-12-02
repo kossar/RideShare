@@ -1,3 +1,4 @@
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Application.Interfaces;
 using RideShare.Application.Mappings;
@@ -13,16 +14,19 @@ public class VehicleService : IVehicleService
         _unitOfWork = unitOfWork;
     }
 
-    public async Task<IReadOnlyList<VehicleModel>> GetAllByUserAsync(Guid userId, CancellationToken cancellationToken = default)
+    public Task<PagedResult<VehicleModel>> GetAllByUserAsync(
+        Guid userId,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        CancellationToken cancellationToken = default)
     {
-        var vehicles = await _unitOfWork.Vehicles.GetAllByUserAsync(userId, cancellationToken);
-        return vehicles.Select(v => v.ToDto()).ToList();
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+        return _unitOfWork.Vehicles.GetPagedByUserAsync(userId, normalizedPage, normalizedPageSize, cancellationToken);
     }
 
-    public async Task<VehicleModel?> GetByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    public Task<VehicleModel?> GetByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        var vehicle = await _unitOfWork.Vehicles.GetByIdAsync(id, userId, cancellationToken);
-        return vehicle?.ToDto();
+        return _unitOfWork.Vehicles.GetDtoByIdAsync(id, userId, cancellationToken);
     }
 
     public async Task<VehicleModel> CreateAsync(CreateUpdateVehicleModel model, Guid userId, CancellationToken cancellationToken = default)
@@ -49,7 +53,7 @@ public class VehicleService : IVehicleService
 
     public async Task<VehicleModel?> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        var vehicle = await _unitOfWork.Vehicles.GetByIdAsync(id, userId, cancellationToken);
+        var vehicle = await _unitOfWork.Vehicles.GetByIdForDeleteAsync(id, userId, cancellationToken);
         if (vehicle == null)
         {
             return null;

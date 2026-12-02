@@ -8,6 +8,14 @@ interface IProblemDetails {
   detail?: string;
 }
 
+export interface IPagedResult<T> {
+  items: T[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  totalPages: number;
+}
+
 export abstract class BaseService {
   protected static axios = Axios.create({
     baseURL: CApiBaseUrl,
@@ -44,6 +52,34 @@ export abstract class BaseService {
       return ["Server is unreachable. Please check your connection and try again."];
     }
     return [error.response.statusText || error.message || "An unexpected error occurred."];
+  }
+
+  static async getPaged<TEntity>(
+    apiEndPoint: string,
+    jwt?: string | null
+  ): Promise<IFetchResponse<IPagedResult<TEntity>>> {
+    try {
+      const response = await this.axios.get(apiEndPoint, BaseService.getAxiosConfiguration(jwt));
+      if (response.status >= 200 && response.status < 300) {
+        return {
+          ok: true,
+          statusCode: response.status,
+          data: response.data,
+        };
+      }
+      return {
+        ok: false,
+        statusCode: response.status,
+        messages: [response.statusText || "Request failed."],
+      };
+    } catch (err) {
+      const error = err as AxiosError;
+      return {
+        ok: false,
+        statusCode: error.response?.status ?? 0,
+        messages: this.extractErrorMessages(error),
+      };
+    }
   }
 
   static async delete<TEntity>(

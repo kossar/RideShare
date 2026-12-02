@@ -1,4 +1,5 @@
 using RideShare.Application.DTOs.Ad;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.Interfaces;
 using RideShare.Application.Mappings;
@@ -14,22 +15,39 @@ public class TransportOfferService : ITransportOfferService
         _unitOfWork = unitOfWork;
     }
 
-    public async Task<IReadOnlyList<TransportAdListModel>> GetPublicAdsAsync(Guid? viewerUserId, CancellationToken cancellationToken = default)
+    public Task<PagedResult<TransportAdListModel>> GetPublicAdsAsync(
+        Guid? viewerUserId,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        CancellationToken cancellationToken = default)
     {
-        var offers = await _unitOfWork.TransportOffers.GetActiveAdsAsync(userId: null, cancellationToken);
-        return offers.Select(o => o.ToAdListDto(viewerUserId)).ToList();
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+        return _unitOfWork.TransportOffers.GetPagedActiveAdsAsync(
+            filterUserId: null,
+            viewerUserId,
+            normalizedPage,
+            normalizedPageSize,
+            cancellationToken);
     }
 
-    public async Task<IReadOnlyList<TransportAdListModel>> GetUserAdsAsync(Guid userId, CancellationToken cancellationToken = default)
+    public Task<PagedResult<TransportAdListModel>> GetUserAdsAsync(
+        Guid userId,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        CancellationToken cancellationToken = default)
     {
-        var offers = await _unitOfWork.TransportOffers.GetActiveAdsAsync(userId, cancellationToken);
-        return offers.Select(o => o.ToAdListDto(userId)).ToList();
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+        return _unitOfWork.TransportOffers.GetPagedActiveAdsAsync(
+            filterUserId: userId,
+            viewerUserId: userId,
+            normalizedPage,
+            normalizedPageSize,
+            cancellationToken);
     }
 
-    public async Task<TransportOfferModel?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    public Task<TransportOfferModel?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        var offer = await _unitOfWork.TransportOffers.GetByIdAsync(id, userId: null, cancellationToken);
-        return offer?.ToDto();
+        return _unitOfWork.TransportOffers.GetDtoByIdAsync(id, cancellationToken);
     }
 
     public async Task<TransportOfferModel> CreateAsync(CreateUpdateTransportOfferModel model, Guid userId, CancellationToken cancellationToken = default)
@@ -42,7 +60,7 @@ public class TransportOfferService : ITransportOfferService
 
     public async Task<bool> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        var offer = await _unitOfWork.TransportOffers.GetByIdAsync(id, userId, cancellationToken);
+        var offer = await _unitOfWork.TransportOffers.GetByIdForDeleteAsync(id, userId, cancellationToken);
         if (offer == null)
         {
             return false;
