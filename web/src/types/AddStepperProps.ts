@@ -1,4 +1,4 @@
-export type AddSteperProps = {
+export type AddStepperProps = {
   steps: Array<string>;
   stepItem: JSX.Element;
   activeStep: number;

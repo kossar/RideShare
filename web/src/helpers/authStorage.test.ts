@@ -1,0 +1,34 @@
+import { clearAuthState, EMPTY_AUTH, loadAuthState, saveAuthState } from "./authStorage";
+
+describe("authStorage", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+  });
+
+  it("returns empty auth when nothing is stored", () => {
+    expect(loadAuthState()).toEqual(EMPTY_AUTH);
+  });
+
+  it("persists to localStorage when rememberMe is true and sessionStorage when false", () => {
+    const auth = { token: "jwt-123", firstname: "Ott", lastname: "Kossar" };
+
+    saveAuthState(auth, true);
+    expect(loadAuthState()).toEqual(auth);
+    expect(window.localStorage.getItem("rideshare_auth")).not.toBeNull();
+    expect(window.sessionStorage.getItem("rideshare_auth")).toBeNull();
+
+    saveAuthState(auth, false);
+    expect(loadAuthState()).toEqual(auth);
+    expect(window.localStorage.getItem("rideshare_auth")).toBeNull();
+    expect(window.sessionStorage.getItem("rideshare_auth")).not.toBeNull();
+
+    clearAuthState();
+    expect(loadAuthState()).toEqual(EMPTY_AUTH);
+  });
+
+  it("handles corrupted storage gracefully", () => {
+    window.localStorage.setItem("rideshare_auth", "{not-valid-json");
+    expect(loadAuthState()).toEqual(EMPTY_AUTH);
+  });
+});

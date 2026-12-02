@@ -1,5 +1,5 @@
 import { Box, TextField, Typography } from "@mui/material";
-import { IVehicleCreateEditProps } from "../types/IVehicleCreateEdtiProps";
+import { IVehicleCreateEditProps } from "../types/IVehicleCreateEditProps";
 
 const VehicleCreateEdit = (props: IVehicleCreateEditProps) => {
   return (
@@ -12,7 +12,7 @@ const VehicleCreateEdit = (props: IVehicleCreateEditProps) => {
       }}
     >
       <Typography variant="caption" component={"p"}>
-        Tärniga tähistatud väljad on kohustuslikud.
+        TĆ¤rniga tĆ¤histatud vĆ¤ljad on kohustuslikud.
       </Typography>
       <TextField
         required

@@ -6,63 +6,89 @@ import { ILocationValidationProps } from "../types/ILocationValidationProps";
 import { ITransportNeedValidationProps } from "../types/ITransportNeedValidationProps";
 import { ITransportOfferValidationProps } from "../types/ITransportOfferValidationProps";
 import { IVehicleValidationProps } from "../types/IVehicleValidationProps";
+import {
+  locationSchema,
+  transportNeedSchema,
+  transportOfferSchema,
+  vehicleSchema,
+} from "../validation/schemas";
 import { ValidationInitializer } from "./ValidationInitializer";
 
 export const locationValidation = (location: ILocation): ILocationValidationProps => {
-  const locationValidState = ValidationInitializer.initialLocationValidationState();
+  const state = ValidationInitializer.initialLocationValidationState();
+  const result = locationSchema.safeParse({
+    country: location.country ?? "Estonia",
+    province: location.province,
+    city: location.city ?? "",
+    address: location.address ?? "",
+    description: location.description,
+  });
 
-  locationValidState.cityError = validateTextHasValue(location.city);
-  locationValidState.addressError = validateTextHasValue(location.address);
-  locationValidState.anyError = locationValidState.cityError || locationValidState.addressError;
+  if (!result.success) {
+    const fields = result.error.flatten().fieldErrors;
+    state.cityError = Boolean(fields.city?.length);
+    state.addressError = Boolean(fields.address?.length);
+    state.anyError = state.cityError || state.addressError;
+  }
 
-  return locationValidState;
+  return state;
 };
 
 export const transportNeedValidation = (
   transportNeed: ITransportNeed
 ): ITransportNeedValidationProps => {
-  const transportNeedValidState = ValidationInitializer.initialTransportNeedValidationState();
+  const state = ValidationInitializer.initialTransportNeedValidationState();
+  const result = transportNeedSchema.safeParse({
+    personCount: transportNeed.personCount,
+    price: transportNeed.price ?? 0,
+    startAt: transportNeed.startAt,
+    description: transportNeed.description,
+  });
 
-  transportNeedValidState.personCountError = validateNumberHasNotValue(transportNeed.personCount);
-  transportNeedValidState.startAtError = validateDateHasNotValue(transportNeed.startAt);
-  transportNeedValidState.anyError =
-    transportNeedValidState.personCountError || transportNeedValidState.startAtError;
+  if (!result.success) {
+    const fields = result.error.flatten().fieldErrors;
+    state.personCountError = Boolean(fields.personCount?.length);
+    state.startAtError = Boolean(fields.startAt?.length);
+    state.anyError = state.personCountError || state.startAtError;
+  }
 
-  return transportNeedValidState;
+  return state;
 };
 
 export const transportOfferValidation = (
   transportOffer: ITransportOffer
 ): ITransportOfferValidationProps => {
-  const transportOfferValidState = ValidationInitializer.initialTransportOfferValidationState();
+  const state = ValidationInitializer.initialTransportOfferValidationState();
+  const result = transportOfferSchema.safeParse({
+    availableSeatCount: transportOffer.availableSeatCount,
+    price: transportOffer.price ?? 0,
+    startAt: transportOffer.startAt,
+    description: transportOffer.description,
+  });
 
-  transportOfferValidState.availableSeatCountError = validateNumberHasNotValue(
-    transportOffer.availableSeatCount
-  );
-  transportOfferValidState.startAtError = validateDateHasNotValue(transportOffer.startAt);
-  transportOfferValidState.anyError =
-    transportOfferValidState.availableSeatCountError || transportOfferValidState.startAtError;
+  if (!result.success) {
+    const fields = result.error.flatten().fieldErrors;
+    state.availableSeatCountError = Boolean(fields.availableSeatCount?.length);
+    state.startAtError = Boolean(fields.startAt?.length);
+    state.anyError = state.availableSeatCountError || state.startAtError;
+  }
 
-  return transportOfferValidState;
+  return state;
 };
 
 export const vehicleValidation = (vehicle: IVehicle): IVehicleValidationProps => {
-  const vehicleValidState = ValidationInitializer.initialVehicleValidationState();
+  const state = ValidationInitializer.initialVehicleValidationState();
+  const result = vehicleSchema.safeParse({
+    make: vehicle.make,
+    model: vehicle.model,
+    number: vehicle.number ?? "",
+  });
 
-  vehicleValidState.numberError = validateTextHasValue(vehicle.number);
-  vehicleValidState.anyError = vehicleValidState.numberError;
+  if (!result.success) {
+    const fields = result.error.flatten().fieldErrors;
+    state.numberError = Boolean(fields.number?.length);
+    state.anyError = state.numberError;
+  }
 
-  return vehicleValidState;
-};
-
-export const validateDateHasNotValue = (date: Date | undefined | null): boolean => {
-  return date === undefined || date === null || date < new Date();
-};
-
-export const validateNumberHasNotValue = (number: number | undefined | null): boolean => {
-  return number === undefined || number === null || number < 1;
-};
-
-export const validateTextHasValue = (text: string | undefined): boolean => {
-  return text === undefined || text.length < 1;
+  return state;
 };

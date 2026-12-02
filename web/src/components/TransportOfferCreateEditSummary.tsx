@@ -1,8 +1,6 @@
 import { List } from "@mui/material";
-import { ITransportNeed } from "../dto/ITransportNeed";
 import { ToTextHelper } from "../helpers/ToTextHelper";
 import SummaryLine from "./SummaryLine";
-import { format } from "date-fns";
 import { ITransportOffer } from "../dto/ITransportOffer";
 
 const TransportOfferCreateEditSummary = (props: { transportOffer: ITransportOffer }) => {

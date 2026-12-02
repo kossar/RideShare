@@ -17,12 +17,33 @@ export interface IPagedResult<T> {
 }
 
 export abstract class BaseService {
-  protected static axios = Axios.create({
-    baseURL: CApiBaseUrl,
-    headers: {
-      "Content-Type": "application/json",
-    },
-  });
+  private static onUnauthorized?: () => void;
+
+  protected static axios = (() => {
+    const instance = Axios.create({
+      baseURL: CApiBaseUrl,
+      headers: {
+        "Content-Type": "application/json",
+      },
+    });
+
+    instance.interceptors.response.use(
+      (response) => response,
+      (error: AxiosError) => {
+        const hadAuthHeader = Boolean(error.config?.headers?.Authorization);
+        if (error.response?.status === 401 && hadAuthHeader) {
+          BaseService.onUnauthorized?.();
+        }
+        return Promise.reject(error);
+      }
+    );
+
+    return instance;
+  })();
+
+  static setUnauthorizedHandler(handler?: () => void): void {
+    this.onUnauthorized = handler;
+  }
 
   protected static getAxiosConfiguration(jwt?: string | null): AxiosRequestConfig | undefined {
     if (!jwt) return undefined;
