@@ -1,13 +1,12 @@
 version: 2
-# Temporarily paused (open-pull-requests-limit: 0) until M2 coordinated upgrades
-# (#19 .NET 10 LTS and #20 Vite migration) are completed.
+# Grouped weekly minor & patch updates only; major upgrades are handled intentionally.
 updates:
   - package-ecosystem: "nuget"
     directory: "/backend"
     schedule:
       interval: "weekly"
       day: "monday"
-    open-pull-requests-limit: 0
+    open-pull-requests-limit: 2
     labels:
       - "type:upgrade"
       - "area:backend"
@@ -16,13 +15,17 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
 
   - package-ecosystem: "npm"
     directory: "/web"
     schedule:
       interval: "weekly"
       day: "monday"
-    open-pull-requests-limit: 0
+    open-pull-requests-limit: 2
     labels:
       - "type:upgrade"
       - "area:web"
@@ -31,13 +34,26 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
 
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
-    open-pull-requests-limit: 0
+    open-pull-requests-limit: 2
     labels:
       - "type:ci"
       - "area:repo"
+    groups:
+      github-actions-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
