@@ -2,12 +2,15 @@
 
 Every automated coding agent working on `kossar/RideShare` MUST follow these mechanical rules without exception.
 
-## 1. Repository Layout
-- `/backend` — .NET Web API & tests (`RideShare.sln`)
-- `/web` — React + TypeScript web frontend
-- `/contracts` — OpenAPI specs & generated TypeScript clients
+## 1. Repository Layout & Scoped Rules
+- `/backend` — .NET 10 Web API & tests (`RideShare.sln`) → read `backend/AGENTS.md`
+- `/web` — React + TypeScript + Vite frontend → read `web/AGENTS.md`
+- `/contracts` — OpenAPI spec (`openapi.json`) used to generate `web/src/api/generated.ts`
 - `/docs/adr` — Architecture Decision Records (read before making structural changes)
-- `/scripts` — Local mechanical verification (`verify.ps1`, `verify.sh`) and queue helpers (`next-issue.ps1`)
+- `/scripts` — Local mechanical verification (`verify.ps1`, `verify.sh`), contract generation (`generate-contracts.ps1`, `generate-contracts.sh`), and queue helpers (`next-issue.ps1`)
+- `/.agents` — Security rules (`.agents/rules/security.md`), review checklist (`.agents/review/checklist.md`), and workflow skills (`.agents/skills/`)
+
+Every rule lives in **one** file. Do not copy rules into prompts or duplicate them across docs.
 
 ## 2. Ticket State Machine (`status:*` Labels)
 | Label | Meaning |
@@ -33,12 +36,16 @@ When triggered (manually or on a recurring schedule):
 5. **Run mechanical verification locally BEFORE pushing**:
    - Windows: `.\scripts\verify.ps1` (or `-Scope backend` / `-Scope web`)
    - Linux/macOS: `./scripts/verify.sh`
-   - Do **not** open a PR if any local check fails.
-6. **Open PR & verify CI**:
+   - Do **not** open a PR if any local check fails. Code exit codes judge pass/fail — a skipped check is never "passed".
+6. **Run independent pre-PR code review**:
+   - Follow `.agents/skills/code-review/SKILL.md` against `.agents/review/checklist.md` using a fresh read-only reviewer (subagent or alternate model).
+   - Fix all `Blocker` and `Major` findings and re-run `scripts/verify.ps1` before pushing.
+7. **Open PR & verify CI**:
    - Push branch and open a PR targeting `master` with `Closes #<N>` in the body.
    - Watch GitHub Actions checks (`gh pr checks <PR> --watch`) and fix any CI failure immediately.
    - Once all CI checks are green, swap label: `status:in-progress` → `status:in-review`.
-7. **Never push directly to `master`** and **never self-merge** unless the human explicitly authorized auto-merge.
+8. **Never push directly to `master`** and **never self-merge** unless the human explicitly authorized auto-merge.
+   - Never include AI attribution in commit messages or PR descriptions.
 
 ## 4. Merge Strategy
 - Use **Squash and merge** for all normal PRs (`1 issue = 1 clean commit on master`).

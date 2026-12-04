@@ -1,0 +1,24 @@
+# Frontend Rules (`web/AGENTS.md`)
+
+Applies to all changes under `/web`.
+
+## 1. Runtime & Toolchain
+- Node **22 LTS** (`web/.nvmrc` = `22`), Vite 8, Vitest 5, TypeScript, ESLint 9 flat config, Prettier.
+- Keep `npm audit` clean (0 vulnerabilities). Do not introduce major framework upgrades (e.g. React 19 / MUI 7) unless explicitly scoped in an issue.
+
+## 2. API Contracts & State
+- **Never hand-edit `src/api/generated.ts`**. Regenerate via `.\scripts\generate-contracts.ps1` whenever the backend OpenAPI spec changes.
+- Import API DTOs from `src/api/types.ts` (backed by `generated.ts`) rather than duplicating hand-written interfaces.
+- Route all HTTP calls through `BaseService` (which handles JWT headers, `401` interception, and `getPaged<T>`). Never scatter raw `fetch`/`axios` calls in components.
+- Store auth tokens exclusively via `authStorage.ts` (`localStorage` / `sessionStorage` Remember Me behavior).
+
+## 3. Forms, UI & Accessibility
+- Validate forms with `zod` + `react-hook-form` (`@hookform/resolvers/zod`) rather than manual `useState` validation boilerplate.
+- Every data-fetching view must handle **loading** (skeletons/spinners), **empty**, and **error** states cleanly, plus pagination where applicable.
+- Use MUI theme tokens (`theme.palette.*`, `sx` props) instead of hardcoded hex colors so dark/light mode works consistently.
+- Once i18n (`i18next`) is introduced (M5 `#72`), put all user-visible strings in `et` and `en` translation namespaces — no hardcoded UI text.
+
+## 4. Testing & Verification
+- Add Vitest + `@testing-library/react` tests for new forms, flows, and state logic.
+- No debug `console.log` statements or dead/unused files.
+- Local verify: `.\scripts\verify.ps1 -Scope web`.
