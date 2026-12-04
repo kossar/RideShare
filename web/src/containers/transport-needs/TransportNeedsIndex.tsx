@@ -72,7 +72,7 @@ const TransportNeedsIndex = () => {
   }, [auth.token, filters, reloadTick, setSearchParams]);
 
   return (
-    <Container maxWidth="sm" component="div">
+    <Container maxWidth="md" component="div" sx={{ mb: 4 }}>
       <AdPageHeading
         title={t("ads.needsTitle")}
         buttonName={t("ads.needsCta")}

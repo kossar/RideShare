@@ -109,7 +109,7 @@ const UpcomingRidesSidebar = () => {
                       p: 1.25,
                       borderRadius: 1,
                       borderLeft: 4,
-                      borderLeftColor: isPassenger ? "primary.main" : "info.dark",
+                      borderLeftColor: isPassenger ? "primary.main" : "info.main",
                       bgcolor: "action.hover",
                     }}
                   >

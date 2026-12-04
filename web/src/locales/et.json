@@ -50,7 +50,10 @@
     "userMenu": "Kasutaja menüü",
     "languageSwitcher": "Keele valik",
     "switchToEstonian": "Lülitu eesti keelele",
-    "switchToEnglish": "Lülitu inglise keelele"
+    "switchToEnglish": "Lülitu inglise keelele",
+    "skipToContent": "Liigu põhisisu juurde",
+    "switchToDarkMode": "Lülitu tumedale režiimile",
+    "switchToLightMode": "Lülitu heledale režiimile"
   },
   "welcome": {
     "subtitle": "Teretulemast sõidujagamise platvormile!",

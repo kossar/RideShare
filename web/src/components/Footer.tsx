@@ -1,32 +1,32 @@
-import Container from "@mui/material/Container";
-import Grid from "@mui/material/Grid";
-import Box from "@mui/material/Box";
-import { Typography } from "@mui/material";
-import { blue } from "@mui/material/colors";
+import { Box, Container, Stack, Typography } from "@mui/material";
 
 export default function Footer() {
   return (
-    <footer>
-      <Box sx={{ bgcolor: blue[700] }} p={{ xs: 0, sm: 1 }}>
-        <Container maxWidth="lg">
-          <Grid container>
-            <Grid item xs={12} sm={6}>
-              <Box textAlign={"center"}>
-                <Typography variant="subtitle1" gutterBottom component="div" color="white">
-                  RideShare &reg; {new Date().getFullYear()}
-                </Typography>
-              </Box>
-            </Grid>
-            <Grid item xs={12} sm={6}>
-              <Box textAlign={"center"}>
-                <Typography variant="subtitle1" gutterBottom component="div" color="white">
-                  rideshare@info.ee
-                </Typography>
-              </Box>
-            </Grid>
-          </Grid>
-        </Container>
-      </Box>
-    </footer>
+    <Box
+      component="footer"
+      sx={{
+        mt: "auto",
+        bgcolor: "background.paper",
+        borderTop: 1,
+        borderColor: "divider",
+        py: 2.5,
+      }}
+    >
+      <Container maxWidth="lg">
+        <Stack
+          direction={{ xs: "column", sm: "row" }}
+          justifyContent="space-between"
+          alignItems="center"
+          spacing={1}
+        >
+          <Typography variant="body2" color="text.secondary">
+            RideShare &reg; {new Date().getFullYear()}
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            rideshare@info.ee
+          </Typography>
+        </Stack>
+      </Container>
+    </Box>
   );
 }

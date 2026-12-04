@@ -1,7 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { AppContextProvider } from "./context/AppContext";
-import { IAuth } from "./types/IAuth";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Route, Routes } from "react-router-dom";
+import { AppContextProvider } from "./context/AppContext";
+import { AppThemeProvider } from "./context/ThemeContext";
+import { IAuth } from "./types/IAuth";
 import HomeIndex from "./containers/home/HomeIndex";
 import Login from "./containers/identity/Login";
 import Page404 from "./containers/Page404";
@@ -10,9 +12,6 @@ import Register from "./containers/identity/Register";
 import ResponsiveAppBar from "./components/ResponsiveAppBar";
 import Footer from "./components/Footer";
 import ProtectedRoute from "./components/ProtectedRoute";
-import { createTheme, ThemeProvider } from "@mui/material/styles";
-import { teal } from "@mui/material/colors";
-import { CssBaseline } from "@mui/material";
 import TransportNeedsIndex from "./containers/transport-needs/TransportNeedsIndex";
 import TransportOffersIndex from "./containers/transport-offers/TransportOffersIndex";
 import TransportOfferCreateEdit from "./containers/transport-offers/TransportOfferCreateEdit";
@@ -23,18 +22,8 @@ import MySchedule from "./containers/schedule/MySchedule";
 import { EMPTY_AUTH, loadAuthState, saveAuthState } from "./helpers/authStorage";
 import { BaseService } from "./services/BaseService";
 
-const theme = createTheme({
-  palette: {
-    primary: {
-      main: teal[700],
-    },
-    background: {
-      default: "#F2F2F2",
-    },
-  },
-});
-
 function App() {
+  const { t } = useTranslation();
   const [auth, setAuth] = useState<IAuth>(() => loadAuthState());
 
   const setState = useCallback((nextAuth: IAuth): void => {
@@ -54,10 +43,12 @@ function App() {
 
   return (
     <AppContextProvider value={appState}>
-      <ThemeProvider theme={theme}>
-        <CssBaseline />
+      <AppThemeProvider>
+        <a href="#main-content" className="skip-link">
+          {t("nav.skipToContent")}
+        </a>
         <ResponsiveAppBar />
-        <main role="main" className="pb-3" style={{ minHeight: "90%" }}>
+        <main id="main-content" tabIndex={-1} role="main">
           <Routes>
             <Route path="/" element={<HomeIndex />} />
             <Route path="/faq" element={<FaqIndex />} />
@@ -120,7 +111,7 @@ function App() {
           </Routes>
         </main>
         <Footer />
-      </ThemeProvider>
+      </AppThemeProvider>
     </AppContextProvider>
   );
 }

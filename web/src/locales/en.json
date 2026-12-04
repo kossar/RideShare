@@ -50,7 +50,10 @@
     "userMenu": "User menu",
     "languageSwitcher": "Language selection",
     "switchToEstonian": "Switch to Estonian",
-    "switchToEnglish": "Switch to English"
+    "switchToEnglish": "Switch to English",
+    "skipToContent": "Skip to main content",
+    "switchToDarkMode": "Switch to dark mode",
+    "switchToLightMode": "Switch to light mode"
   },
   "welcome": {
     "subtitle": "Welcome to the ride-sharing platform!",
