@@ -1,11 +1,13 @@
-import { Card, CardContent, Container } from "@mui/material";
+import { Alert, Card, CardContent, Container } from "@mui/material";
 import { useCallback, useContext, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import type { CreateUpdateLocationModel, CreateUpdateTransportNeedModel } from "../../api/types";
 import LocationCreateEdit from "../../components/LocationCreateEdit";
+import RecurrenceDatePicker from "../../components/ads/RecurrenceDatePicker";
 import TransportNeedMainCreateEdit from "../../components/TransportNeedMainCreateEdit";
 import AddStepper from "../../components/stepper/AddStepper";
 import TransportNeedCreateEditSummary from "../../components/TransportNeedCreateEditSummary";
-import { CTransportNeeds } from "../../configuration";
+import { CLocations, CTransportNeeds } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
 import { ILocation } from "../../dto/ILocation";
 import { ITransportNeed } from "../../dto/ITransportNeed";
@@ -13,54 +15,11 @@ import { CreateInitialObjects } from "../../helpers/CreateInitialObjects";
 import { ValidationInitializer } from "../../helpers/ValidationInitializer";
 import { locationValidation, transportNeedValidation } from "../../helpers/Validator";
 import { BaseService } from "../../services/BaseService";
-import { ILocationValidationProps } from "../../types/ILocationValidationProps";
-import { ITransportNeedValidationProps } from "../../types/ITransportNeedValidationProps";
 
 const steps = ["Alguskoht", "Sihtkoht", "Üldandmed", "Üle vaatamine"];
 const initialTransportNeed = CreateInitialObjects.initTransportNeed();
 const initialTransportNeedErrors = ValidationInitializer.initialTransportNeedValidationState();
 const initialLocationErrors = ValidationInitializer.initialLocationValidationState();
-
-const getStepItem = (
-  activeStep: number,
-  transportNeed: ITransportNeed,
-  startLocationErrors: ILocationValidationProps,
-  destinationtLocationErrors: ILocationValidationProps,
-  transportNeedErrors: ITransportNeedValidationProps,
-  editStartLocation: (location: ILocation) => void,
-  editDestinationLocation: (location: ILocation) => void,
-  editTransportNeed: (transportNeed: ITransportNeed) => void
-) => {
-  switch (activeStep) {
-    case 0:
-      return (
-        <LocationCreateEdit
-          location={transportNeed.startLocation}
-          locationErrors={startLocationErrors}
-          setLocation={editStartLocation}
-        />
-      );
-
-    case 1:
-      return (
-        <LocationCreateEdit
-          location={transportNeed.destinationLocation}
-          locationErrors={destinationtLocationErrors}
-          setLocation={editDestinationLocation}
-        />
-      );
-    case 2:
-      return (
-        <TransportNeedMainCreateEdit
-          errors={transportNeedErrors}
-          transportNeed={transportNeed}
-          setTransportNeed={editTransportNeed}
-        />
-      );
-    default:
-      return <TransportNeedCreateEditSummary transportNeed={transportNeed} />;
-  }
-};
 
 const TransportNeedCreateEdit = () => {
   const appState = useContext(AppContext);
@@ -70,25 +29,92 @@ const TransportNeedCreateEdit = () => {
     if (appState.auth.token === null) {
       navigate("/");
     }
-  }, [appState]);
+  }, [appState.auth.token, navigate]);
 
   const [activeStep, setActiveStep] = useState(0);
   const [transportNeed, setTransportNeed] = useState(initialTransportNeed);
   const [transportNeedErrors, setTransportNeedErrors] = useState(initialTransportNeedErrors);
   const [startLocationErrors, setStartLocationErrors] = useState(initialLocationErrors);
   const [destinationLocationErrors, setDestinationLocationErrors] = useState(initialLocationErrors);
+  const [savedLocations, setSavedLocations] = useState<CreateUpdateLocationModel[]>([]);
+  const [selectedStartLocationId, setSelectedStartLocationId] = useState("");
+  const [selectedDestLocationId, setSelectedDestLocationId] = useState("");
+  const [recurrenceDates, setRecurrenceDates] = useState<string[]>([]);
+  const [scheduleName, setScheduleName] = useState("");
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const editStartLocation = (location: ILocation): void => {
-    setTransportNeed({ ...transportNeed, startLocation: location });
-  };
+  useEffect(() => {
+    const token = appState.auth.token;
+    if (!token) return;
+    let active = true;
+    const loadSaved = async () => {
+      const res = await BaseService.getPaged<CreateUpdateLocationModel>(
+        `${CLocations}?page=1&pageSize=50`,
+        token
+      );
+      if (active && res.ok && res.data) {
+        setSavedLocations(res.data.items);
+      }
+    };
+    void loadSaved();
+    return () => {
+      active = false;
+    };
+  }, [appState.auth.token]);
 
-  const editDestinationLocation = (location: ILocation): void => {
-    setTransportNeed({ ...transportNeed, destinationLocation: location });
-  };
+  const editStartLocation = useCallback((location: ILocation): void => {
+    setSelectedStartLocationId("");
+    setTransportNeed((prev) => ({ ...prev, startLocation: location }));
+  }, []);
 
-  const editTransportNeed = (newTransportNeed: ITransportNeed): void => {
+  const editDestinationLocation = useCallback((location: ILocation): void => {
+    setSelectedDestLocationId("");
+    setTransportNeed((prev) => ({ ...prev, destinationLocation: location }));
+  }, []);
+
+  const selectSavedStartLocation = useCallback(
+    (locationId: string): void => {
+      setSelectedStartLocationId(locationId);
+      const found = savedLocations.find((l) => l.id === locationId);
+      if (found) {
+        setTransportNeed((prev) => ({
+          ...prev,
+          startLocation: {
+            country: found.country ?? "",
+            province: found.province ?? "",
+            city: found.city ?? "",
+            address: found.address ?? "",
+            description: found.description ?? "",
+          },
+        }));
+      }
+    },
+    [savedLocations]
+  );
+
+  const selectSavedDestLocation = useCallback(
+    (locationId: string): void => {
+      setSelectedDestLocationId(locationId);
+      const found = savedLocations.find((l) => l.id === locationId);
+      if (found) {
+        setTransportNeed((prev) => ({
+          ...prev,
+          destinationLocation: {
+            country: found.country ?? "",
+            province: found.province ?? "",
+            city: found.city ?? "",
+            address: found.address ?? "",
+            description: found.description ?? "",
+          },
+        }));
+      }
+    },
+    [savedLocations]
+  );
+
+  const editTransportNeed = useCallback((newTransportNeed: ITransportNeed): void => {
     setTransportNeed(newTransportNeed);
-  };
+  }, []);
 
   const setStep = (step: number) => {
     if (step > activeStep) {
@@ -129,45 +155,119 @@ const TransportNeedCreateEdit = () => {
     }
   };
 
-  const stepItem = useCallback(() => {
-    return getStepItem(
-      activeStep,
-      transportNeed,
-      startLocationErrors,
-      destinationLocationErrors,
-      transportNeedErrors,
-      editStartLocation,
-      editDestinationLocation,
-      editTransportNeed
-    );
-  }, [
-    activeStep,
-    transportNeed,
-    startLocationErrors,
-    destinationLocationErrors,
-    transportNeedErrors,
-    editStartLocation,
-    editDestinationLocation,
-    editTransportNeed,
-  ]);
+  const renderStepItem = () => {
+    switch (activeStep) {
+      case 0:
+        return (
+          <LocationCreateEdit
+            location={transportNeed.startLocation}
+            locationErrors={startLocationErrors}
+            setLocation={editStartLocation}
+            savedLocations={savedLocations}
+            selectedLocationId={selectedStartLocationId}
+            onSelectSavedLocation={selectSavedStartLocation}
+          />
+        );
+      case 1:
+        return (
+          <LocationCreateEdit
+            location={transportNeed.destinationLocation}
+            locationErrors={destinationLocationErrors}
+            setLocation={editDestinationLocation}
+            savedLocations={savedLocations}
+            selectedLocationId={selectedDestLocationId}
+            onSelectSavedLocation={selectSavedDestLocation}
+          />
+        );
+      case 2:
+        return (
+          <>
+            <TransportNeedMainCreateEdit
+              errors={transportNeedErrors}
+              transportNeed={transportNeed}
+              setTransportNeed={editTransportNeed}
+            />
+            <RecurrenceDatePicker
+              dates={recurrenceDates}
+              onChange={setRecurrenceDates}
+              scheduleName={scheduleName}
+              onScheduleNameChange={setScheduleName}
+            />
+          </>
+        );
+      default:
+        return (
+          <TransportNeedCreateEditSummary
+            transportNeed={transportNeed}
+            recurrenceDates={recurrenceDates}
+            scheduleName={scheduleName}
+          />
+        );
+    }
+  };
 
   const addItem = async () => {
+    setSubmitError(null);
+    if (!transportNeed.startAt) {
+      setSubmitError("Algusaeg on kohustuslik.");
+      return;
+    }
+    const payload: CreateUpdateTransportNeedModel = {
+      startLocationId: selectedStartLocationId || null,
+      destinationLocationId: selectedDestLocationId || null,
+      startLocation: selectedStartLocationId
+        ? undefined
+        : {
+            country: transportNeed.startLocation.country || "Eesti",
+            province: transportNeed.startLocation.province || null,
+            city: transportNeed.startLocation.city,
+            address: transportNeed.startLocation.address,
+            description: transportNeed.startLocation.description || null,
+          },
+      destinationLocation: selectedDestLocationId
+        ? undefined
+        : {
+            country: transportNeed.destinationLocation.country || "Eesti",
+            province: transportNeed.destinationLocation.province || null,
+            city: transportNeed.destinationLocation.city,
+            address: transportNeed.destinationLocation.address,
+            description: transportNeed.destinationLocation.description || null,
+          },
+      personCount: transportNeed.personCount,
+      price: transportNeed.price,
+      isAd: transportNeed.isAd,
+      description: transportNeed.description || null,
+      startAt: transportNeed.startAt.toISOString(),
+      recurrenceDates: recurrenceDates.length > 0 ? recurrenceDates : null,
+      scheduleName: recurrenceDates.length > 0 && scheduleName.trim() ? scheduleName.trim() : null,
+    };
+
     const transportNeedResult = await BaseService.post<ITransportNeed>(
-      transportNeed,
+      payload,
       CTransportNeeds,
       appState.auth.token!
     );
     if (transportNeedResult.ok && transportNeedResult.data) {
-      navigate("/transport-needs");
+      navigate("/transportneeds");
+    } else {
+      setSubmitError(
+        transportNeedResult.messages?.join(" ") ?? "Kuulutuse salvestamine ebaõnnestus."
+      );
     }
   };
+
   return (
     <Container maxWidth="sm" component="div">
       <Card sx={{ my: 6 }}>
         <CardContent>
+          {submitError ? (
+            <Alert severity="error" sx={{ mb: 2 }}>
+              {submitError}
+            </Alert>
+          ) : null}
           <AddStepper
             steps={steps}
-            stepItem={stepItem()}
+            stepItem={renderStepItem()}
             activeStep={activeStep}
             setActiveStep={setStep}
             submit={addItem}

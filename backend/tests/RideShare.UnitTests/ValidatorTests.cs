@@ -134,6 +134,33 @@ public class ValidatorTests
     }
 
     [Fact]
+    public void TransportValidators_SupportSavedResourceIdsAndEnforceRecurrenceLimit()
+    {
+        var offerValidator = new CreateUpdateTransportOfferModelValidator();
+        var savedOffer = new CreateUpdateTransportOfferModel
+        {
+            StartLocationId = Guid.NewGuid(),
+            DestinationLocationId = Guid.NewGuid(),
+            VehicleId = Guid.NewGuid(),
+            AvailableSeatCount = 3,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(1),
+            RecurrenceDates = Enumerable.Range(2, 11).Select(d => DateTime.UtcNow.AddDays(d)).ToList()
+        };
+        offerValidator.Validate(savedOffer).IsValid.Should().BeTrue();
+
+        // 12 additional dates (13 total) exceeds the cap
+        savedOffer.RecurrenceDates.Add(DateTime.UtcNow.AddDays(20));
+        offerValidator.Validate(savedOffer).IsValid.Should().BeFalse();
+
+        // Nested location/vehicle still validated when non-null even if *Id is set (PUT safety)
+        savedOffer.RecurrenceDates = null;
+        savedOffer.Vehicle = new CreateUpdateVehicleModel { Number = "" };
+        offerValidator.Validate(savedOffer).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
     public void CreateUpdateLocationModelValidator_EnforcesRequiredAndMaxLengths()
     {
         var validator = new CreateUpdateLocationModelValidator();

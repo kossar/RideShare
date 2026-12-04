@@ -2402,6 +2402,16 @@
       "RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel": {
         "type": "object",
         "properties": {
+          "startLocationId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "destinationLocationId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "startLocation": {
             "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
           },
@@ -2426,6 +2436,18 @@
           "startAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "recurrenceDates": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "nullable": true
+          },
+          "scheduleName": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -2433,6 +2455,16 @@
       "RideShare.Application.DTOs.TransportNeed.TransportNeedModel": {
         "type": "object",
         "properties": {
+          "startLocationId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "destinationLocationId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "startLocation": {
             "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
           },
@@ -2457,6 +2489,18 @@
           "startAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "recurrenceDates": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "nullable": true
+          },
+          "scheduleName": {
+            "type": "string",
+            "nullable": true
           },
           "id": {
             "type": "string",
@@ -2465,6 +2509,11 @@
           "userId": {
             "type": "string",
             "format": "uuid"
+          },
+          "scheduleId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
           },
           "createdAt": {
             "type": "string",
@@ -2482,6 +2531,21 @@
       "RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel": {
         "type": "object",
         "properties": {
+          "startLocationId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "destinationLocationId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "vehicleId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "startLocation": {
             "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
           },
@@ -2509,6 +2573,18 @@
           "startAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "recurrenceDates": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "nullable": true
+          },
+          "scheduleName": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -2516,6 +2592,21 @@
       "RideShare.Application.DTOs.TransportOffer.TransportOfferModel": {
         "type": "object",
         "properties": {
+          "startLocationId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "destinationLocationId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "vehicleId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "startLocation": {
             "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
           },
@@ -2543,6 +2634,18 @@
           "startAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "recurrenceDates": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "nullable": true
+          },
+          "scheduleName": {
+            "type": "string",
+            "nullable": true
           },
           "id": {
             "type": "string",
@@ -2551,6 +2654,11 @@
           "userId": {
             "type": "string",
             "format": "uuid"
+          },
+          "scheduleId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
           },
           "createdAt": {
             "type": "string",

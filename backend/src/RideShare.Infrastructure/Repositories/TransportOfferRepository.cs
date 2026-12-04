@@ -182,6 +182,10 @@ public class TransportOfferRepository : ITransportOfferRepository
             {
                 Id = to.Id,
                 UserId = to.UserId,
+                ScheduleId = to.ScheduleId,
+                StartLocationId = to.StartLocationId,
+                DestinationLocationId = to.DestinationLocationId,
+                VehicleId = to.VehicleId,
                 CreatedAt = to.CreatedAt,
                 IsOwner = hasViewer && to.UserId == viewerId,
                 Poster = to.User == null

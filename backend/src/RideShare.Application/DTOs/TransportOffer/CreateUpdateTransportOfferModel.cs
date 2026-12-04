@@ -5,12 +5,17 @@ namespace RideShare.Application.DTOs.TransportOffer;
 
 public class CreateUpdateTransportOfferModel
 {
-    public CreateUpdateLocationModel StartLocation { get; set; } = default!;
-    public CreateUpdateLocationModel DestinationLocation { get; set; } = default!;
-    public CreateUpdateVehicleModel Vehicle { get; set; } = default!;
+    public Guid? StartLocationId { get; set; }
+    public Guid? DestinationLocationId { get; set; }
+    public Guid? VehicleId { get; set; }
+    public CreateUpdateLocationModel? StartLocation { get; set; }
+    public CreateUpdateLocationModel? DestinationLocation { get; set; }
+    public CreateUpdateVehicleModel? Vehicle { get; set; }
     public int AvailableSeatCount { get; set; }
     public decimal Price { get; set; }
     public bool IsAd { get; set; }
     public string? Description { get; set; }
     public DateTime StartAt { get; set; }
+    public List<DateTime>? RecurrenceDates { get; set; }
+    public string? ScheduleName { get; set; }
 }

@@ -1,4 +1,5 @@
 using RideShare.Application.Interfaces;
+using RideShare.Domain.Entities;
 using RideShare.Infrastructure.Persistence;
 
 namespace RideShare.Infrastructure.Repositories;
@@ -22,6 +23,8 @@ public class UnitOfWork : IUnitOfWork
     public ITransportNeedRepository TransportNeeds { get; }
     public ITransportOfferRepository TransportOffers { get; }
     public ITransportRepository Transports { get; }
+
+    public Schedule AddSchedule(Schedule schedule) => _dbContext.Schedule.Add(schedule).Entity;
 
     public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
         _dbContext.SaveChangesAsync(cancellationToken);
