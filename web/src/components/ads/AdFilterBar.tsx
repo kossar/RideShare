@@ -14,6 +14,7 @@ import {
   Typography,
 } from "@mui/material";
 import { FormEvent, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 export type AdSortOption = "newest" | "startAtAsc" | "priceAsc" | "priceDesc";
 
@@ -122,6 +123,7 @@ const AdFilterBar = ({
   onReset,
   onSortChange,
 }: AdFilterBarProps) => {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(() => hasActiveAdFilters(filters));
   const [draft, setDraft] = useState<AdFilterState>(filters);
 
@@ -139,6 +141,8 @@ const AdFilterBar = ({
     onReset();
   };
 
+  const resultUnit = t("common.result", { count: totalCount });
+
   return (
     <Box sx={{ mt: 2, mb: 2 }}>
       <Stack
@@ -155,28 +159,28 @@ const AdFilterBar = ({
             onClick={() => setOpen((prev) => !prev)}
             aria-expanded={open}
           >
-            {open ? "Peida filtrid" : "Otsing ja filtrid"}
+            {open ? t("ads.filter.hideFilters") : t("ads.filter.searchAndFilters")}
           </Button>
           {!loading && !hasError ? (
             <Typography variant="body2" color="text.secondary">
-              Leitud: {totalCount} {totalCount === 1 ? "tulemus" : "tulemust"}
+              {t("ads.filter.foundCount", { count: totalCount, unit: resultUnit })}
             </Typography>
           ) : null}
         </Stack>
 
         <FormControl size="small" sx={{ minWidth: 200 }}>
-          <InputLabel id="ad-sort-select-label">Sorteeri</InputLabel>
+          <InputLabel id="ad-sort-select-label">{t("ads.filter.sortLabel")}</InputLabel>
           <Select
             labelId="ad-sort-select-label"
             id="ad-sort-select"
-            label="Sorteeri"
+            label={t("ads.filter.sortLabel")}
             value={filters.sortBy}
             onChange={(e) => onSortChange(e.target.value as AdSortOption)}
           >
-            <MenuItem value="newest">Uuemad ees</MenuItem>
-            <MenuItem value="startAtAsc">Algusaeg (varasemad ees)</MenuItem>
-            <MenuItem value="priceAsc">Hind (odavamad ees)</MenuItem>
-            <MenuItem value="priceDesc">Hind (kallimad ees)</MenuItem>
+            <MenuItem value="newest">{t("ads.filter.sortNewest")}</MenuItem>
+            <MenuItem value="startAtAsc">{t("ads.filter.sortStartAtAsc")}</MenuItem>
+            <MenuItem value="priceAsc">{t("ads.filter.sortPriceAsc")}</MenuItem>
+            <MenuItem value="priceDesc">{t("ads.filter.sortPriceDesc")}</MenuItem>
           </Select>
         </FormControl>
       </Stack>
@@ -188,7 +192,7 @@ const AdFilterBar = ({
               <Grid container spacing={2}>
                 <Grid item xs={12} sm={6}>
                   <TextField
-                    label="Alguskoht"
+                    label={t("ads.filter.originCity")}
                     size="small"
                     fullWidth
                     value={draft.originCity}
@@ -197,7 +201,7 @@ const AdFilterBar = ({
                 </Grid>
                 <Grid item xs={12} sm={6}>
                   <TextField
-                    label="Sihtkoht"
+                    label={t("ads.filter.destinationCity")}
                     size="small"
                     fullWidth
                     value={draft.destinationCity}
@@ -208,7 +212,7 @@ const AdFilterBar = ({
                 </Grid>
                 <Grid item xs={12} sm={6}>
                   <TextField
-                    label="Miinimum kuupäev"
+                    label={t("ads.filter.fromDate")}
                     type="date"
                     size="small"
                     fullWidth
@@ -219,7 +223,7 @@ const AdFilterBar = ({
                 </Grid>
                 <Grid item xs={12} sm={6}>
                   <TextField
-                    label="Maksimum kuupäev"
+                    label={t("ads.filter.toDate")}
                     type="date"
                     size="small"
                     fullWidth
@@ -230,7 +234,7 @@ const AdFilterBar = ({
                 </Grid>
                 <Grid item xs={12} sm={6}>
                   <TextField
-                    label="Maksimum hind (€)"
+                    label={t("ads.filter.maxPrice")}
                     type="number"
                     size="small"
                     fullWidth
@@ -241,7 +245,7 @@ const AdFilterBar = ({
                 </Grid>
                 <Grid item xs={12} sm={6}>
                   <TextField
-                    label="Minimaalselt kohti"
+                    label={t("ads.filter.minSeats")}
                     type="number"
                     size="small"
                     fullWidth
@@ -254,10 +258,10 @@ const AdFilterBar = ({
 
               <Stack direction="row" spacing={1.5} justifyContent="flex-end" sx={{ mt: 2 }}>
                 <Button type="button" variant="outlined" onClick={handleReset}>
-                  Lähtesta
+                  {t("common.reset")}
                 </Button>
                 <Button type="submit" variant="contained">
-                  Otsi
+                  {t("common.search")}
                 </Button>
               </Stack>
             </Box>

@@ -1,5 +1,6 @@
 import { Alert, Card, CardContent, Container } from "@mui/material";
-import { useCallback, useContext, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import type { CreateUpdateLocationModel, CreateUpdateTransportNeedModel } from "../../api/types";
 import LocationCreateEdit from "../../components/LocationCreateEdit";
@@ -16,14 +17,22 @@ import { ValidationInitializer } from "../../helpers/ValidationInitializer";
 import { locationValidation, transportNeedValidation } from "../../helpers/Validator";
 import { BaseService } from "../../services/BaseService";
 
-const steps = ["Alguskoht", "Sihtkoht", "Üldandmed", "Üle vaatamine"];
 const initialTransportNeed = CreateInitialObjects.initTransportNeed();
-const initialTransportNeedErrors = ValidationInitializer.initialTransportNeedValidationState();
-const initialLocationErrors = ValidationInitializer.initialLocationValidationState();
 
 const TransportNeedCreateEdit = () => {
+  const { t } = useTranslation();
   const appState = useContext(AppContext);
   const navigate = useNavigate();
+
+  const steps = useMemo(
+    () => [
+      t("wizard.steps.startLocation"),
+      t("wizard.steps.destinationLocation"),
+      t("wizard.steps.details"),
+      t("wizard.steps.review"),
+    ],
+    [t]
+  );
 
   useEffect(() => {
     if (appState.auth.token === null) {
@@ -33,9 +42,15 @@ const TransportNeedCreateEdit = () => {
 
   const [activeStep, setActiveStep] = useState(0);
   const [transportNeed, setTransportNeed] = useState(initialTransportNeed);
-  const [transportNeedErrors, setTransportNeedErrors] = useState(initialTransportNeedErrors);
-  const [startLocationErrors, setStartLocationErrors] = useState(initialLocationErrors);
-  const [destinationLocationErrors, setDestinationLocationErrors] = useState(initialLocationErrors);
+  const [transportNeedErrors, setTransportNeedErrors] = useState(() =>
+    ValidationInitializer.initialTransportNeedValidationState()
+  );
+  const [startLocationErrors, setStartLocationErrors] = useState(() =>
+    ValidationInitializer.initialLocationValidationState()
+  );
+  const [destinationLocationErrors, setDestinationLocationErrors] = useState(() =>
+    ValidationInitializer.initialLocationValidationState()
+  );
   const [savedLocations, setSavedLocations] = useState<CreateUpdateLocationModel[]>([]);
   const [selectedStartLocationId, setSelectedStartLocationId] = useState("");
   const [selectedDestLocationId, setSelectedDestLocationId] = useState("");
@@ -209,16 +224,17 @@ const TransportNeedCreateEdit = () => {
   const addItem = async () => {
     setSubmitError(null);
     if (!transportNeed.startAt) {
-      setSubmitError("Algusaeg on kohustuslik.");
+      setSubmitError(t("validation.startAtRequired"));
       return;
     }
+    const defaultCountry = t("common.defaultCountry");
     const payload: CreateUpdateTransportNeedModel = {
       startLocationId: selectedStartLocationId || null,
       destinationLocationId: selectedDestLocationId || null,
       startLocation: selectedStartLocationId
         ? undefined
         : {
-            country: transportNeed.startLocation.country || "Eesti",
+            country: transportNeed.startLocation.country || defaultCountry,
             province: transportNeed.startLocation.province || null,
             city: transportNeed.startLocation.city,
             address: transportNeed.startLocation.address,
@@ -227,7 +243,7 @@ const TransportNeedCreateEdit = () => {
       destinationLocation: selectedDestLocationId
         ? undefined
         : {
-            country: transportNeed.destinationLocation.country || "Eesti",
+            country: transportNeed.destinationLocation.country || defaultCountry,
             province: transportNeed.destinationLocation.province || null,
             city: transportNeed.destinationLocation.city,
             address: transportNeed.destinationLocation.address,
@@ -250,9 +266,7 @@ const TransportNeedCreateEdit = () => {
     if (transportNeedResult.ok && transportNeedResult.data) {
       navigate("/transportneeds");
     } else {
-      setSubmitError(
-        transportNeedResult.messages?.join(" ") ?? "Kuulutuse salvestamine ebaõnnestus."
-      );
+      setSubmitError(transportNeedResult.messages?.join(" ") ?? t("wizard.saveFailed"));
     }
   };
 

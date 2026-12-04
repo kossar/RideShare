@@ -13,12 +13,14 @@ import {
   Typography,
 } from "@mui/material";
 import { FormEvent, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import type { FaqItemModel } from "../../api/types";
 import { CFaq } from "../../configuration";
 import { BaseService } from "../../services/BaseService";
 
 const FaqIndex = () => {
+  const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
   const appliedSearch = searchParams.get("search") ?? "";
 
@@ -45,7 +47,7 @@ const FaqIndex = () => {
         if (res.ok && res.data) {
           setItems(res.data);
         } else {
-          setLoadError(res.messages?.filter(Boolean).join(" ") || "KKK laadimine ebaõnnestus.");
+          setLoadError(res.messages?.filter(Boolean).join(" ") || "");
         }
         setLoading(false);
       }
@@ -75,20 +77,20 @@ const FaqIndex = () => {
   return (
     <Container maxWidth="md" sx={{ my: 4 }}>
       <Typography variant="h4" component="h1" gutterBottom>
-        Korduma kippuvad küsimused (KKK)
+        {t("faq.title")}
       </Typography>
 
       <Box component="form" onSubmit={handleSearch} sx={{ mb: 3 }}>
         <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
           <TextField
-            label="Otsi küsimuste seast"
+            label={t("faq.searchLabel")}
             size="small"
             fullWidth
             value={draftSearch}
             onChange={(e) => setDraftSearch(e.target.value)}
           />
           <Button type="submit" variant="contained">
-            Otsi
+            {t("common.search")}
           </Button>
           <Button
             type="button"
@@ -96,7 +98,7 @@ const FaqIndex = () => {
             onClick={handleReset}
             disabled={!draftSearch && !appliedSearch}
           >
-            Lähtesta
+            {t("common.reset")}
           </Button>
         </Stack>
       </Box>
@@ -107,20 +109,20 @@ const FaqIndex = () => {
           <Skeleton variant="rounded" height={56} />
           <Skeleton variant="rounded" height={56} />
         </Stack>
-      ) : loadError ? (
+      ) : loadError !== null ? (
         <Alert
           severity="error"
           action={
             <Button color="inherit" size="small" onClick={() => setReloadTick((n) => n + 1)}>
-              Proovi uuesti
+              {t("common.retry")}
             </Button>
           }
         >
-          {loadError}
+          {loadError || t("faq.loadFailed")}
         </Alert>
       ) : items.length === 0 ? (
         <Typography color="text.secondary" sx={{ mt: 2 }}>
-          Ühtegi vastavat küsimust ei leitud.
+          {t("faq.noResults")}
         </Typography>
       ) : (
         <Box>

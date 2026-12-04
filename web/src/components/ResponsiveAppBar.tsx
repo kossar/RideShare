@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useContext } from "react";
 import AppBar from "@mui/material/AppBar";
 import Box from "@mui/material/Box";
 import Toolbar from "@mui/material/Toolbar";
@@ -12,15 +13,23 @@ import Button from "@mui/material/Button";
 import Tooltip from "@mui/material/Tooltip";
 import MenuItem from "@mui/material/MenuItem";
 import Drawer from "@mui/material/Drawer";
-import { List, ListItem, ListItemText, Divider } from "@mui/material";
+import { ButtonGroup, Divider, List, ListItem, ListItemText } from "@mui/material";
 import { NavLink, useNavigate } from "react-router-dom";
 import { teal } from "@mui/material/colors";
+import { useTranslation } from "react-i18next";
 import { AppContext } from "../context/AppContext";
-import { useContext } from "react";
+import { normalizeLanguage, setAppLanguage, SupportedLanguage } from "../i18n";
 
 const ResponsiveAppBar = () => {
+  const { t, i18n } = useTranslation();
   const [isOpen, setState] = React.useState(false);
   const appState = useContext(AppContext);
+  const currentLang = normalizeLanguage(i18n.language);
+
+  const handleLanguageChange = (lang: SupportedLanguage) => {
+    void setAppLanguage(lang);
+  };
+
   const avatarText = () => {
     if (
       appState.auth.token &&
@@ -33,6 +42,7 @@ const ResponsiveAppBar = () => {
     }
     return "XX";
   };
+
   const toggleDrawer = (open: boolean) => (event: React.KeyboardEvent | React.MouseEvent) => {
     if (
       event.type === "keydown" &&
@@ -64,6 +74,56 @@ const ResponsiveAppBar = () => {
     appState.setState({ firstname: "", lastname: "", token: null });
     navigate("/");
   };
+
+  const renderLanguageSwitcher = () => (
+    <ButtonGroup
+      size="small"
+      variant="outlined"
+      role="group"
+      aria-label={t("nav.languageSwitcher")}
+      sx={{
+        ml: 1,
+        "& .MuiButton-root": {
+          minWidth: 36,
+          px: 1,
+          py: 0.25,
+          color: "white",
+          borderColor: "rgba(255, 255, 255, 0.5)",
+          fontWeight: 500,
+        },
+        "& .MuiButton-root:hover": {
+          borderColor: "white",
+          bgcolor: "rgba(255, 255, 255, 0.12)",
+        },
+      }}
+    >
+      <Button
+        type="button"
+        aria-label={t("nav.switchToEstonian")}
+        aria-pressed={currentLang === "et"}
+        onClick={() => handleLanguageChange("et")}
+        sx={{
+          bgcolor: currentLang === "et" ? "rgba(255, 255, 255, 0.25)" : "transparent",
+          fontWeight: currentLang === "et" ? 700 : 400,
+        }}
+      >
+        ET
+      </Button>
+      <Button
+        type="button"
+        aria-label={t("nav.switchToEnglish")}
+        aria-pressed={currentLang === "en"}
+        onClick={() => handleLanguageChange("en")}
+        sx={{
+          bgcolor: currentLang === "en" ? "rgba(255, 255, 255, 0.25)" : "transparent",
+          fontWeight: currentLang === "en" ? 700 : 400,
+        }}
+      >
+        EN
+      </Button>
+    </ButtonGroup>
+  );
+
   return (
     <AppBar position="static">
       <Container maxWidth="xl">
@@ -75,7 +135,7 @@ const ResponsiveAppBar = () => {
               component="div"
               sx={{ mr: 2, display: { xs: "none", md: "flex" } }}
             >
-              Tahan Küüti
+              {t("common.brand")}
             </Typography>
           </Box>
 
@@ -88,30 +148,29 @@ const ResponsiveAppBar = () => {
             >
               <List>
                 <ListItem button>
-                  {/* <ListItemText primary={"RideShare"} /> */}
                   <Typography textAlign="center" variant="h6" noWrap>
-                    Tahan Küüti
+                    {t("common.brand")}
                   </Typography>
                 </ListItem>
               </List>
               <Divider />
               <List role={"navigation"}>
                 <ListItem button component={NavLink} to={"/"}>
-                  <ListItemText primary="Avaleht" />
+                  <ListItemText primary={t("nav.home")} />
                 </ListItem>
                 <ListItem button component={NavLink} to={"/transportneeds"}>
-                  <ListItemText primary="Soovid" />
+                  <ListItemText primary={t("nav.needs")} />
                 </ListItem>
                 <ListItem button component={NavLink} to={"/transportoffers"}>
-                  <ListItemText primary="Pakkumised" />
+                  <ListItemText primary={t("nav.offers")} />
                 </ListItem>
                 {appState.auth.token !== null ? (
                   <ListItem button component={NavLink} to={"/my-schedule"}>
-                    <ListItemText primary="Minu plaan" />
+                    <ListItemText primary={t("nav.mySchedule")} />
                   </ListItem>
                 ) : null}
                 <ListItem button component={NavLink} to={"/faq"}>
-                  <ListItemText primary="KKK" />
+                  <ListItemText primary={t("nav.faq")} />
                 </ListItem>
               </List>
               <Divider />
@@ -119,7 +178,7 @@ const ResponsiveAppBar = () => {
                 <List>
                   <ListItem button={false}>
                     <Button
-                      title="Logi sisse"
+                      title={t("nav.login")}
                       variant="contained"
                       size="small"
                       component={NavLink}
@@ -129,12 +188,12 @@ const ResponsiveAppBar = () => {
                         bgcolor: teal[700],
                       }}
                     >
-                      Logi sisse
+                      {t("nav.login")}
                     </Button>
                   </ListItem>
                   <ListItem button={false}>
                     <Button
-                      title="Logi sisse"
+                      title={t("nav.register")}
                       variant="contained"
                       size="small"
                       component={NavLink}
@@ -144,18 +203,18 @@ const ResponsiveAppBar = () => {
                         bgcolor: teal[700],
                       }}
                     >
-                      Registreeru
+                      {t("nav.register")}
                     </Button>
                   </ListItem>
                 </List>
               ) : (
                 <List>
                   <ListItem button component={NavLink} to={"/account/profile"}>
-                    <ListItemText primary="Minu profiil" />
+                    <ListItemText primary={t("nav.myProfile")} />
                   </ListItem>
                   <ListItem>
                     <Button
-                      title="Lisa kuulutus"
+                      title={t("nav.addAd")}
                       variant="contained"
                       size="small"
                       component={NavLink}
@@ -165,18 +224,18 @@ const ResponsiveAppBar = () => {
                         bgcolor: teal[700],
                       }}
                     >
-                      Lisa kuulutus
+                      {t("nav.addAd")}
                     </Button>
                   </ListItem>
                   <ListItem>
                     <Button
-                      title="Logi välja"
+                      title={t("nav.logout")}
                       variant="text"
                       size="small"
                       onClick={handleLogOut}
                       color="error"
                     >
-                      Logi välja
+                      {t("nav.logout")}
                     </Button>
                   </ListItem>
                 </List>
@@ -186,7 +245,7 @@ const ResponsiveAppBar = () => {
           <Box sx={{ flexGrow: 1, display: { xs: "flex", md: "none" } }}>
             <IconButton
               size="large"
-              aria-label="Open navigation menu"
+              aria-label={t("nav.openNavMenu")}
               aria-controls="menu-appbar"
               aria-haspopup="true"
               onClick={toggleDrawer(true)}
@@ -202,7 +261,7 @@ const ResponsiveAppBar = () => {
             component="div"
             sx={{ flexGrow: 1, display: { xs: "flex", md: "none" } }}
           >
-            Tahan Küüti
+            {t("common.brand")}
           </Typography>
 
           <Box sx={{ flexGrow: 2, display: { xs: "none", md: "flex" } }}>
@@ -213,7 +272,7 @@ const ResponsiveAppBar = () => {
               onClick={handleCloseNavMenu}
               sx={{ my: 2, color: "white", display: "block" }}
             >
-              Avaleht
+              {t("nav.home")}
             </Button>
             <Button
               key={"Soovid"}
@@ -222,7 +281,7 @@ const ResponsiveAppBar = () => {
               onClick={handleCloseNavMenu}
               sx={{ my: 2, color: "white", display: "block" }}
             >
-              Soovid
+              {t("nav.needs")}
             </Button>
             <Button
               key={"Pakkumised"}
@@ -231,7 +290,7 @@ const ResponsiveAppBar = () => {
               onClick={handleCloseNavMenu}
               sx={{ my: 2, color: "white", display: "block" }}
             >
-              Pakkumised
+              {t("nav.offers")}
             </Button>
             {appState.auth.token !== null ? (
               <Button
@@ -241,12 +300,12 @@ const ResponsiveAppBar = () => {
                 onClick={handleCloseNavMenu}
                 sx={{ my: 2, color: "white", display: "block" }}
               >
-                Minu plaan
+                {t("nav.mySchedule")}
               </Button>
             ) : null}
           </Box>
 
-          <Box sx={{ flexGrow: 1, display: { xs: "none", md: "flex" } }}>
+          <Box sx={{ flexGrow: 1, display: { xs: "none", md: "flex" }, alignItems: "center" }}>
             <Button
               key={"KKK"}
               component={NavLink}
@@ -254,11 +313,11 @@ const ResponsiveAppBar = () => {
               onClick={handleCloseNavMenu}
               sx={{ my: 2, color: "white", display: "block" }}
             >
-              KKK
+              {t("nav.faq")}
             </Button>
             {appState.auth.token !== null ? (
-              <Tooltip title="Ava seaded">
-                <IconButton onClick={handleOpenUserMenu} aria-label="Kasutaja menüü">
+              <Tooltip title={t("nav.openSettings")}>
+                <IconButton onClick={handleOpenUserMenu} aria-label={t("nav.userMenu")}>
                   <Typography
                     variant="button"
                     display="block"
@@ -281,9 +340,9 @@ const ResponsiveAppBar = () => {
                 </IconButton>
               </Tooltip>
             ) : (
-              <Box sx={{ flexGrow: 2, display: { xs: "none", md: "flex" } }}>
+              <Box sx={{ flexGrow: 2, display: { xs: "none", md: "flex" }, alignItems: "center" }}>
                 <Button
-                  title="Logi sisse"
+                  title={t("nav.login")}
                   variant="contained"
                   size="small"
                   component={NavLink}
@@ -298,7 +357,7 @@ const ResponsiveAppBar = () => {
                     display: "block",
                   }}
                 >
-                  Logi sisse
+                  {t("nav.login")}
                 </Button>
                 <Typography
                   variant="subtitle1"
@@ -308,10 +367,10 @@ const ResponsiveAppBar = () => {
                   mx={2}
                   my={"auto"}
                 >
-                  või
+                  {t("common.or")}
                 </Typography>
                 <Button
-                  title="Registreeru"
+                  title={t("nav.register")}
                   variant="contained"
                   size="small"
                   component={NavLink}
@@ -326,7 +385,7 @@ const ResponsiveAppBar = () => {
                     display: "block",
                   }}
                 >
-                  Registreeru
+                  {t("nav.register")}
                 </Button>
               </Box>
             )}
@@ -352,7 +411,7 @@ const ResponsiveAppBar = () => {
                   navigate("/account/profile");
                 }}
               >
-                <Typography textAlign="center">Profiil</Typography>
+                <Typography textAlign="center">{t("nav.profile")}</Typography>
               </MenuItem>
               <MenuItem
                 onClick={() => {
@@ -360,10 +419,12 @@ const ResponsiveAppBar = () => {
                   handleLogOut();
                 }}
               >
-                <Typography textAlign="center">Logi välja</Typography>
+                <Typography textAlign="center">{t("nav.logout")}</Typography>
               </MenuItem>
             </Menu>
           </Box>
+
+          <Box sx={{ display: "flex", alignItems: "center" }}>{renderLanguageSwitcher()}</Box>
         </Toolbar>
       </Container>
     </AppBar>

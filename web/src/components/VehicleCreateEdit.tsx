@@ -7,9 +7,11 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
+import { useTranslation } from "react-i18next";
 import { IVehicleCreateEditProps } from "../types/IVehicleCreateEditProps";
 
 const VehicleCreateEdit = (props: IVehicleCreateEditProps) => {
+  const { t } = useTranslation();
   const savedVehicles = props.savedVehicles ?? [];
 
   return (
@@ -23,22 +25,22 @@ const VehicleCreateEdit = (props: IVehicleCreateEditProps) => {
     >
       {savedVehicles.length > 0 && props.onSelectSavedVehicle ? (
         <FormControl fullWidth size="small" sx={{ mb: 2 }}>
-          <InputLabel id="saved-vehicle-select-label">Vali salvestatud sõiduk</InputLabel>
+          <InputLabel id="saved-vehicle-select-label">{t("wizard.selectSavedVehicle")}</InputLabel>
           <Select
             labelId="saved-vehicle-select-label"
             id="saved-vehicle-select"
-            label="Vali salvestatud sõiduk"
+            label={t("wizard.selectSavedVehicle")}
             value={props.selectedVehicleId ?? ""}
             onChange={(e) => props.onSelectSavedVehicle?.(e.target.value)}
           >
             <MenuItem value="">
-              <em>Sisesta uus sõiduk</em>
+              <em>{t("wizard.enterNewVehicle")}</em>
             </MenuItem>
             {savedVehicles
               .filter((v) => Boolean(v.id))
               .map((v) => (
                 <MenuItem key={v.id} value={v.id!}>
-                  {[v.make, v.model].filter(Boolean).join(" ") || "Sõiduk"} ({v.number})
+                  {[v.make, v.model].filter(Boolean).join(" ") || t("common.vehicle")} ({v.number})
                 </MenuItem>
               ))}
           </Select>
@@ -46,13 +48,13 @@ const VehicleCreateEdit = (props: IVehicleCreateEditProps) => {
       ) : null}
 
       <Typography variant="caption" component={"p"}>
-        Tärniga tähistatud väljad on kohustuslikud.
+        {t("common.requiredFieldsNote")}
       </Typography>
       <TextField
         required
         id="make"
-        label="Mark"
-        aria-describedby="Auto mark"
+        label={t("ads.fields.vehicleMakeShort")}
+        aria-describedby={t("ads.fields.vehicleMake")}
         variant="standard"
         fullWidth
         sx={{ my: 1 }}
@@ -61,10 +63,10 @@ const VehicleCreateEdit = (props: IVehicleCreateEditProps) => {
       />
       <TextField
         id="model"
-        label="Mudel"
+        label={t("ads.fields.vehicleModelShort")}
         type="text"
         autoComplete="current-model"
-        aria-describedby="Auto mudel"
+        aria-describedby={t("ads.fields.vehicleModel")}
         variant="standard"
         fullWidth
         sx={{ my: 1 }}
@@ -74,13 +76,15 @@ const VehicleCreateEdit = (props: IVehicleCreateEditProps) => {
       <TextField
         required
         id="car-number"
-        label="Reg number"
+        label={t("ads.fields.vehicleNumberShort")}
         type="text"
         error={props.vehicleErrors.numberError}
-        aria-errormessage={props.vehicleErrors.numberErrorText}
-        helperText={props.vehicleErrors.numberError ? props.vehicleErrors.numberErrorText : null}
+        aria-errormessage={
+          props.vehicleErrors.numberError ? t("validation.vehicleNumberRequired") : undefined
+        }
+        helperText={props.vehicleErrors.numberError ? t("validation.vehicleNumberRequired") : null}
         autoComplete="current-regNr"
-        aria-describedby="Auto registreerimise number"
+        aria-describedby={t("ads.fields.vehicleNumber")}
         variant="standard"
         fullWidth
         sx={{ my: 1 }}

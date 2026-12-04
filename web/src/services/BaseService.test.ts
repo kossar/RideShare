@@ -1,23 +1,37 @@
-import { vi } from "vitest";
+import { afterEach, vi } from "vitest";
+import { setAppLanguage } from "../i18n";
 import { BaseService } from "./BaseService";
 
 describe("BaseService error handling", () => {
-  it("returns structured error response without crashing on network failure", async () => {
+  afterEach(async () => {
+    await setAppLanguage("et");
+  });
+
+  it("returns localized structured error response without crashing on network failure", async () => {
     const postSpy = vi
       .spyOn(
         (BaseService as unknown as { axios: { post: (...args: unknown[]) => Promise<unknown> } })
           .axios,
         "post"
       )
-      .mockRejectedValueOnce(new Error("Network Error"));
+      .mockRejectedValue(new Error("Network Error"));
 
-    const result = await BaseService.post({ email: "a@b.ee" }, "Account/Login");
+    await setAppLanguage("et");
+    const etResult = await BaseService.post({ email: "a@b.ee" }, "Account/Login");
+    expect(etResult.ok).toBe(false);
+    expect(etResult.statusCode).toBe(0);
+    expect(etResult.messages).toEqual([
+      "Server ei ole kättesaadav. Kontrolli oma ühendust ja proovi uuesti.",
+    ]);
 
-    expect(result.ok).toBe(false);
-    expect(result.statusCode).toBe(0);
-    expect(result.messages).toEqual([
+    await setAppLanguage("en");
+    const enResult = await BaseService.post({ email: "a@b.ee" }, "Account/Login");
+    expect(enResult.ok).toBe(false);
+    expect(enResult.statusCode).toBe(0);
+    expect(enResult.messages).toEqual([
       "Server is unreachable. Please check your connection and try again.",
     ]);
+
     postSpy.mockRestore();
   });
 

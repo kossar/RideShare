@@ -1,5 +1,7 @@
 import { List } from "@mui/material";
+import { useTranslation } from "react-i18next";
 import { ToTextHelper } from "../helpers/ToTextHelper";
+import { normalizeLanguage } from "../i18n";
 import SummaryLine from "./SummaryLine";
 import { ITransportOffer } from "../dto/ITransportOffer";
 
@@ -8,6 +10,8 @@ const TransportOfferCreateEditSummary = (props: {
   recurrenceDates?: string[];
   scheduleName?: string;
 }) => {
+  const { t, i18n } = useTranslation();
+  const lang = normalizeLanguage(i18n.language);
   const extraDates = props.recurrenceDates ?? [];
 
   return (
@@ -18,36 +22,42 @@ const TransportOfferCreateEditSummary = (props: {
       }}
     >
       <SummaryLine
-        itemName="Alguskoht:"
+        itemName={`${t("ads.fields.startLocation")}:`}
         mainText={ToTextHelper.locationToText(props.transportOffer.startLocation)}
         subText={props.transportOffer.startLocation.description}
       />
       <SummaryLine
-        itemName="Sihtkoht:"
+        itemName={`${t("ads.fields.destinationLocation")}:`}
         mainText={ToTextHelper.locationToText(props.transportOffer.destinationLocation)}
         subText={props.transportOffer.destinationLocation.description}
       />
       <SummaryLine
-        itemName="Sõiduk:"
+        itemName={`${t("ads.fields.vehicle")}:`}
         mainText={ToTextHelper.vehicleToText(props.transportOffer.vehicle)}
       />
       <SummaryLine
-        itemName="Aeg:"
-        mainText={ToTextHelper.dateToText(props.transportOffer.startAt)}
+        itemName={`${t("ads.fields.time")}:`}
+        mainText={ToTextHelper.dateToText(props.transportOffer.startAt, lang)}
       />
       {extraDates.length > 0 ? (
         <SummaryLine
-          itemName={`Korduvad ajad (kokku ${extraDates.length + 1} sõitu):`}
-          mainText={extraDates.map((d) => ToTextHelper.dateToText(d)).join(", ")}
+          itemName={`${t("wizard.recurrence.summaryLabel", { count: extraDates.length + 1 })}:`}
+          mainText={extraDates.map((d) => ToTextHelper.dateToText(d, lang)).join(", ")}
           subText={props.scheduleName || undefined}
         />
       ) : null}
       <SummaryLine
-        itemName="Vabu kohti:"
+        itemName={`${t("ads.fields.availableSeatsShort")}:`}
         mainText={props.transportOffer.availableSeatCount.toString()}
       />
-      <SummaryLine itemName="Hind:" mainText={props.transportOffer.price?.toString()} />
-      <SummaryLine itemName="Kommentaar:" mainText={props.transportOffer.description} />
+      <SummaryLine
+        itemName={`${t("ads.fields.price")}:`}
+        mainText={props.transportOffer.price?.toString()}
+      />
+      <SummaryLine
+        itemName={`${t("ads.fields.comment")}:`}
+        mainText={props.transportOffer.description}
+      />
     </List>
   );
 };

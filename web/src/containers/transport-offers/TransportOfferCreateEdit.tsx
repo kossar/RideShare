@@ -1,5 +1,6 @@
 import { Alert, Card, CardContent, Container } from "@mui/material";
-import { useCallback, useContext, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import type {
   CreateUpdateLocationModel,
@@ -26,15 +27,23 @@ import {
 } from "../../helpers/Validator";
 import { BaseService } from "../../services/BaseService";
 
-const steps = ["Alguskoht", "Sihtkoht", "Sõiduk", "Üldandmed", "Üle vaatamine"];
 const initialTransportOffer = CreateInitialObjects.initTransportOffer();
-const initialTransportOfferErrors = ValidationInitializer.initialTransportOfferValidationState();
-const initialLocationErrors = ValidationInitializer.initialLocationValidationState();
-const initialVehicleErrors = ValidationInitializer.initialVehicleValidationState();
 
 const TransportOfferCreateEdit = () => {
+  const { t } = useTranslation();
   const appState = useContext(AppContext);
   const navigate = useNavigate();
+
+  const steps = useMemo(
+    () => [
+      t("wizard.steps.startLocation"),
+      t("wizard.steps.destinationLocation"),
+      t("wizard.steps.vehicle"),
+      t("wizard.steps.details"),
+      t("wizard.steps.review"),
+    ],
+    [t]
+  );
 
   useEffect(() => {
     if (appState.auth.token === null) {
@@ -44,10 +53,18 @@ const TransportOfferCreateEdit = () => {
 
   const [activeStep, setActiveStep] = useState(0);
   const [transportOffer, setTransportOffer] = useState(initialTransportOffer);
-  const [transportOfferErrors, setTransportOfferErrors] = useState(initialTransportOfferErrors);
-  const [startLocationErrors, setStartLocationErrors] = useState(initialLocationErrors);
-  const [destinationLocationErrors, setDestinationLocationErrors] = useState(initialLocationErrors);
-  const [vehicleErrors, setVehicleErrors] = useState(initialVehicleErrors);
+  const [transportOfferErrors, setTransportOfferErrors] = useState(() =>
+    ValidationInitializer.initialTransportOfferValidationState()
+  );
+  const [startLocationErrors, setStartLocationErrors] = useState(() =>
+    ValidationInitializer.initialLocationValidationState()
+  );
+  const [destinationLocationErrors, setDestinationLocationErrors] = useState(() =>
+    ValidationInitializer.initialLocationValidationState()
+  );
+  const [vehicleErrors, setVehicleErrors] = useState(() =>
+    ValidationInitializer.initialVehicleValidationState()
+  );
   const [savedLocations, setSavedLocations] = useState<CreateUpdateLocationModel[]>([]);
   const [savedVehicles, setSavedVehicles] = useState<VehicleModel[]>([]);
   const [selectedStartLocationId, setSelectedStartLocationId] = useState("");
@@ -266,9 +283,10 @@ const TransportOfferCreateEdit = () => {
   const addItem = async () => {
     setSubmitError(null);
     if (!transportOffer.startAt) {
-      setSubmitError("Algusaeg on kohustuslik.");
+      setSubmitError(t("validation.startAtRequired"));
       return;
     }
+    const defaultCountry = t("common.defaultCountry");
     const payload: CreateUpdateTransportOfferModel = {
       startLocationId: selectedStartLocationId || null,
       destinationLocationId: selectedDestLocationId || null,
@@ -276,7 +294,7 @@ const TransportOfferCreateEdit = () => {
       startLocation: selectedStartLocationId
         ? undefined
         : {
-            country: transportOffer.startLocation.country || "Eesti",
+            country: transportOffer.startLocation.country || defaultCountry,
             province: transportOffer.startLocation.province || null,
             city: transportOffer.startLocation.city,
             address: transportOffer.startLocation.address,
@@ -285,7 +303,7 @@ const TransportOfferCreateEdit = () => {
       destinationLocation: selectedDestLocationId
         ? undefined
         : {
-            country: transportOffer.destinationLocation.country || "Eesti",
+            country: transportOffer.destinationLocation.country || defaultCountry,
             province: transportOffer.destinationLocation.province || null,
             city: transportOffer.destinationLocation.city,
             address: transportOffer.destinationLocation.address,
@@ -315,9 +333,7 @@ const TransportOfferCreateEdit = () => {
     if (transportOfferResult.ok && transportOfferResult.data) {
       navigate("/transportoffers");
     } else {
-      setSubmitError(
-        transportOfferResult.messages?.join(" ") ?? "Kuulutuse salvestamine ebaõnnestus."
-      );
+      setSubmitError(transportOfferResult.messages?.join(" ") ?? t("wizard.saveFailed"));
     }
   };
 

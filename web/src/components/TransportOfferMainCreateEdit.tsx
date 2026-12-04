@@ -2,9 +2,16 @@ import { Box, TextField, Typography } from "@mui/material";
 import { AdapterDateFns } from "@mui/x-date-pickers/AdapterDateFnsV3";
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
 import { DateTimePicker } from "@mui/x-date-pickers/DateTimePicker";
+import { enUS } from "date-fns/locale/en-US";
+import { et } from "date-fns/locale/et";
+import { useTranslation } from "react-i18next";
+import { normalizeLanguage } from "../i18n";
 import { ITransportOfferCreateEditProps } from "../types/ITransportOfferCreateEditProps";
 
 const TransportOfferMainCreateEdit = (props: ITransportOfferCreateEditProps) => {
+  const { t, i18n } = useTranslation();
+  const dateLocale = normalizeLanguage(i18n.language) === "en" ? enUS : et;
+
   return (
     <Box
       component="form"
@@ -15,14 +22,14 @@ const TransportOfferMainCreateEdit = (props: ITransportOfferCreateEditProps) => 
       }}
     >
       <Typography variant="caption" component={"p"} my={2} color="palette.info">
-        Tärniga tähistatud väljad on kohustuslikud*
+        {t("common.requiredFieldsNote")}
       </Typography>
       <TextField
         required
         id="seat-count"
-        label="Vabu kohti"
+        label={t("ads.fields.availableSeatsShort")}
         type={"number"}
-        aria-describedby="Inimeste arv"
+        aria-describedby={t("ads.fields.availableSeatCount")}
         variant="standard"
         fullWidth
         sx={{ my: 1 }}
@@ -36,10 +43,10 @@ const TransportOfferMainCreateEdit = (props: ITransportOfferCreateEditProps) => 
       />
       <TextField
         id="price"
-        label="Hind"
+        label={t("ads.fields.price")}
         type="number"
         autoComplete="current-price"
-        aria-describedby="Hind"
+        aria-describedby={t("ads.fields.price")}
         variant="standard"
         fullWidth
         sx={{ my: 1 }}
@@ -51,10 +58,10 @@ const TransportOfferMainCreateEdit = (props: ITransportOfferCreateEditProps) => 
       <TextField
         required
         id="comment"
-        label="Kommentaar"
+        label={t("ads.fields.comment")}
         type="text"
         autoComplete="current-comment"
-        aria-describedby="Kommentaar"
+        aria-describedby={t("ads.fields.comment")}
         variant="standard"
         fullWidth
         sx={{ my: 1 }}
@@ -63,33 +70,9 @@ const TransportOfferMainCreateEdit = (props: ITransportOfferCreateEditProps) => 
           props.setTransportOffer({ ...props.transportOffer, description: e.target.value })
         }
       />
-      {/* <FormControl fullWidth>
-        <InputLabel variant="standard" htmlFor="uncontrolled-native">
-          Age
-        </InputLabel>
-        <NativeSelect
-          defaultValue={30}
-          inputProps={{
-            name: 'age',
-            id: 'uncontrolled-native',
-          }}
-        >
-          <option value={10}>Ten</option>
-          <option value={20}>Twenty</option>
-          <option value={30}>Thirty</option>
-        </NativeSelect>
-      </FormControl> */}
-      <LocalizationProvider dateAdapter={AdapterDateFns}>
-        {/* <DatePicker
-        label="Basic example"
-        value={props.transportNeed.startAt}
-        onChange={(newValue) => {
-          props.setTransportNeed({...props.transportNeed, startAt: newValue})
-        }}
-        renderInput={(params) => <TextField {...params} variant='standard'/>}
-      /> */}
+      <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={dateLocale}>
         <DateTimePicker
-          label="Basic example"
+          label={t("ads.fields.startAt")}
           value={props.transportOffer.startAt}
           onChange={(newValue) => {
             props.setTransportOffer({ ...props.transportOffer, startAt: newValue });

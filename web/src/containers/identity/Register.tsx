@@ -12,10 +12,11 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { useContext, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import Errors from "../../components/Errors";
 import { CRegister } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
@@ -24,21 +25,25 @@ import { ValidationInitializer } from "../../helpers/ValidationInitializer";
 import { BaseService } from "../../services/BaseService";
 import { IAuth } from "../../types/IAuth";
 import { IMessages } from "../../types/IMessages";
-import { RegisterFormValues, registerSchema } from "../../validation/schemas";
+import { createRegisterSchema, RegisterFormValues } from "../../validation/schemas";
 
 const Register = () => {
+  const { t, i18n } = useTranslation();
   const appState = useContext(AppContext);
   const [rememberMe, setRememberMe] = useState(true);
   const [displayBackEndErrors, setDisplayBackEndErrors] = useState(false);
   const [errorMessages, setErrorMessages] = useState(ValidationInitializer.initMessages());
   const navigate = useNavigate();
 
+  const schema = useMemo(() => createRegisterSchema(t), [t]);
+
   const {
     register,
     handleSubmit,
+    trigger,
     formState: { errors, isSubmitting },
   } = useForm<RegisterFormValues>({
-    resolver: zodResolver(registerSchema),
+    resolver: zodResolver(schema),
     defaultValues: {
       firstname: "",
       lastname: "",
@@ -48,6 +53,15 @@ const Register = () => {
       passwordConfirmation: "",
     },
   });
+
+  const errorsRef = useRef(errors);
+  errorsRef.current = errors;
+  useEffect(() => {
+    const fields = Object.keys(errorsRef.current) as Array<keyof RegisterFormValues>;
+    if (fields.length > 0) {
+      void trigger(fields);
+    }
+  }, [i18n.language, trigger]);
 
   const onSubmit = async (values: RegisterFormValues) => {
     setDisplayBackEndErrors(false);
@@ -59,7 +73,7 @@ const Register = () => {
       navigate("/");
     } else {
       setDisplayBackEndErrors(true);
-      setErrorMessages({ messages: result.messages ?? ["Registreerimine ebaõnnestus."] });
+      setErrorMessages({ messages: result.messages ?? [t("auth.registerFailed")] });
     }
   };
 
@@ -68,7 +82,7 @@ const Register = () => {
       <Card sx={{ my: 6 }}>
         <CardContent>
           <Typography variant="h4" component="h1" gutterBottom px={2}>
-            Registreeru
+            {t("auth.registerTitle")}
           </Typography>
           <Box
             component="form"
@@ -81,7 +95,7 @@ const Register = () => {
             <TextField
               required
               id="register-firstName"
-              label="Eesnimi"
+              label={t("auth.firstName")}
               variant="standard"
               fullWidth
               error={Boolean(errors.firstname)}
@@ -91,7 +105,7 @@ const Register = () => {
             <TextField
               required
               id="register-LastName"
-              label="Perekonnanimi"
+              label={t("auth.lastName")}
               variant="standard"
               fullWidth
               error={Boolean(errors.lastname)}
@@ -101,7 +115,7 @@ const Register = () => {
             <TextField
               required
               id="phone-number"
-              label="Telefon"
+              label={t("auth.phone")}
               type="tel"
               variant="standard"
               fullWidth
@@ -112,7 +126,7 @@ const Register = () => {
             <TextField
               required
               id="register-email"
-              label="E-mail"
+              label={t("auth.email")}
               type="email"
               variant="standard"
               fullWidth
@@ -123,7 +137,7 @@ const Register = () => {
             <TextField
               required
               id="register-password"
-              label="Parool"
+              label={t("auth.password")}
               type="password"
               autoComplete="new-password"
               variant="standard"
@@ -135,7 +149,7 @@ const Register = () => {
             <TextField
               required
               id="register-password-confirmation"
-              label="Parooli kinnitus"
+              label={t("auth.passwordConfirmation")}
               type="password"
               autoComplete="new-password"
               variant="standard"
@@ -152,7 +166,7 @@ const Register = () => {
                     onChange={(e) => setRememberMe(e.target.checked)}
                   />
                 }
-                label="Jäta mind meelde"
+                label={t("auth.rememberMe")}
               />
             </FormGroup>
             {displayBackEndErrors ? <Errors messages={errorMessages.messages} /> : null}
@@ -165,15 +179,15 @@ const Register = () => {
               disabled={isSubmitting}
               startIcon={isSubmitting ? <CircularProgress size={18} color="inherit" /> : null}
             >
-              Registreeru
+              {t("auth.registerButton")}
             </Button>
             <Box>
               <Divider />
               <Typography variant="h6" gutterBottom component="p" my={2}>
-                Konto juba olemas?
+                {t("auth.alreadyHaveAccount")}
               </Typography>
               <Button component={RouterLink} to="/identity/login" variant="contained" size="medium">
-                Logi sisse
+                {t("auth.loginButton")}
               </Button>
             </Box>
           </Box>
