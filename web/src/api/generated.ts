@@ -493,6 +493,13 @@ export interface paths {
                 query?: {
                     page?: number;
                     pageSize?: number;
+                    OriginCity?: string;
+                    DestinationCity?: string;
+                    FromDate?: string;
+                    ToDate?: string;
+                    MaxPrice?: number;
+                    MinSeats?: number;
+                    SortBy?: string;
                 };
                 header?: never;
                 path?: never;
@@ -768,6 +775,13 @@ export interface paths {
                 query?: {
                     page?: number;
                     pageSize?: number;
+                    OriginCity?: string;
+                    DestinationCity?: string;
+                    FromDate?: string;
+                    ToDate?: string;
+                    MaxPrice?: number;
+                    MinSeats?: number;
+                    SortBy?: string;
                 };
                 header?: never;
                 path?: never;

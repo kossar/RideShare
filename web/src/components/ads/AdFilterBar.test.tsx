@@ -1,0 +1,97 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { vi } from "vitest";
+import { CTransportOffers } from "../../configuration";
+import { AppContextProvider } from "../../context/AppContext";
+import TransportOffersIndex from "../../containers/transport-offers/TransportOffersIndex";
+import { BaseService } from "../../services/BaseService";
+import { buildAdListEndpoint, parseAdFiltersFromSearchParams } from "./AdFilterBar";
+
+describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("parses and builds query strings accurately", () => {
+    const params = new URLSearchParams(
+      "originCity=Tallinn&destinationCity=Tartu&maxPrice=15&minSeats=2&sortBy=priceAsc&page=2"
+    );
+    const parsed = parseAdFiltersFromSearchParams(params);
+    expect(parsed).toEqual({
+      originCity: "Tallinn",
+      destinationCity: "Tartu",
+      fromDate: "",
+      toDate: "",
+      maxPrice: "15",
+      minSeats: "2",
+      sortBy: "priceAsc",
+      page: 2,
+    });
+
+    const endpoint = buildAdListEndpoint(CTransportOffers, parsed, 10);
+    expect(endpoint).toContain("page=2");
+    expect(endpoint).toContain("pageSize=10");
+    expect(endpoint).toContain("originCity=Tallinn");
+    expect(endpoint).toContain("destinationCity=Tartu");
+    expect(endpoint).toContain("maxPrice=15");
+    expect(endpoint).toContain("minSeats=2");
+    expect(endpoint).toContain("sortBy=priceAsc");
+  });
+
+  it("initializes from URL params, submits new filters, and resets cleanly", async () => {
+    const user = userEvent.setup();
+    const getPagedSpy = vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [],
+        page: 1,
+        pageSize: 10,
+        totalCount: 3,
+        totalPages: 1,
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers?originCity=Tallinn&sortBy=priceAsc"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: null, firstname: "", lastname: "" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers" element={<TransportOffersIndex />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(getPagedSpy).toHaveBeenCalledWith(expect.stringContaining("originCity=Tallinn"), null);
+      expect(getPagedSpy).toHaveBeenCalledWith(expect.stringContaining("sortBy=priceAsc"), null);
+    });
+
+    expect(await screen.findByText(/Leitud: 3 tulemust/i)).toBeInTheDocument();
+
+    const destInput = screen.getByLabelText(/Sihtkoht/i);
+    await user.type(destInput, "Tartu");
+    await user.click(screen.getByRole("button", { name: /^Otsi$/i }));
+
+    await waitFor(() => {
+      expect(getPagedSpy).toHaveBeenCalledWith(
+        expect.stringContaining("destinationCity=Tartu"),
+        null
+      );
+    });
+
+    await user.click(screen.getByRole("button", { name: /^Lähtesta$/i }));
+
+    await waitFor(() => {
+      const lastCallUrl = getPagedSpy.mock.calls[getPagedSpy.mock.calls.length - 1][0];
+      expect(lastCallUrl).not.toContain("originCity=");
+      expect(lastCallUrl).not.toContain("destinationCity=");
+    });
+  });
+});
