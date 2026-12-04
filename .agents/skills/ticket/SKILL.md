@@ -1,0 +1,52 @@
+---
+name: ticket
+description: >-
+  End-to-end issue-to-PR workflow for kossar/RideShare. Use when implementing a
+  GitHub issue from start to finish with planning, mechanical verification, and
+  an independent pre-PR code review.
+---
+
+# RideShare Ticket Workflow (`/ticket`)
+
+Follow this repeatable loop for any GitHub issue `#<N>`. Every rule lives in its canonical file (`AGENTS.md`, `backend/AGENTS.md`, `web/AGENTS.md`, `.agents/rules/security.md`) — read the relevant ones before editing.
+
+## Step 1: Gather & Claim
+1. Check open PRs (`gh pr list --state open`, excluding Dependabot). Fix any failing or commented PR before starting a new issue.
+2. Read the issue: `gh issue view <N> --repo kossar/RideShare`.
+3. Swap label `status:ready` → `status:in-progress` and branch from updated `master`:
+   `git checkout master && git pull origin master && git checkout -b issue-<N>-<short-slug>`.
+
+## Step 2: Gate 1 — Brief Plan (Medium/Large Tickets Only)
+- **Skip Gate 1** for small/straightforward issues (docs, single-file bug fix, config tweak).
+- **Pause for Gate 1** when the issue adds new API endpoints, DB migrations, cross-cutting UI changes, or architectural choices:
+  - Present a concise plan: key decisions, affected files, migration impact, and test plan mapped to acceptance criteria.
+  - Wait for user approval before writing code.
+
+## Step 3: Implement & Test
+1. Implement strictly within the issue's acceptance criteria.
+2. Follow `backend/AGENTS.md`, `web/AGENTS.md`, and `.agents/rules/security.md`.
+3. If backend controllers or DTOs changed, regenerate OpenAPI contracts:
+   `.\scripts\generate-contracts.ps1` (or `./scripts/generate-contracts.sh`).
+4. Add unit/integration/component tests covering happy paths, error paths, and authorization boundaries.
+
+## Step 4: Mechanical Verification (Code Judges)
+Run `.\scripts\verify.ps1` (or `./scripts/verify.sh`) locally.
+- Every required check must pass with exit code `0`. A skipped check is never "passed".
+- Fix all build, lint, typecheck, analyzer, contract-drift, and test failures before moving to review.
+
+## Step 5: Independent Pre-PR Code Review
+Activate the `code-review` skill (`.agents/skills/code-review/SKILL.md`):
+- Spawn a fresh read-only reviewer (with no author bias) to inspect `git diff master...HEAD` against `.agents/review/checklist.md`.
+- Fix all `Blocker` and `Major` findings, then re-run `.\scripts\verify.ps1`.
+
+## Step 6: Gate 2 — Open PR & Watch CI
+1. Commit cleanly (no AI attribution) and push the feature branch.
+2. Open a PR targeting `master` with `Closes #<N>` and a concise summary of changes, verification results, and pre-PR review outcome.
+3. Run `gh pr checks <PR> --watch` until all CI jobs are green.
+4. Swap label `status:in-progress` → `status:in-review` and hand off to the user for final **Squash and merge**.
+
+## Splitting Work Across Google (Gemini) & Claude Quotas
+Because all rules and checklists live in plain Markdown inside the repo (`AGENTS.md`, `CLAUDE.md`, `.agents/`), both providers produce identical quality:
+- **Pattern 1 (Cross-Vendor Review — Best Quality):** Implement Steps 1–4 on one model family (e.g. Gemini Pro), then run Step 5 (`code-review`) on the other model family (e.g. Claude Sonnet/Opus) — or vice versa. This uses both usage limits *and* removes single-model blind spots.
+- **Pattern 2 (Alternate per Issue):** Implement one issue on Gemini, the next on Claude, keeping quality consistent through `verify.ps1` and `.agents/review/checklist.md`.
+- **Pattern 3 (Parallel `/swarm`):** When running `/swarm` on independent issues or a build + review pair, pin workers to different models via the swarm model setting.
