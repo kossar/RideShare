@@ -9,6 +9,7 @@ public interface IUnitOfWork
     ITransportNeedRepository TransportNeeds { get; }
     ITransportOfferRepository TransportOffers { get; }
     ITransportRepository Transports { get; }
+    IFaqRepository Faqs { get; }
 
     Schedule AddSchedule(Schedule schedule);
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
