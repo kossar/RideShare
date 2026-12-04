@@ -18,33 +18,13 @@ import {
   Typography,
 } from "@mui/material";
 import { useCallback, useContext, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
 import type { ScheduleItemModel } from "../../api/types";
 import { AppContext } from "../../context/AppContext";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
+import { normalizeLanguage } from "../../i18n";
 import { TransportService } from "../../services/TransportService";
-
-function scheduleStatusInfo(status?: string | null): {
-  label: string;
-  color: "default" | "info" | "success" | "warning" | "error";
-} {
-  switch (status) {
-    case "Open":
-      return { label: "Avatud", color: "default" };
-    case "Submitted":
-      return { label: "Ootel", color: "info" };
-    case "Accepted":
-      return { label: "Kinnitatud", color: "success" };
-    case "Denied":
-      return { label: "Keeldutud", color: "error" };
-    case "Cancelled":
-      return { label: "Tühistatud", color: "warning" };
-    case "Completed":
-      return { label: "Lõpetatud", color: "default" };
-    default:
-      return { label: status ?? "-", color: "default" };
-  }
-}
 
 function getDetailPath(item: ScheduleItemModel): string {
   return item.targetAdType === "Need"
@@ -53,10 +33,36 @@ function getDetailPath(item: ScheduleItemModel): string {
 }
 
 const MySchedule = () => {
+  const { t, i18n } = useTranslation();
+  const lang = normalizeLanguage(i18n.language);
   const { auth } = useContext(AppContext);
   const [items, setItems] = useState<ScheduleItemModel[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+
+  const scheduleStatusInfo = (
+    status?: string | null
+  ): {
+    label: string;
+    color: "default" | "info" | "success" | "warning" | "error";
+  } => {
+    switch (status) {
+      case "Open":
+        return { label: t("common.status.open"), color: "default" };
+      case "Submitted":
+        return { label: t("common.status.submitted"), color: "info" };
+      case "Accepted":
+        return { label: t("common.status.accepted"), color: "success" };
+      case "Denied":
+        return { label: t("common.status.denied"), color: "error" };
+      case "Cancelled":
+        return { label: t("common.status.cancelled"), color: "warning" };
+      case "Completed":
+        return { label: t("common.status.completed"), color: "default" };
+      default:
+        return { label: status ?? "-", color: "default" };
+    }
+  };
 
   const loadSchedule = useCallback(async () => {
     if (!auth.token) {
@@ -69,7 +75,7 @@ const MySchedule = () => {
     if (result.ok && result.data) {
       setItems(result.data);
     } else {
-      setLoadError(result.messages?.join(" ") ?? "Plaani laadimine ebaõnnestus.");
+      setLoadError(result.messages?.filter(Boolean).join(" ") || "");
     }
     setLoading(false);
   }, [auth.token]);
@@ -88,7 +94,7 @@ const MySchedule = () => {
       if (result.ok && result.data) {
         setItems(result.data);
       } else {
-        setLoadError(result.messages?.join(" ") ?? "Plaani laadimine ebaõnnestus.");
+        setLoadError(result.messages?.filter(Boolean).join(" ") || "");
       }
       setLoading(false);
     };
@@ -108,16 +114,16 @@ const MySchedule = () => {
         sx={{ mb: 3 }}
       >
         <Typography variant="h4" component="h1">
-          Minu plaan
+          {t("schedule.title")}
         </Typography>
         <Stack direction="row" spacing={1}>
           <Chip
-            label="Olen reisija"
+            label={t("schedule.rolePassenger")}
             size="small"
             sx={{ bgcolor: "primary.main", color: "primary.contrastText" }}
           />
           <Chip
-            label="Olen juht"
+            label={t("schedule.roleDriver")}
             size="small"
             sx={{ bgcolor: "info.dark", color: "info.contrastText" }}
           />
@@ -130,29 +136,29 @@ const MySchedule = () => {
           <Skeleton variant="rounded" height={64} />
           <Skeleton variant="rounded" height={64} />
         </Stack>
-      ) : loadError ? (
+      ) : loadError !== null ? (
         <Alert
           severity="error"
           action={
             <Button color="inherit" size="small" onClick={() => void loadSchedule()}>
-              Proovi uuesti
+              {t("common.retry")}
             </Button>
           }
         >
-          {loadError}
+          {loadError || t("schedule.loadFailed")}
         </Alert>
       ) : items.length === 0 ? (
         <Card variant="outlined">
           <CardContent>
             <Typography variant="body1" color="text.secondary" gutterBottom>
-              Sul ei ole hetkel ühtegi eelseisvat sõitu.
+              {t("schedule.emptyState")}
             </Typography>
             <Stack direction="row" spacing={2} sx={{ mt: 2 }}>
               <Button component={RouterLink} to="/transportoffers" variant="contained" size="small">
-                Sirvi pakkumisi
+                {t("schedule.browseOffers")}
               </Button>
               <Button component={RouterLink} to="/transportneeds" variant="outlined" size="small">
-                Sirvi soove
+                {t("schedule.browseNeeds")}
               </Button>
             </Stack>
           </CardContent>
@@ -161,15 +167,15 @@ const MySchedule = () => {
         <>
           {/* Desktop table view */}
           <TableContainer component={Paper} sx={{ display: { xs: "none", md: "block" } }}>
-            <Table aria-label="Minu plaan">
+            <Table aria-label={t("schedule.title")}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Roll</TableCell>
-                  <TableCell>Marsruut</TableCell>
-                  <TableCell>Algusaeg</TableCell>
-                  <TableCell>Kaaslane</TableCell>
-                  <TableCell>Staatus</TableCell>
-                  <TableCell align="right">Tegevus</TableCell>
+                  <TableCell>{t("schedule.colRole")}</TableCell>
+                  <TableCell>{t("schedule.colRoute")}</TableCell>
+                  <TableCell>{t("schedule.colStartAt")}</TableCell>
+                  <TableCell>{t("schedule.colCounterpart")}</TableCell>
+                  <TableCell>{t("schedule.colStatus")}</TableCell>
+                  <TableCell align="right">{t("schedule.colAction")}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -186,7 +192,9 @@ const MySchedule = () => {
                     >
                       <TableCell>
                         <Chip
-                          label={isPassenger ? "Olen reisija" : "Olen juht"}
+                          label={
+                            isPassenger ? t("schedule.rolePassenger") : t("schedule.roleDriver")
+                          }
                           size="small"
                           sx={{
                             bgcolor: isPassenger ? "primary.main" : "info.dark",
@@ -205,9 +213,11 @@ const MySchedule = () => {
                         ) : null}
                       </TableCell>
                       <TableCell>
-                        {item.startAt ? ToTextHelper.dateToText(item.startAt) : "-"}
+                        {item.startAt ? ToTextHelper.dateToText(item.startAt, lang) : "-"}
                       </TableCell>
-                      <TableCell>{item.counterpartName ?? "Ootab kaaslast"}</TableCell>
+                      <TableCell>
+                        {item.counterpartName ?? t("schedule.waitingForCounterpart")}
+                      </TableCell>
                       <TableCell>
                         <Chip label={badge.label} color={badge.color} size="small" />
                       </TableCell>
@@ -218,7 +228,7 @@ const MySchedule = () => {
                           variant="contained"
                           size="small"
                         >
-                          Vaata
+                          {t("common.view")}
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -250,7 +260,7 @@ const MySchedule = () => {
                       sx={{ mb: 1 }}
                     >
                       <Chip
-                        label={isPassenger ? "Olen reisija" : "Olen juht"}
+                        label={isPassenger ? t("schedule.rolePassenger") : t("schedule.roleDriver")}
                         size="small"
                         sx={{
                           bgcolor: isPassenger ? "primary.main" : "info.dark",
@@ -268,11 +278,12 @@ const MySchedule = () => {
                       </Typography>
                     ) : null}
                     <Typography variant="body2" sx={{ mt: 1 }}>
-                      <strong>Algusaeg:</strong>{" "}
-                      {item.startAt ? ToTextHelper.dateToText(item.startAt) : "-"}
+                      <strong>{t("schedule.colStartAt")}:</strong>{" "}
+                      {item.startAt ? ToTextHelper.dateToText(item.startAt, lang) : "-"}
                     </Typography>
                     <Typography variant="body2">
-                      <strong>Kaaslane:</strong> {item.counterpartName ?? "Ootab kaaslast"}
+                      <strong>{t("schedule.colCounterpart")}:</strong>{" "}
+                      {item.counterpartName ?? t("schedule.waitingForCounterpart")}
                     </Typography>
                     <Box sx={{ mt: 1.5 }}>
                       <Button
@@ -282,7 +293,7 @@ const MySchedule = () => {
                         size="small"
                         fullWidth
                       >
-                        Vaata
+                        {t("common.view")}
                       </Button>
                     </Box>
                   </CardContent>

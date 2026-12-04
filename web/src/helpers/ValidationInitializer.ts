@@ -1,3 +1,4 @@
+import i18n from "../i18n";
 import { ILocationValidationProps } from "../types/ILocationValidationProps";
 import { IMessages } from "../types/IMessages";
 import { IRegisterValidationProps } from "../types/IRegisterValidationProps";
@@ -10,18 +11,17 @@ export abstract class ValidationInitializer {
     return {
       anyError: false,
       firstNameError: false,
-      firstNameErrorText: "Eesnimi on kohustuslik",
+      firstNameErrorText: i18n.t("validation.firstNameRequired"),
       lastNameError: false,
-      lastNameErrorText: "Perekonnanimi on kohustuslik",
+      lastNameErrorText: i18n.t("validation.lastNameRequired"),
       phoneError: false,
-      phoneErrorText: "Telefoninumber on kohustuslik",
+      phoneErrorText: i18n.t("validation.phoneRequired"),
       emailError: false,
-      emailErrorText: "E-mail on kohustuslik",
+      emailErrorText: i18n.t("validation.emailRequired"),
       passwordError: false,
-      passwordErrorText:
-        "Parool peab sisaldama vähemalt 8 tähemärki, sealhulgas peab olema vähemalt 1 suur täht, 1 väike täht ja 1 number",
+      passwordErrorText: i18n.t("validation.passwordComplexity"),
       passwordConfirmationError: false,
-      passwordConfirmationErrorText: "Parool ja parooli kinnitus ei ühti",
+      passwordConfirmationErrorText: i18n.t("validation.passwordsDoNotMatch"),
     };
   }
 
@@ -29,9 +29,9 @@ export abstract class ValidationInitializer {
     return {
       anyError: false,
       cityError: false,
-      cityErrorText: "Linn on kohustuslik",
+      cityErrorText: i18n.t("validation.cityRequired"),
       addressError: false,
-      addressErrorText: "Aadress on kohustuslik",
+      addressErrorText: i18n.t("validation.addressRequired"),
     };
   }
 
@@ -39,9 +39,9 @@ export abstract class ValidationInitializer {
     return {
       anyError: false,
       personCountError: false,
-      personCountErrorText: "Inimeste arv on kohustuslik",
+      personCountErrorText: i18n.t("validation.personCountRequired"),
       startAtError: false,
-      startAtErrorText: "Sõidusoovi aeg on kohustuslik",
+      startAtErrorText: i18n.t("validation.startAtRequired"),
     };
   }
 
@@ -49,9 +49,9 @@ export abstract class ValidationInitializer {
     return {
       anyError: false,
       availableSeatCountError: false,
-      availableSeatCountErrorText: "Kohtade arv on kohustuslik",
+      availableSeatCountErrorText: i18n.t("validation.seatCountRequired"),
       startAtError: false,
-      startAtErrorText: "Sõidusoovi aeg on kohustuslik",
+      startAtErrorText: i18n.t("validation.startAtRequired"),
     };
   }
 
@@ -59,7 +59,7 @@ export abstract class ValidationInitializer {
     return {
       anyError: false,
       numberError: false,
-      numberErrorText: "Sõiduki numbri märk on kohustuslik",
+      numberErrorText: i18n.t("validation.vehicleNumberRequired"),
     };
   }
 

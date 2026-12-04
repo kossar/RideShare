@@ -1,10 +1,12 @@
 import { Card, CardHeader, CardContent, Grid, Button, Typography, Box } from "@mui/material";
 import { blue, teal } from "@mui/material/colors";
 import { useContext } from "react";
+import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
 import { AppContext } from "../../context/AppContext";
 import { ITransportAdListItem } from "../../dto/ITransportAdListModel";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
+import { normalizeLanguage } from "../../i18n";
 import CardLogin from "./CardLogin";
 import CardPriceText from "./CardPriceText";
 import CardText from "./CardText";
@@ -13,13 +15,19 @@ export type ITransportAdCardProps = {
   transportAd: ITransportAdListItem;
 };
 const CardContainer = (props: ITransportAdCardProps) => {
+  const { t, i18n } = useTranslation();
+  const lang = normalizeLanguage(i18n.language);
   const appState = useContext(AppContext);
   const color = props.transportAd.isTransportNeed ? teal[700] : blue[700];
 
-  const countText = props.transportAd.personSeatCount > 1 ? "kohta" : "koht";
+  const unit = t("common.seat", { count: props.transportAd.personSeatCount });
   const adTitle = props.transportAd.isTransportNeed
-    ? `Soov: ${props.transportAd.personSeatCount} ${countText}`
-    : `Pakkumine: ${props.transportAd.personSeatCount} ${countText}`;
+    ? t("ads.card.needTitle", { count: props.transportAd.personSeatCount, unit })
+    : t("ads.card.offerTitle", { count: props.transportAd.personSeatCount, unit });
+
+  const createdAtText = t("ads.card.createdAt", {
+    date: ToTextHelper.dateToText(props.transportAd.createdAt, lang),
+  });
 
   return (
     <Card sx={{ my: 2, p: 0 }}>
@@ -34,18 +42,24 @@ const CardContainer = (props: ITransportAdCardProps) => {
         title={adTitle}
         titleTypographyProps={{ color: "white", typography: "h6" }}
         color="white"
-        subheader={`Lisatud: ${ToTextHelper.dateToText(props.transportAd.createdAt)}`}
+        subheader={createdAtText}
         subheaderTypographyProps={{ color: "white", typography: "body2" }}
       />
 
       <CardContent>
         <Grid container>
           <Grid item xs={12} md={6}>
-            <CardText name={"Alguskoht:"} content={props.transportAd.startLocationCity} />
-            <CardText name={"Sihtkoht:"} content={props.transportAd.destinationLocationCity} />
             <CardText
-              name={"Algusaeg:"}
-              content={ToTextHelper.dateToText(props.transportAd.startAt)}
+              name={t("ads.card.startLocation")}
+              content={props.transportAd.startLocationCity}
+            />
+            <CardText
+              name={t("ads.card.destinationLocation")}
+              content={props.transportAd.destinationLocationCity}
+            />
+            <CardText
+              name={t("ads.card.startAt")}
+              content={ToTextHelper.dateToText(props.transportAd.startAt, lang)}
             />
           </Grid>
           <Grid
@@ -65,19 +79,19 @@ const CardContainer = (props: ITransportAdCardProps) => {
                 justifyContent: { xs: "flex-start", md: "flex-end" },
               }}
             >
-              <CardPriceText name={"Hind:"} content={`${props.transportAd.price} €`} />
+              <CardPriceText name={t("ads.card.price")} content={`${props.transportAd.price} €`} />
               <Typography
                 variant="body2"
                 component={"p"}
                 mr={1}
                 sx={{ display: { xs: "flex", md: "none" } }}
               >
-                {`Lisatud: ${ToTextHelper.dateToText(props.transportAd.createdAt)}`}
+                {createdAtText}
               </Typography>
             </Box>
 
             {appState.auth.token === null ? (
-              <CardLogin name="Vaatamiseks" />
+              <CardLogin name={t("ads.card.loginToView")} />
             ) : (
               <Box
                 sx={{
@@ -88,7 +102,7 @@ const CardContainer = (props: ITransportAdCardProps) => {
                 }}
               >
                 <Button
-                  title="Vaata"
+                  title={t("common.view")}
                   variant="contained"
                   size="medium"
                   component={RouterLink}
@@ -99,7 +113,7 @@ const CardContainer = (props: ITransportAdCardProps) => {
                   }
                   sx={{ px: 4 }}
                 >
-                  Vaata
+                  {t("common.view")}
                 </Button>
               </Box>
             )}

@@ -18,16 +18,18 @@ import {
   Typography,
 } from "@mui/material";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useCallback, useContext, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import Errors from "../../components/Errors";
 import { AppContext } from "../../context/AppContext";
 import { EMPTY_AUTH } from "../../helpers/authStorage";
 import { AccountService } from "../../services/AccountService";
-import { ProfileFormValues, profileSchema } from "../../validation/schemas";
+import { createProfileSchema, ProfileFormValues } from "../../validation/schemas";
 
 const Profile = () => {
+  const { t, i18n } = useTranslation();
   const appState = useContext(AppContext);
   const navigate = useNavigate();
 
@@ -38,13 +40,16 @@ const Profile = () => {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
+  const schema = useMemo(() => createProfileSchema(t), [t]);
+
   const {
     register,
     handleSubmit,
     reset,
+    trigger,
     formState: { errors, isSubmitting },
   } = useForm<ProfileFormValues>({
-    resolver: zodResolver(profileSchema),
+    resolver: zodResolver(schema),
     defaultValues: {
       firstName: "",
       lastName: "",
@@ -52,6 +57,15 @@ const Profile = () => {
       phoneNumber: "",
     },
   });
+
+  const errorsRef = useRef(errors);
+  errorsRef.current = errors;
+  useEffect(() => {
+    const fields = Object.keys(errorsRef.current) as Array<keyof ProfileFormValues>;
+    if (fields.length > 0) {
+      void trigger(fields);
+    }
+  }, [i18n.language, trigger]);
 
   const loadProfile = useCallback(async () => {
     const token = appState.auth.token;
@@ -69,7 +83,7 @@ const Profile = () => {
         phoneNumber: result.data.phoneNumber ?? "",
       });
     } else {
-      setLoadError(result.messages?.join(" ") ?? "Profiili laadimine ebaõnnestus.");
+      setLoadError(result.messages?.filter(Boolean).join(" ") || "");
     }
     setLoading(false);
   }, [appState.auth.token, reset]);
@@ -112,7 +126,7 @@ const Profile = () => {
       });
       setSaveSuccess(true);
     } else {
-      setBackendErrors(result.messages ?? ["Profiili salvestamine ebaõnnestus."]);
+      setBackendErrors(result.messages ?? [t("profile.saveFailed")]);
     }
   };
 
@@ -131,7 +145,7 @@ const Profile = () => {
       appState.setState(EMPTY_AUTH);
       navigate("/");
     } else {
-      setBackendErrors(result.messages ?? ["Konto kustutamine ebaõnnestus."]);
+      setBackendErrors(result.messages ?? [t("profile.deleteFailed")]);
     }
   };
 
@@ -140,7 +154,7 @@ const Profile = () => {
       <Card sx={{ my: 6 }}>
         <CardContent>
           <Typography variant="h4" component="h1" gutterBottom px={2}>
-            Minu profiil
+            {t("profile.title")}
           </Typography>
 
           {loading ? (
@@ -150,17 +164,17 @@ const Profile = () => {
               <Skeleton variant="rectangular" height={48} />
               <Skeleton variant="rectangular" height={48} />
             </Stack>
-          ) : loadError ? (
+          ) : loadError !== null ? (
             <Box px={2} py={1}>
               <Alert
                 severity="error"
                 action={
                   <Button color="inherit" size="small" onClick={() => void loadProfile()}>
-                    Proovi uuesti
+                    {t("common.retry")}
                   </Button>
                 }
               >
-                {loadError}
+                {loadError || t("profile.loadFailed")}
               </Alert>
             </Box>
           ) : (
@@ -174,14 +188,14 @@ const Profile = () => {
             >
               {saveSuccess ? (
                 <Alert severity="success" sx={{ mb: 2 }}>
-                  Profiili andmed on salvestatud.
+                  {t("profile.saveSuccess")}
                 </Alert>
               ) : null}
 
               <TextField
                 required
                 id="profile-firstName"
-                label="Eesnimi"
+                label={t("auth.firstName")}
                 variant="standard"
                 fullWidth
                 error={Boolean(errors.firstName)}
@@ -191,7 +205,7 @@ const Profile = () => {
               <TextField
                 required
                 id="profile-lastName"
-                label="Perekonnanimi"
+                label={t("auth.lastName")}
                 variant="standard"
                 fullWidth
                 error={Boolean(errors.lastName)}
@@ -200,7 +214,7 @@ const Profile = () => {
               />
               <TextField
                 id="profile-phoneNumber"
-                label="Telefon"
+                label={t("auth.phone")}
                 type="tel"
                 variant="standard"
                 fullWidth
@@ -211,7 +225,7 @@ const Profile = () => {
               <TextField
                 required
                 id="profile-email"
-                label="E-mail"
+                label={t("auth.email")}
                 type="email"
                 variant="standard"
                 fullWidth
@@ -231,18 +245,17 @@ const Profile = () => {
                 disabled={isSubmitting}
                 startIcon={isSubmitting ? <CircularProgress size={18} color="inherit" /> : null}
               >
-                Salvesta muudatused
+                {t("common.saveChanges")}
               </Button>
 
               <Divider sx={{ my: 3 }} />
 
               <Box>
                 <Typography variant="h6" color="error" gutterBottom>
-                  Konto kustutamine
+                  {t("profile.deleteSectionTitle")}
                 </Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                  Konto kustutamisel eemaldatakse sinu isikuandmed ja sa ei saa enam sama kontoga
-                  sisse logida.
+                  {t("profile.deleteSectionDescription")}
                 </Typography>
                 <Button
                   variant="outlined"
@@ -250,7 +263,7 @@ const Profile = () => {
                   onClick={() => setDeleteDialogOpen(true)}
                   disabled={deleting}
                 >
-                  Kustuta konto
+                  {t("profile.deleteButton")}
                 </Button>
               </Box>
             </Box>
@@ -263,16 +276,13 @@ const Profile = () => {
         onClose={() => (deleting ? undefined : setDeleteDialogOpen(false))}
         aria-labelledby="delete-account-dialog-title"
       >
-        <DialogTitle id="delete-account-dialog-title">Kinnita konto kustutamine</DialogTitle>
+        <DialogTitle id="delete-account-dialog-title">{t("profile.deleteDialogTitle")}</DialogTitle>
         <DialogContent>
-          <DialogContentText>
-            Kas oled kindel, et soovid oma konto jäädavalt kustutada? Sinu isikuandmed
-            anonümiseeritakse ja sind logitakse välja.
-          </DialogContentText>
+          <DialogContentText>{t("profile.deleteDialogDescription")}</DialogContentText>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setDeleteDialogOpen(false)} disabled={deleting}>
-            Tühista
+            {t("common.cancel")}
           </Button>
           <Button
             onClick={() => void handleConfirmDelete()}
@@ -281,7 +291,7 @@ const Profile = () => {
             disabled={deleting}
             startIcon={deleting ? <CircularProgress size={16} color="inherit" /> : null}
           >
-            Kustuta jäädavalt
+            {t("common.deletePermanently")}
           </Button>
         </DialogActions>
       </Dialog>

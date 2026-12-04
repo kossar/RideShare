@@ -5,9 +5,11 @@ import Step from "@mui/material/Step";
 import StepLabel from "@mui/material/StepLabel";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
+import { useTranslation } from "react-i18next";
 import { AddStepperProps } from "../../types/AddStepperProps";
 
 export default function AddStepper(props: AddStepperProps) {
+  const { t } = useTranslation();
   const [skipped, setSkipped] = React.useState(new Set<number>());
 
   const isStepSkipped = (step: number) => {
@@ -53,10 +55,10 @@ export default function AddStepper(props: AddStepperProps) {
       </Stepper>
       {props.activeStep === props.steps.length ? (
         <React.Fragment>
-          <Typography sx={{ mt: 2, mb: 1 }}>All steps completed - you&apos;re finished</Typography>
+          <Typography sx={{ mt: 2, mb: 1 }}>{t("wizard.allStepsCompleted")}</Typography>
           <Box sx={{ display: "flex", flexDirection: "row", pt: 2 }}>
             <Box sx={{ flex: "1 1 auto" }} />
-            <Button onClick={handleReset}>Reset</Button>
+            <Button onClick={handleReset}>{t("common.reset")}</Button>
           </Box>
         </React.Fragment>
       ) : (
@@ -74,13 +76,15 @@ export default function AddStepper(props: AddStepperProps) {
               onClick={handleBack}
               sx={{ mr: 1 }}
             >
-              Tagasi
+              {t("common.back")}
             </Button>
             <Box sx={{ flex: "1 1 auto" }} />
             <Button
               onClick={props.activeStep === props.steps.length - 1 ? props.submit : handleNext}
             >
-              {props.activeStep === props.steps.length - 1 ? "LĆµpeta ja salvesta" : "JĆ¤rgmine"}
+              {props.activeStep === props.steps.length - 1
+                ? t("common.finishAndSave")
+                : t("common.next")}
             </Button>
           </Box>
         </React.Fragment>

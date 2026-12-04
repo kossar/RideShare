@@ -1,5 +1,6 @@
 import { useContext, useEffect, useState } from "react";
 import { Box, Container, Grid, Skeleton, Typography } from "@mui/material";
+import { useTranslation } from "react-i18next";
 import { AppContext } from "../../context/AppContext";
 import Welcome from "../../components/home/Welcome";
 import CardContainer from "../../components/card/CardContainer";
@@ -9,6 +10,7 @@ import { BaseService } from "../../services/BaseService";
 import { CTransportAds } from "../../configuration";
 
 const HomeIndex = () => {
+  const { t } = useTranslation();
   const { auth } = useContext(AppContext);
   const [items, setItems] = useState<ITransportAdListItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -42,7 +44,7 @@ const HomeIndex = () => {
         <Grid container spacing={3}>
           <Grid item xs={12} lg={auth.token ? 8 : 12}>
             <Typography variant="h4" component="h1" mt={1}>
-              Viimased kuulutused
+              {t("home.latestAds")}
             </Typography>
             {loading ? (
               <Box sx={{ mt: 2, display: "flex", flexDirection: "column", gap: 2 }}>
@@ -51,7 +53,7 @@ const HomeIndex = () => {
               </Box>
             ) : items.length === 0 ? (
               <Typography color="text.secondary" sx={{ mt: 3 }}>
-                Hetkel aktiivseid kuulutusi ei ole.
+                {t("home.noActiveAds")}
               </Typography>
             ) : (
               items.map((item) => <CardContainer key={item.id} transportAd={item} />)

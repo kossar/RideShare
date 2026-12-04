@@ -21,6 +21,8 @@ import {
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
+import type { TFunction } from "i18next";
+import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import type { TransportMatchModel } from "../../api/types";
 import { TransportService } from "../../services/TransportService";
@@ -35,55 +37,40 @@ export interface RideMatchingSectionProps {
   jwt: string;
 }
 
-function createOfferFormSchema(minSeats: number) {
+function createOfferFormSchema(minSeats: number, t: TFunction) {
   return z.object({
     vehicleMake: z.string().trim().max(128).optional(),
     vehicleModel: z.string().trim().max(128).optional(),
-    vehicleNumber: z.string().trim().min(1, "Registrinumber on kohustuslik").max(32),
+    vehicleNumber: z.string().trim().min(1, t("validation.vehicleNumberRequired")).max(32),
     availableSeatCount: z
-      .number({ message: "Kohtade arv peab olema number" })
+      .number({ message: t("validation.seatCountNumber") })
       .int()
-      .min(minSeats, `Kohti peab olema vähemalt ${minSeats}`)
+      .min(minSeats, t("validation.seatCountMin", { min: minSeats }))
       .max(50),
-    price: z.number({ message: "Hind peab olema number" }).min(0, "Hind ei saa olla negatiivne"),
+    price: z
+      .number({ message: t("validation.priceNumber") })
+      .min(0, t("validation.priceNonNegative")),
     description: z.string().trim().max(512).optional(),
   });
 }
 
-function createRequestFormSchema(maxSeats: number) {
+function createRequestFormSchema(maxSeats: number, t: TFunction) {
+  const safeMax = Math.max(1, maxSeats);
   return z.object({
     personCount: z
-      .number({ message: "Inimeste arv peab olema number" })
+      .number({ message: t("validation.personCountNumber") })
       .int()
-      .min(1, "Inimeste arv peab olema vähemalt 1")
-      .max(Math.max(1, maxSeats), `Maksimaalselt ${Math.max(1, maxSeats)} kohta`),
-    price: z.number({ message: "Hind peab olema number" }).min(0, "Hind ei saa olla negatiivne"),
+      .min(1, t("validation.personCountMin"))
+      .max(safeMax, t("validation.personCountMax", { max: safeMax })),
+    price: z
+      .number({ message: t("validation.priceNumber") })
+      .min(0, t("validation.priceNonNegative")),
     description: z.string().trim().max(512).optional(),
   });
 }
 
 type OfferFormValues = z.infer<ReturnType<typeof createOfferFormSchema>>;
 type RequestFormValues = z.infer<ReturnType<typeof createRequestFormSchema>>;
-
-function statusBadge(status?: string | null): {
-  label: string;
-  color: "default" | "info" | "success" | "error" | "warning";
-} {
-  switch (status) {
-    case "Submitted":
-      return { label: "Ootel", color: "info" };
-    case "Accepted":
-      return { label: "Kinnitatud", color: "success" };
-    case "Denied":
-      return { label: "Keeldutud", color: "error" };
-    case "Cancelled":
-      return { label: "Tühistatud", color: "warning" };
-    case "Completed":
-      return { label: "Lõpetatud", color: "default" };
-    default:
-      return { label: status ?? "-", color: "default" };
-  }
-}
 
 const RideMatchingSection = ({
   type,
@@ -93,6 +80,7 @@ const RideMatchingSection = ({
   defaultPrice,
   jwt,
 }: RideMatchingSectionProps) => {
+  const { t, i18n } = useTranslation();
   const isNeed = type === "need";
   const [matches, setMatches] = useState<TransportMatchModel[]>([]);
   const [loading, setLoading] = useState(true);
@@ -104,13 +92,35 @@ const RideMatchingSection = ({
   const [cancelTargetId, setCancelTargetId] = useState<string | null>(null);
   const requestIdRef = useRef(0);
 
+  const statusBadge = (
+    status?: string | null
+  ): {
+    label: string;
+    color: "default" | "info" | "success" | "error" | "warning";
+  } => {
+    switch (status) {
+      case "Submitted":
+        return { label: t("common.status.submitted"), color: "info" };
+      case "Accepted":
+        return { label: t("common.status.accepted"), color: "success" };
+      case "Denied":
+        return { label: t("common.status.denied"), color: "error" };
+      case "Cancelled":
+        return { label: t("common.status.cancelled"), color: "warning" };
+      case "Completed":
+        return { label: t("common.status.completed"), color: "default" };
+      default:
+        return { label: status ?? "-", color: "default" };
+    }
+  };
+
   const offerSchema = useMemo(
-    () => createOfferFormSchema(Math.max(1, defaultCount)),
-    [defaultCount]
+    () => createOfferFormSchema(Math.max(1, defaultCount), t),
+    [defaultCount, t]
   );
   const requestSchema = useMemo(
-    () => createRequestFormSchema(Math.max(1, defaultCount)),
-    [defaultCount]
+    () => createRequestFormSchema(Math.max(1, defaultCount), t),
+    [defaultCount, t]
   );
 
   const offerForm = useForm<OfferFormValues>({
@@ -134,6 +144,22 @@ const RideMatchingSection = ({
     },
   });
 
+  const offerErrorsRef = useRef(offerForm.formState.errors);
+  offerErrorsRef.current = offerForm.formState.errors;
+  const requestErrorsRef = useRef(requestForm.formState.errors);
+  requestErrorsRef.current = requestForm.formState.errors;
+
+  useEffect(() => {
+    const offerFields = Object.keys(offerErrorsRef.current) as Array<keyof OfferFormValues>;
+    if (offerFields.length > 0) {
+      void offerForm.trigger(offerFields);
+    }
+    const requestFields = Object.keys(requestErrorsRef.current) as Array<keyof RequestFormValues>;
+    if (requestFields.length > 0) {
+      void requestForm.trigger(requestFields);
+    }
+  }, [i18n.language, offerForm, requestForm]);
+
   const loadMatches = useCallback(async () => {
     const reqId = ++requestIdRef.current;
     setLoading(true);
@@ -148,7 +174,7 @@ const RideMatchingSection = ({
     if (res.ok && res.data) {
       setMatches(res.data);
     } else {
-      setLoadError(res.messages?.join(" ") ?? "Pakkumiste/soovide laadimine ebaõnnestus.");
+      setLoadError(res.messages?.filter(Boolean).join(" ") || "");
     }
     setLoading(false);
   }, [adId, isNeed, jwt]);
@@ -198,10 +224,10 @@ const RideMatchingSection = ({
     );
     if (res.ok) {
       setShowSubmitForm(false);
-      setActionMessage("Pakkumine on esitatud.");
+      setActionMessage(t("matching.offerSubmitted"));
       await loadMatches();
     } else {
-      setActionErrors(res.messages ?? ["Pakkumise esitamine ebaõnnestus."]);
+      setActionErrors(res.messages ?? [t("matching.offerSubmitFailed")]);
     }
   };
 
@@ -219,10 +245,10 @@ const RideMatchingSection = ({
     );
     if (res.ok) {
       setShowSubmitForm(false);
-      setActionMessage("Sõidusoov on esitatud.");
+      setActionMessage(t("matching.requestSubmitted"));
       await loadMatches();
     } else {
-      setActionErrors(res.messages ?? ["Sõidusoovi esitamine ebaõnnestus."]);
+      setActionErrors(res.messages ?? [t("matching.requestSubmitFailed")]);
     }
   };
 
@@ -238,11 +264,11 @@ const RideMatchingSection = ({
 
     if (res.ok) {
       setActionMessage(
-        action === "accept" ? "Broneering on kinnitatud." : "Broneeringust keelduti."
+        action === "accept" ? t("matching.bookingAccepted") : t("matching.bookingDeclined")
       );
       await loadMatches();
     } else {
-      setActionErrors(res.messages ?? ["Tegevus ebaõnnestus."]);
+      setActionErrors(res.messages ?? [t("matching.actionFailed")]);
     }
   };
 
@@ -256,10 +282,10 @@ const RideMatchingSection = ({
     setCancelTargetId(null);
 
     if (res.ok) {
-      setActionMessage("Taotlus on tühistatud.");
+      setActionMessage(t("matching.requestCancelled"));
       await loadMatches();
     } else {
-      setActionErrors(res.messages ?? ["Tühistamine ebaõnnestus."]);
+      setActionErrors(res.messages ?? [t("matching.cancelFailed")]);
     }
   };
 
@@ -268,11 +294,11 @@ const RideMatchingSection = ({
       <Typography variant="h6" gutterBottom>
         {isOwner
           ? isNeed
-            ? "Tehtud pakkumised"
-            : "Esitatud soovid"
+            ? t("matching.ownerOffersHeading")
+            : t("matching.ownerRequestsHeading")
           : isNeed
-            ? "Sõidupakkumine"
-            : "Kohasoov"}
+            ? t("matching.nonOwnerOfferHeading")
+            : t("matching.nonOwnerRequestHeading")}
       </Typography>
 
       {actionMessage ? (
@@ -287,21 +313,21 @@ const RideMatchingSection = ({
         <Stack spacing={1.5}>
           <Skeleton variant="rectangular" height={72} />
         </Stack>
-      ) : loadError ? (
+      ) : loadError !== null ? (
         <Alert
           severity="error"
           action={
             <Button color="inherit" size="small" onClick={() => void loadMatches()}>
-              Proovi uuesti
+              {t("common.retry")}
             </Button>
           }
         >
-          {loadError}
+          {loadError || t("matching.loadFailed")}
         </Alert>
       ) : isOwner ? (
         matches.length === 0 ? (
           <Typography variant="body2" color="text.secondary">
-            {isNeed ? "Ühtegi pakkumist pole veel tehtud." : "Ühtegi soovi pole veel esitatud."}
+            {isNeed ? t("matching.noOffersYet") : t("matching.noRequestsYet")}
           </Typography>
         ) : (
           <Stack spacing={2}>
@@ -321,7 +347,7 @@ const RideMatchingSection = ({
                       <Typography variant="subtitle1" fontWeight={600}>
                         {match.submitter
                           ? `${match.submitter.firstName} ${match.submitter.lastName}`.trim()
-                          : "Kasutaja"}
+                          : t("common.user")}
                       </Typography>
                       <Chip label={badge.label} color={badge.color} size="small" />
                     </Stack>
@@ -329,7 +355,7 @@ const RideMatchingSection = ({
                     <Stack spacing={0.5} sx={{ mb: 1.5 }}>
                       {match.submitter?.email ? (
                         <Typography variant="body2">
-                          <strong>E-mail:</strong>{" "}
+                          <strong>{t("auth.email")}:</strong>{" "}
                           <Link href={`mailto:${match.submitter.email}`}>
                             {match.submitter.email}
                           </Link>
@@ -337,22 +363,26 @@ const RideMatchingSection = ({
                       ) : null}
                       {match.submitter?.phoneNumber ? (
                         <Typography variant="body2">
-                          <strong>Telefon:</strong>{" "}
+                          <strong>{t("auth.phone")}:</strong>{" "}
                           <Link href={`tel:${match.submitter.phoneNumber}`}>
                             {match.submitter.phoneNumber}
                           </Link>
                         </Typography>
                       ) : null}
                       <Typography variant="body2">
-                        <strong>{isNeed ? "Vabu kohti:" : "Soovitud kohti:"}</strong>{" "}
+                        <strong>
+                          {isNeed
+                            ? t("matching.availableSeatsLabel")
+                            : t("matching.requestedSeatsLabel")}
+                        </strong>{" "}
                         {isNeed ? match.availableSeatCount : match.personCount} &bull;{" "}
-                        <strong>Hind:</strong> {match.price ?? 0} €
+                        <strong>{t("ads.fields.price")}:</strong> {match.price ?? 0} €
                       </Typography>
                       {isNeed && match.vehicle ? (
                         <Typography variant="body2">
-                          <strong>Sõiduk:</strong>{" "}
+                          <strong>{t("ads.fields.vehicle")}:</strong>{" "}
                           {[match.vehicle.make, match.vehicle.model].filter(Boolean).join(" ") ||
-                            "Sõiduk"}{" "}
+                            t("common.vehicle")}{" "}
                           ({match.vehicle.number})
                         </Typography>
                       ) : null}
@@ -373,7 +403,7 @@ const RideMatchingSection = ({
                             disabled={isBusy}
                             onClick={() => void handleDecision(match.id!, "accept")}
                           >
-                            Kinnita
+                            {t("matching.accept")}
                           </Button>
                           <Button
                             size="small"
@@ -382,7 +412,7 @@ const RideMatchingSection = ({
                             disabled={isBusy}
                             onClick={() => void handleDecision(match.id!, "decline")}
                           >
-                            Keeldu
+                            {t("matching.decline")}
                           </Button>
                         </>
                       ) : null}
@@ -394,7 +424,7 @@ const RideMatchingSection = ({
                           disabled={isBusy}
                           onClick={() => setCancelTargetId(match.id!)}
                         >
-                          Tühista
+                          {t("common.cancel")}
                         </Button>
                       ) : null}
                     </Stack>
@@ -415,7 +445,7 @@ const RideMatchingSection = ({
               sx={{ mb: 1 }}
             >
               <Typography variant="subtitle1">
-                {isNeed ? "Sinu tehtud pakkumine" : "Sinu esitatud soov"}
+                {isNeed ? t("matching.yourOffer") : t("matching.yourRequest")}
               </Typography>
               <Chip
                 label={statusBadge(activeUserMatch.status).label}
@@ -424,9 +454,9 @@ const RideMatchingSection = ({
               />
             </Stack>
             <Typography variant="body2" sx={{ mb: 1.5 }}>
-              <strong>{isNeed ? "Kohti:" : "Inimesi:"}</strong>{" "}
+              <strong>{isNeed ? t("matching.seatsLabel") : t("matching.peopleLabel")}</strong>{" "}
               {isNeed ? activeUserMatch.availableSeatCount : activeUserMatch.personCount} &bull;{" "}
-              <strong>Hind:</strong> {activeUserMatch.price ?? 0} €
+              <strong>{t("ads.fields.price")}:</strong> {activeUserMatch.price ?? 0} €
             </Typography>
             {activeUserMatch.canCancel && activeUserMatch.id ? (
               <Button
@@ -436,14 +466,14 @@ const RideMatchingSection = ({
                 disabled={busyId === activeUserMatch.id}
                 onClick={() => setCancelTargetId(activeUserMatch.id!)}
               >
-                Tühista
+                {t("common.cancel")}
               </Button>
             ) : null}
           </CardContent>
         </Card>
       ) : !showSubmitForm ? (
         <Button variant="contained" onClick={() => setShowSubmitForm(true)}>
-          {isNeed ? "Tee pakkumine" : "Esita soov"}
+          {isNeed ? t("matching.makeOffer") : t("matching.submitRequest")}
         </Button>
       ) : isNeed ? (
         <Box
@@ -455,7 +485,7 @@ const RideMatchingSection = ({
           <Grid container spacing={2}>
             <Grid item xs={12} sm={4}>
               <TextField
-                label="Sõiduki mark"
+                label={t("ads.fields.vehicleMake")}
                 fullWidth
                 size="small"
                 error={Boolean(offerForm.formState.errors.vehicleMake)}
@@ -465,7 +495,7 @@ const RideMatchingSection = ({
             </Grid>
             <Grid item xs={12} sm={4}>
               <TextField
-                label="Sõiduki mudel"
+                label={t("ads.fields.vehicleModel")}
                 fullWidth
                 size="small"
                 error={Boolean(offerForm.formState.errors.vehicleModel)}
@@ -476,7 +506,7 @@ const RideMatchingSection = ({
             <Grid item xs={12} sm={4}>
               <TextField
                 required
-                label="Registrinumber"
+                label={t("ads.fields.vehicleNumber")}
                 fullWidth
                 size="small"
                 error={Boolean(offerForm.formState.errors.vehicleNumber)}
@@ -488,7 +518,7 @@ const RideMatchingSection = ({
               <TextField
                 required
                 type="number"
-                label="Vabade kohtade arv"
+                label={t("ads.fields.availableSeatCount")}
                 fullWidth
                 size="small"
                 error={Boolean(offerForm.formState.errors.availableSeatCount)}
@@ -500,7 +530,7 @@ const RideMatchingSection = ({
               <TextField
                 required
                 type="number"
-                label="Hind (€)"
+                label={t("ads.fields.priceEur")}
                 inputProps={{ step: "0.01" }}
                 fullWidth
                 size="small"
@@ -511,7 +541,7 @@ const RideMatchingSection = ({
             </Grid>
             <Grid item xs={12}>
               <TextField
-                label="Lisainfo"
+                label={t("ads.fields.additionalInfo")}
                 fullWidth
                 size="small"
                 multiline
@@ -533,10 +563,10 @@ const RideMatchingSection = ({
                 ) : null
               }
             >
-              Saada pakkumine
+              {t("matching.sendOffer")}
             </Button>
             <Button variant="outlined" onClick={() => setShowSubmitForm(false)}>
-              Tühista
+              {t("common.cancel")}
             </Button>
           </Stack>
         </Box>
@@ -552,7 +582,7 @@ const RideMatchingSection = ({
               <TextField
                 required
                 type="number"
-                label="Inimeste arv"
+                label={t("ads.fields.personCount")}
                 fullWidth
                 size="small"
                 error={Boolean(requestForm.formState.errors.personCount)}
@@ -564,7 +594,7 @@ const RideMatchingSection = ({
               <TextField
                 required
                 type="number"
-                label="Pakutav hind (€)"
+                label={t("matching.offeredPriceEur")}
                 inputProps={{ step: "0.01" }}
                 fullWidth
                 size="small"
@@ -575,7 +605,7 @@ const RideMatchingSection = ({
             </Grid>
             <Grid item xs={12}>
               <TextField
-                label="Lisainfo"
+                label={t("ads.fields.additionalInfo")}
                 fullWidth
                 size="small"
                 multiline
@@ -597,10 +627,10 @@ const RideMatchingSection = ({
                 ) : null
               }
             >
-              Saada soov
+              {t("matching.sendRequest")}
             </Button>
             <Button variant="outlined" onClick={() => setShowSubmitForm(false)}>
-              Tühista
+              {t("common.cancel")}
             </Button>
           </Stack>
         </Box>
@@ -611,15 +641,13 @@ const RideMatchingSection = ({
         onClose={() => (busyId ? undefined : setCancelTargetId(null))}
         aria-labelledby="cancel-match-dialog-title"
       >
-        <DialogTitle id="cancel-match-dialog-title">Kinnita tühistamine</DialogTitle>
+        <DialogTitle id="cancel-match-dialog-title">{t("matching.cancelDialogTitle")}</DialogTitle>
         <DialogContent>
-          <DialogContentText>
-            Kas oled kindel, et soovid selle taotluse tühistada?
-          </DialogContentText>
+          <DialogContentText>{t("matching.cancelDialogDescription")}</DialogContentText>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setCancelTargetId(null)} disabled={Boolean(busyId)}>
-            Tagasi
+            {t("common.back")}
           </Button>
           <Button
             color="error"
@@ -627,7 +655,7 @@ const RideMatchingSection = ({
             disabled={Boolean(busyId)}
             onClick={() => void handleConfirmCancel()}
           >
-            Tühista taotlus
+            {t("matching.cancelConfirm")}
           </Button>
         </DialogActions>
       </Dialog>

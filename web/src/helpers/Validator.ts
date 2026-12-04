@@ -7,16 +7,16 @@ import { ITransportNeedValidationProps } from "../types/ITransportNeedValidation
 import { ITransportOfferValidationProps } from "../types/ITransportOfferValidationProps";
 import { IVehicleValidationProps } from "../types/IVehicleValidationProps";
 import {
-  locationSchema,
-  transportNeedSchema,
-  transportOfferSchema,
-  vehicleSchema,
+  createLocationSchema,
+  createTransportNeedSchema,
+  createTransportOfferSchema,
+  createVehicleSchema,
 } from "../validation/schemas";
 import { ValidationInitializer } from "./ValidationInitializer";
 
 export const locationValidation = (location: ILocation): ILocationValidationProps => {
   const state = ValidationInitializer.initialLocationValidationState();
-  const result = locationSchema.safeParse({
+  const result = createLocationSchema().safeParse({
     country: location.country ?? "Estonia",
     province: location.province,
     city: location.city ?? "",
@@ -38,7 +38,7 @@ export const transportNeedValidation = (
   transportNeed: ITransportNeed
 ): ITransportNeedValidationProps => {
   const state = ValidationInitializer.initialTransportNeedValidationState();
-  const result = transportNeedSchema.safeParse({
+  const result = createTransportNeedSchema().safeParse({
     personCount: transportNeed.personCount,
     price: transportNeed.price ?? 0,
     startAt: transportNeed.startAt,
@@ -59,7 +59,7 @@ export const transportOfferValidation = (
   transportOffer: ITransportOffer
 ): ITransportOfferValidationProps => {
   const state = ValidationInitializer.initialTransportOfferValidationState();
-  const result = transportOfferSchema.safeParse({
+  const result = createTransportOfferSchema().safeParse({
     availableSeatCount: transportOffer.availableSeatCount,
     price: transportOffer.price ?? 0,
     startAt: transportOffer.startAt,
@@ -78,7 +78,7 @@ export const transportOfferValidation = (
 
 export const vehicleValidation = (vehicle: IVehicle): IVehicleValidationProps => {
   const state = ValidationInitializer.initialVehicleValidationState();
-  const result = vehicleSchema.safeParse({
+  const result = createVehicleSchema().safeParse({
     make: vehicle.make,
     model: vehicle.model,
     number: vehicle.number ?? "",

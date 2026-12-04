@@ -1,5 +1,6 @@
 import { Alert, Box, Button, Container, Pagination, Skeleton, Typography } from "@mui/material";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import AdPageHeading from "../../components/AdPageHeading";
 import AdFilterBar, {
@@ -19,6 +20,7 @@ import { BaseService } from "../../services/BaseService";
 const PAGE_SIZE = 10;
 
 const TransportOffersIndex = () => {
+  const { t } = useTranslation();
   const { auth } = useContext(AppContext);
   const [searchParams, setSearchParams] = useSearchParams();
   const [transportOffers, setTransportOffers] = useState<ITransportAdListItem[]>([]);
@@ -57,7 +59,7 @@ const TransportOffersIndex = () => {
           setTotalPages(nextTotalPages);
           setTotalCount(result.data.totalCount);
         } else {
-          setLoadError(result.messages?.join(" ") ?? "Sõidupakkumiste laadimine ebaõnnestus.");
+          setLoadError(result.messages?.filter(Boolean).join(" ") || "");
         }
         setLoading(false);
       }
@@ -71,12 +73,16 @@ const TransportOffersIndex = () => {
 
   return (
     <Container maxWidth="sm" component="div">
-      <AdPageHeading title="Pakkumised" buttonName="Paku küüti" uri="/transportoffers/create" />
+      <AdPageHeading
+        title={t("ads.offersTitle")}
+        buttonName={t("ads.offersCta")}
+        uri="/transportoffers/create"
+      />
       <AdFilterBar
         filters={filters}
         totalCount={totalCount}
         loading={loading}
-        hasError={Boolean(loadError)}
+        hasError={loadError !== null}
         onApply={updateFilters}
         onReset={() => updateFilters({ ...EMPTY_AD_FILTERS, sortBy: filters.sortBy })}
         onSortChange={(sortBy: AdSortOption) => updateFilters({ ...filters, sortBy, page: 1 })}
@@ -86,21 +92,21 @@ const TransportOffersIndex = () => {
           <Skeleton variant="rounded" height={120} />
           <Skeleton variant="rounded" height={120} />
         </Box>
-      ) : loadError ? (
+      ) : loadError !== null ? (
         <Alert
           severity="error"
           sx={{ mt: 2 }}
           action={
             <Button color="inherit" size="small" onClick={() => setReloadTick((n) => n + 1)}>
-              Proovi uuesti
+              {t("common.retry")}
             </Button>
           }
         >
-          {loadError}
+          {loadError || t("ads.loadOffersFailed")}
         </Alert>
       ) : transportOffers.length === 0 ? (
         <Typography color="text.secondary" sx={{ mt: 3 }}>
-          Ühtegi sõidupakkumist ei leitud.
+          {t("ads.noOffersFound")}
         </Typography>
       ) : (
         <>

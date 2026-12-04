@@ -11,13 +11,17 @@ import {
   Typography,
 } from "@mui/material";
 import { useContext, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
 import type { ScheduleItemModel } from "../../api/types";
 import { AppContext } from "../../context/AppContext";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
+import { normalizeLanguage } from "../../i18n";
 import { TransportService } from "../../services/TransportService";
 
 const UpcomingRidesSidebar = () => {
+  const { t, i18n } = useTranslation();
+  const lang = normalizeLanguage(i18n.language);
   const { auth } = useContext(AppContext);
   const [items, setItems] = useState<ScheduleItemModel[]>([]);
   const [loading, setLoading] = useState(true);
@@ -41,7 +45,7 @@ const UpcomingRidesSidebar = () => {
         if (res.ok && res.data) {
           setItems(res.data);
         } else {
-          setLoadError(res.messages?.join(" ") ?? "Sõitude laadimine ebaõnnestus.");
+          setLoadError(res.messages?.filter(Boolean).join(" ") || "");
         }
         setLoading(false);
       }
@@ -60,13 +64,13 @@ const UpcomingRidesSidebar = () => {
   return (
     <Box
       component="aside"
-      aria-label="Järgmised sõidud"
+      aria-label={t("schedule.upcomingTitle")}
       sx={{ display: { xs: "none", lg: "block" } }}
     >
       <Card variant="outlined">
         <CardContent>
           <Typography variant="h6" gutterBottom>
-            Järgmised sõidud
+            {t("schedule.upcomingTitle")}
           </Typography>
           <Divider sx={{ mb: 1.5 }} />
 
@@ -75,20 +79,20 @@ const UpcomingRidesSidebar = () => {
               <Skeleton variant="rounded" height={48} />
               <Skeleton variant="rounded" height={48} />
             </Stack>
-          ) : loadError ? (
+          ) : loadError !== null ? (
             <Alert
               severity="error"
               action={
                 <Button color="inherit" size="small" onClick={() => setReloadTick((n) => n + 1)}>
-                  Proovi uuesti
+                  {t("common.retry")}
                 </Button>
               }
             >
-              {loadError}
+              {loadError || t("schedule.ridesLoadFailed")}
             </Alert>
           ) : items.length === 0 ? (
             <Typography variant="body2" color="text.secondary">
-              Eelseisvaid sõite pole.
+              {t("schedule.noUpcomingRides")}
             </Typography>
           ) : (
             <Stack spacing={1.5}>
@@ -121,10 +125,10 @@ const UpcomingRidesSidebar = () => {
                       <Chip
                         label={
                           item.status === "Accepted"
-                            ? "Kinnitatud"
+                            ? t("common.status.accepted")
                             : item.status === "Submitted"
-                              ? "Ootel"
-                              : "Avatud"
+                              ? t("common.status.submitted")
+                              : t("common.status.open")
                         }
                         size="small"
                         color={
@@ -137,7 +141,7 @@ const UpcomingRidesSidebar = () => {
                       />
                     </Stack>
                     <Typography variant="caption" color="text.secondary" display="block">
-                      {item.startAt ? ToTextHelper.dateToText(item.startAt) : "-"}
+                      {item.startAt ? ToTextHelper.dateToText(item.startAt, lang) : "-"}
                     </Typography>
                     <Button
                       component={RouterLink}
@@ -145,7 +149,7 @@ const UpcomingRidesSidebar = () => {
                       size="small"
                       sx={{ mt: 0.5, px: 0 }}
                     >
-                      Vaata
+                      {t("common.view")}
                     </Button>
                   </Box>
                 );
@@ -161,7 +165,7 @@ const UpcomingRidesSidebar = () => {
             size="small"
             fullWidth
           >
-            Vaata kogu plaani
+            {t("schedule.viewFullSchedule")}
           </Button>
         </CardContent>
       </Card>

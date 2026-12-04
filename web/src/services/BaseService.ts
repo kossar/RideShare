@@ -1,5 +1,6 @@
 import Axios, { AxiosError, AxiosRequestConfig } from "axios";
 import { CApiBaseUrl } from "../configuration";
+import i18n from "../i18n";
 import { IFetchResponse } from "../types/IFetchResponse";
 import { IMessages } from "../types/IMessages";
 
@@ -78,9 +79,9 @@ export abstract class BaseService {
       return [title];
     }
     if (!error.response) {
-      return ["Server is unreachable. Please check your connection and try again."];
+      return [i18n.t("errors.serverUnreachable")];
     }
-    return [error.response.statusText || error.message || "An unexpected error occurred."];
+    return [error.response.statusText || error.message || i18n.t("errors.unexpected")];
   }
 
   static async getPaged<TEntity>(
@@ -99,7 +100,7 @@ export abstract class BaseService {
       return {
         ok: false,
         statusCode: response.status,
-        messages: [response.statusText || "Request failed."],
+        messages: [response.statusText || i18n.t("errors.requestFailed")],
       };
     } catch (err) {
       const error = err as AxiosError;
@@ -131,7 +132,7 @@ export abstract class BaseService {
       return {
         ok: false,
         statusCode: response.status,
-        messages: [response.statusText || "Delete failed."],
+        messages: [response.statusText || i18n.t("errors.deleteFailed")],
       };
     } catch (err) {
       const error = err as AxiosError;
@@ -166,7 +167,7 @@ export abstract class BaseService {
       return {
         ok: false,
         statusCode: response.status,
-        messages: [response.statusText || "Update failed."],
+        messages: [response.statusText || i18n.t("errors.updateFailed")],
       };
     } catch (err) {
       const error = err as AxiosError;
@@ -200,7 +201,7 @@ export abstract class BaseService {
       return {
         ok: false,
         statusCode: response.status,
-        messages: [response.statusText || "Request failed."],
+        messages: [response.statusText || i18n.t("errors.requestFailed")],
       };
     } catch (err) {
       const error = err as AxiosError;
@@ -310,7 +311,7 @@ export abstract class BaseService {
       return {
         ok: false,
         statusCode: response.status,
-        messages: [response.statusText || "Update failed."],
+        messages: [response.statusText || i18n.t("errors.updateFailed")],
       };
     } catch (err) {
       const error = err as AxiosError;
@@ -342,7 +343,7 @@ export abstract class BaseService {
       return {
         ok: false,
         statusCode: response.status,
-        messages: [response.statusText || "Delete failed."],
+        messages: [response.statusText || i18n.t("errors.deleteFailed")],
       };
     } catch (err) {
       const error = err as AxiosError;

@@ -24,6 +24,8 @@ import {
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
+import type { TFunction } from "i18next";
+import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
 import { z } from "zod";
 import type {
@@ -36,6 +38,7 @@ import RideMatchingSection from "../../components/ads/RideMatchingSection";
 import { CTransportNeeds, CTransportOffers } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
+import { normalizeLanguage } from "../../i18n";
 import { BaseService } from "../../services/BaseService";
 
 export type AdDetailType = "need" | "offer";
@@ -44,31 +47,33 @@ export interface AdDetailProps {
   type: AdDetailType;
 }
 
-function createEditAdSchema(isNeed: boolean) {
+function createEditAdSchema(isNeed: boolean, t: TFunction) {
   return z.object({
-    startCountry: z.string().trim().min(1, "Alguskoha riik on kohustuslik").max(128),
+    startCountry: z.string().trim().min(1, t("validation.startCountryRequired")).max(128),
     startProvince: z.string().trim().max(128).optional(),
-    startCity: z.string().trim().min(1, "Alguskoha linn on kohustuslik").max(128),
-    startAddress: z.string().trim().min(1, "Alguskoha aadress on kohustuslik").max(256),
+    startCity: z.string().trim().min(1, t("validation.startCityRequired")).max(128),
+    startAddress: z.string().trim().min(1, t("validation.startAddressRequired")).max(256),
     startDescription: z.string().trim().max(512).optional(),
-    destCountry: z.string().trim().min(1, "Sihtkoha riik on kohustuslik").max(128),
+    destCountry: z.string().trim().min(1, t("validation.destCountryRequired")).max(128),
     destProvince: z.string().trim().max(128).optional(),
-    destCity: z.string().trim().min(1, "Sihtkoha linn on kohustuslik").max(128),
-    destAddress: z.string().trim().min(1, "Sihtkoha aadress on kohustuslik").max(256),
+    destCity: z.string().trim().min(1, t("validation.destCityRequired")).max(128),
+    destAddress: z.string().trim().min(1, t("validation.destAddressRequired")).max(256),
     destDescription: z.string().trim().max(512).optional(),
     count: z
-      .number({ message: "Arv peab olema number" })
+      .number({ message: t("validation.countNumber") })
       .int()
-      .min(1, "Arv peab olema vähemalt 1")
+      .min(1, t("validation.countMin"))
       .max(50),
-    price: z.number({ message: "Hind peab olema number" }).min(0, "Hind ei saa olla negatiivne"),
-    startAt: z.string().min(1, "Algusaeg on kohustuslik"),
+    price: z
+      .number({ message: t("validation.priceNumber") })
+      .min(0, t("validation.priceNonNegative")),
+    startAt: z.string().min(1, t("validation.startAtRequired")),
     description: z.string().trim().max(512).optional(),
     vehicleMake: z.string().trim().max(128).optional(),
     vehicleModel: z.string().trim().max(128).optional(),
     vehicleNumber: isNeed
       ? z.string().trim().max(32).optional()
-      : z.string().trim().min(1, "Registrinumber on kohustuslik").max(32),
+      : z.string().trim().min(1, t("validation.vehicleNumberRequired")).max(32),
   });
 }
 
@@ -88,6 +93,8 @@ function formatLocationLine(loc?: CreateUpdateLocationModel): string {
 }
 
 const AdDetail = ({ type }: AdDetailProps) => {
+  const { t, i18n } = useTranslation();
+  const lang = normalizeLanguage(i18n.language);
   const { id } = useParams<{ id: string }>();
   const appState = useContext(AppContext);
   const navigate = useNavigate();
@@ -106,16 +113,26 @@ const AdDetail = ({ type }: AdDetailProps) => {
   const [deleting, setDeleting] = useState(false);
   const requestIdRef = useRef(0);
 
-  const schema = useMemo(() => createEditAdSchema(isNeed), [isNeed]);
+  const schema = useMemo(() => createEditAdSchema(isNeed, t), [isNeed, t]);
 
   const {
     register,
     handleSubmit,
     reset,
+    trigger,
     formState: { errors, isSubmitting },
   } = useForm<EditAdFormValues>({
     resolver: zodResolver(schema),
   });
+
+  const errorsRef = useRef(errors);
+  errorsRef.current = errors;
+  useEffect(() => {
+    const fields = Object.keys(errorsRef.current) as Array<keyof EditAdFormValues>;
+    if (fields.length > 0) {
+      void trigger(fields);
+    }
+  }, [i18n.language, trigger]);
 
   const populateForm = useCallback(
     (data: TransportNeedModel | TransportOfferModel) => {
@@ -166,7 +183,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
       setAd(result.data);
       populateForm(result.data);
     } else {
-      setLoadError(result.messages?.join(" ") ?? "Kuulutuse laadimine ebaõnnestus.");
+      setLoadError(result.messages?.filter(Boolean).join(" ") || "");
     }
     setLoading(false);
   }, [appState.auth.token, endpoint, id, populateForm]);
@@ -187,7 +204,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
 
     const parsedDate = new Date(values.startAt);
     if (Number.isNaN(parsedDate.getTime())) {
-      setActionErrors(["Vigane algusaeg."]);
+      setActionErrors([t("ads.detail.invalidStartAt")]);
       return;
     }
 
@@ -245,7 +262,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
       setSaveSuccess(true);
       await loadAd();
     } else {
-      setActionErrors(result.messages ?? ["Kuulutuse muutmine ebaõnnestus."]);
+      setActionErrors(result.messages ?? [t("ads.detail.updateFailed")]);
     }
   };
 
@@ -262,7 +279,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
     if (result.ok) {
       navigate(listPath);
     } else {
-      setActionErrors(result.messages ?? ["Kuulutuse kustutamine ebaõnnestus."]);
+      setActionErrors(result.messages ?? [t("ads.detail.deleteFailed")]);
     }
   };
 
@@ -271,14 +288,14 @@ const AdDetail = ({ type }: AdDetailProps) => {
       ? ((ad as TransportNeedModel).personCount ?? 0)
       : ((ad as TransportOfferModel).availableSeatCount ?? 0)
     : 0;
-  const countLabel = count === 1 ? "koht" : "kohta";
+  const countLabel = t("common.seat", { count });
   const offerVehicle = !isNeed && ad ? (ad as TransportOfferModel).vehicle : null;
 
   return (
     <Container maxWidth="md" sx={{ my: 4 }}>
       <Box sx={{ mb: 2 }}>
         <Button variant="text" onClick={() => navigate(listPath)}>
-          &larr; Tagasi nimekirja
+          &larr; {t("ads.detail.backToList")}
         </Button>
       </Box>
 
@@ -292,16 +309,16 @@ const AdDetail = ({ type }: AdDetailProps) => {
             </Stack>
           </CardContent>
         </Card>
-      ) : loadError || !ad ? (
+      ) : loadError !== null || !ad ? (
         <Alert
           severity="error"
           action={
             <Button color="inherit" size="small" onClick={() => void loadAd()}>
-              Proovi uuesti
+              {t("common.retry")}
             </Button>
           }
         >
-          {loadError ?? "Kuulutust ei leitud."}
+          {loadError !== null ? loadError || t("ads.detail.loadFailed") : t("ads.detail.notFound")}
         </Alert>
       ) : (
         <Card>
@@ -312,17 +329,19 @@ const AdDetail = ({ type }: AdDetailProps) => {
             }}
             title={
               isNeed
-                ? `Sõidusoov: ${count} ${countLabel}`
-                : `Sõidupakkumine: ${count} ${countLabel}`
+                ? t("ads.detail.needHeading", { count, unit: countLabel })
+                : t("ads.detail.offerHeading", { count, unit: countLabel })
             }
             subheader={
-              ad.createdAt ? `Lisatud: ${ToTextHelper.dateToText(ad.createdAt)}` : undefined
+              ad.createdAt
+                ? t("ads.card.createdAt", { date: ToTextHelper.dateToText(ad.createdAt, lang) })
+                : undefined
             }
             subheaderTypographyProps={{ color: "inherit" }}
             action={
               ad.isOwner ? (
                 <Chip
-                  label="Sinu kuulutus"
+                  label={t("ads.detail.yourAd")}
                   size="small"
                   sx={{ bgcolor: "background.paper", color: "text.primary", mt: 1, mr: 1 }}
                 />
@@ -333,7 +352,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
           <CardContent>
             {saveSuccess ? (
               <Alert severity="success" sx={{ mb: 2 }}>
-                Kuulutus on uuendatud.
+                {t("ads.detail.updatedSuccess")}
               </Alert>
             ) : null}
 
@@ -347,17 +366,17 @@ const AdDetail = ({ type }: AdDetailProps) => {
                 sx={{ "& .MuiTextField-root": { my: 1 } }}
               >
                 <Typography variant="h6" gutterBottom>
-                  Muuda kuulutust
+                  {t("ads.detail.editTitle")}
                 </Typography>
 
                 <Grid container spacing={2}>
                   <Grid item xs={12} md={6}>
                     <Typography variant="subtitle2" color="text.secondary">
-                      Alguskoht
+                      {t("ads.fields.startLocation")}
                     </Typography>
                     <TextField
                       required
-                      label="Riik"
+                      label={t("ads.fields.country")}
                       fullWidth
                       size="small"
                       error={Boolean(errors.startCountry)}
@@ -365,14 +384,14 @@ const AdDetail = ({ type }: AdDetailProps) => {
                       {...register("startCountry")}
                     />
                     <TextField
-                      label="Maakond"
+                      label={t("ads.fields.province")}
                       fullWidth
                       size="small"
                       {...register("startProvince")}
                     />
                     <TextField
                       required
-                      label="Linn"
+                      label={t("ads.fields.city")}
                       fullWidth
                       size="small"
                       error={Boolean(errors.startCity)}
@@ -381,7 +400,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
                     />
                     <TextField
                       required
-                      label="Aadress"
+                      label={t("ads.fields.address")}
                       fullWidth
                       size="small"
                       error={Boolean(errors.startAddress)}
@@ -389,7 +408,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
                       {...register("startAddress")}
                     />
                     <TextField
-                      label="Alguskoha lisainfo"
+                      label={t("ads.fields.startDescription")}
                       fullWidth
                       size="small"
                       {...register("startDescription")}
@@ -398,11 +417,11 @@ const AdDetail = ({ type }: AdDetailProps) => {
 
                   <Grid item xs={12} md={6}>
                     <Typography variant="subtitle2" color="text.secondary">
-                      Sihtkoht
+                      {t("ads.fields.destinationLocation")}
                     </Typography>
                     <TextField
                       required
-                      label="Sihtkoha riik"
+                      label={t("ads.fields.destCountry")}
                       fullWidth
                       size="small"
                       error={Boolean(errors.destCountry)}
@@ -410,14 +429,14 @@ const AdDetail = ({ type }: AdDetailProps) => {
                       {...register("destCountry")}
                     />
                     <TextField
-                      label="Sihtkoha maakond"
+                      label={t("ads.fields.destProvince")}
                       fullWidth
                       size="small"
                       {...register("destProvince")}
                     />
                     <TextField
                       required
-                      label="Sihtkoha linn"
+                      label={t("ads.fields.destCity")}
                       fullWidth
                       size="small"
                       error={Boolean(errors.destCity)}
@@ -426,7 +445,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
                     />
                     <TextField
                       required
-                      label="Sihtkoha aadress"
+                      label={t("ads.fields.destAddress")}
                       fullWidth
                       size="small"
                       error={Boolean(errors.destAddress)}
@@ -434,7 +453,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
                       {...register("destAddress")}
                     />
                     <TextField
-                      label="Sihtkoha lisainfo"
+                      label={t("ads.fields.destDescription")}
                       fullWidth
                       size="small"
                       {...register("destDescription")}
@@ -445,7 +464,9 @@ const AdDetail = ({ type }: AdDetailProps) => {
                     <TextField
                       required
                       type="number"
-                      label={isNeed ? "Inimeste arv" : "Vabade kohtade arv"}
+                      label={
+                        isNeed ? t("ads.fields.personCount") : t("ads.fields.availableSeatCount")
+                      }
                       fullWidth
                       size="small"
                       error={Boolean(errors.count)}
@@ -457,7 +478,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
                     <TextField
                       required
                       type="number"
-                      label="Hind (€)"
+                      label={t("ads.fields.priceEur")}
                       inputProps={{ step: "0.01" }}
                       fullWidth
                       size="small"
@@ -470,7 +491,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
                     <TextField
                       required
                       type="datetime-local"
-                      label="Algusaeg"
+                      label={t("ads.fields.startAt")}
                       fullWidth
                       size="small"
                       InputLabelProps={{ shrink: true }}
@@ -482,7 +503,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
 
                   <Grid item xs={12}>
                     <TextField
-                      label="Kuulutuse lisainfo"
+                      label={t("ads.fields.adDescription")}
                       multiline
                       rows={3}
                       fullWidth
@@ -497,7 +518,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
                     <>
                       <Grid item xs={12} sm={4}>
                         <TextField
-                          label="Sõiduki mark"
+                          label={t("ads.fields.vehicleMake")}
                           fullWidth
                           size="small"
                           {...register("vehicleMake")}
@@ -505,7 +526,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
                       </Grid>
                       <Grid item xs={12} sm={4}>
                         <TextField
-                          label="Sõiduki mudel"
+                          label={t("ads.fields.vehicleModel")}
                           fullWidth
                           size="small"
                           {...register("vehicleModel")}
@@ -514,7 +535,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
                       <Grid item xs={12} sm={4}>
                         <TextField
                           required
-                          label="Registrinumber"
+                          label={t("ads.fields.vehicleNumber")}
                           fullWidth
                           size="small"
                           error={Boolean(errors.vehicleNumber)}
@@ -533,7 +554,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
                     disabled={isSubmitting}
                     startIcon={isSubmitting ? <CircularProgress size={16} color="inherit" /> : null}
                   >
-                    Salvesta
+                    {t("common.save")}
                   </Button>
                   <Button
                     variant="outlined"
@@ -544,7 +565,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
                     }}
                     disabled={isSubmitting}
                   >
-                    Tühista
+                    {t("common.cancel")}
                   </Button>
                 </Stack>
               </Box>
@@ -553,7 +574,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
                 <Grid container spacing={3}>
                   <Grid item xs={12} md={6}>
                     <Typography variant="subtitle2" color="text.secondary">
-                      Alguskoht
+                      {t("ads.fields.startLocation")}
                     </Typography>
                     <Typography variant="body1">{formatLocationLine(ad.startLocation)}</Typography>
                     {ad.startLocation?.description ? (
@@ -565,7 +586,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
 
                   <Grid item xs={12} md={6}>
                     <Typography variant="subtitle2" color="text.secondary">
-                      Sihtkoht
+                      {t("ads.fields.destinationLocation")}
                     </Typography>
                     <Typography variant="body1">
                       {formatLocationLine(ad.destinationLocation)}
@@ -579,23 +600,23 @@ const AdDetail = ({ type }: AdDetailProps) => {
 
                   <Grid item xs={12} sm={4}>
                     <Typography variant="subtitle2" color="text.secondary">
-                      Algusaeg
+                      {t("ads.fields.startAt")}
                     </Typography>
                     <Typography variant="body1">
-                      {ad.startAt ? ToTextHelper.dateToText(ad.startAt) : "-"}
+                      {ad.startAt ? ToTextHelper.dateToText(ad.startAt, lang) : "-"}
                     </Typography>
                   </Grid>
 
                   <Grid item xs={12} sm={4}>
                     <Typography variant="subtitle2" color="text.secondary">
-                      {isNeed ? "Inimeste arv" : "Vabu kohti"}
+                      {isNeed ? t("ads.fields.personCount") : t("ads.fields.availableSeatsShort")}
                     </Typography>
                     <Typography variant="body1">{count}</Typography>
                   </Grid>
 
                   <Grid item xs={12} sm={4}>
                     <Typography variant="subtitle2" color="text.secondary">
-                      Hind
+                      {t("ads.fields.price")}
                     </Typography>
                     <Typography variant="h6" color="primary.main">
                       {ad.price ?? 0} €
@@ -605,7 +626,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
                   {ad.description ? (
                     <Grid item xs={12}>
                       <Typography variant="subtitle2" color="text.secondary">
-                        Lisainfo
+                        {t("ads.fields.additionalInfo")}
                       </Typography>
                       <Typography variant="body1">{ad.description}</Typography>
                     </Grid>
@@ -614,11 +635,11 @@ const AdDetail = ({ type }: AdDetailProps) => {
                   {offerVehicle ? (
                     <Grid item xs={12}>
                       <Typography variant="subtitle2" color="text.secondary">
-                        Sõiduk
+                        {t("ads.fields.vehicle")}
                       </Typography>
                       <Typography variant="body1">
                         {[offerVehicle.make, offerVehicle.model].filter(Boolean).join(" ") ||
-                          "Sõiduk"}
+                          t("common.vehicle")}
                         {offerVehicle.number ? ` (${offerVehicle.number})` : ""}
                       </Typography>
                     </Grid>
@@ -629,32 +650,32 @@ const AdDetail = ({ type }: AdDetailProps) => {
 
                 <Box>
                   <Typography variant="h6" gutterBottom>
-                    Kontaktandmed
+                    {t("ads.detail.contactDetails")}
                   </Typography>
                   {ad.poster ? (
                     <Stack spacing={0.5}>
                       <Typography variant="body1">
-                        <strong>Nimi:</strong>{" "}
+                        <strong>{t("ads.detail.name")}:</strong>{" "}
                         {[ad.poster.firstName, ad.poster.lastName].filter(Boolean).join(" ")}
                       </Typography>
                       {ad.poster.email ? (
                         <Typography variant="body1">
-                          <strong>E-mail:</strong>{" "}
+                          <strong>{t("auth.email")}:</strong>{" "}
                           <Link href={`mailto:${ad.poster.email}`}>{ad.poster.email}</Link>
                         </Typography>
                       ) : null}
                       <Typography variant="body1">
-                        <strong>Telefon:</strong>{" "}
+                        <strong>{t("auth.phone")}:</strong>{" "}
                         {ad.poster.phoneNumber ? (
                           <Link href={`tel:${ad.poster.phoneNumber}`}>{ad.poster.phoneNumber}</Link>
                         ) : (
-                          "Pole lisatud"
+                          t("common.notProvided")
                         )}
                       </Typography>
                     </Stack>
                   ) : (
                     <Typography variant="body2" color="text.secondary">
-                      Kontaktandmed puuduvad.
+                      {t("ads.detail.noContactDetails")}
                     </Typography>
                   )}
                 </Box>
@@ -671,7 +692,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
                           setIsEditing(true);
                         }}
                       >
-                        Muuda
+                        {t("common.edit")}
                       </Button>
                       <Button
                         variant="outlined"
@@ -679,7 +700,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
                         onClick={() => setDeleteDialogOpen(true)}
                         disabled={deleting}
                       >
-                        Kustuta
+                        {t("common.delete")}
                       </Button>
                     </Stack>
                   </>
@@ -710,15 +731,13 @@ const AdDetail = ({ type }: AdDetailProps) => {
         onClose={() => (deleting ? undefined : setDeleteDialogOpen(false))}
         aria-labelledby="delete-ad-dialog-title"
       >
-        <DialogTitle id="delete-ad-dialog-title">Kinnita kuulutuse kustutamine</DialogTitle>
+        <DialogTitle id="delete-ad-dialog-title">{t("ads.detail.deleteDialogTitle")}</DialogTitle>
         <DialogContent>
-          <DialogContentText>
-            Kas oled kindel, et soovid selle kuulutuse kustutada?
-          </DialogContentText>
+          <DialogContentText>{t("ads.detail.deleteDialogDescription")}</DialogContentText>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setDeleteDialogOpen(false)} disabled={deleting}>
-            Tühista
+            {t("common.cancel")}
           </Button>
           <Button
             onClick={() => void handleConfirmDelete()}
@@ -727,7 +746,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
             disabled={deleting}
             startIcon={deleting ? <CircularProgress size={16} color="inherit" /> : null}
           >
-            Kustuta
+            {t("common.delete")}
           </Button>
         </DialogActions>
       </Dialog>
