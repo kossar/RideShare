@@ -18,6 +18,7 @@ import TransportOffersIndex from "./containers/transport-offers/TransportOffersI
 import TransportOfferCreateEdit from "./containers/transport-offers/TransportOfferCreateEdit";
 import TransportNeedCreateEdit from "./containers/transport-needs/TransportNeedCreateEdit";
 import AdDetail from "./containers/ads/AdDetail";
+import FaqIndex from "./containers/faq/FaqIndex";
 import MySchedule from "./containers/schedule/MySchedule";
 import { EMPTY_AUTH, loadAuthState, saveAuthState } from "./helpers/authStorage";
 import { BaseService } from "./services/BaseService";
@@ -59,6 +60,7 @@ function App() {
         <main role="main" className="pb-3" style={{ minHeight: "90%" }}>
           <Routes>
             <Route path="/" element={<HomeIndex />} />
+            <Route path="/faq" element={<FaqIndex />} />
             <Route path="/identity/login" element={<Login />} />
             <Route path="/identity/register" element={<Register />} />
             <Route

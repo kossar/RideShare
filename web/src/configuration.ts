@@ -22,3 +22,4 @@ export const CTransports = "Transports";
 export const CTransportAds = "Transports/Latest?count=";
 export const CLocations = "Locations";
 export const CVehicles = "Vehicles";
+export const CFaq = "Faq";

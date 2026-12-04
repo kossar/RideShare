@@ -110,7 +110,7 @@ const ResponsiveAppBar = () => {
                     <ListItemText primary="Minu plaan" />
                   </ListItem>
                 ) : null}
-                <ListItem button component={NavLink} to={"/"}>
+                <ListItem button component={NavLink} to={"/faq"}>
                   <ListItemText primary="KKK" />
                 </ListItem>
               </List>
@@ -249,7 +249,8 @@ const ResponsiveAppBar = () => {
           <Box sx={{ flexGrow: 1, display: { xs: "none", md: "flex" } }}>
             <Button
               key={"KKK"}
-              name={"KKK"}
+              component={NavLink}
+              to="/faq"
               onClick={handleCloseNavMenu}
               sx={{ my: 2, color: "white", display: "block" }}
             >
