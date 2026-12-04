@@ -1,6 +1,7 @@
 using FluentAssertions;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
+using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
@@ -80,6 +81,31 @@ public class ValidatorTests
         valid.Email = "mari@rideshare.ee";
         valid.PhoneNumber = new string('1', 65);
         validator.Validate(valid).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void TransportMatchValidators_EnforceSeatsPriceAndVehicle()
+    {
+        var offerValidator = new OfferForNeedRequestValidator();
+        var validOffer = new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "123ABC" },
+            AvailableSeatCount = 3,
+            Price = 12m
+        };
+        offerValidator.Validate(validOffer).IsValid.Should().BeTrue();
+
+        validOffer.AvailableSeatCount = 0;
+        offerValidator.Validate(validOffer).IsValid.Should().BeFalse();
+
+        validOffer.AvailableSeatCount = 3;
+        validOffer.Vehicle = null!;
+        offerValidator.Validate(validOffer).IsValid.Should().BeFalse();
+
+        var requestValidator = new RequestForOfferRequestValidator();
+        requestValidator.Validate(new RequestForOfferRequest { PersonCount = 2, Price = 10m }).IsValid.Should().BeTrue();
+        requestValidator.Validate(new RequestForOfferRequest { PersonCount = 0 }).IsValid.Should().BeFalse();
+        requestValidator.Validate(new RequestForOfferRequest { PersonCount = 1, Price = -5m }).IsValid.Should().BeFalse();
     }
 
     [Fact]

@@ -157,19 +157,26 @@ public class TransportOfferRepository : ITransportOfferRepository
             .FirstOrDefaultAsync(cancellationToken);
     }
 
+    public Task<TransportOffer?> GetActiveEntityByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return _dbContext.TransportOffer
+            .AsNoTracking()
+            .FirstOrDefaultAsync(to => !to.IsDeleted && to.Id == id, cancellationToken);
+    }
+
     public Task<TransportOffer?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
         return _dbContext.TransportOffer
             .Include(to => to.StartLocation)
             .Include(to => to.DestinationLocation)
             .Include(to => to.Vehicle)
-            .FirstOrDefaultAsync(to => !to.IsDeleted && to.Id == id && to.UserId == userId, cancellationToken);
+            .FirstOrDefaultAsync(to => !to.IsDeleted && to.IsAd && to.Id == id && to.UserId == userId, cancellationToken);
     }
 
     public Task<TransportOffer?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
         return _dbContext.TransportOffer
-            .FirstOrDefaultAsync(to => !to.IsDeleted && to.Id == id && to.UserId == userId, cancellationToken);
+            .FirstOrDefaultAsync(to => !to.IsDeleted && to.IsAd && to.Id == id && to.UserId == userId, cancellationToken);
     }
 
     public Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)

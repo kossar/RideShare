@@ -32,6 +32,7 @@ import type {
   TransportOfferModel,
 } from "../../api/types";
 import Errors from "../../components/Errors";
+import RideMatchingSection from "../../components/ads/RideMatchingSection";
 import { CTransportNeeds, CTransportOffers } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
@@ -681,6 +682,21 @@ const AdDetail = ({ type }: AdDetailProps) => {
                         Kustuta
                       </Button>
                     </Stack>
+                  </>
+                ) : null}
+
+                {ad.id && appState.auth.token ? (
+                  <>
+                    <Divider />
+                    <RideMatchingSection
+                      key={ad.id}
+                      type={type}
+                      adId={ad.id}
+                      isOwner={Boolean(ad.isOwner)}
+                      defaultCount={count}
+                      defaultPrice={ad.price ?? 0}
+                      jwt={appState.auth.token}
+                    />
                   </>
                 ) : null}
               </Stack>

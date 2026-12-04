@@ -1,0 +1,299 @@
+using RideShare.Application.DTOs.Transport;
+using RideShare.Application.Interfaces;
+using RideShare.Domain.Entities;
+using RideShare.Domain.Enums;
+
+namespace RideShare.Application.Services;
+
+public class TransportService : ITransportService
+{
+    private readonly IUnitOfWork _unitOfWork;
+
+    public TransportService(IUnitOfWork unitOfWork)
+    {
+        _unitOfWork = unitOfWork;
+    }
+
+    public async Task<TransportActionResult<TransportMatchModel>> OfferForNeedAsync(
+        Guid needId,
+        OfferForNeedRequest request,
+        Guid driverUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var need = await _unitOfWork.TransportNeeds.GetActiveEntityByIdAsync(needId, cancellationToken);
+        if (need == null || !need.IsAd)
+        {
+            return TransportActionResult.NotFound<TransportMatchModel>("Ride need listing not found.");
+        }
+
+        if (need.UserId == driverUserId)
+        {
+            return TransportActionResult.BadRequest<TransportMatchModel>("You cannot make an offer on your own ride need.");
+        }
+
+        if (request.AvailableSeatCount < need.PersonCount)
+        {
+            return TransportActionResult.BadRequest<TransportMatchModel>(
+                $"Available seat count must be at least {need.PersonCount}.");
+        }
+
+        if (await _unitOfWork.Transports.HasAcceptedMatchForNeedAsync(needId, cancellationToken))
+        {
+            return TransportActionResult.Conflict<TransportMatchModel>("This ride need already has an accepted offer.");
+        }
+
+        if (await _unitOfWork.Transports.HasActiveSubmissionForNeedAsync(needId, driverUserId, cancellationToken))
+        {
+            return TransportActionResult.Conflict<TransportMatchModel>("You already have an active offer for this ride need.");
+        }
+
+        var vehicle = new Vehicle
+        {
+            UserId = driverUserId,
+            Make = request.Vehicle.Make?.Trim(),
+            Model = request.Vehicle.Model?.Trim(),
+            Number = request.Vehicle.Number.Trim()
+        };
+
+        var counterOffer = new TransportOffer
+        {
+            UserId = driverUserId,
+            StartLocationId = need.StartLocationId,
+            DestinationLocationId = need.DestinationLocationId,
+            Vehicle = vehicle,
+            AvailableSeatCount = request.AvailableSeatCount,
+            Price = request.Price,
+            IsAd = false,
+            Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
+            StartAt = need.StartAt
+        };
+
+        var transport = new Transport
+        {
+            UserId = driverUserId,
+            TransportNeedId = need.Id,
+            TransportOffer = counterOffer,
+            Status = ETransportStatus.Submitted
+        };
+
+        _unitOfWork.Transports.Add(transport);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(transport.Id, driverUserId, cancellationToken);
+        return TransportActionResult.Ok(dto!);
+    }
+
+    public async Task<TransportActionResult<TransportMatchModel>> RequestForOfferAsync(
+        Guid offerId,
+        RequestForOfferRequest request,
+        Guid passengerUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var offer = await _unitOfWork.TransportOffers.GetActiveEntityByIdAsync(offerId, cancellationToken);
+        if (offer == null || !offer.IsAd)
+        {
+            return TransportActionResult.NotFound<TransportMatchModel>("Ride offer listing not found.");
+        }
+
+        if (offer.UserId == passengerUserId)
+        {
+            return TransportActionResult.BadRequest<TransportMatchModel>("You cannot request a seat on your own ride offer.");
+        }
+
+        if (await _unitOfWork.Transports.HasActiveSubmissionForOfferAsync(offerId, passengerUserId, cancellationToken))
+        {
+            return TransportActionResult.Conflict<TransportMatchModel>("You already have an active request for this ride offer.");
+        }
+
+        var acceptedSeats = await _unitOfWork.Transports.GetAcceptedSeatCountForOfferAsync(offerId, cancellationToken);
+        if (acceptedSeats + request.PersonCount > offer.AvailableSeatCount)
+        {
+            return TransportActionResult.Conflict<TransportMatchModel>("Not enough available seats on this ride offer.");
+        }
+
+        var counterNeed = new TransportNeed
+        {
+            UserId = passengerUserId,
+            StartLocationId = offer.StartLocationId,
+            DestinationLocationId = offer.DestinationLocationId,
+            PersonCount = request.PersonCount,
+            Price = request.Price ?? offer.Price,
+            IsAd = false,
+            Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
+            StartAt = offer.StartAt
+        };
+
+        var transport = new Transport
+        {
+            UserId = passengerUserId,
+            TransportOfferId = offer.Id,
+            TransportNeed = counterNeed,
+            Status = ETransportStatus.Submitted
+        };
+
+        _unitOfWork.Transports.Add(transport);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(transport.Id, passengerUserId, cancellationToken);
+        return TransportActionResult.Ok(dto!);
+    }
+
+    public async Task<TransportActionResult<TransportMatchModel>> AcceptAsync(
+        Guid transportId,
+        Guid actingUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var transport = await _unitOfWork.Transports.GetByIdForDecisionAsync(transportId, cancellationToken);
+        if (transport == null
+            || transport.TransportNeed == null
+            || transport.TransportOffer == null
+            || transport.TransportNeed.IsDeleted
+            || transport.TransportOffer.IsDeleted)
+        {
+            return TransportActionResult.NotFound<TransportMatchModel>("Transport match not found.");
+        }
+
+        var deciderUserId = ResolveDeciderUserId(transport);
+        if (deciderUserId != actingUserId)
+        {
+            return TransportActionResult.Forbidden<TransportMatchModel>("Only the listing owner can accept this request.");
+        }
+
+        if (transport.Status != ETransportStatus.Submitted)
+        {
+            return TransportActionResult.Conflict<TransportMatchModel>($"Cannot accept a match in status '{transport.Status}'.");
+        }
+
+        if (transport.UserId == transport.TransportOffer.UserId)
+        {
+            if (transport.TransportOffer.AvailableSeatCount < transport.TransportNeed.PersonCount)
+            {
+                return TransportActionResult.Conflict<TransportMatchModel>("Offered seats no longer cover the requested person count.");
+            }
+
+            if (await _unitOfWork.Transports.HasAcceptedMatchForNeedAsync(transport.TransportNeedId, cancellationToken))
+            {
+                return TransportActionResult.Conflict<TransportMatchModel>("This ride need already has an accepted offer.");
+            }
+        }
+        else
+        {
+            var acceptedSeats = await _unitOfWork.Transports.GetAcceptedSeatCountForOfferAsync(transport.TransportOfferId, cancellationToken);
+            if (acceptedSeats + transport.TransportNeed.PersonCount > transport.TransportOffer.AvailableSeatCount)
+            {
+                return TransportActionResult.Conflict<TransportMatchModel>("Not enough available seats to accept this request.");
+            }
+        }
+
+        transport.Status = ETransportStatus.Accepted;
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(transport.Id, actingUserId, cancellationToken);
+        return TransportActionResult.Ok(dto!);
+    }
+
+    public async Task<TransportActionResult<TransportMatchModel>> DeclineAsync(
+        Guid transportId,
+        Guid actingUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var transport = await _unitOfWork.Transports.GetByIdForDecisionAsync(transportId, cancellationToken);
+        if (transport == null
+            || transport.TransportNeed == null
+            || transport.TransportOffer == null
+            || transport.TransportNeed.IsDeleted
+            || transport.TransportOffer.IsDeleted)
+        {
+            return TransportActionResult.NotFound<TransportMatchModel>("Transport match not found.");
+        }
+
+        var deciderUserId = ResolveDeciderUserId(transport);
+        if (deciderUserId != actingUserId)
+        {
+            return TransportActionResult.Forbidden<TransportMatchModel>("Only the listing owner can decline this request.");
+        }
+
+        if (transport.Status != ETransportStatus.Submitted)
+        {
+            return TransportActionResult.Conflict<TransportMatchModel>($"Cannot decline a match in status '{transport.Status}'.");
+        }
+
+        transport.Status = ETransportStatus.Denied;
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(transport.Id, actingUserId, cancellationToken);
+        return TransportActionResult.Ok(dto!);
+    }
+
+    public async Task<TransportActionResult<TransportMatchModel>> CancelAsync(
+        Guid transportId,
+        Guid actingUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var transport = await _unitOfWork.Transports.GetByIdForDecisionAsync(transportId, cancellationToken);
+        if (transport == null
+            || transport.TransportNeed == null
+            || transport.TransportOffer == null
+            || transport.TransportNeed.IsDeleted
+            || transport.TransportOffer.IsDeleted)
+        {
+            return TransportActionResult.NotFound<TransportMatchModel>("Transport match not found.");
+        }
+
+        var deciderUserId = ResolveDeciderUserId(transport);
+        if (transport.UserId != actingUserId && deciderUserId != actingUserId)
+        {
+            return TransportActionResult.Forbidden<TransportMatchModel>("You are not authorized to cancel this match.");
+        }
+
+        if (transport.Status != ETransportStatus.Submitted && transport.Status != ETransportStatus.Accepted)
+        {
+            return TransportActionResult.Conflict<TransportMatchModel>($"Cannot cancel a match in status '{transport.Status}'.");
+        }
+
+        transport.Status = ETransportStatus.Cancelled;
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(transport.Id, actingUserId, cancellationToken);
+        return TransportActionResult.Ok(dto!);
+    }
+
+    public async Task<TransportActionResult<IReadOnlyList<TransportMatchModel>>> GetForNeedAsync(
+        Guid needId,
+        Guid viewerUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var need = await _unitOfWork.TransportNeeds.GetActiveEntityByIdAsync(needId, cancellationToken);
+        if (need == null || !need.IsAd)
+        {
+            return TransportActionResult.NotFound<IReadOnlyList<TransportMatchModel>>("Ride need listing not found.");
+        }
+
+        Guid? onlySubmitter = need.UserId == viewerUserId ? null : viewerUserId;
+        var matches = await _unitOfWork.Transports.GetMatchesForNeedAsync(needId, onlySubmitter, viewerUserId, cancellationToken);
+        return TransportActionResult.Ok(matches);
+    }
+
+    public async Task<TransportActionResult<IReadOnlyList<TransportMatchModel>>> GetForOfferAsync(
+        Guid offerId,
+        Guid viewerUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var offer = await _unitOfWork.TransportOffers.GetActiveEntityByIdAsync(offerId, cancellationToken);
+        if (offer == null || !offer.IsAd)
+        {
+            return TransportActionResult.NotFound<IReadOnlyList<TransportMatchModel>>("Ride offer listing not found.");
+        }
+
+        Guid? onlySubmitter = offer.UserId == viewerUserId ? null : viewerUserId;
+        var matches = await _unitOfWork.Transports.GetMatchesForOfferAsync(offerId, onlySubmitter, viewerUserId, cancellationToken);
+        return TransportActionResult.Ok(matches);
+    }
+
+    private static Guid ResolveDeciderUserId(Transport transport)
+    {
+        return transport.UserId == transport.TransportOffer!.UserId
+            ? transport.TransportNeed!.UserId
+            : transport.TransportOffer.UserId;
+    }
+}

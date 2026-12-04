@@ -1,0 +1,31 @@
+using RideShare.Application.DTOs.Transport;
+using RideShare.Domain.Entities;
+
+namespace RideShare.Application.Interfaces;
+
+public interface ITransportRepository
+{
+    Task<IReadOnlyList<TransportMatchModel>> GetMatchesForNeedAsync(
+        Guid needId,
+        Guid? onlySubmitterUserId,
+        Guid viewerUserId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<TransportMatchModel>> GetMatchesForOfferAsync(
+        Guid offerId,
+        Guid? onlySubmitterUserId,
+        Guid viewerUserId,
+        CancellationToken cancellationToken = default);
+
+    Task<TransportMatchModel?> GetMatchDtoByIdAsync(
+        Guid id,
+        Guid viewerUserId,
+        CancellationToken cancellationToken = default);
+
+    Task<Transport?> GetByIdForDecisionAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default);
+    Task<bool> HasActiveSubmissionForOfferAsync(Guid offerId, Guid userId, CancellationToken cancellationToken = default);
+    Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default);
+    Task<int> GetAcceptedSeatCountForOfferAsync(Guid offerId, CancellationToken cancellationToken = default);
+    Transport Add(Transport transport);
+}

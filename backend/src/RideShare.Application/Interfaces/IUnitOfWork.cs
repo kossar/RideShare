@@ -6,6 +6,7 @@ public interface IUnitOfWork
     IVehicleRepository Vehicles { get; }
     ITransportNeedRepository TransportNeeds { get; }
     ITransportOfferRepository TransportOffers { get; }
+    ITransportRepository Transports { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

@@ -14,12 +14,14 @@ public class UnitOfWork : IUnitOfWork
         Vehicles = new VehicleRepository(dbContext);
         TransportNeeds = new TransportNeedRepository(dbContext);
         TransportOffers = new TransportOfferRepository(dbContext);
+        Transports = new TransportRepository(dbContext);
     }
 
     public ILocationRepository Locations { get; }
     public IVehicleRepository Vehicles { get; }
     public ITransportNeedRepository TransportNeeds { get; }
     public ITransportOfferRepository TransportOffers { get; }
+    public ITransportRepository Transports { get; }
 
     public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
         _dbContext.SaveChangesAsync(cancellationToken);

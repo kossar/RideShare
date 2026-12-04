@@ -1,0 +1,22 @@
+using RideShare.Application.DTOs.Ad;
+using RideShare.Application.DTOs.Vehicle;
+
+namespace RideShare.Application.DTOs.Transport;
+
+public class TransportMatchModel
+{
+    public Guid Id { get; set; }
+    public Guid TransportNeedId { get; set; }
+    public Guid TransportOfferId { get; set; }
+    public Guid SubmitterUserId { get; set; }
+    public string Status { get; set; } = default!;
+    public DateTime CreatedAt { get; set; }
+    public int PersonCount { get; set; }
+    public int AvailableSeatCount { get; set; }
+    public decimal Price { get; set; }
+    public string? Description { get; set; }
+    public CreateUpdateVehicleModel? Vehicle { get; set; }
+    public PosterContactModel? Submitter { get; set; }
+    public bool CanDecide { get; set; }
+    public bool CanCancel { get; set; }
+}

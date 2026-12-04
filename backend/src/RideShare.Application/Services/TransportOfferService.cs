@@ -68,7 +68,6 @@ public class TransportOfferService : ITransportOfferService
 
         existing.AvailableSeatCount = model.AvailableSeatCount;
         existing.Price = model.Price;
-        existing.IsAd = model.IsAd;
         existing.Description = model.Description;
         existing.StartAt = model.StartAt;
 
