@@ -1,4 +1,7 @@
+import { vi } from "vitest";
+import { CProfile, CRegister } from "../configuration";
 import { AccountService } from "./AccountService";
+import { BaseService } from "./BaseService";
 
 describe("AccountService.validatePassword", () => {
   it("flags undefined, empty, or too-short passwords as errors", () => {
@@ -43,5 +46,81 @@ describe("AccountService.validateRegister", () => {
     expect(result.emailError).toBe(true);
     expect(result.passwordConfirmationError).toBe(true);
     expect(result.anyError).toBe(true);
+  });
+});
+
+describe("AccountService API methods", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("forwards phoneNumber when registering", async () => {
+    const postSpy = vi.spyOn(BaseService, "post").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { token: "jwt-1", firstname: "Mari", lastname: "Tamm" },
+    });
+
+    const res = await AccountService.register({
+      email: "mari@rideshare.ee",
+      firstname: "Mari",
+      lastname: "Tamm",
+      phoneNumber: " +372 5551 2345 ",
+      password: "Password1",
+      passwordConfirmation: "Password1",
+    });
+
+    expect(postSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ phoneNumber: "+372 5551 2345" }),
+      CRegister
+    );
+    expect(res).toEqual({ token: "jwt-1", firstname: "Mari", lastname: "Tamm" });
+  });
+
+  it("calls profile GET, PUT, and DELETE endpoints via BaseService", async () => {
+    const getSpy = vi.spyOn(BaseService, "getResource").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        phoneNumber: "+372 5551 2345",
+      },
+    });
+    const putSpy = vi.spyOn(BaseService, "putResource").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        firstName: "Mari-Liis",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        phoneNumber: "+372 5551 2345",
+      },
+    });
+    const deleteSpy = vi.spyOn(BaseService, "deleteResource").mockResolvedValue({
+      ok: true,
+      statusCode: 204,
+    });
+
+    await AccountService.getProfile("jwt-token");
+    await AccountService.updateProfile(
+      {
+        firstName: "Mari-Liis",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        phoneNumber: "+372 5551 2345",
+      },
+      "jwt-token"
+    );
+    await AccountService.deleteProfile("jwt-token");
+
+    expect(getSpy).toHaveBeenCalledWith(CProfile, "jwt-token");
+    expect(putSpy).toHaveBeenCalledWith(
+      CProfile,
+      expect.objectContaining({ firstName: "Mari-Liis" }),
+      "jwt-token"
+    );
+    expect(deleteSpy).toHaveBeenCalledWith(CProfile, "jwt-token");
   });
 });

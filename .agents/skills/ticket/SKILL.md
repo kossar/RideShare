@@ -16,11 +16,10 @@ Follow this repeatable loop for any GitHub issue `#<N>`. Every rule lives in its
 3. Swap label `status:ready` → `status:in-progress` and branch from updated `master`:
    `git checkout master && git pull origin master && git checkout -b issue-<N>-<short-slug>`.
 
-## Step 2: Gate 1 — Brief Plan (Medium/Large Tickets Only)
-- **Skip Gate 1** for small/straightforward issues (docs, single-file bug fix, config tweak).
-- **Pause for Gate 1** when the issue adds new API endpoints, DB migrations, cross-cutting UI changes, or architectural choices:
-  - Present a concise plan: key decisions, affected files, migration impact, and test plan mapped to acceptance criteria.
-  - Wait for user approval before writing code.
+## Step 2: Brief Plan (Autonomous)
+- Think through key decisions, affected files, migration impact, and test plan before coding.
+- **Do not pause for user plan approval** — proceed directly to Step 3 unless the issue has genuinely ambiguous requirements or a risky breaking/data-loss decision.
+- Record the key design decisions in the PR description (Step 6) so they remain permanently linked to the issue and commit after merge. For repo-wide architectural decisions, add an ADR in `docs/adr/`.
 
 ## Step 3: Implement & Test
 1. Implement strictly within the issue's acceptance criteria.

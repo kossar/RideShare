@@ -5,6 +5,7 @@ import { Route, Routes } from "react-router-dom";
 import HomeIndex from "./containers/home/HomeIndex";
 import Login from "./containers/identity/Login";
 import Page404 from "./containers/Page404";
+import Profile from "./containers/identity/Profile";
 import Register from "./containers/identity/Register";
 import ResponsiveAppBar from "./components/ResponsiveAppBar";
 import Footer from "./components/Footer";
@@ -58,6 +59,14 @@ function App() {
             <Route path="/" element={<HomeIndex />} />
             <Route path="/identity/login" element={<Login />} />
             <Route path="/identity/register" element={<Register />} />
+            <Route
+              path="/account/profile"
+              element={
+                <ProtectedRoute>
+                  <Profile />
+                </ProtectedRoute>
+              }
+            />
 
             <Route
               path="/transportneeds/create"

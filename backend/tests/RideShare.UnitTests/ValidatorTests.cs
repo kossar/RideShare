@@ -47,6 +47,39 @@ public class ValidatorTests
         valid.Password = "Password1";
         valid.PasswordConfirmation = "Mismatch1";
         validator.Validate(valid).IsValid.Should().BeFalse();
+
+        valid.PasswordConfirmation = "Password1";
+        valid.PhoneNumber = "+372 5551 2345";
+        validator.Validate(valid).IsValid.Should().BeTrue();
+
+        valid.PhoneNumber = new string('9', 65);
+        validator.Validate(valid).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void UpdateProfileRequestValidator_EnforcesRequiredEmailAndMaxLengths()
+    {
+        var validator = new UpdateProfileRequestValidator();
+
+        var valid = new UpdateProfileRequest
+        {
+            FirstName = "Mari",
+            LastName = "Tamm",
+            Email = "mari@rideshare.ee",
+            PhoneNumber = "+372 5550 0000"
+        };
+        validator.Validate(valid).IsValid.Should().BeTrue();
+
+        valid.FirstName = "";
+        validator.Validate(valid).IsValid.Should().BeFalse();
+
+        valid.FirstName = "Mari";
+        valid.Email = "not-an-email";
+        validator.Validate(valid).IsValid.Should().BeFalse();
+
+        valid.Email = "mari@rideshare.ee";
+        valid.PhoneNumber = new string('1', 65);
+        validator.Validate(valid).IsValid.Should().BeFalse();
     }
 
     [Fact]

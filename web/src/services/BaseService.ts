@@ -6,6 +6,7 @@ import { IMessages } from "../types/IMessages";
 interface IProblemDetails {
   title?: string;
   detail?: string;
+  errors?: Record<string, string[]>;
 }
 
 export interface IPagedResult<T> {
@@ -64,6 +65,13 @@ export abstract class BaseService {
     const messages = data?.messages;
     if (Array.isArray(messages) && messages.length > 0) {
       return messages;
+    }
+    const validationErrors = data?.errors;
+    if (validationErrors && typeof validationErrors === "object") {
+      const flattened = Object.values(validationErrors).flat().filter(Boolean);
+      if (flattened.length > 0) {
+        return flattened;
+      }
     }
     const title = data?.title;
     if (typeof title === "string" && title.trim().length > 0) {
@@ -244,6 +252,97 @@ export abstract class BaseService {
         ok: response.status >= 200 && response.status < 300,
         statusCode: response.status,
         data: response.data,
+      };
+    } catch (err) {
+      const error = err as AxiosError;
+      return {
+        ok: false,
+        statusCode: error.response?.status ?? 0,
+        messages: this.extractErrorMessages(error),
+      };
+    }
+  }
+
+  static async getResource<TEntity>(
+    apiEndPoint: string,
+    jwt?: string | null
+  ): Promise<IFetchResponse<TEntity>> {
+    try {
+      const response = await this.axios.get<TEntity>(
+        apiEndPoint,
+        BaseService.getAxiosConfiguration(jwt)
+      );
+
+      return {
+        ok: response.status >= 200 && response.status < 300,
+        statusCode: response.status,
+        data: response.data,
+      };
+    } catch (err) {
+      const error = err as AxiosError;
+      return {
+        ok: false,
+        statusCode: error.response?.status ?? 0,
+        messages: this.extractErrorMessages(error),
+      };
+    }
+  }
+
+  static async putResource<TEntity>(
+    apiEndPoint: string,
+    entity: unknown,
+    jwt: string
+  ): Promise<IFetchResponse<TEntity>> {
+    try {
+      const response = await this.axios.put<TEntity>(
+        apiEndPoint,
+        entity,
+        BaseService.getAxiosConfiguration(jwt)
+      );
+
+      if (response.status >= 200 && response.status < 300) {
+        return {
+          ok: true,
+          statusCode: response.status,
+          data: response.data,
+        };
+      }
+      return {
+        ok: false,
+        statusCode: response.status,
+        messages: [response.statusText || "Update failed."],
+      };
+    } catch (err) {
+      const error = err as AxiosError;
+      return {
+        ok: false,
+        statusCode: error.response?.status ?? 0,
+        messages: this.extractErrorMessages(error),
+      };
+    }
+  }
+
+  static async deleteResource<TEntity>(
+    apiEndPoint: string,
+    jwt: string
+  ): Promise<IFetchResponse<TEntity>> {
+    try {
+      const response = await this.axios.delete<TEntity>(
+        apiEndPoint,
+        BaseService.getAxiosConfiguration(jwt)
+      );
+
+      if (response.status >= 200 && response.status < 300) {
+        return {
+          ok: true,
+          statusCode: response.status,
+          data: response.data,
+        };
+      }
+      return {
+        ok: false,
+        statusCode: response.status,
+        messages: [response.statusText || "Delete failed."],
       };
     } catch (err) {
       const error = err as AxiosError;

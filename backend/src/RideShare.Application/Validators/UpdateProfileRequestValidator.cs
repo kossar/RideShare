@@ -1,0 +1,27 @@
+using FluentValidation;
+using RideShare.Application.DTOs.Identity;
+
+namespace RideShare.Application.Validators;
+
+public class UpdateProfileRequestValidator : AbstractValidator<UpdateProfileRequest>
+{
+    public UpdateProfileRequestValidator()
+    {
+        RuleFor(x => x.FirstName)
+            .NotEmpty()
+            .MaximumLength(128);
+
+        RuleFor(x => x.LastName)
+            .NotEmpty()
+            .MaximumLength(128);
+
+        RuleFor(x => x.Email)
+            .NotEmpty()
+            .EmailAddress()
+            .MaximumLength(128);
+
+        RuleFor(x => x.PhoneNumber)
+            .MaximumLength(64)
+            .When(x => !string.IsNullOrWhiteSpace(x.PhoneNumber));
+    }
+}

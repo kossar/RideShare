@@ -30,6 +30,15 @@ export const registerSchema = z
 
 export type RegisterFormValues = z.infer<typeof registerSchema>;
 
+export const profileSchema = z.object({
+  firstName: z.string().trim().min(1, "Eesnimi on kohustuslik").max(128),
+  lastName: z.string().trim().min(1, "Perekonnanimi on kohustuslik").max(128),
+  email: z.string().trim().email("Vigane e-maili aadress").max(128),
+  phoneNumber: z.string().trim().max(64, "Telefoninumber on liiga pikk").optional(),
+});
+
+export type ProfileFormValues = z.infer<typeof profileSchema>;
+
 export const locationSchema = z.object({
   country: z.string().trim().min(1, "Riik on kohustuslik").max(128),
   province: z.string().max(128).nullable().optional(),

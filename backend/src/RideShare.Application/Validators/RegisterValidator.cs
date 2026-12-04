@@ -20,6 +20,10 @@ public class RegisterValidator : AbstractValidator<Register>
             .NotEmpty()
             .MaximumLength(128);
 
+        RuleFor(x => x.PhoneNumber)
+            .MaximumLength(64)
+            .When(x => !string.IsNullOrWhiteSpace(x.PhoneNumber));
+
         RuleFor(x => x.Password)
             .NotEmpty()
             .MinimumLength(8);

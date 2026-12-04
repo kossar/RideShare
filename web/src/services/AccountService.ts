@@ -1,9 +1,16 @@
-import type { JwtResponse, LoginRequest, RegisterRequest } from "../api/types";
-import { CLogin, CRegister } from "../configuration";
+import type {
+  JwtResponse,
+  LoginRequest,
+  RegisterRequest,
+  UpdateProfileRequest,
+  UserProfileResponse,
+} from "../api/types";
+import { CLogin, CProfile, CRegister } from "../configuration";
 import { ILoginInfo } from "../dto/ILoginInfo";
 import { IRegisterInfo } from "../dto/IRegisterInfo";
 import { ValidationInitializer } from "../helpers/ValidationInitializer";
 import { IAuth } from "../types/IAuth";
+import { IFetchResponse } from "../types/IFetchResponse";
 import { IMessages } from "../types/IMessages";
 import { IRegisterValidationProps } from "../types/IRegisterValidationProps";
 import { BaseService } from "./BaseService";
@@ -18,6 +25,7 @@ export abstract class AccountService {
       passwordConfirmation: registerInfo.passwordConfirmation,
       firstname: registerInfo.firstname,
       lastname: registerInfo.lastname,
+      phoneNumber: registerInfo.phoneNumber?.trim() || null,
     };
     const response = await BaseService.post<JwtResponse>(payload, CRegister);
     if (response.ok && response.data) {
@@ -28,6 +36,21 @@ export abstract class AccountService {
       };
     }
     return { messages: response.messages ?? ["Registration failed."] };
+  }
+
+  static async getProfile(jwt: string): Promise<IFetchResponse<UserProfileResponse>> {
+    return BaseService.getResource<UserProfileResponse>(CProfile, jwt);
+  }
+
+  static async updateProfile(
+    payload: UpdateProfileRequest,
+    jwt: string
+  ): Promise<IFetchResponse<UserProfileResponse>> {
+    return BaseService.putResource<UserProfileResponse>(CProfile, payload, jwt);
+  }
+
+  static async deleteProfile(jwt: string): Promise<IFetchResponse<void>> {
+    return BaseService.deleteResource<void>(CProfile, jwt);
   }
 
   public static validateRegister(registerInfo: IRegisterInfo): IRegisterValidationProps {
