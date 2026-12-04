@@ -94,8 +94,11 @@ public class TransportOfferRepository : ITransportOfferRepository
             .ToListAsync(cancellationToken);
     }
 
-    public Task<TransportOfferModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    public Task<TransportOfferModel?> GetDtoByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default)
     {
+        var hasViewer = viewerUserId.HasValue && viewerUserId.Value != Guid.Empty;
+        var viewerId = viewerUserId ?? Guid.Empty;
+
         return _dbContext.TransportOffer
             .AsNoTracking()
             .Where(to => !to.IsDeleted && to.Id == id)
@@ -103,6 +106,17 @@ public class TransportOfferRepository : ITransportOfferRepository
             {
                 Id = to.Id,
                 UserId = to.UserId,
+                CreatedAt = to.CreatedAt,
+                IsOwner = hasViewer && to.UserId == viewerId,
+                Poster = to.User == null
+                    ? null
+                    : new PosterContactModel
+                    {
+                        FirstName = to.User.FirstName,
+                        LastName = to.User.LastName,
+                        Email = to.User.Email ?? string.Empty,
+                        PhoneNumber = to.User.PhoneNumber
+                    },
                 AvailableSeatCount = to.AvailableSeatCount,
                 Price = to.Price,
                 IsAd = to.IsAd,
@@ -141,6 +155,15 @@ public class TransportOfferRepository : ITransportOfferRepository
                     }
             })
             .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public Task<TransportOffer?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    {
+        return _dbContext.TransportOffer
+            .Include(to => to.StartLocation)
+            .Include(to => to.DestinationLocation)
+            .Include(to => to.Vehicle)
+            .FirstOrDefaultAsync(to => !to.IsDeleted && to.Id == id && to.UserId == userId, cancellationToken);
     }
 
     public Task<TransportOffer?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)

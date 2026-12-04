@@ -62,22 +62,48 @@ public class TransportOffersController : ControllerBase
     }
 
     /// <summary>
-    /// Gets a TransportOffer by ID.
+    /// Gets a TransportOffer by ID (requires authentication to view poster contact details).
     /// </summary>
     [HttpGet("{id}")]
-    [AllowAnonymous]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(TransportOfferModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TransportOfferModel>> GetTransportOffer(Guid id, CancellationToken cancellationToken)
     {
-        var transportOffer = await _transportOfferService.GetByIdAsync(id, cancellationToken);
+        var transportOffer = await _transportOfferService.GetByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
         if (transportOffer == null)
         {
             return NotFound(new Message("Cannot find this id: " + id));
         }
 
         return transportOffer;
+    }
+
+    /// <summary>
+    /// Updates a TransportOffer owned by the current user.
+    /// </summary>
+    [HttpPut("{id}")]
+    [Consumes("application/json")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> PutTransportOffer(Guid id, TransportOfferModel transportOffer, CancellationToken cancellationToken)
+    {
+        if (id != transportOffer.Id)
+        {
+            return BadRequest(new Message("Cannot update. Id: " + id + " not found."));
+        }
+
+        var updated = await _transportOfferService.UpdateAsync(id, transportOffer, User.GetUserId()!.Value, cancellationToken);
+        if (!updated)
+        {
+            return NotFound(new Message("Cannot update. Cannot find id: " + id));
+        }
+
+        return NoContent();
     }
 
     /// <summary>

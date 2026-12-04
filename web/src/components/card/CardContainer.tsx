@@ -1,6 +1,7 @@
 import { Card, CardHeader, CardContent, Grid, Button, Typography, Box } from "@mui/material";
 import { blue, teal } from "@mui/material/colors";
 import { useContext } from "react";
+import { Link as RouterLink } from "react-router-dom";
 import { AppContext } from "../../context/AppContext";
 import { ITransportAdListItem } from "../../dto/ITransportAdListModel";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
@@ -86,7 +87,18 @@ const CardContainer = (props: ITransportAdCardProps) => {
                   justifyContent: "flex-end",
                 }}
               >
-                <Button title="Vaata" variant="contained" size="medium" sx={{ px: 4 }}>
+                <Button
+                  title="Vaata"
+                  variant="contained"
+                  size="medium"
+                  component={RouterLink}
+                  to={
+                    props.transportAd.isTransportNeed
+                      ? `/transportneeds/${props.transportAd.id}`
+                      : `/transportoffers/${props.transportAd.id}`
+                  }
+                  sx={{ px: 4 }}
+                >
                   Vaata
                 </Button>
               </Box>

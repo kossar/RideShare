@@ -605,7 +605,7 @@
         "tags": [
           "TransportNeeds"
         ],
-        "summary": "Gets a TransportNeed by ID.",
+        "summary": "Gets a TransportNeed by ID (requires authentication to view poster contact details).",
         "parameters": [
           {
             "name": "id",
@@ -627,6 +627,9 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Unauthorized"
           },
           "404": {
             "description": "Not Found",
@@ -868,7 +871,7 @@
         "tags": [
           "TransportOffers"
         ],
-        "summary": "Gets a TransportOffer by ID.",
+        "summary": "Gets a TransportOffer by ID (requires authentication to view poster contact details).",
         "parameters": [
           {
             "name": "id",
@@ -881,6 +884,70 @@
           }
         ],
         "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportOffer.TransportOfferModel"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "TransportOffers"
+        ],
+        "summary": "Updates a TransportOffer owned by the current user.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportOffer.TransportOfferModel"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Not Found",
             "content": {
@@ -891,15 +958,8 @@
               }
             }
           },
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportOffer.TransportOfferModel"
-                }
-              }
-            }
+          "401": {
+            "description": "Unauthorized"
           }
         }
       },
@@ -1249,6 +1309,28 @@
           }
         },
         "additionalProperties": { }
+      },
+      "RideShare.Application.DTOs.Ad.PosterContactModel": {
+        "type": "object",
+        "properties": {
+          "firstName": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastName": {
+            "type": "string",
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "phoneNumber": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
       },
       "RideShare.Application.DTOs.Ad.TransportAdListModel": {
         "type": "object",
@@ -1600,6 +1682,16 @@
           "userId": {
             "type": "string",
             "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "isOwner": {
+            "type": "boolean"
+          },
+          "poster": {
+            "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.PosterContactModel"
           }
         },
         "additionalProperties": false
@@ -1676,6 +1768,16 @@
           "userId": {
             "type": "string",
             "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "isOwner": {
+            "type": "boolean"
+          },
+          "poster": {
+            "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.PosterContactModel"
           }
         },
         "additionalProperties": false

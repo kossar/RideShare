@@ -35,3 +35,11 @@ public class CreateUpdateTransportOfferModelValidator : AbstractValidator<Create
             .NotEqual(default(DateTime));
     }
 }
+
+public class TransportOfferModelValidator : AbstractValidator<TransportOfferModel>
+{
+    public TransportOfferModelValidator()
+    {
+        Include(new CreateUpdateTransportOfferModelValidator());
+    }
+}

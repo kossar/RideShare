@@ -1,0 +1,182 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using FluentAssertions;
+using Microsoft.AspNetCore.Mvc.Testing;
+using RideShare.Application.DTOs.Identity;
+using RideShare.Application.DTOs.Location;
+using RideShare.Application.DTOs.TransportNeed;
+using RideShare.Application.DTOs.TransportOffer;
+using RideShare.Application.DTOs.Vehicle;
+using RideShare.IntegrationTests.Factories;
+using Xunit;
+
+namespace RideShare.IntegrationTests.Tests;
+
+public class AdDetailAndOfferUpdateTests : IClassFixture<RideShareWebApplicationFactory>
+{
+    private readonly RideShareWebApplicationFactory _factory;
+
+    public AdDetailAndOfferUpdateTests(RideShareWebApplicationFactory factory)
+    {
+        _factory = factory;
+    }
+
+    private HttpClient CreateClient() =>
+        _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+    private static async Task<string> RegisterAsync(HttpClient client, string email, string phone, string firstName, string lastName)
+    {
+        var resp = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = email,
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            Firstname = firstName,
+            Lastname = lastName,
+            PhoneNumber = phone
+        });
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var jwt = await resp.Content.ReadFromJsonAsync<JwtResponse>();
+        return jwt!.Token;
+    }
+
+    [Fact]
+    public async Task DetailEndpoints_RequireAuthentication()
+    {
+        using var client = CreateClient();
+
+        (await client.GetAsync($"api/v1/TransportNeeds/{Guid.NewGuid()}")).StatusCode
+            .Should().Be(HttpStatusCode.Unauthorized);
+
+        (await client.GetAsync($"api/v1/TransportOffers/{Guid.NewGuid()}")).StatusCode
+            .Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task TransportNeedDetail_ReturnsPosterContactAndIsOwnerFlag()
+    {
+        using var ownerClient = CreateClient();
+        using var viewerClient = CreateClient();
+
+        var ownerEmail = $"need-owner-{Guid.NewGuid():N}@rideshare.ee";
+        var viewerEmail = $"need-viewer-{Guid.NewGuid():N}@rideshare.ee";
+
+        var ownerToken = await RegisterAsync(ownerClient, ownerEmail, "+372 5111 2222", "Kati", "Kask");
+        var viewerToken = await RegisterAsync(viewerClient, viewerEmail, "+372 5333 4444", "Mati", "Mets");
+
+        ownerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+        viewerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", viewerToken);
+
+        var createResp = await ownerClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            PersonCount = 2,
+            Price = 12.50m,
+            IsAd = true,
+            Description = "Kahekesi Tartusse",
+            StartAt = DateTime.UtcNow.AddDays(2)
+        });
+        createResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var created = await createResp.Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        var ownerDetail = await (await ownerClient.GetAsync($"api/v1/TransportNeeds/{created!.Id}"))
+            .Content.ReadFromJsonAsync<TransportNeedModel>();
+        ownerDetail!.IsOwner.Should().BeTrue();
+        ownerDetail.Poster.Should().NotBeNull();
+        ownerDetail.Poster!.FirstName.Should().Be("Kati");
+        ownerDetail.Poster.LastName.Should().Be("Kask");
+        ownerDetail.Poster.Email.Should().Be(ownerEmail);
+        ownerDetail.Poster.PhoneNumber.Should().Be("+372 5111 2222");
+
+        var viewerDetail = await (await viewerClient.GetAsync($"api/v1/TransportNeeds/{created.Id}"))
+            .Content.ReadFromJsonAsync<TransportNeedModel>();
+        viewerDetail!.IsOwner.Should().BeFalse();
+        viewerDetail.Poster.Should().NotBeNull();
+        viewerDetail.Poster!.Email.Should().Be(ownerEmail);
+        viewerDetail.Poster.PhoneNumber.Should().Be("+372 5111 2222");
+    }
+
+    [Fact]
+    public async Task TransportOffer_DetailAndOwnerUpdate_EnforcesOwnershipAndPersistsChanges()
+    {
+        using var ownerClient = CreateClient();
+        using var otherClient = CreateClient();
+
+        var ownerEmail = $"offer-owner-{Guid.NewGuid():N}@rideshare.ee";
+        var otherEmail = $"offer-other-{Guid.NewGuid():N}@rideshare.ee";
+
+        var ownerToken = await RegisterAsync(ownerClient, ownerEmail, "+372 5888 9999", "Jaan", "Tamm");
+        var otherToken = await RegisterAsync(otherClient, otherEmail, "+372 5000 1111", "Peeter", "Paju");
+
+        ownerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+        otherClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", otherToken);
+
+        var createResp = await ownerClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Ülemiste 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 5" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "123ABC" },
+            AvailableSeatCount = 3,
+            Price = 10m,
+            IsAd = true,
+            Description = "Mugav sõit",
+            StartAt = DateTime.UtcNow.AddDays(3)
+        });
+        createResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var created = await createResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var fetched = await (await ownerClient.GetAsync($"api/v1/TransportOffers/{created!.Id}"))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        fetched!.IsOwner.Should().BeTrue();
+        fetched.Poster!.PhoneNumber.Should().Be("+372 5888 9999");
+
+        // Non-owner cannot update
+        fetched.Price = 99m;
+        var forbiddenPut = await otherClient.PutAsJsonAsync($"api/v1/TransportOffers/{created.Id}", fetched);
+        forbiddenPut.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // ID mismatch returns 400
+        var mismatchPut = await ownerClient.PutAsJsonAsync($"api/v1/TransportOffers/{Guid.NewGuid()}", fetched);
+        mismatchPut.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Owner update succeeds and preserves CreatedAt (and ignores forged foreign child IDs)
+        var originalCreatedAt = fetched.CreatedAt;
+        var otherOfferResp = await otherClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Narva", Address = "Peetri 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Viljandi", Address = "Lossi 2" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "999ZZZ" },
+            AvailableSeatCount = 4,
+            Price = 25m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(4)
+        });
+        otherOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var otherOffer = await otherOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        fetched.AvailableSeatCount = 2;
+        fetched.Price = 14m;
+        fetched.Description = "Uuendatud kirjeldus";
+        fetched.StartLocation.Id = otherOffer!.StartLocation.Id;
+        fetched.Vehicle.Id = otherOffer.Vehicle.Id;
+        fetched.Vehicle.Number = "123ABC";
+
+        var ownerPut = await ownerClient.PutAsJsonAsync($"api/v1/TransportOffers/{created.Id}", fetched);
+        ownerPut.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var afterUpdate = await (await ownerClient.GetAsync($"api/v1/TransportOffers/{created.Id}"))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        afterUpdate!.AvailableSeatCount.Should().Be(2);
+        afterUpdate.Price.Should().Be(14m);
+        afterUpdate.Description.Should().Be("Uuendatud kirjeldus");
+        afterUpdate.CreatedAt.Should().BeCloseTo(originalCreatedAt, TimeSpan.FromSeconds(1));
+
+        // Other user's location and vehicle must remain untouched
+        var otherAfter = await (await otherClient.GetAsync($"api/v1/TransportOffers/{otherOffer.Id}"))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        otherAfter!.StartLocation.City.Should().Be("Narva");
+        otherAfter.Vehicle.Number.Should().Be("999ZZZ");
+    }
+}
