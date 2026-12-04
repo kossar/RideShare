@@ -159,8 +159,8 @@ public class AdDetailAndOfferUpdateTests : IClassFixture<RideShareWebApplication
         fetched.AvailableSeatCount = 2;
         fetched.Price = 14m;
         fetched.Description = "Uuendatud kirjeldus";
-        fetched.StartLocation.Id = otherOffer!.StartLocation.Id;
-        fetched.Vehicle.Id = otherOffer.Vehicle.Id;
+        fetched.StartLocation!.Id = otherOffer!.StartLocation!.Id;
+        fetched.Vehicle!.Id = otherOffer.Vehicle!.Id;
         fetched.Vehicle.Number = "123ABC";
 
         var ownerPut = await ownerClient.PutAsJsonAsync($"api/v1/TransportOffers/{created.Id}", fetched);
@@ -176,7 +176,7 @@ public class AdDetailAndOfferUpdateTests : IClassFixture<RideShareWebApplication
         // Other user's location and vehicle must remain untouched
         var otherAfter = await (await otherClient.GetAsync($"api/v1/TransportOffers/{otherOffer.Id}"))
             .Content.ReadFromJsonAsync<TransportOfferModel>();
-        otherAfter!.StartLocation.City.Should().Be("Narva");
-        otherAfter.Vehicle.Number.Should().Be("999ZZZ");
+        otherAfter!.StartLocation!.City.Should().Be("Narva");
+        otherAfter.Vehicle!.Number.Should().Be("999ZZZ");
     }
 }

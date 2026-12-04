@@ -69,20 +69,26 @@ public static class DomainMappings
     {
         Id = entity.Id,
         UserId = entity.UserId,
-        StartLocation = entity.StartLocation?.ToDto()!,
-        DestinationLocation = entity.DestinationLocation?.ToDto()!,
+        ScheduleId = entity.ScheduleId,
+        StartLocationId = entity.StartLocationId == Guid.Empty ? null : entity.StartLocationId,
+        DestinationLocationId = entity.DestinationLocationId == Guid.Empty ? null : entity.DestinationLocationId,
+        StartLocation = entity.StartLocation?.ToDto(),
+        DestinationLocation = entity.DestinationLocation?.ToDto(),
         PersonCount = entity.PersonCount,
         Price = entity.Price,
         IsAd = entity.IsAd,
         Description = entity.Description,
-        StartAt = entity.StartAt
+        StartAt = entity.StartAt,
+        CreatedAt = entity.CreatedAt
     };
 
     public static TransportNeed ToEntity(this CreateUpdateTransportNeedModel dto, Guid userId) => new()
     {
         UserId = userId,
-        StartLocation = dto.StartLocation.ToEntity(userId),
-        DestinationLocation = dto.DestinationLocation.ToEntity(userId),
+        StartLocationId = dto.StartLocationId ?? Guid.Empty,
+        DestinationLocationId = dto.DestinationLocationId ?? Guid.Empty,
+        StartLocation = dto.StartLocationId.HasValue ? null : dto.StartLocation?.ToEntity(userId),
+        DestinationLocation = dto.DestinationLocationId.HasValue ? null : dto.DestinationLocation?.ToEntity(userId),
         PersonCount = dto.PersonCount,
         Price = dto.Price,
         IsAd = dto.IsAd,
@@ -120,22 +126,30 @@ public static class DomainMappings
     {
         Id = entity.Id,
         UserId = entity.UserId,
-        StartLocation = entity.StartLocation?.ToDto()!,
-        DestinationLocation = entity.DestinationLocation?.ToDto()!,
-        Vehicle = entity.Vehicle?.ToCreateUpdateDto()!,
+        ScheduleId = entity.ScheduleId,
+        StartLocationId = entity.StartLocationId == Guid.Empty ? null : entity.StartLocationId,
+        DestinationLocationId = entity.DestinationLocationId == Guid.Empty ? null : entity.DestinationLocationId,
+        VehicleId = entity.VehicleId == Guid.Empty ? null : entity.VehicleId,
+        StartLocation = entity.StartLocation?.ToDto(),
+        DestinationLocation = entity.DestinationLocation?.ToDto(),
+        Vehicle = entity.Vehicle?.ToCreateUpdateDto(),
         AvailableSeatCount = entity.AvailableSeatCount,
         Price = entity.Price,
         IsAd = entity.IsAd,
         Description = entity.Description,
-        StartAt = entity.StartAt
+        StartAt = entity.StartAt,
+        CreatedAt = entity.CreatedAt
     };
 
     public static TransportOffer ToEntity(this CreateUpdateTransportOfferModel dto, Guid userId) => new()
     {
         UserId = userId,
-        StartLocation = dto.StartLocation.ToEntity(userId),
-        DestinationLocation = dto.DestinationLocation.ToEntity(userId),
-        Vehicle = dto.Vehicle.ToEntity(userId),
+        StartLocationId = dto.StartLocationId ?? Guid.Empty,
+        DestinationLocationId = dto.DestinationLocationId ?? Guid.Empty,
+        VehicleId = dto.VehicleId ?? Guid.Empty,
+        StartLocation = dto.StartLocationId.HasValue ? null : dto.StartLocation?.ToEntity(userId),
+        DestinationLocation = dto.DestinationLocationId.HasValue ? null : dto.DestinationLocation?.ToEntity(userId),
+        Vehicle = dto.VehicleId.HasValue ? null : dto.Vehicle?.ToEntity(userId),
         AvailableSeatCount = dto.AvailableSeatCount,
         Price = dto.Price,
         IsAd = dto.IsAd,

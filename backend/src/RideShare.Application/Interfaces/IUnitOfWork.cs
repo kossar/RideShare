@@ -1,3 +1,5 @@
+using RideShare.Domain.Entities;
+
 namespace RideShare.Application.Interfaces;
 
 public interface IUnitOfWork
@@ -8,5 +10,6 @@ public interface IUnitOfWork
     ITransportOfferRepository TransportOffers { get; }
     ITransportRepository Transports { get; }
 
+    Schedule AddSchedule(Schedule schedule);
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

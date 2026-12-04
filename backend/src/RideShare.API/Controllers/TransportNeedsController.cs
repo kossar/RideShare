@@ -120,6 +120,11 @@ public class TransportNeedsController : ControllerBase
     public async Task<ActionResult<TransportNeedModel>> PostTransportNeed(CreateUpdateTransportNeedModel transportNeed, CancellationToken cancellationToken)
     {
         var created = await _transportNeedService.CreateAsync(transportNeed, User.GetUserId()!.Value, cancellationToken);
+        if (created == null)
+        {
+            return NotFound(new Message("Referenced location was not found."));
+        }
+
         return CreatedAtAction(nameof(GetTransportNeed), new { id = created.Id }, created);
     }
 

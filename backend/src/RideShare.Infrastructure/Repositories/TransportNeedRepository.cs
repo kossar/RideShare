@@ -181,6 +181,9 @@ public class TransportNeedRepository : ITransportNeedRepository
             {
                 Id = tn.Id,
                 UserId = tn.UserId,
+                ScheduleId = tn.ScheduleId,
+                StartLocationId = tn.StartLocationId,
+                DestinationLocationId = tn.DestinationLocationId,
                 CreatedAt = tn.CreatedAt,
                 IsOwner = hasViewer && tn.UserId == viewerId,
                 Poster = tn.User == null

@@ -5,19 +5,33 @@ namespace RideShare.Application.Validators;
 
 public class CreateUpdateTransportOfferModelValidator : AbstractValidator<CreateUpdateTransportOfferModel>
 {
+    public const int MaxAdditionalRecurrenceDates = 11;
+
     public CreateUpdateTransportOfferModelValidator()
     {
         RuleFor(x => x.StartLocation)
             .NotNull()
-            .SetValidator(new CreateUpdateLocationModelValidator());
+            .When(x => !x.StartLocationId.HasValue);
+
+        RuleFor(x => x.StartLocation!)
+            .SetValidator(new CreateUpdateLocationModelValidator())
+            .When(x => x.StartLocation != null);
 
         RuleFor(x => x.DestinationLocation)
             .NotNull()
-            .SetValidator(new CreateUpdateLocationModelValidator());
+            .When(x => !x.DestinationLocationId.HasValue);
+
+        RuleFor(x => x.DestinationLocation!)
+            .SetValidator(new CreateUpdateLocationModelValidator())
+            .When(x => x.DestinationLocation != null);
 
         RuleFor(x => x.Vehicle)
             .NotNull()
-            .SetValidator(new CreateUpdateVehicleModelValidator());
+            .When(x => !x.VehicleId.HasValue);
+
+        RuleFor(x => x.Vehicle!)
+            .SetValidator(new CreateUpdateVehicleModelValidator())
+            .When(x => x.Vehicle != null);
 
         RuleFor(x => x.AvailableSeatCount)
             .GreaterThan(0)
@@ -33,6 +47,16 @@ public class CreateUpdateTransportOfferModelValidator : AbstractValidator<Create
 
         RuleFor(x => x.StartAt)
             .NotEqual(default(DateTime));
+
+        RuleFor(x => x.RecurrenceDates)
+            .Must(dates => dates!.Count <= MaxAdditionalRecurrenceDates)
+            .WithMessage($"At most {MaxAdditionalRecurrenceDates + 1} total occurrences are allowed.")
+            .ForEach(d => d.NotEqual(default(DateTime)))
+            .When(x => x.RecurrenceDates != null);
+
+        RuleFor(x => x.ScheduleName)
+            .MaximumLength(128)
+            .When(x => x.ScheduleName != null);
     }
 }
 

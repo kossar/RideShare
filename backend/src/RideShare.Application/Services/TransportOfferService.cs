@@ -3,6 +3,7 @@ using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.Interfaces;
 using RideShare.Application.Mappings;
+using RideShare.Domain.Entities;
 
 namespace RideShare.Application.Services;
 
@@ -53,12 +54,86 @@ public class TransportOfferService : ITransportOfferService
         return _unitOfWork.TransportOffers.GetDtoByIdAsync(id, viewerUserId, cancellationToken);
     }
 
-    public async Task<TransportOfferModel> CreateAsync(CreateUpdateTransportOfferModel model, Guid userId, CancellationToken cancellationToken = default)
+    public async Task<TransportOfferModel?> CreateAsync(CreateUpdateTransportOfferModel model, Guid userId, CancellationToken cancellationToken = default)
     {
-        var entity = model.ToEntity(userId);
-        var added = _unitOfWork.TransportOffers.Add(entity);
+        if (model.StartLocationId.HasValue
+            && !await _unitOfWork.Locations.ExistsAsync(model.StartLocationId.Value, userId, cancellationToken))
+        {
+            return null;
+        }
+
+        if (model.DestinationLocationId.HasValue
+            && !await _unitOfWork.Locations.ExistsAsync(model.DestinationLocationId.Value, userId, cancellationToken))
+        {
+            return null;
+        }
+
+        if (model.VehicleId.HasValue
+            && !await _unitOfWork.Vehicles.ExistsAsync(model.VehicleId.Value, userId, cancellationToken))
+        {
+            return null;
+        }
+
+        var occurrences = BuildOccurrences(model.StartAt, model.RecurrenceDates);
+        Schedule? schedule = null;
+        if (occurrences.Count > 1)
+        {
+            var scheduleName = string.IsNullOrWhiteSpace(model.ScheduleName)
+                ? $"Recurring offer ({occurrences.Count})"
+                : model.ScheduleName.Trim();
+            schedule = _unitOfWork.AddSchedule(new Schedule { Name = scheduleName });
+        }
+
+        var sharedStartLocation = model.StartLocationId.HasValue ? null : model.StartLocation?.ToEntity(userId);
+        var sharedDestLocation = model.DestinationLocationId.HasValue ? null : model.DestinationLocation?.ToEntity(userId);
+        var sharedVehicle = model.VehicleId.HasValue ? null : model.Vehicle?.ToEntity(userId);
+
+        TransportOffer? primary = null;
+        foreach (var occurrenceStart in occurrences)
+        {
+            var entity = new TransportOffer
+            {
+                UserId = userId,
+                StartLocationId = model.StartLocationId ?? Guid.Empty,
+                DestinationLocationId = model.DestinationLocationId ?? Guid.Empty,
+                VehicleId = model.VehicleId ?? Guid.Empty,
+                StartLocation = sharedStartLocation,
+                DestinationLocation = sharedDestLocation,
+                Vehicle = sharedVehicle,
+                Schedule = schedule,
+                AvailableSeatCount = model.AvailableSeatCount,
+                Price = model.Price,
+                IsAd = model.IsAd,
+                Description = model.Description,
+                StartAt = occurrenceStart
+            };
+
+            var added = _unitOfWork.TransportOffers.Add(entity);
+            primary ??= added;
+        }
+
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return added.ToDto();
+        return await _unitOfWork.TransportOffers.GetDtoByIdAsync(primary!.Id, userId, cancellationToken)
+               ?? primary.ToDto();
+    }
+
+    private static List<DateTime> BuildOccurrences(DateTime primaryStartAt, List<DateTime>? recurrenceDates)
+    {
+        var dates = new List<DateTime> { AdFilterParams.ToUtc(primaryStartAt) };
+        if (recurrenceDates != null)
+        {
+            foreach (var d in recurrenceDates)
+            {
+                var utc = AdFilterParams.ToUtc(d);
+                if (!dates.Contains(utc))
+                {
+                    dates.Add(utc);
+                }
+            }
+        }
+
+        dates.Sort();
+        return dates;
     }
 
     public async Task<bool> UpdateAsync(Guid id, TransportOfferModel model, Guid userId, CancellationToken cancellationToken = default)

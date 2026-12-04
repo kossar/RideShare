@@ -119,6 +119,11 @@ public class TransportOffersController : ControllerBase
     public async Task<ActionResult<TransportOfferModel>> PostTransportOffer(CreateUpdateTransportOfferModel transportOffer, CancellationToken cancellationToken)
     {
         var created = await _transportOfferService.CreateAsync(transportOffer, User.GetUserId()!.Value, cancellationToken);
+        if (created == null)
+        {
+            return NotFound(new Message("Referenced location or vehicle was not found."));
+        }
+
         return CreatedAtAction(nameof(GetTransportOffer), new { id = created.Id }, created);
     }
 

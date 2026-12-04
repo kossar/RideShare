@@ -1998,6 +1998,10 @@ export interface components {
             canCancel?: boolean;
         };
         "RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel": {
+            /** Format: uuid */
+            startLocationId?: string | null;
+            /** Format: uuid */
+            destinationLocationId?: string | null;
             startLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
             destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
             /** Format: int32 */
@@ -2008,8 +2012,14 @@ export interface components {
             description?: string | null;
             /** Format: date-time */
             startAt?: string;
+            recurrenceDates?: string[] | null;
+            scheduleName?: string | null;
         };
         "RideShare.Application.DTOs.TransportNeed.TransportNeedModel": {
+            /** Format: uuid */
+            startLocationId?: string | null;
+            /** Format: uuid */
+            destinationLocationId?: string | null;
             startLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
             destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
             /** Format: int32 */
@@ -2020,16 +2030,26 @@ export interface components {
             description?: string | null;
             /** Format: date-time */
             startAt?: string;
+            recurrenceDates?: string[] | null;
+            scheduleName?: string | null;
             /** Format: uuid */
             id?: string;
             /** Format: uuid */
             userId?: string;
+            /** Format: uuid */
+            scheduleId?: string | null;
             /** Format: date-time */
             createdAt?: string;
             isOwner?: boolean;
             poster?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"];
         };
         "RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel": {
+            /** Format: uuid */
+            startLocationId?: string | null;
+            /** Format: uuid */
+            destinationLocationId?: string | null;
+            /** Format: uuid */
+            vehicleId?: string | null;
             startLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
             destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
             vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"];
@@ -2041,8 +2061,16 @@ export interface components {
             description?: string | null;
             /** Format: date-time */
             startAt?: string;
+            recurrenceDates?: string[] | null;
+            scheduleName?: string | null;
         };
         "RideShare.Application.DTOs.TransportOffer.TransportOfferModel": {
+            /** Format: uuid */
+            startLocationId?: string | null;
+            /** Format: uuid */
+            destinationLocationId?: string | null;
+            /** Format: uuid */
+            vehicleId?: string | null;
             startLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
             destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
             vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"];
@@ -2054,10 +2082,14 @@ export interface components {
             description?: string | null;
             /** Format: date-time */
             startAt?: string;
+            recurrenceDates?: string[] | null;
+            scheduleName?: string | null;
             /** Format: uuid */
             id?: string;
             /** Format: uuid */
             userId?: string;
+            /** Format: uuid */
+            scheduleId?: string | null;
             /** Format: date-time */
             createdAt?: string;
             isOwner?: boolean;

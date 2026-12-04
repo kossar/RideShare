@@ -1,12 +1,18 @@
-import { Card, CardContent, Container } from "@mui/material";
+import { Alert, Card, CardContent, Container } from "@mui/material";
 import { useCallback, useContext, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import type {
+  CreateUpdateLocationModel,
+  CreateUpdateTransportOfferModel,
+  VehicleModel,
+} from "../../api/types";
 import LocationCreateEdit from "../../components/LocationCreateEdit";
+import RecurrenceDatePicker from "../../components/ads/RecurrenceDatePicker";
 import AddStepper from "../../components/stepper/AddStepper";
 import TransportOfferCreateEditSummary from "../../components/TransportOfferCreateEditSummary";
 import TransportOfferMainCreateEdit from "../../components/TransportOfferMainCreateEdit";
 import VehicleCreateEdit from "../../components/VehicleCreateEdit";
-import { CTransportOffers } from "../../configuration";
+import { CLocations, CTransportOffers, CVehicles } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
 import { ILocation } from "../../dto/ILocation";
 import { ITransportOffer } from "../../dto/ITransportOffer";
@@ -19,9 +25,6 @@ import {
   vehicleValidation,
 } from "../../helpers/Validator";
 import { BaseService } from "../../services/BaseService";
-import { ILocationValidationProps } from "../../types/ILocationValidationProps";
-import { ITransportOfferValidationProps } from "../../types/ITransportOfferValidationProps";
-import { IVehicleValidationProps } from "../../types/IVehicleValidationProps";
 
 const steps = ["Alguskoht", "Sihtkoht", "Sõiduk", "Üldandmed", "Üle vaatamine"];
 const initialTransportOffer = CreateInitialObjects.initTransportOffer();
@@ -29,56 +32,6 @@ const initialTransportOfferErrors = ValidationInitializer.initialTransportOfferV
 const initialLocationErrors = ValidationInitializer.initialLocationValidationState();
 const initialVehicleErrors = ValidationInitializer.initialVehicleValidationState();
 
-const getStepItem = (
-  activeStep: number,
-  transportOffer: ITransportOffer,
-  startLocationErrors: ILocationValidationProps,
-  destinationtLocationErrors: ILocationValidationProps,
-  vehicleErrors: IVehicleValidationProps,
-  transportOfferErrors: ITransportOfferValidationProps,
-  editStartLocation: (location: ILocation) => void,
-  editDestinationLocation: (location: ILocation) => void,
-  editVehicle: (vehicle: IVehicle) => void,
-  editTransportOffer: (transportOffer: ITransportOffer) => void
-) => {
-  switch (activeStep) {
-    case 0:
-      return (
-        <LocationCreateEdit
-          location={transportOffer.startLocation}
-          locationErrors={startLocationErrors}
-          setLocation={editStartLocation}
-        />
-      );
-
-    case 1:
-      return (
-        <LocationCreateEdit
-          location={transportOffer.destinationLocation}
-          locationErrors={destinationtLocationErrors}
-          setLocation={editDestinationLocation}
-        />
-      );
-    case 2:
-      return (
-        <VehicleCreateEdit
-          vehicle={transportOffer.vehicle}
-          vehicleErrors={vehicleErrors}
-          setVehicle={editVehicle}
-        />
-      );
-    case 3:
-      return (
-        <TransportOfferMainCreateEdit
-          errors={transportOfferErrors}
-          transportOffer={transportOffer}
-          setTransportOffer={editTransportOffer}
-        />
-      );
-    default:
-      return <TransportOfferCreateEditSummary transportOffer={transportOffer} />;
-  }
-};
 const TransportOfferCreateEdit = () => {
   const appState = useContext(AppContext);
   const navigate = useNavigate();
@@ -87,7 +40,7 @@ const TransportOfferCreateEdit = () => {
     if (appState.auth.token === null) {
       navigate("/");
     }
-  }, [appState]);
+  }, [appState.auth.token, navigate]);
 
   const [activeStep, setActiveStep] = useState(0);
   const [transportOffer, setTransportOffer] = useState(initialTransportOffer);
@@ -95,22 +48,111 @@ const TransportOfferCreateEdit = () => {
   const [startLocationErrors, setStartLocationErrors] = useState(initialLocationErrors);
   const [destinationLocationErrors, setDestinationLocationErrors] = useState(initialLocationErrors);
   const [vehicleErrors, setVehicleErrors] = useState(initialVehicleErrors);
+  const [savedLocations, setSavedLocations] = useState<CreateUpdateLocationModel[]>([]);
+  const [savedVehicles, setSavedVehicles] = useState<VehicleModel[]>([]);
+  const [selectedStartLocationId, setSelectedStartLocationId] = useState("");
+  const [selectedDestLocationId, setSelectedDestLocationId] = useState("");
+  const [selectedVehicleId, setSelectedVehicleId] = useState("");
+  const [recurrenceDates, setRecurrenceDates] = useState<string[]>([]);
+  const [scheduleName, setScheduleName] = useState("");
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const editStartLocation = (location: ILocation): void => {
-    setTransportOffer({ ...transportOffer, startLocation: location });
-  };
+  useEffect(() => {
+    const token = appState.auth.token;
+    if (!token) return;
+    let active = true;
+    const loadSaved = async () => {
+      const [locRes, vehRes] = await Promise.all([
+        BaseService.getPaged<CreateUpdateLocationModel>(`${CLocations}?page=1&pageSize=50`, token),
+        BaseService.getPaged<VehicleModel>(`${CVehicles}?page=1&pageSize=50`, token),
+      ]);
+      if (active) {
+        if (locRes.ok && locRes.data) setSavedLocations(locRes.data.items);
+        if (vehRes.ok && vehRes.data) setSavedVehicles(vehRes.data.items);
+      }
+    };
+    void loadSaved();
+    return () => {
+      active = false;
+    };
+  }, [appState.auth.token]);
 
-  const editDestinationLocation = (location: ILocation): void => {
-    setTransportOffer({ ...transportOffer, destinationLocation: location });
-  };
+  const editStartLocation = useCallback((location: ILocation): void => {
+    setSelectedStartLocationId("");
+    setTransportOffer((prev) => ({ ...prev, startLocation: location }));
+  }, []);
 
-  const editVehicle = (vehicle: IVehicle): void => {
-    setTransportOffer({ ...transportOffer, vehicle: vehicle });
-  };
+  const editDestinationLocation = useCallback((location: ILocation): void => {
+    setSelectedDestLocationId("");
+    setTransportOffer((prev) => ({ ...prev, destinationLocation: location }));
+  }, []);
 
-  const editTransportOffer = (newTransportOffer: ITransportOffer): void => {
+  const editVehicle = useCallback((vehicle: IVehicle): void => {
+    setSelectedVehicleId("");
+    setTransportOffer((prev) => ({ ...prev, vehicle }));
+  }, []);
+
+  const selectSavedStartLocation = useCallback(
+    (locationId: string): void => {
+      setSelectedStartLocationId(locationId);
+      const found = savedLocations.find((l) => l.id === locationId);
+      if (found) {
+        setTransportOffer((prev) => ({
+          ...prev,
+          startLocation: {
+            country: found.country ?? "",
+            province: found.province ?? "",
+            city: found.city ?? "",
+            address: found.address ?? "",
+            description: found.description ?? "",
+          },
+        }));
+      }
+    },
+    [savedLocations]
+  );
+
+  const selectSavedDestLocation = useCallback(
+    (locationId: string): void => {
+      setSelectedDestLocationId(locationId);
+      const found = savedLocations.find((l) => l.id === locationId);
+      if (found) {
+        setTransportOffer((prev) => ({
+          ...prev,
+          destinationLocation: {
+            country: found.country ?? "",
+            province: found.province ?? "",
+            city: found.city ?? "",
+            address: found.address ?? "",
+            description: found.description ?? "",
+          },
+        }));
+      }
+    },
+    [savedLocations]
+  );
+
+  const selectSavedVehicle = useCallback(
+    (vehicleId: string): void => {
+      setSelectedVehicleId(vehicleId);
+      const found = savedVehicles.find((v) => v.id === vehicleId);
+      if (found) {
+        setTransportOffer((prev) => ({
+          ...prev,
+          vehicle: {
+            make: found.make ?? "",
+            model: found.model ?? "",
+            number: found.number ?? "",
+          },
+        }));
+      }
+    },
+    [savedVehicles]
+  );
+
+  const editTransportOffer = useCallback((newTransportOffer: ITransportOffer): void => {
     setTransportOffer(newTransportOffer);
-  };
+  }, []);
 
   const setStep = (step: number) => {
     if (step > activeStep) {
@@ -159,40 +201,123 @@ const TransportOfferCreateEdit = () => {
     }
   };
 
-  const stepItem = useCallback(() => {
-    return getStepItem(
-      activeStep,
-      transportOffer,
-      startLocationErrors,
-      destinationLocationErrors,
-      vehicleErrors,
-      transportOfferErrors,
-      editStartLocation,
-      editDestinationLocation,
-      editVehicle,
-      editTransportOffer
-    );
-  }, [
-    activeStep,
-    transportOffer,
-    startLocationErrors,
-    destinationLocationErrors,
-    vehicleErrors,
-    transportOfferErrors,
-    editStartLocation,
-    editDestinationLocation,
-    editVehicle,
-    editTransportOffer,
-  ]);
+  const renderStepItem = () => {
+    switch (activeStep) {
+      case 0:
+        return (
+          <LocationCreateEdit
+            location={transportOffer.startLocation}
+            locationErrors={startLocationErrors}
+            setLocation={editStartLocation}
+            savedLocations={savedLocations}
+            selectedLocationId={selectedStartLocationId}
+            onSelectSavedLocation={selectSavedStartLocation}
+          />
+        );
+      case 1:
+        return (
+          <LocationCreateEdit
+            location={transportOffer.destinationLocation}
+            locationErrors={destinationLocationErrors}
+            setLocation={editDestinationLocation}
+            savedLocations={savedLocations}
+            selectedLocationId={selectedDestLocationId}
+            onSelectSavedLocation={selectSavedDestLocation}
+          />
+        );
+      case 2:
+        return (
+          <VehicleCreateEdit
+            vehicle={transportOffer.vehicle}
+            vehicleErrors={vehicleErrors}
+            setVehicle={editVehicle}
+            savedVehicles={savedVehicles}
+            selectedVehicleId={selectedVehicleId}
+            onSelectSavedVehicle={selectSavedVehicle}
+          />
+        );
+      case 3:
+        return (
+          <>
+            <TransportOfferMainCreateEdit
+              errors={transportOfferErrors}
+              transportOffer={transportOffer}
+              setTransportOffer={editTransportOffer}
+            />
+            <RecurrenceDatePicker
+              dates={recurrenceDates}
+              onChange={setRecurrenceDates}
+              scheduleName={scheduleName}
+              onScheduleNameChange={setScheduleName}
+            />
+          </>
+        );
+      default:
+        return (
+          <TransportOfferCreateEditSummary
+            transportOffer={transportOffer}
+            recurrenceDates={recurrenceDates}
+            scheduleName={scheduleName}
+          />
+        );
+    }
+  };
 
   const addItem = async () => {
+    setSubmitError(null);
+    if (!transportOffer.startAt) {
+      setSubmitError("Algusaeg on kohustuslik.");
+      return;
+    }
+    const payload: CreateUpdateTransportOfferModel = {
+      startLocationId: selectedStartLocationId || null,
+      destinationLocationId: selectedDestLocationId || null,
+      vehicleId: selectedVehicleId || null,
+      startLocation: selectedStartLocationId
+        ? undefined
+        : {
+            country: transportOffer.startLocation.country || "Eesti",
+            province: transportOffer.startLocation.province || null,
+            city: transportOffer.startLocation.city,
+            address: transportOffer.startLocation.address,
+            description: transportOffer.startLocation.description || null,
+          },
+      destinationLocation: selectedDestLocationId
+        ? undefined
+        : {
+            country: transportOffer.destinationLocation.country || "Eesti",
+            province: transportOffer.destinationLocation.province || null,
+            city: transportOffer.destinationLocation.city,
+            address: transportOffer.destinationLocation.address,
+            description: transportOffer.destinationLocation.description || null,
+          },
+      vehicle: selectedVehicleId
+        ? undefined
+        : {
+            make: transportOffer.vehicle.make || null,
+            model: transportOffer.vehicle.model || null,
+            number: transportOffer.vehicle.number,
+          },
+      availableSeatCount: transportOffer.availableSeatCount,
+      price: transportOffer.price,
+      isAd: transportOffer.isAd,
+      description: transportOffer.description || null,
+      startAt: transportOffer.startAt.toISOString(),
+      recurrenceDates: recurrenceDates.length > 0 ? recurrenceDates : null,
+      scheduleName: recurrenceDates.length > 0 && scheduleName.trim() ? scheduleName.trim() : null,
+    };
+
     const transportOfferResult = await BaseService.post<ITransportOffer>(
-      transportOffer,
+      payload,
       CTransportOffers,
       appState.auth.token!
     );
     if (transportOfferResult.ok && transportOfferResult.data) {
-      navigate("/transport-offers");
+      navigate("/transportoffers");
+    } else {
+      setSubmitError(
+        transportOfferResult.messages?.join(" ") ?? "Kuulutuse salvestamine ebaõnnestus."
+      );
     }
   };
 
@@ -200,9 +325,14 @@ const TransportOfferCreateEdit = () => {
     <Container maxWidth="sm" component="div">
       <Card sx={{ my: 6 }}>
         <CardContent>
+          {submitError ? (
+            <Alert severity="error" sx={{ mb: 2 }}>
+              {submitError}
+            </Alert>
+          ) : null}
           <AddStepper
             steps={steps}
-            stepItem={stepItem()}
+            stepItem={renderStepItem()}
             activeStep={activeStep}
             setActiveStep={setStep}
             submit={addItem}

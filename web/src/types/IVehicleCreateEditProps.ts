@@ -1,8 +1,12 @@
+import type { VehicleModel } from "../api/types";
 import { IVehicle } from "../dto/IVehicle";
 import { IVehicleValidationProps } from "./IVehicleValidationProps";
 
-export type IVehicleCreateEditProps = {
+export interface IVehicleCreateEditProps {
   vehicle: IVehicle;
-  vehicleErrors: IVehicleValidationProps;
   setVehicle: (vehicle: IVehicle) => void;
-};
+  vehicleErrors: IVehicleValidationProps;
+  savedVehicles?: VehicleModel[];
+  selectedVehicleId?: string;
+  onSelectSavedVehicle?: (vehicleId: string) => void;
+}
