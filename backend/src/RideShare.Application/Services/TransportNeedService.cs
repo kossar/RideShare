@@ -68,7 +68,6 @@ public class TransportNeedService : ITransportNeedService
 
         existing.PersonCount = model.PersonCount;
         existing.Price = model.Price;
-        existing.IsAd = model.IsAd;
         existing.Description = model.Description;
         existing.StartAt = model.StartAt;
 

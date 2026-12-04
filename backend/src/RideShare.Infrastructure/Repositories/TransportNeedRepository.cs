@@ -147,18 +147,25 @@ public class TransportNeedRepository : ITransportNeedRepository
             .FirstOrDefaultAsync(cancellationToken);
     }
 
+    public Task<TransportNeed?> GetActiveEntityByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return _dbContext.TransportNeed
+            .AsNoTracking()
+            .FirstOrDefaultAsync(tn => !tn.IsDeleted && tn.Id == id, cancellationToken);
+    }
+
     public Task<TransportNeed?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
         return _dbContext.TransportNeed
             .Include(tn => tn.StartLocation)
             .Include(tn => tn.DestinationLocation)
-            .FirstOrDefaultAsync(tn => !tn.IsDeleted && tn.Id == id && tn.UserId == userId, cancellationToken);
+            .FirstOrDefaultAsync(tn => !tn.IsDeleted && tn.IsAd && tn.Id == id && tn.UserId == userId, cancellationToken);
     }
 
     public Task<TransportNeed?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
         return _dbContext.TransportNeed
-            .FirstOrDefaultAsync(tn => !tn.IsDeleted && tn.Id == id && tn.UserId == userId, cancellationToken);
+            .FirstOrDefaultAsync(tn => !tn.IsDeleted && tn.IsAd && tn.Id == id && tn.UserId == userId, cancellationToken);
     }
 
     public Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)

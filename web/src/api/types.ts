@@ -26,3 +26,10 @@ export type CreateUpdateLocationModel =
 export type VehicleModel = ApiSchemas["RideShare.Application.DTOs.Vehicle.VehicleModel"];
 export type CreateUpdateVehicleModel =
   ApiSchemas["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"];
+
+export type TransportMatchModel =
+  ApiSchemas["RideShare.Application.DTOs.Transport.TransportMatchModel"];
+export type OfferForNeedRequest =
+  ApiSchemas["RideShare.Application.DTOs.Transport.OfferForNeedRequest"];
+export type RequestForOfferRequest =
+  ApiSchemas["RideShare.Application.DTOs.Transport.RequestForOfferRequest"];

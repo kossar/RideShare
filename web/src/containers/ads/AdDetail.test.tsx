@@ -6,6 +6,7 @@ import type { TransportNeedModel, TransportOfferModel } from "../../api/types";
 import { CTransportNeeds, CTransportOffers } from "../../configuration";
 import { AppContextProvider } from "../../context/AppContext";
 import { BaseService } from "../../services/BaseService";
+import { TransportService } from "../../services/TransportService";
 import AdDetail from "./AdDetail";
 
 const baseOffer: TransportOfferModel = {
@@ -45,6 +46,19 @@ const baseOffer: TransportOfferModel = {
 };
 
 describe("AdDetail page", () => {
+  beforeEach(() => {
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [],
+    });
+    vi.spyOn(TransportService, "getForNeed").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [],
+    });
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });
