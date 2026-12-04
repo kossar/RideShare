@@ -1,6 +1,7 @@
 import {
   locationSchema,
   loginSchema,
+  profileSchema,
   registerSchema,
   transportNeedSchema,
   transportOfferSchema,
@@ -61,6 +62,26 @@ describe("Zod validation schemas", () => {
     expect(
       transportOfferSchema.safeParse({ availableSeatCount: 0, price: 15, startAt: futureDate })
         .success
+    ).toBe(false);
+  });
+
+  it("validates user profile schema", () => {
+    expect(
+      profileSchema.safeParse({
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        phoneNumber: "+372 5551 2345",
+      }).success
+    ).toBe(true);
+
+    expect(
+      profileSchema.safeParse({
+        firstName: "",
+        lastName: "Tamm",
+        email: "invalid-email",
+        phoneNumber: "1".repeat(65),
+      }).success
     ).toBe(false);
   });
 });

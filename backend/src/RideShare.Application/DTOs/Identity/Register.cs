@@ -7,4 +7,5 @@ public class Register
     public string PasswordConfirmation { get; set; } = default!;
     public string Firstname { get; set; } = default!;
     public string Lastname { get; set; } = default!;
+    public string? PhoneNumber { get; set; }
 }

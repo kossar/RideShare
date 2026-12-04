@@ -1,0 +1,10 @@
+namespace RideShare.Application.DTOs.Identity;
+
+public class UserProfile
+{
+    public string FirstName { get; set; } = default!;
+    public string LastName { get; set; } = default!;
+    public string Email { get; set; } = default!;
+    public string? PhoneNumber { get; set; }
+    public DateTime CreatedAt { get; set; }
+}

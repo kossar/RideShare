@@ -150,6 +150,9 @@ const ResponsiveAppBar = () => {
                 </List>
               ) : (
                 <List>
+                  <ListItem button component={NavLink} to={"/account/profile"}>
+                    <ListItemText primary="Minu profiil" />
+                  </ListItem>
                   <ListItem>
                     <Button
                       title="Lisa kuulutus"
@@ -342,6 +345,14 @@ const ResponsiveAppBar = () => {
               open={Boolean(anchorElUser)}
               onClose={handleCloseUserMenu}
             >
+              <MenuItem
+                onClick={() => {
+                  handleCloseUserMenu();
+                  navigate("/account/profile");
+                }}
+              >
+                <Typography textAlign="center">Profiil</Typography>
+              </MenuItem>
               <MenuItem
                 onClick={() => {
                   handleCloseUserMenu();
