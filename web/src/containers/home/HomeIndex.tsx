@@ -1,8 +1,9 @@
 import { useContext, useEffect, useState } from "react";
-import { Box, Container, Skeleton, Typography } from "@mui/material";
+import { Box, Container, Grid, Skeleton, Typography } from "@mui/material";
 import { AppContext } from "../../context/AppContext";
 import Welcome from "../../components/home/Welcome";
 import CardContainer from "../../components/card/CardContainer";
+import UpcomingRidesSidebar from "../../components/schedule/UpcomingRidesSidebar";
 import { ITransportAdListItem } from "../../dto/ITransportAdListModel";
 import { BaseService } from "../../services/BaseService";
 import { CTransportAds } from "../../configuration";
@@ -37,22 +38,31 @@ const HomeIndex = () => {
   return (
     <>
       {auth.token === null ? <Welcome /> : null}
-      <Container maxWidth="sm" component="div">
-        <Typography variant="h4" component="h1" mt={2}>
-          Viimased kuulutused
-        </Typography>
-        {loading ? (
-          <Box sx={{ mt: 2, display: "flex", flexDirection: "column", gap: 2 }}>
-            <Skeleton variant="rounded" height={120} />
-            <Skeleton variant="rounded" height={120} />
-          </Box>
-        ) : items.length === 0 ? (
-          <Typography color="text.secondary" sx={{ mt: 3 }}>
-            Hetkel aktiivseid kuulutusi ei ole.
-          </Typography>
-        ) : (
-          items.map((item) => <CardContainer key={item.id} transportAd={item} />)
-        )}
+      <Container maxWidth={auth.token ? "lg" : "sm"} component="div" sx={{ my: 2 }}>
+        <Grid container spacing={3}>
+          <Grid item xs={12} lg={auth.token ? 8 : 12}>
+            <Typography variant="h4" component="h1" mt={1}>
+              Viimased kuulutused
+            </Typography>
+            {loading ? (
+              <Box sx={{ mt: 2, display: "flex", flexDirection: "column", gap: 2 }}>
+                <Skeleton variant="rounded" height={120} />
+                <Skeleton variant="rounded" height={120} />
+              </Box>
+            ) : items.length === 0 ? (
+              <Typography color="text.secondary" sx={{ mt: 3 }}>
+                Hetkel aktiivseid kuulutusi ei ole.
+              </Typography>
+            ) : (
+              items.map((item) => <CardContainer key={item.id} transportAd={item} />)
+            )}
+          </Grid>
+          {auth.token ? (
+            <Grid item lg={4} sx={{ display: { xs: "none", lg: "block" }, mt: { lg: 6 } }}>
+              <UpcomingRidesSidebar />
+            </Grid>
+          ) : null}
+        </Grid>
       </Container>
     </>
   );
