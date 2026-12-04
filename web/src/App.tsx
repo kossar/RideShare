@@ -17,6 +17,7 @@ import TransportNeedsIndex from "./containers/transport-needs/TransportNeedsInde
 import TransportOffersIndex from "./containers/transport-offers/TransportOffersIndex";
 import TransportOfferCreateEdit from "./containers/transport-offers/TransportOfferCreateEdit";
 import TransportNeedCreateEdit from "./containers/transport-needs/TransportNeedCreateEdit";
+import AdDetail from "./containers/ads/AdDetail";
 import { EMPTY_AUTH, loadAuthState, saveAuthState } from "./helpers/authStorage";
 import { BaseService } from "./services/BaseService";
 
@@ -76,6 +77,14 @@ function App() {
                 </ProtectedRoute>
               }
             />
+            <Route
+              path="/transportneeds/:id"
+              element={
+                <ProtectedRoute>
+                  <AdDetail type="need" />
+                </ProtectedRoute>
+              }
+            />
             <Route path="/transportneeds" element={<TransportNeedsIndex />} />
 
             <Route
@@ -83,6 +92,14 @@ function App() {
               element={
                 <ProtectedRoute>
                   <TransportOfferCreateEdit />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/transportoffers/:id"
+              element={
+                <ProtectedRoute>
+                  <AdDetail type="offer" />
                 </ProtectedRoute>
               }
             />

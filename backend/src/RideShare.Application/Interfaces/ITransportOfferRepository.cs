@@ -9,7 +9,8 @@ public interface ITransportOfferRepository
 {
     Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, int page, int pageSize, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<TransportAdListModel>> GetLatestActiveAdsAsync(int count, Guid? viewerUserId, CancellationToken cancellationToken = default);
-    Task<TransportOfferModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<TransportOfferModel?> GetDtoByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default);
+    Task<TransportOffer?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
     Task<TransportOffer?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
     Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
     TransportOffer Add(TransportOffer transportOffer);

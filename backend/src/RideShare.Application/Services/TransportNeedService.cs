@@ -45,9 +45,9 @@ public class TransportNeedService : ITransportNeedService
             cancellationToken);
     }
 
-    public Task<TransportNeedModel?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    public Task<TransportNeedModel?> GetByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default)
     {
-        return _unitOfWork.TransportNeeds.GetDtoByIdAsync(id, cancellationToken);
+        return _unitOfWork.TransportNeeds.GetDtoByIdAsync(id, viewerUserId, cancellationToken);
     }
 
     public async Task<TransportNeedModel> CreateAsync(CreateUpdateTransportNeedModel model, Guid userId, CancellationToken cancellationToken = default)
@@ -60,14 +60,36 @@ public class TransportNeedService : ITransportNeedService
 
     public async Task<bool> UpdateAsync(Guid id, TransportNeedModel model, Guid userId, CancellationToken cancellationToken = default)
     {
-        if (!await _unitOfWork.TransportNeeds.ExistsAsync(id, userId, cancellationToken))
+        var existing = await _unitOfWork.TransportNeeds.GetByIdForUpdateAsync(id, userId, cancellationToken);
+        if (existing == null)
         {
             return false;
         }
 
-        var entity = model.ToEntity(userId);
-        entity.Id = id;
-        _unitOfWork.TransportNeeds.Update(entity);
+        existing.PersonCount = model.PersonCount;
+        existing.Price = model.Price;
+        existing.IsAd = model.IsAd;
+        existing.Description = model.Description;
+        existing.StartAt = model.StartAt;
+
+        if (existing.StartLocation != null && model.StartLocation != null)
+        {
+            existing.StartLocation.Country = model.StartLocation.Country;
+            existing.StartLocation.Province = model.StartLocation.Province;
+            existing.StartLocation.City = model.StartLocation.City;
+            existing.StartLocation.Address = model.StartLocation.Address;
+            existing.StartLocation.Description = model.StartLocation.Description;
+        }
+
+        if (existing.DestinationLocation != null && model.DestinationLocation != null)
+        {
+            existing.DestinationLocation.Country = model.DestinationLocation.Country;
+            existing.DestinationLocation.Province = model.DestinationLocation.Province;
+            existing.DestinationLocation.City = model.DestinationLocation.City;
+            existing.DestinationLocation.Address = model.DestinationLocation.Address;
+            existing.DestinationLocation.Description = model.DestinationLocation.Description;
+        }
+
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         return true;
     }

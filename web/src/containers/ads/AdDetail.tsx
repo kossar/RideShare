@@ -1,0 +1,722 @@
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  Chip,
+  CircularProgress,
+  Container,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
+  Divider,
+  Grid,
+  Link,
+  Skeleton,
+  Stack,
+  TextField,
+  Typography,
+} from "@mui/material";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useForm } from "react-hook-form";
+import { useNavigate, useParams } from "react-router-dom";
+import { z } from "zod";
+import type {
+  CreateUpdateLocationModel,
+  TransportNeedModel,
+  TransportOfferModel,
+} from "../../api/types";
+import Errors from "../../components/Errors";
+import { CTransportNeeds, CTransportOffers } from "../../configuration";
+import { AppContext } from "../../context/AppContext";
+import { ToTextHelper } from "../../helpers/ToTextHelper";
+import { BaseService } from "../../services/BaseService";
+
+export type AdDetailType = "need" | "offer";
+
+export interface AdDetailProps {
+  type: AdDetailType;
+}
+
+function createEditAdSchema(isNeed: boolean) {
+  return z.object({
+    startCountry: z.string().trim().min(1, "Alguskoha riik on kohustuslik").max(128),
+    startProvince: z.string().trim().max(128).optional(),
+    startCity: z.string().trim().min(1, "Alguskoha linn on kohustuslik").max(128),
+    startAddress: z.string().trim().min(1, "Alguskoha aadress on kohustuslik").max(256),
+    startDescription: z.string().trim().max(512).optional(),
+    destCountry: z.string().trim().min(1, "Sihtkoha riik on kohustuslik").max(128),
+    destProvince: z.string().trim().max(128).optional(),
+    destCity: z.string().trim().min(1, "Sihtkoha linn on kohustuslik").max(128),
+    destAddress: z.string().trim().min(1, "Sihtkoha aadress on kohustuslik").max(256),
+    destDescription: z.string().trim().max(512).optional(),
+    count: z
+      .number({ message: "Arv peab olema number" })
+      .int()
+      .min(1, "Arv peab olema vähemalt 1")
+      .max(50),
+    price: z.number({ message: "Hind peab olema number" }).min(0, "Hind ei saa olla negatiivne"),
+    startAt: z.string().min(1, "Algusaeg on kohustuslik"),
+    description: z.string().trim().max(512).optional(),
+    vehicleMake: z.string().trim().max(128).optional(),
+    vehicleModel: z.string().trim().max(128).optional(),
+    vehicleNumber: isNeed
+      ? z.string().trim().max(32).optional()
+      : z.string().trim().min(1, "Registrinumber on kohustuslik").max(32),
+  });
+}
+
+type EditAdFormValues = z.infer<ReturnType<typeof createEditAdSchema>>;
+
+function toDateTimeLocalValue(iso?: string): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function formatLocationLine(loc?: CreateUpdateLocationModel): string {
+  if (!loc) return "-";
+  return [loc.address, loc.city, loc.province, loc.country].filter(Boolean).join(", ");
+}
+
+const AdDetail = ({ type }: AdDetailProps) => {
+  const { id } = useParams<{ id: string }>();
+  const appState = useContext(AppContext);
+  const navigate = useNavigate();
+
+  const isNeed = type === "need";
+  const endpoint = isNeed ? CTransportNeeds : CTransportOffers;
+  const listPath = isNeed ? "/transportneeds" : "/transportoffers";
+
+  const [ad, setAd] = useState<TransportNeedModel | TransportOfferModel | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [isEditing, setIsEditing] = useState(false);
+  const [saveSuccess, setSaveSuccess] = useState(false);
+  const [actionErrors, setActionErrors] = useState<string[]>([]);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const requestIdRef = useRef(0);
+
+  const schema = useMemo(() => createEditAdSchema(isNeed), [isNeed]);
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors, isSubmitting },
+  } = useForm<EditAdFormValues>({
+    resolver: zodResolver(schema),
+  });
+
+  const populateForm = useCallback(
+    (data: TransportNeedModel | TransportOfferModel) => {
+      const offerData = !isNeed ? (data as TransportOfferModel) : null;
+      const needData = isNeed ? (data as TransportNeedModel) : null;
+      reset({
+        startCountry: data.startLocation?.country ?? "",
+        startProvince: data.startLocation?.province ?? "",
+        startCity: data.startLocation?.city ?? "",
+        startAddress: data.startLocation?.address ?? "",
+        startDescription: data.startLocation?.description ?? "",
+        destCountry: data.destinationLocation?.country ?? "",
+        destProvince: data.destinationLocation?.province ?? "",
+        destCity: data.destinationLocation?.city ?? "",
+        destAddress: data.destinationLocation?.address ?? "",
+        destDescription: data.destinationLocation?.description ?? "",
+        count: isNeed ? (needData?.personCount ?? 1) : (offerData?.availableSeatCount ?? 1),
+        price: data.price ?? 0,
+        startAt: toDateTimeLocalValue(data.startAt),
+        description: data.description ?? "",
+        vehicleMake: offerData?.vehicle?.make ?? "",
+        vehicleModel: offerData?.vehicle?.model ?? "",
+        vehicleNumber: offerData?.vehicle?.number ?? "",
+      });
+    },
+    [isNeed, reset]
+  );
+
+  const loadAd = useCallback(async () => {
+    const token = appState.auth.token;
+    if (!id || !token) {
+      setLoading(false);
+      return;
+    }
+
+    const reqId = ++requestIdRef.current;
+    setLoading(true);
+    setLoadError(null);
+    const result = await BaseService.get<TransportNeedModel | TransportOfferModel>(
+      endpoint,
+      id,
+      token
+    );
+    if (reqId !== requestIdRef.current) {
+      return;
+    }
+    if (result.ok && result.data) {
+      setAd(result.data);
+      populateForm(result.data);
+    } else {
+      setLoadError(result.messages?.join(" ") ?? "Kuulutuse laadimine ebaõnnestus.");
+    }
+    setLoading(false);
+  }, [appState.auth.token, endpoint, id, populateForm]);
+
+  useEffect(() => {
+    setIsEditing(false);
+    setSaveSuccess(false);
+    setActionErrors([]);
+    void loadAd();
+  }, [loadAd]);
+
+  const onSaveEdit = async (values: EditAdFormValues) => {
+    const token = appState.auth.token;
+    if (!id || !token || !ad) return;
+
+    setActionErrors([]);
+    setSaveSuccess(false);
+
+    const parsedDate = new Date(values.startAt);
+    if (Number.isNaN(parsedDate.getTime())) {
+      setActionErrors(["Vigane algusaeg."]);
+      return;
+    }
+
+    const startLocation: CreateUpdateLocationModel = {
+      id: ad.startLocation?.id,
+      country: values.startCountry.trim(),
+      province: values.startProvince?.trim() || null,
+      city: values.startCity.trim(),
+      address: values.startAddress.trim(),
+      description: values.startDescription?.trim() || null,
+    };
+
+    const destinationLocation: CreateUpdateLocationModel = {
+      id: ad.destinationLocation?.id,
+      country: values.destCountry.trim(),
+      province: values.destProvince?.trim() || null,
+      city: values.destCity.trim(),
+      address: values.destAddress.trim(),
+      description: values.destDescription?.trim() || null,
+    };
+
+    const payload = isNeed
+      ? ({
+          id: ad.id,
+          userId: ad.userId,
+          startLocation,
+          destinationLocation,
+          personCount: values.count,
+          price: values.price,
+          isAd: ad.isAd ?? true,
+          description: values.description?.trim() || null,
+          startAt: parsedDate.toISOString(),
+        } as TransportNeedModel)
+      : ({
+          id: ad.id,
+          userId: ad.userId,
+          startLocation,
+          destinationLocation,
+          vehicle: {
+            id: (ad as TransportOfferModel).vehicle?.id,
+            make: values.vehicleMake?.trim() || null,
+            model: values.vehicleModel?.trim() || null,
+            number: values.vehicleNumber?.trim() ?? "",
+          },
+          availableSeatCount: values.count,
+          price: values.price,
+          isAd: ad.isAd ?? true,
+          description: values.description?.trim() || null,
+          startAt: parsedDate.toISOString(),
+        } as TransportOfferModel);
+
+    const result = await BaseService.put(endpoint, id, payload, token);
+    if (result.ok) {
+      setIsEditing(false);
+      setSaveSuccess(true);
+      await loadAd();
+    } else {
+      setActionErrors(result.messages ?? ["Kuulutuse muutmine ebaõnnestus."]);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    const token = appState.auth.token;
+    if (!id || !token) return;
+
+    setDeleting(true);
+    setActionErrors([]);
+    const result = await BaseService.delete(endpoint, id, token);
+    setDeleting(false);
+    setDeleteDialogOpen(false);
+
+    if (result.ok) {
+      navigate(listPath);
+    } else {
+      setActionErrors(result.messages ?? ["Kuulutuse kustutamine ebaõnnestus."]);
+    }
+  };
+
+  const count = ad
+    ? isNeed
+      ? ((ad as TransportNeedModel).personCount ?? 0)
+      : ((ad as TransportOfferModel).availableSeatCount ?? 0)
+    : 0;
+  const countLabel = count === 1 ? "koht" : "kohta";
+  const offerVehicle = !isNeed && ad ? (ad as TransportOfferModel).vehicle : null;
+
+  return (
+    <Container maxWidth="md" sx={{ my: 4 }}>
+      <Box sx={{ mb: 2 }}>
+        <Button variant="text" onClick={() => navigate(listPath)}>
+          &larr; Tagasi nimekirja
+        </Button>
+      </Box>
+
+      {loading ? (
+        <Card>
+          <CardContent>
+            <Stack spacing={2}>
+              <Skeleton variant="text" height={40} width="60%" />
+              <Skeleton variant="rectangular" height={120} />
+              <Skeleton variant="rectangular" height={100} />
+            </Stack>
+          </CardContent>
+        </Card>
+      ) : loadError || !ad ? (
+        <Alert
+          severity="error"
+          action={
+            <Button color="inherit" size="small" onClick={() => void loadAd()}>
+              Proovi uuesti
+            </Button>
+          }
+        >
+          {loadError ?? "Kuulutust ei leitud."}
+        </Alert>
+      ) : (
+        <Card>
+          <CardHeader
+            sx={{
+              bgcolor: isNeed ? "primary.main" : "info.dark",
+              color: "primary.contrastText",
+            }}
+            title={
+              isNeed
+                ? `Sõidusoov: ${count} ${countLabel}`
+                : `Sõidupakkumine: ${count} ${countLabel}`
+            }
+            subheader={
+              ad.createdAt ? `Lisatud: ${ToTextHelper.dateToText(ad.createdAt)}` : undefined
+            }
+            subheaderTypographyProps={{ color: "inherit" }}
+            action={
+              ad.isOwner ? (
+                <Chip
+                  label="Sinu kuulutus"
+                  size="small"
+                  sx={{ bgcolor: "background.paper", color: "text.primary", mt: 1, mr: 1 }}
+                />
+              ) : null
+            }
+          />
+
+          <CardContent>
+            {saveSuccess ? (
+              <Alert severity="success" sx={{ mb: 2 }}>
+                Kuulutus on uuendatud.
+              </Alert>
+            ) : null}
+
+            {actionErrors.length > 0 ? <Errors messages={actionErrors} /> : null}
+
+            {isEditing ? (
+              <Box
+                component="form"
+                noValidate
+                onSubmit={handleSubmit(onSaveEdit)}
+                sx={{ "& .MuiTextField-root": { my: 1 } }}
+              >
+                <Typography variant="h6" gutterBottom>
+                  Muuda kuulutust
+                </Typography>
+
+                <Grid container spacing={2}>
+                  <Grid item xs={12} md={6}>
+                    <Typography variant="subtitle2" color="text.secondary">
+                      Alguskoht
+                    </Typography>
+                    <TextField
+                      required
+                      label="Riik"
+                      fullWidth
+                      size="small"
+                      error={Boolean(errors.startCountry)}
+                      helperText={errors.startCountry?.message}
+                      {...register("startCountry")}
+                    />
+                    <TextField
+                      label="Maakond"
+                      fullWidth
+                      size="small"
+                      {...register("startProvince")}
+                    />
+                    <TextField
+                      required
+                      label="Linn"
+                      fullWidth
+                      size="small"
+                      error={Boolean(errors.startCity)}
+                      helperText={errors.startCity?.message}
+                      {...register("startCity")}
+                    />
+                    <TextField
+                      required
+                      label="Aadress"
+                      fullWidth
+                      size="small"
+                      error={Boolean(errors.startAddress)}
+                      helperText={errors.startAddress?.message}
+                      {...register("startAddress")}
+                    />
+                    <TextField
+                      label="Alguskoha lisainfo"
+                      fullWidth
+                      size="small"
+                      {...register("startDescription")}
+                    />
+                  </Grid>
+
+                  <Grid item xs={12} md={6}>
+                    <Typography variant="subtitle2" color="text.secondary">
+                      Sihtkoht
+                    </Typography>
+                    <TextField
+                      required
+                      label="Sihtkoha riik"
+                      fullWidth
+                      size="small"
+                      error={Boolean(errors.destCountry)}
+                      helperText={errors.destCountry?.message}
+                      {...register("destCountry")}
+                    />
+                    <TextField
+                      label="Sihtkoha maakond"
+                      fullWidth
+                      size="small"
+                      {...register("destProvince")}
+                    />
+                    <TextField
+                      required
+                      label="Sihtkoha linn"
+                      fullWidth
+                      size="small"
+                      error={Boolean(errors.destCity)}
+                      helperText={errors.destCity?.message}
+                      {...register("destCity")}
+                    />
+                    <TextField
+                      required
+                      label="Sihtkoha aadress"
+                      fullWidth
+                      size="small"
+                      error={Boolean(errors.destAddress)}
+                      helperText={errors.destAddress?.message}
+                      {...register("destAddress")}
+                    />
+                    <TextField
+                      label="Sihtkoha lisainfo"
+                      fullWidth
+                      size="small"
+                      {...register("destDescription")}
+                    />
+                  </Grid>
+
+                  <Grid item xs={12} sm={4}>
+                    <TextField
+                      required
+                      type="number"
+                      label={isNeed ? "Inimeste arv" : "Vabade kohtade arv"}
+                      fullWidth
+                      size="small"
+                      error={Boolean(errors.count)}
+                      helperText={errors.count?.message}
+                      {...register("count", { valueAsNumber: true })}
+                    />
+                  </Grid>
+                  <Grid item xs={12} sm={4}>
+                    <TextField
+                      required
+                      type="number"
+                      label="Hind (€)"
+                      inputProps={{ step: "0.01" }}
+                      fullWidth
+                      size="small"
+                      error={Boolean(errors.price)}
+                      helperText={errors.price?.message}
+                      {...register("price", { valueAsNumber: true })}
+                    />
+                  </Grid>
+                  <Grid item xs={12} sm={4}>
+                    <TextField
+                      required
+                      type="datetime-local"
+                      label="Algusaeg"
+                      fullWidth
+                      size="small"
+                      InputLabelProps={{ shrink: true }}
+                      error={Boolean(errors.startAt)}
+                      helperText={errors.startAt?.message}
+                      {...register("startAt")}
+                    />
+                  </Grid>
+
+                  <Grid item xs={12}>
+                    <TextField
+                      label="Kuulutuse lisainfo"
+                      multiline
+                      rows={3}
+                      fullWidth
+                      size="small"
+                      error={Boolean(errors.description)}
+                      helperText={errors.description?.message}
+                      {...register("description")}
+                    />
+                  </Grid>
+
+                  {!isNeed ? (
+                    <>
+                      <Grid item xs={12} sm={4}>
+                        <TextField
+                          label="Sõiduki mark"
+                          fullWidth
+                          size="small"
+                          {...register("vehicleMake")}
+                        />
+                      </Grid>
+                      <Grid item xs={12} sm={4}>
+                        <TextField
+                          label="Sõiduki mudel"
+                          fullWidth
+                          size="small"
+                          {...register("vehicleModel")}
+                        />
+                      </Grid>
+                      <Grid item xs={12} sm={4}>
+                        <TextField
+                          required
+                          label="Registrinumber"
+                          fullWidth
+                          size="small"
+                          error={Boolean(errors.vehicleNumber)}
+                          helperText={errors.vehicleNumber?.message}
+                          {...register("vehicleNumber")}
+                        />
+                      </Grid>
+                    </>
+                  ) : null}
+                </Grid>
+
+                <Stack direction="row" spacing={2} sx={{ mt: 2 }}>
+                  <Button
+                    type="submit"
+                    variant="contained"
+                    disabled={isSubmitting}
+                    startIcon={isSubmitting ? <CircularProgress size={16} color="inherit" /> : null}
+                  >
+                    Salvesta
+                  </Button>
+                  <Button
+                    variant="outlined"
+                    onClick={() => {
+                      setIsEditing(false);
+                      setActionErrors([]);
+                      populateForm(ad);
+                    }}
+                    disabled={isSubmitting}
+                  >
+                    Tühista
+                  </Button>
+                </Stack>
+              </Box>
+            ) : (
+              <Stack spacing={3}>
+                <Grid container spacing={3}>
+                  <Grid item xs={12} md={6}>
+                    <Typography variant="subtitle2" color="text.secondary">
+                      Alguskoht
+                    </Typography>
+                    <Typography variant="body1">{formatLocationLine(ad.startLocation)}</Typography>
+                    {ad.startLocation?.description ? (
+                      <Typography variant="body2" color="text.secondary">
+                        {ad.startLocation.description}
+                      </Typography>
+                    ) : null}
+                  </Grid>
+
+                  <Grid item xs={12} md={6}>
+                    <Typography variant="subtitle2" color="text.secondary">
+                      Sihtkoht
+                    </Typography>
+                    <Typography variant="body1">
+                      {formatLocationLine(ad.destinationLocation)}
+                    </Typography>
+                    {ad.destinationLocation?.description ? (
+                      <Typography variant="body2" color="text.secondary">
+                        {ad.destinationLocation.description}
+                      </Typography>
+                    ) : null}
+                  </Grid>
+
+                  <Grid item xs={12} sm={4}>
+                    <Typography variant="subtitle2" color="text.secondary">
+                      Algusaeg
+                    </Typography>
+                    <Typography variant="body1">
+                      {ad.startAt ? ToTextHelper.dateToText(ad.startAt) : "-"}
+                    </Typography>
+                  </Grid>
+
+                  <Grid item xs={12} sm={4}>
+                    <Typography variant="subtitle2" color="text.secondary">
+                      {isNeed ? "Inimeste arv" : "Vabu kohti"}
+                    </Typography>
+                    <Typography variant="body1">{count}</Typography>
+                  </Grid>
+
+                  <Grid item xs={12} sm={4}>
+                    <Typography variant="subtitle2" color="text.secondary">
+                      Hind
+                    </Typography>
+                    <Typography variant="h6" color="primary.main">
+                      {ad.price ?? 0} €
+                    </Typography>
+                  </Grid>
+
+                  {ad.description ? (
+                    <Grid item xs={12}>
+                      <Typography variant="subtitle2" color="text.secondary">
+                        Lisainfo
+                      </Typography>
+                      <Typography variant="body1">{ad.description}</Typography>
+                    </Grid>
+                  ) : null}
+
+                  {offerVehicle ? (
+                    <Grid item xs={12}>
+                      <Typography variant="subtitle2" color="text.secondary">
+                        Sõiduk
+                      </Typography>
+                      <Typography variant="body1">
+                        {[offerVehicle.make, offerVehicle.model].filter(Boolean).join(" ") ||
+                          "Sõiduk"}
+                        {offerVehicle.number ? ` (${offerVehicle.number})` : ""}
+                      </Typography>
+                    </Grid>
+                  ) : null}
+                </Grid>
+
+                <Divider />
+
+                <Box>
+                  <Typography variant="h6" gutterBottom>
+                    Kontaktandmed
+                  </Typography>
+                  {ad.poster ? (
+                    <Stack spacing={0.5}>
+                      <Typography variant="body1">
+                        <strong>Nimi:</strong>{" "}
+                        {[ad.poster.firstName, ad.poster.lastName].filter(Boolean).join(" ")}
+                      </Typography>
+                      {ad.poster.email ? (
+                        <Typography variant="body1">
+                          <strong>E-mail:</strong>{" "}
+                          <Link href={`mailto:${ad.poster.email}`}>{ad.poster.email}</Link>
+                        </Typography>
+                      ) : null}
+                      <Typography variant="body1">
+                        <strong>Telefon:</strong>{" "}
+                        {ad.poster.phoneNumber ? (
+                          <Link href={`tel:${ad.poster.phoneNumber}`}>{ad.poster.phoneNumber}</Link>
+                        ) : (
+                          "Pole lisatud"
+                        )}
+                      </Typography>
+                    </Stack>
+                  ) : (
+                    <Typography variant="body2" color="text.secondary">
+                      Kontaktandmed puuduvad.
+                    </Typography>
+                  )}
+                </Box>
+
+                {ad.isOwner ? (
+                  <>
+                    <Divider />
+                    <Stack direction="row" spacing={2}>
+                      <Button
+                        variant="contained"
+                        onClick={() => {
+                          setSaveSuccess(false);
+                          setActionErrors([]);
+                          setIsEditing(true);
+                        }}
+                      >
+                        Muuda
+                      </Button>
+                      <Button
+                        variant="outlined"
+                        color="error"
+                        onClick={() => setDeleteDialogOpen(true)}
+                        disabled={deleting}
+                      >
+                        Kustuta
+                      </Button>
+                    </Stack>
+                  </>
+                ) : null}
+              </Stack>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      <Dialog
+        open={deleteDialogOpen}
+        onClose={() => (deleting ? undefined : setDeleteDialogOpen(false))}
+        aria-labelledby="delete-ad-dialog-title"
+      >
+        <DialogTitle id="delete-ad-dialog-title">Kinnita kuulutuse kustutamine</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            Kas oled kindel, et soovid selle kuulutuse kustutada?
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDeleteDialogOpen(false)} disabled={deleting}>
+            Tühista
+          </Button>
+          <Button
+            onClick={() => void handleConfirmDelete()}
+            color="error"
+            variant="contained"
+            disabled={deleting}
+            startIcon={deleting ? <CircularProgress size={16} color="inherit" /> : null}
+          >
+            Kustuta
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Container>
+  );
+};
+
+export default AdDetail;

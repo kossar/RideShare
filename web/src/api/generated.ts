@@ -621,7 +621,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets a TransportNeed by ID. */
+        /** Gets a TransportNeed by ID (requires authentication to view poster contact details). */
         get: {
             parameters: {
                 query?: never;
@@ -641,6 +641,13 @@ export interface paths {
                     content: {
                         "application/json": components["schemas"]["RideShare.Application.DTOs.TransportNeed.TransportNeedModel"];
                     };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
                 };
                 /** @description Not Found */
                 404: {
@@ -880,7 +887,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets a TransportOffer by ID. */
+        /** Gets a TransportOffer by ID (requires authentication to view poster contact details). */
         get: {
             parameters: {
                 query?: never;
@@ -901,6 +908,13 @@ export interface paths {
                         "application/json": components["schemas"]["RideShare.Application.DTOs.TransportOffer.TransportOfferModel"];
                     };
                 };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
                 /** @description Not Found */
                 404: {
                     headers: {
@@ -912,7 +926,56 @@ export interface paths {
                 };
             };
         };
-        put?: never;
+        /** Updates a TransportOffer owned by the current user. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.TransportOffer.TransportOfferModel"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+            };
+        };
         post?: never;
         /** Deletes a TransportOffer owned by the current user. */
         delete: {
@@ -1227,6 +1290,12 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        "RideShare.Application.DTOs.Ad.PosterContactModel": {
+            firstName?: string | null;
+            lastName?: string | null;
+            email?: string | null;
+            phoneNumber?: string | null;
+        };
         "RideShare.Application.DTOs.Ad.TransportAdListModel": {
             /** Format: uuid */
             id?: string;
@@ -1346,6 +1415,10 @@ export interface components {
             id?: string;
             /** Format: uuid */
             userId?: string;
+            /** Format: date-time */
+            createdAt?: string;
+            isOwner?: boolean;
+            poster?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"];
         };
         "RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel": {
             startLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
@@ -1376,6 +1449,10 @@ export interface components {
             id?: string;
             /** Format: uuid */
             userId?: string;
+            /** Format: date-time */
+            createdAt?: string;
+            isOwner?: boolean;
+            poster?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"];
         };
         "RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel": {
             /** Format: uuid */

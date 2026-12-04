@@ -11,6 +11,7 @@ export type UpdateProfileRequest =
   ApiSchemas["RideShare.Application.DTOs.Identity.UpdateProfileRequest"];
 export type MessageResponse = ApiSchemas["RideShare.Application.DTOs.Common.Message"];
 
+export type PosterContactModel = ApiSchemas["RideShare.Application.DTOs.Ad.PosterContactModel"];
 export type TransportAdListModel = ApiSchemas["RideShare.Application.DTOs.Ad.TransportAdListModel"];
 export type TransportNeedModel =
   ApiSchemas["RideShare.Application.DTOs.TransportNeed.TransportNeedModel"];

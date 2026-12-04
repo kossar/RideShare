@@ -71,14 +71,14 @@ public class CriticalBugRegressionTests : IClassFixture<RideShareWebApplicationF
     }
 
     [Fact]
-    public async Task TransportNeeds_GetById_Anonymous_ShouldNotReturn500()
+    public async Task TransportNeeds_GetById_Anonymous_ShouldReturnUnauthorized()
     {
         using var client = _needFactory
             .WithWebHostBuilder(b => b.UseSetting("test_database_name", Guid.NewGuid().ToString()))
             .CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
-        var notFoundResp = await client.GetAsync($"api/v1/TransportNeeds/{Guid.NewGuid()}");
-        Assert.Equal(HttpStatusCode.NotFound, notFoundResp.StatusCode);
+        var resp = await client.GetAsync($"api/v1/TransportNeeds/{Guid.NewGuid()}");
+        Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
     }
 
     [Fact]

@@ -143,6 +143,20 @@ public static class DomainMappings
         StartAt = dto.StartAt
     };
 
+    public static TransportOffer ToEntity(this TransportOfferModel dto, Guid userId) => new()
+    {
+        Id = dto.Id,
+        UserId = userId,
+        StartLocation = dto.StartLocation?.ToEntity(userId),
+        DestinationLocation = dto.DestinationLocation?.ToEntity(userId),
+        Vehicle = dto.Vehicle?.ToEntity(userId),
+        AvailableSeatCount = dto.AvailableSeatCount,
+        Price = dto.Price,
+        IsAd = dto.IsAd,
+        Description = dto.Description,
+        StartAt = dto.StartAt
+    };
+
     public static TransportAdListModel ToAdListDto(this TransportOffer entity, Guid? viewerUserId) => new()
     {
         Id = entity.Id,

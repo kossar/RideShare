@@ -1,0 +1,201 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { vi } from "vitest";
+import type { TransportNeedModel, TransportOfferModel } from "../../api/types";
+import { CTransportNeeds, CTransportOffers } from "../../configuration";
+import { AppContextProvider } from "../../context/AppContext";
+import { BaseService } from "../../services/BaseService";
+import AdDetail from "./AdDetail";
+
+const baseOffer: TransportOfferModel = {
+  id: "offer-123",
+  userId: "user-1",
+  createdAt: "2026-12-01T10:00:00Z",
+  isOwner: false,
+  poster: {
+    firstName: "Jaan",
+    lastName: "Tamm",
+    email: "jaan@rideshare.ee",
+    phoneNumber: "+372 5551 2345",
+  },
+  startLocation: {
+    id: "loc-1",
+    country: "Estonia",
+    city: "Tallinn",
+    address: "Viru 1",
+  },
+  destinationLocation: {
+    id: "loc-2",
+    country: "Estonia",
+    city: "Tartu",
+    address: "Raekoja 1",
+  },
+  vehicle: {
+    id: "veh-1",
+    make: "Skoda",
+    model: "Octavia",
+    number: "123ABC",
+  },
+  availableSeatCount: 3,
+  price: 15,
+  isAd: true,
+  description: "Mugav auto",
+  startAt: "2026-12-20T12:00:00Z",
+};
+
+describe("AdDetail page", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("shows full ride details and poster contact info, hiding owner actions for non-owners", async () => {
+    vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: baseOffer,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-token", firstname: "Mari", lastname: "Kask" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/Viru 1, Tallinn, Estonia/i)).toBeInTheDocument();
+    expect(screen.getByText(/Raekoja 1, Tartu, Estonia/i)).toBeInTheDocument();
+    expect(screen.getByText(/Skoda Octavia \(123ABC\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Jaan Tamm/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "jaan@rideshare.ee" })).toHaveAttribute(
+      "href",
+      "mailto:jaan@rideshare.ee"
+    );
+    expect(screen.getByRole("link", { name: "+372 5551 2345" })).toHaveAttribute(
+      "href",
+      "tel:+372 5551 2345"
+    );
+    expect(screen.queryByRole("button", { name: /^Muuda$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Kustuta$/i })).not.toBeInTheDocument();
+  });
+
+  it("allows owner to edit and delete their ad", async () => {
+    const user = userEvent.setup();
+    const ownerOffer: TransportOfferModel = { ...baseOffer, isOwner: true };
+
+    vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: ownerOffer,
+    });
+    const putSpy = vi.spyOn(BaseService, "put").mockResolvedValue({
+      ok: true,
+      statusCode: 204,
+    });
+    const deleteSpy = vi.spyOn(BaseService, "delete").mockResolvedValue({
+      ok: true,
+      statusCode: 204,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-owner", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+            <Route path="/transportoffers" element={<div>Offers List Page</div>} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByRole("button", { name: /^Muuda$/i });
+    await user.click(screen.getByRole("button", { name: /^Muuda$/i }));
+
+    const priceInput = screen.getByLabelText(/Hind/i);
+    await user.clear(priceInput);
+    await user.type(priceInput, "20");
+
+    await user.click(screen.getByRole("button", { name: /^Salvesta$/i }));
+
+    await waitFor(() => {
+      expect(putSpy).toHaveBeenCalledWith(
+        CTransportOffers,
+        "offer-123",
+        expect.objectContaining({ id: "offer-123", price: 20 }),
+        "jwt-owner"
+      );
+    });
+
+    expect(await screen.findByText(/Kuulutus on uuendatud/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Kustuta$/i }));
+    const dialogDeleteButtons = await screen.findAllByRole("button", { name: /^Kustuta$/i });
+    await user.click(dialogDeleteButtons[dialogDeleteButtons.length - 1]);
+
+    await waitFor(() => {
+      expect(deleteSpy).toHaveBeenCalledWith(CTransportOffers, "offer-123", "jwt-owner");
+    });
+    expect(await screen.findByText("Offers List Page")).toBeInTheDocument();
+  });
+
+  it("renders a transport need detail view without vehicle section", async () => {
+    const need: TransportNeedModel = {
+      id: "need-456",
+      userId: "user-2",
+      createdAt: "2026-12-01T10:00:00Z",
+      isOwner: false,
+      poster: {
+        firstName: "Kati",
+        lastName: "Kask",
+        email: "kati@rideshare.ee",
+        phoneNumber: null,
+      },
+      startLocation: { id: "l1", country: "Estonia", city: "Tartu", address: "Riia 2" },
+      destinationLocation: { id: "l2", country: "Estonia", city: "Tallinn", address: "Narva 5" },
+      personCount: 2,
+      price: 12,
+      isAd: true,
+      description: "Kaks reisijat",
+      startAt: "2026-12-22T09:00:00Z",
+    };
+
+    const getSpy = vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: need,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportneeds/need-456"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-token", firstname: "Mari", lastname: "Kask" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportneeds/:id" element={<AdDetail type="need" />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/Sõidusoov: 2 kohta/i)).toBeInTheDocument();
+    expect(getSpy).toHaveBeenCalledWith(CTransportNeeds, "need-456", "jwt-token");
+    expect(screen.getByText(/Pole lisatud/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Sõiduk/i)).not.toBeInTheDocument();
+  });
+});

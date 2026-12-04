@@ -93,8 +93,11 @@ public class TransportNeedRepository : ITransportNeedRepository
             .ToListAsync(cancellationToken);
     }
 
-    public Task<TransportNeedModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    public Task<TransportNeedModel?> GetDtoByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default)
     {
+        var hasViewer = viewerUserId.HasValue && viewerUserId.Value != Guid.Empty;
+        var viewerId = viewerUserId ?? Guid.Empty;
+
         return _dbContext.TransportNeed
             .AsNoTracking()
             .Where(tn => !tn.IsDeleted && tn.Id == id)
@@ -102,6 +105,17 @@ public class TransportNeedRepository : ITransportNeedRepository
             {
                 Id = tn.Id,
                 UserId = tn.UserId,
+                CreatedAt = tn.CreatedAt,
+                IsOwner = hasViewer && tn.UserId == viewerId,
+                Poster = tn.User == null
+                    ? null
+                    : new PosterContactModel
+                    {
+                        FirstName = tn.User.FirstName,
+                        LastName = tn.User.LastName,
+                        Email = tn.User.Email ?? string.Empty,
+                        PhoneNumber = tn.User.PhoneNumber
+                    },
                 PersonCount = tn.PersonCount,
                 Price = tn.Price,
                 IsAd = tn.IsAd,
@@ -131,6 +145,14 @@ public class TransportNeedRepository : ITransportNeedRepository
                     }
             })
             .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public Task<TransportNeed?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    {
+        return _dbContext.TransportNeed
+            .Include(tn => tn.StartLocation)
+            .Include(tn => tn.DestinationLocation)
+            .FirstOrDefaultAsync(tn => !tn.IsDeleted && tn.Id == id && tn.UserId == userId, cancellationToken);
     }
 
     public Task<TransportNeed?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
