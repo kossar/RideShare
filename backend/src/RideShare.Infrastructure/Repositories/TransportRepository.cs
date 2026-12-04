@@ -123,6 +123,110 @@ public class TransportRepository : ITransportRepository
             .SumAsync(t => t.TransportNeed != null ? t.TransportNeed.PersonCount : 0, cancellationToken);
     }
 
+    public async Task<IReadOnlyList<ScheduleItemModel>> GetScheduleAsync(
+        Guid userId,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+
+        var matchedItems = await _dbContext.Transports
+            .AsNoTracking()
+            .Where(t => !t.IsDeleted
+                        && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted)
+                        && t.TransportNeed != null && !t.TransportNeed.IsDeleted
+                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted
+                        && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
+                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > now)
+            .OrderBy(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
+            .Take(limit)
+            .Select(t => new ScheduleItemModel
+            {
+                Id = t.Id,
+                TargetAdId = t.TransportNeed!.IsAd ? t.TransportNeedId : t.TransportOfferId,
+                TargetAdType = t.TransportNeed.IsAd ? "Need" : "Offer",
+                Role = t.TransportNeed.UserId == userId ? "Passenger" : "Driver",
+                Status = t.Status.ToString(),
+                OriginCity = t.TransportNeed.IsAd
+                    ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.City : string.Empty)
+                    : (t.TransportOffer!.StartLocation != null ? t.TransportOffer.StartLocation.City : string.Empty),
+                OriginAddress = t.TransportNeed.IsAd
+                    ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.Address : string.Empty)
+                    : (t.TransportOffer!.StartLocation != null ? t.TransportOffer.StartLocation.Address : string.Empty),
+                DestinationCity = t.TransportNeed.IsAd
+                    ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.City : string.Empty)
+                    : (t.TransportOffer!.DestinationLocation != null ? t.TransportOffer.DestinationLocation.City : string.Empty),
+                StartAt = t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt,
+                Price = t.TransportNeed.IsAd ? t.TransportOffer!.Price : t.TransportNeed.Price,
+                SeatCount = t.TransportNeed.PersonCount,
+                CounterpartName = t.TransportNeed.UserId == userId
+                    ? (t.TransportOffer!.User != null ? t.TransportOffer.User.FirstName + " " + t.TransportOffer.User.LastName : null)
+                    : (t.TransportNeed.User != null ? t.TransportNeed.User.FirstName + " " + t.TransportNeed.User.LastName : null)
+            })
+            .ToListAsync(cancellationToken);
+
+        var openNeeds = await _dbContext.TransportNeed
+            .AsNoTracking()
+            .Where(tn => !tn.IsDeleted
+                         && tn.IsAd
+                         && tn.UserId == userId
+                         && tn.StartAt > now
+                         && (tn.Transports == null || !tn.Transports.Any(t =>
+                             !t.IsDeleted && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted))))
+            .OrderBy(tn => tn.StartAt)
+            .Take(limit)
+            .Select(tn => new ScheduleItemModel
+            {
+                Id = tn.Id,
+                TargetAdId = tn.Id,
+                TargetAdType = "Need",
+                Role = "Passenger",
+                Status = "Open",
+                OriginCity = tn.StartLocation != null ? tn.StartLocation.City : string.Empty,
+                OriginAddress = tn.StartLocation != null ? tn.StartLocation.Address : string.Empty,
+                DestinationCity = tn.DestinationLocation != null ? tn.DestinationLocation.City : string.Empty,
+                StartAt = tn.StartAt,
+                Price = tn.Price,
+                SeatCount = tn.PersonCount,
+                CounterpartName = null
+            })
+            .ToListAsync(cancellationToken);
+
+        var openOffers = await _dbContext.TransportOffer
+            .AsNoTracking()
+            .Where(to => !to.IsDeleted
+                         && to.IsAd
+                         && to.UserId == userId
+                         && to.StartAt > now
+                         && (to.Transports == null || !to.Transports.Any(t =>
+                             !t.IsDeleted && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted))))
+            .OrderBy(to => to.StartAt)
+            .Take(limit)
+            .Select(to => new ScheduleItemModel
+            {
+                Id = to.Id,
+                TargetAdId = to.Id,
+                TargetAdType = "Offer",
+                Role = "Driver",
+                Status = "Open",
+                OriginCity = to.StartLocation != null ? to.StartLocation.City : string.Empty,
+                OriginAddress = to.StartLocation != null ? to.StartLocation.Address : string.Empty,
+                DestinationCity = to.DestinationLocation != null ? to.DestinationLocation.City : string.Empty,
+                StartAt = to.StartAt,
+                Price = to.Price,
+                SeatCount = to.AvailableSeatCount,
+                CounterpartName = null
+            })
+            .ToListAsync(cancellationToken);
+
+        return matchedItems
+            .Concat(openNeeds)
+            .Concat(openOffers)
+            .OrderBy(x => x.StartAt)
+            .Take(limit)
+            .ToList();
+    }
+
     public Transport Add(Transport transport) => _dbContext.Transports.Add(transport).Entity;
 
     private static IQueryable<TransportMatchModel> ProjectMatches(IQueryable<Transport> query, Guid viewerUserId)

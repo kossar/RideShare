@@ -18,6 +18,7 @@ import TransportOffersIndex from "./containers/transport-offers/TransportOffersI
 import TransportOfferCreateEdit from "./containers/transport-offers/TransportOfferCreateEdit";
 import TransportNeedCreateEdit from "./containers/transport-needs/TransportNeedCreateEdit";
 import AdDetail from "./containers/ads/AdDetail";
+import MySchedule from "./containers/schedule/MySchedule";
 import { EMPTY_AUTH, loadAuthState, saveAuthState } from "./helpers/authStorage";
 import { BaseService } from "./services/BaseService";
 
@@ -65,6 +66,14 @@ function App() {
               element={
                 <ProtectedRoute>
                   <Profile />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/my-schedule"
+              element={
+                <ProtectedRoute>
+                  <MySchedule />
                 </ProtectedRoute>
               }
             />

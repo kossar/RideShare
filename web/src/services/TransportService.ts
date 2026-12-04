@@ -1,6 +1,7 @@
 import type {
   OfferForNeedRequest,
   RequestForOfferRequest,
+  ScheduleItemModel,
   TransportMatchModel,
 } from "../api/types";
 import { CTransports } from "../configuration";
@@ -59,5 +60,12 @@ export abstract class TransportService {
 
   static async cancel(id: string, jwt: string): Promise<IFetchResponse<TransportMatchModel>> {
     return BaseService.post<TransportMatchModel>({}, `${CTransports}/${id}/cancel`, jwt);
+  }
+
+  static async getSchedule(jwt: string, limit = 50): Promise<IFetchResponse<ScheduleItemModel[]>> {
+    return BaseService.getResource<ScheduleItemModel[]>(
+      `${CTransports}/schedule?limit=${limit}`,
+      jwt
+    );
   }
 }

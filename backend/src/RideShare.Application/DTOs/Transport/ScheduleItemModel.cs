@@ -1,0 +1,17 @@
+namespace RideShare.Application.DTOs.Transport;
+
+public class ScheduleItemModel
+{
+    public Guid Id { get; set; }
+    public Guid TargetAdId { get; set; }
+    public string TargetAdType { get; set; } = default!;
+    public string Role { get; set; } = default!;
+    public string Status { get; set; } = default!;
+    public string OriginCity { get; set; } = default!;
+    public string OriginAddress { get; set; } = default!;
+    public string DestinationCity { get; set; } = default!;
+    public DateTime StartAt { get; set; }
+    public decimal Price { get; set; }
+    public int SeatCount { get; set; }
+    public string? CounterpartName { get; set; }
+}

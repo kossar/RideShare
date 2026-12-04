@@ -106,7 +106,7 @@ const ResponsiveAppBar = () => {
                   <ListItemText primary="Pakkumised" />
                 </ListItem>
                 {appState.auth.token !== null ? (
-                  <ListItem button component={NavLink} to={"/plan"}>
+                  <ListItem button component={NavLink} to={"/my-schedule"}>
                     <ListItemText primary="Minu plaan" />
                   </ListItem>
                 ) : null}
@@ -237,7 +237,7 @@ const ResponsiveAppBar = () => {
               <Button
                 key={"MinuPlaan"}
                 component={NavLink}
-                to="/plan"
+                to="/my-schedule"
                 onClick={handleCloseNavMenu}
                 sx={{ my: 2, color: "white", display: "block" }}
               >

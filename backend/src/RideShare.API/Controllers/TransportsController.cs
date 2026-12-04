@@ -153,6 +153,21 @@ public class TransportsController : ControllerBase
     }
 
     /// <summary>
+    /// Gets the authenticated user's upcoming schedule (own open listings and active matched rides).
+    /// </summary>
+    [HttpGet("schedule")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(IReadOnlyList<ScheduleItemModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<IReadOnlyList<ScheduleItemModel>>> GetSchedule(
+        [FromQuery] int limit = 50,
+        CancellationToken cancellationToken = default)
+    {
+        var items = await _transportService.GetScheduleAsync(User.GetUserId()!.Value, limit, cancellationToken);
+        return Ok(items);
+    }
+
+    /// <summary>
     /// Lists seat requests submitted for a TransportOffer (all for owner, own only for non-owners).
     /// </summary>
     [HttpGet("for-offer/{offerId:guid}")]

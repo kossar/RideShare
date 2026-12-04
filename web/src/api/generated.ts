@@ -1507,6 +1507,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/Transports/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gets the authenticated user's upcoming schedule (own open listings and active matched rides). */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.ScheduleItemModel"][];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/Transports/for-offer/{offerId}": {
         parameters: {
             query?: never;
@@ -1906,6 +1953,25 @@ export interface components {
             /** Format: double */
             price?: number | null;
             description?: string | null;
+        };
+        "RideShare.Application.DTOs.Transport.ScheduleItemModel": {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            targetAdId?: string;
+            targetAdType?: string | null;
+            role?: string | null;
+            status?: string | null;
+            originCity?: string | null;
+            originAddress?: string | null;
+            destinationCity?: string | null;
+            /** Format: date-time */
+            startAt?: string;
+            /** Format: double */
+            price?: number;
+            /** Format: int32 */
+            seatCount?: number;
+            counterpartName?: string | null;
         };
         "RideShare.Application.DTOs.Transport.TransportMatchModel": {
             /** Format: uuid */

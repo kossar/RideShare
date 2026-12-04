@@ -290,6 +290,15 @@ public class TransportService : ITransportService
         return TransportActionResult.Ok(matches);
     }
 
+    public Task<IReadOnlyList<ScheduleItemModel>> GetScheduleAsync(
+        Guid userId,
+        int limit = 50,
+        CancellationToken cancellationToken = default)
+    {
+        var clampedLimit = limit <= 0 ? 50 : Math.Min(limit, 100);
+        return _unitOfWork.Transports.GetScheduleAsync(userId, clampedLimit, cancellationToken);
+    }
+
     private static Guid ResolveDeciderUserId(Transport transport)
     {
         return transport.UserId == transport.TransportOffer!.UserId

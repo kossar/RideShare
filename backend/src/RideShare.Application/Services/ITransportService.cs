@@ -40,4 +40,9 @@ public interface ITransportService
         Guid offerId,
         Guid viewerUserId,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<ScheduleItemModel>> GetScheduleAsync(
+        Guid userId,
+        int limit = 50,
+        CancellationToken cancellationToken = default);
 }
