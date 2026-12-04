@@ -1,4 +1,5 @@
 using FluentAssertions;
+using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.Transport;
@@ -106,6 +107,30 @@ public class ValidatorTests
         requestValidator.Validate(new RequestForOfferRequest { PersonCount = 2, Price = 10m }).IsValid.Should().BeTrue();
         requestValidator.Validate(new RequestForOfferRequest { PersonCount = 0 }).IsValid.Should().BeFalse();
         requestValidator.Validate(new RequestForOfferRequest { PersonCount = 1, Price = -5m }).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void AdFilterParamsValidator_RejectsInvalidRangesAndBounds()
+    {
+        var validator = new AdFilterParamsValidator();
+        validator.Validate(new AdFilterParams
+        {
+            OriginCity = "Tallinn",
+            DestinationCity = "Tartu",
+            MaxPrice = 20m,
+            MinSeats = 2,
+            FromDate = DateTime.UtcNow.AddDays(1),
+            ToDate = DateTime.UtcNow.AddDays(2)
+        }).IsValid.Should().BeTrue();
+
+        validator.Validate(new AdFilterParams { MaxPrice = -1m }).IsValid.Should().BeFalse();
+        validator.Validate(new AdFilterParams { MinSeats = 0 }).IsValid.Should().BeFalse();
+        validator.Validate(new AdFilterParams { OriginCity = new string('a', 129) }).IsValid.Should().BeFalse();
+        validator.Validate(new AdFilterParams
+        {
+            FromDate = DateTime.UtcNow.AddDays(5),
+            ToDate = DateTime.UtcNow.AddDays(2)
+        }).IsValid.Should().BeFalse();
     }
 
     [Fact]

@@ -23,6 +23,7 @@ public class TransportNeedRepository : ITransportNeedRepository
         Guid? viewerUserId,
         int page,
         int pageSize,
+        AdFilterParams? filter = null,
         CancellationToken cancellationToken = default)
     {
         var canView = viewerUserId.HasValue && viewerUserId.Value != Guid.Empty;
@@ -37,9 +38,84 @@ public class TransportNeedRepository : ITransportNeedRepository
             query = query.Where(tn => tn.UserId == filterUserId.Value);
         }
 
+        if (filter != null)
+        {
+            var isNpgsql = _dbContext.Database.IsNpgsql();
+
+            if (!string.IsNullOrWhiteSpace(filter.OriginCity))
+            {
+                var origin = filter.OriginCity.Trim();
+                if (isNpgsql)
+                {
+                    var pattern = $"%{EscapeLike(origin)}%";
+                    query = query.Where(tn => tn.StartLocation != null && EF.Functions.ILike(tn.StartLocation.City, pattern));
+                }
+                else
+                {
+                    query = query.Where(tn => tn.StartLocation != null && tn.StartLocation.City.Contains(origin, StringComparison.OrdinalIgnoreCase));
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(filter.DestinationCity))
+            {
+                var dest = filter.DestinationCity.Trim();
+                if (isNpgsql)
+                {
+                    var pattern = $"%{EscapeLike(dest)}%";
+                    query = query.Where(tn => tn.DestinationLocation != null && EF.Functions.ILike(tn.DestinationLocation.City, pattern));
+                }
+                else
+                {
+                    query = query.Where(tn => tn.DestinationLocation != null && tn.DestinationLocation.City.Contains(dest, StringComparison.OrdinalIgnoreCase));
+                }
+            }
+
+            if (filter.FromDate.HasValue)
+            {
+                var fromUtc = AdFilterParams.ToUtc(filter.FromDate.Value);
+                query = query.Where(tn => tn.StartAt >= fromUtc);
+            }
+
+            if (filter.ToDate.HasValue)
+            {
+                var toUtc = AdFilterParams.ToUtc(filter.ToDate.Value);
+                if (filter.ToDate.Value.Kind == DateTimeKind.Unspecified
+                    && toUtc.TimeOfDay == TimeSpan.Zero
+                    && toUtc.Date < DateTime.MaxValue.Date)
+                {
+                    var endExclusive = toUtc.AddDays(1);
+                    query = query.Where(tn => tn.StartAt < endExclusive);
+                }
+                else
+                {
+                    query = query.Where(tn => tn.StartAt <= toUtc);
+                }
+            }
+
+            if (filter.MaxPrice.HasValue)
+            {
+                var maxPrice = filter.MaxPrice.Value;
+                query = query.Where(tn => tn.Price <= maxPrice);
+            }
+
+            if (filter.MinSeats.HasValue)
+            {
+                var minSeats = filter.MinSeats.Value;
+                query = query.Where(tn => tn.PersonCount >= minSeats);
+            }
+        }
+
         var totalCount = await query.CountAsync(cancellationToken);
-        var items = await query
-            .OrderByDescending(tn => tn.CreatedAt)
+
+        var ordered = (filter?.SortBy?.Trim().ToLowerInvariant()) switch
+        {
+            "startatasc" => query.OrderBy(tn => tn.StartAt).ThenByDescending(tn => tn.CreatedAt),
+            "priceasc" => query.OrderBy(tn => tn.Price).ThenByDescending(tn => tn.CreatedAt),
+            "pricedesc" => query.OrderByDescending(tn => tn.Price).ThenByDescending(tn => tn.CreatedAt),
+            _ => query.OrderByDescending(tn => tn.CreatedAt)
+        };
+
+        var items = await ordered
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(tn => new TransportAdListModel
@@ -180,4 +256,9 @@ public class TransportNeedRepository : ITransportNeedRepository
     public void Update(TransportNeed transportNeed) => _dbContext.TransportNeed.Update(transportNeed);
 
     public void Remove(TransportNeed transportNeed) => _dbContext.TransportNeed.Remove(transportNeed);
+
+    private static string EscapeLike(string value) =>
+        value.Replace(@"\", @"\\", StringComparison.Ordinal)
+            .Replace("%", @"\%", StringComparison.Ordinal)
+            .Replace("_", @"\_", StringComparison.Ordinal);
 }

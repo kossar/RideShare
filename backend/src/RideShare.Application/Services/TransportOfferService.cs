@@ -19,6 +19,7 @@ public class TransportOfferService : ITransportOfferService
         Guid? viewerUserId,
         int page = PaginationParams.DefaultPage,
         int pageSize = PaginationParams.DefaultPageSize,
+        AdFilterParams? filter = null,
         CancellationToken cancellationToken = default)
     {
         var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
@@ -27,6 +28,7 @@ public class TransportOfferService : ITransportOfferService
             viewerUserId,
             normalizedPage,
             normalizedPageSize,
+            filter,
             cancellationToken);
     }
 
@@ -42,6 +44,7 @@ public class TransportOfferService : ITransportOfferService
             viewerUserId: userId,
             normalizedPage,
             normalizedPageSize,
+            filter: null,
             cancellationToken);
     }
 

@@ -24,6 +24,7 @@ public class TransportOfferRepository : ITransportOfferRepository
         Guid? viewerUserId,
         int page,
         int pageSize,
+        AdFilterParams? filter = null,
         CancellationToken cancellationToken = default)
     {
         var canView = viewerUserId.HasValue && viewerUserId.Value != Guid.Empty;
@@ -38,9 +39,84 @@ public class TransportOfferRepository : ITransportOfferRepository
             query = query.Where(to => to.UserId == filterUserId.Value);
         }
 
+        if (filter != null)
+        {
+            var isNpgsql = _dbContext.Database.IsNpgsql();
+
+            if (!string.IsNullOrWhiteSpace(filter.OriginCity))
+            {
+                var origin = filter.OriginCity.Trim();
+                if (isNpgsql)
+                {
+                    var pattern = $"%{EscapeLike(origin)}%";
+                    query = query.Where(to => to.StartLocation != null && EF.Functions.ILike(to.StartLocation.City, pattern));
+                }
+                else
+                {
+                    query = query.Where(to => to.StartLocation != null && to.StartLocation.City.Contains(origin, StringComparison.OrdinalIgnoreCase));
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(filter.DestinationCity))
+            {
+                var dest = filter.DestinationCity.Trim();
+                if (isNpgsql)
+                {
+                    var pattern = $"%{EscapeLike(dest)}%";
+                    query = query.Where(to => to.DestinationLocation != null && EF.Functions.ILike(to.DestinationLocation.City, pattern));
+                }
+                else
+                {
+                    query = query.Where(to => to.DestinationLocation != null && to.DestinationLocation.City.Contains(dest, StringComparison.OrdinalIgnoreCase));
+                }
+            }
+
+            if (filter.FromDate.HasValue)
+            {
+                var fromUtc = AdFilterParams.ToUtc(filter.FromDate.Value);
+                query = query.Where(to => to.StartAt >= fromUtc);
+            }
+
+            if (filter.ToDate.HasValue)
+            {
+                var toUtc = AdFilterParams.ToUtc(filter.ToDate.Value);
+                if (filter.ToDate.Value.Kind == DateTimeKind.Unspecified
+                    && toUtc.TimeOfDay == TimeSpan.Zero
+                    && toUtc.Date < DateTime.MaxValue.Date)
+                {
+                    var endExclusive = toUtc.AddDays(1);
+                    query = query.Where(to => to.StartAt < endExclusive);
+                }
+                else
+                {
+                    query = query.Where(to => to.StartAt <= toUtc);
+                }
+            }
+
+            if (filter.MaxPrice.HasValue)
+            {
+                var maxPrice = filter.MaxPrice.Value;
+                query = query.Where(to => to.Price <= maxPrice);
+            }
+
+            if (filter.MinSeats.HasValue)
+            {
+                var minSeats = filter.MinSeats.Value;
+                query = query.Where(to => to.AvailableSeatCount >= minSeats);
+            }
+        }
+
         var totalCount = await query.CountAsync(cancellationToken);
-        var items = await query
-            .OrderByDescending(to => to.CreatedAt)
+
+        var ordered = (filter?.SortBy?.Trim().ToLowerInvariant()) switch
+        {
+            "startatasc" => query.OrderBy(to => to.StartAt).ThenByDescending(to => to.CreatedAt),
+            "priceasc" => query.OrderBy(to => to.Price).ThenByDescending(to => to.CreatedAt),
+            "pricedesc" => query.OrderByDescending(to => to.Price).ThenByDescending(to => to.CreatedAt),
+            _ => query.OrderByDescending(to => to.CreatedAt)
+        };
+
+        var items = await ordered
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(to => new TransportAdListModel
@@ -191,4 +267,9 @@ public class TransportOfferRepository : ITransportOfferRepository
     public void Update(TransportOffer transportOffer) => _dbContext.TransportOffer.Update(transportOffer);
 
     public void Remove(TransportOffer transportOffer) => _dbContext.TransportOffer.Remove(transportOffer);
+
+    private static string EscapeLike(string value) =>
+        value.Replace(@"\", @"\\", StringComparison.Ordinal)
+            .Replace("%", @"\%", StringComparison.Ordinal)
+            .Replace("_", @"\_", StringComparison.Ordinal);
 }

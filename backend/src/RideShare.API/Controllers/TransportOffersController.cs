@@ -39,9 +39,10 @@ public class TransportOffersController : ControllerBase
     public async Task<ActionResult<PagedResult<TransportAdListModel>>> GetTransportOffers(
         [FromQuery] int page = PaginationParams.DefaultPage,
         [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
+        [FromQuery] AdFilterParams? filter = null,
         CancellationToken cancellationToken = default)
     {
-        var ads = await _transportOfferService.GetPublicAdsAsync(User.GetUserId(), page, pageSize, cancellationToken);
+        var ads = await _transportOfferService.GetPublicAdsAsync(User.GetUserId(), page, pageSize, filter, cancellationToken);
         return Ok(ads);
     }
 
