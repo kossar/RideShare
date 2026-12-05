@@ -4,6 +4,7 @@ import {
   Card,
   CardContent,
   Collapse,
+  Divider,
   FormControl,
   Grid,
   InputLabel,
@@ -15,6 +16,7 @@ import {
 } from "@mui/material";
 import { FormEvent, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ESTONIAN_CITIES, findCityNameByCoords } from "../../helpers/estonianCities";
 
 export type AdSortOption = "newest" | "startAtAsc" | "priceAsc" | "priceDesc";
 
@@ -25,6 +27,11 @@ export interface AdFilterState {
   toDate: string;
   maxPrice: string;
   minSeats: string;
+  originLat?: string;
+  originLng?: string;
+  destLat?: string;
+  destLng?: string;
+  maxDetourKm?: string;
   sortBy: AdSortOption;
   page: number;
 }
@@ -38,9 +45,23 @@ export const EMPTY_AD_FILTERS: AdFilterState = {
   toDate: "",
   maxPrice: "",
   minSeats: "",
+  originLat: "",
+  originLng: "",
+  destLat: "",
+  destLng: "",
+  maxDetourKm: "",
   sortBy: "newest",
   page: 1,
 };
+
+export function hasCorridorFilters(filters: AdFilterState): boolean {
+  return Boolean(
+    filters.originLat?.trim() &&
+    filters.originLng?.trim() &&
+    filters.destLat?.trim() &&
+    filters.destLng?.trim()
+  );
+}
 
 export function hasActiveAdFilters(filters: AdFilterState): boolean {
   return Boolean(
@@ -49,7 +70,8 @@ export function hasActiveAdFilters(filters: AdFilterState): boolean {
     filters.fromDate ||
     filters.toDate ||
     filters.maxPrice ||
-    filters.minSeats
+    filters.minSeats ||
+    hasCorridorFilters(filters)
   );
 }
 
@@ -68,6 +90,11 @@ export function parseAdFiltersFromSearchParams(params: URLSearchParams): AdFilte
     toDate: params.get("toDate") ?? "",
     maxPrice: params.get("maxPrice") ?? "",
     minSeats: params.get("minSeats") ?? "",
+    originLat: params.get("originLat") ?? "",
+    originLng: params.get("originLng") ?? "",
+    destLat: params.get("destLat") ?? "",
+    destLng: params.get("destLng") ?? "",
+    maxDetourKm: params.get("maxDetourKm") ?? "",
     sortBy,
     page,
   };
@@ -81,6 +108,13 @@ export function toAdSearchParams(filters: AdFilterState): URLSearchParams {
   if (filters.toDate.trim()) params.set("toDate", filters.toDate.trim());
   if (filters.maxPrice.trim()) params.set("maxPrice", filters.maxPrice.trim());
   if (filters.minSeats.trim()) params.set("minSeats", filters.minSeats.trim());
+  if (hasCorridorFilters(filters)) {
+    params.set("originLat", filters.originLat!.trim());
+    params.set("originLng", filters.originLng!.trim());
+    params.set("destLat", filters.destLat!.trim());
+    params.set("destLng", filters.destLng!.trim());
+    if (filters.maxDetourKm?.trim()) params.set("maxDetourKm", filters.maxDetourKm.trim());
+  }
   if (filters.sortBy && filters.sortBy !== "newest") params.set("sortBy", filters.sortBy);
   if (filters.page > 1) params.set("page", String(filters.page));
   return params;
@@ -100,6 +134,13 @@ export function buildAdListEndpoint(
   if (filters.toDate.trim()) params.set("toDate", filters.toDate.trim());
   if (filters.maxPrice.trim()) params.set("maxPrice", filters.maxPrice.trim());
   if (filters.minSeats.trim()) params.set("minSeats", filters.minSeats.trim());
+  if (hasCorridorFilters(filters)) {
+    params.set("originLat", filters.originLat!.trim());
+    params.set("originLng", filters.originLng!.trim());
+    params.set("destLat", filters.destLat!.trim());
+    params.set("destLng", filters.destLng!.trim());
+    if (filters.maxDetourKm?.trim()) params.set("maxDetourKm", filters.maxDetourKm.trim());
+  }
   if (filters.sortBy && filters.sortBy !== "newest") params.set("sortBy", filters.sortBy);
   return `${baseEndpoint}?${params.toString()}`;
 }
@@ -139,6 +180,27 @@ const AdFilterBar = ({
   const handleReset = () => {
     setDraft({ ...EMPTY_AD_FILTERS, sortBy: filters.sortBy });
     onReset();
+  };
+
+  const selectedCorridorOrigin = findCityNameByCoords(draft.originLat ?? "", draft.originLng ?? "");
+  const selectedCorridorDest = findCityNameByCoords(draft.destLat ?? "", draft.destLng ?? "");
+
+  const handleCorridorOriginChange = (cityName: string) => {
+    const found = ESTONIAN_CITIES.find((c) => c.name === cityName);
+    setDraft((prev) => ({
+      ...prev,
+      originLat: found ? String(found.lat) : "",
+      originLng: found ? String(found.lng) : "",
+    }));
+  };
+
+  const handleCorridorDestChange = (cityName: string) => {
+    const found = ESTONIAN_CITIES.find((c) => c.name === cityName);
+    setDraft((prev) => ({
+      ...prev,
+      destLat: found ? String(found.lat) : "",
+      destLng: found ? String(found.lng) : "",
+    }));
   };
 
   const resultUnit = t("common.result", { count: totalCount });
@@ -252,6 +314,72 @@ const AdFilterBar = ({
                     inputProps={{ min: 1, max: 50 }}
                     value={draft.minSeats}
                     onChange={(e) => setDraft((prev) => ({ ...prev, minSeats: e.target.value }))}
+                  />
+                </Grid>
+              </Grid>
+
+              <Divider sx={{ my: 2 }} />
+
+              <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1.5 }}>
+                {t("ads.filter.corridorTitle")}
+              </Typography>
+              <Grid container spacing={2}>
+                <Grid item xs={12} sm={4}>
+                  <FormControl size="small" fullWidth>
+                    <InputLabel id="corridor-origin-label">
+                      {t("ads.filter.corridorOrigin")}
+                    </InputLabel>
+                    <Select
+                      labelId="corridor-origin-label"
+                      id="corridor-origin-select"
+                      label={t("ads.filter.corridorOrigin")}
+                      value={selectedCorridorOrigin}
+                      onChange={(e) => handleCorridorOriginChange(e.target.value)}
+                    >
+                      <MenuItem value="">
+                        <em>{t("ads.filter.corridorSelectCity")}</em>
+                      </MenuItem>
+                      {ESTONIAN_CITIES.map((city) => (
+                        <MenuItem key={city.name} value={city.name}>
+                          {city.name}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                </Grid>
+                <Grid item xs={12} sm={4}>
+                  <FormControl size="small" fullWidth>
+                    <InputLabel id="corridor-dest-label">
+                      {t("ads.filter.corridorDestination")}
+                    </InputLabel>
+                    <Select
+                      labelId="corridor-dest-label"
+                      id="corridor-dest-select"
+                      label={t("ads.filter.corridorDestination")}
+                      value={selectedCorridorDest}
+                      onChange={(e) => handleCorridorDestChange(e.target.value)}
+                    >
+                      <MenuItem value="">
+                        <em>{t("ads.filter.corridorSelectCity")}</em>
+                      </MenuItem>
+                      {ESTONIAN_CITIES.map((city) => (
+                        <MenuItem key={city.name} value={city.name}>
+                          {city.name}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                </Grid>
+                <Grid item xs={12} sm={4}>
+                  <TextField
+                    label={t("ads.filter.corridorMaxDetour")}
+                    type="number"
+                    size="small"
+                    fullWidth
+                    placeholder="25"
+                    inputProps={{ min: 1, max: 100 }}
+                    value={draft.maxDetourKm ?? ""}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, maxDetourKm: e.target.value }))}
                   />
                 </Grid>
               </Grid>

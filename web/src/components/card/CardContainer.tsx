@@ -14,6 +14,8 @@ import CardLogin from "./CardLogin";
 
 export type ITransportAdCardProps = {
   transportAd: ITransportAdListItem;
+  selected?: boolean;
+  onSelect?: () => void;
 };
 
 const CardContainer = (props: ITransportAdCardProps) => {
@@ -35,10 +37,15 @@ const CardContainer = (props: ITransportAdCardProps) => {
 
   return (
     <Card
+      onClick={props.onSelect}
+      data-selected={props.selected ? "true" : undefined}
       sx={{
         my: 2,
         borderLeft: 5,
         borderLeftColor: accentColor,
+        borderColor: props.selected ? accentColor : undefined,
+        boxShadow: props.selected ? 4 : undefined,
+        cursor: props.onSelect ? "pointer" : undefined,
         "&:hover": {
           borderColor: accentColor,
         },

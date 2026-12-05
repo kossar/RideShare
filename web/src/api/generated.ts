@@ -766,6 +766,11 @@ export interface paths {
                     MaxPrice?: number;
                     MinSeats?: number;
                     SortBy?: string;
+                    OriginLat?: number;
+                    OriginLng?: number;
+                    DestLat?: number;
+                    DestLng?: number;
+                    MaxDetourKm?: number;
                 };
                 header?: never;
                 path?: never;
@@ -1048,6 +1053,11 @@ export interface paths {
                     MaxPrice?: number;
                     MinSeats?: number;
                     SortBy?: string;
+                    OriginLat?: number;
+                    OriginLng?: number;
+                    DestLat?: number;
+                    DestLng?: number;
+                    MaxDetourKm?: number;
                 };
                 header?: never;
                 path?: never;

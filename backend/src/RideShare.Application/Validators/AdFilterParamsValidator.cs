@@ -27,5 +27,41 @@ public class AdFilterParamsValidator : AbstractValidator<AdFilterParams>
             .Must(x => AdFilterParams.ToUtc(x.FromDate!.Value) <= AdFilterParams.ToUtc(x.ToDate!.Value))
             .When(x => x.FromDate.HasValue && x.ToDate.HasValue)
             .WithMessage("FromDate must be less than or equal to ToDate.");
+
+        RuleFor(x => x.OriginLat)
+            .Must(v => double.IsFinite(v!.Value))
+            .InclusiveBetween(-90.0, 90.0)
+            .When(x => x.OriginLat.HasValue);
+
+        RuleFor(x => x.OriginLng)
+            .Must(v => double.IsFinite(v!.Value))
+            .InclusiveBetween(-180.0, 180.0)
+            .When(x => x.OriginLng.HasValue);
+
+        RuleFor(x => x.DestLat)
+            .Must(v => double.IsFinite(v!.Value))
+            .InclusiveBetween(-90.0, 90.0)
+            .When(x => x.DestLat.HasValue);
+
+        RuleFor(x => x.DestLng)
+            .Must(v => double.IsFinite(v!.Value))
+            .InclusiveBetween(-180.0, 180.0)
+            .When(x => x.DestLng.HasValue);
+
+        RuleFor(x => x.MaxDetourKm)
+            .Must(v => double.IsFinite(v!.Value))
+            .InclusiveBetween(1.0, 100.0)
+            .When(x => x.MaxDetourKm.HasValue);
+
+        RuleFor(x => x)
+            .Must(x =>
+            {
+                var count = (x.OriginLat.HasValue ? 1 : 0)
+                    + (x.OriginLng.HasValue ? 1 : 0)
+                    + (x.DestLat.HasValue ? 1 : 0)
+                    + (x.DestLng.HasValue ? 1 : 0);
+                return count is 0 or 4;
+            })
+            .WithMessage("OriginLat, OriginLng, DestLat, and DestLng must all be provided together.");
     }
 }
