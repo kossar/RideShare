@@ -53,6 +53,10 @@ npm ci
 npm run dev
 ```
 
+### Docker Compose & Production Deployment
+- **Local full stack (Docker Compose):** Copy [`.env.example`](.env.example) to `.env` and run `docker compose up --build`.
+- **Production deployment & GHCR releases:** See [`docs/deployment.md`](docs/deployment.md) and [`deploy/`](deploy/) for GHCR image publishing, Caddy HTTPS reverse proxy configuration, migrations, and PostgreSQL backup/restore scripts.
+
 ## Contributing & Workflow
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md) for branch conventions, `status:*` issue labels, and mechanical verification requirements.
