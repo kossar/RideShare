@@ -19,6 +19,7 @@ import TransportNeedCreateEdit from "./containers/transport-needs/TransportNeedC
 import AdDetail from "./containers/ads/AdDetail";
 import FaqIndex from "./containers/faq/FaqIndex";
 import MySchedule from "./containers/schedule/MySchedule";
+import AdminDashboard from "./containers/admin/AdminDashboard";
 import { EMPTY_AUTH, loadAuthState, saveAuthState } from "./helpers/authStorage";
 import { BaseService } from "./services/BaseService";
 
@@ -67,6 +68,14 @@ function App() {
               element={
                 <ProtectedRoute>
                   <MySchedule />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin"
+              element={
+                <ProtectedRoute>
+                  <AdminDashboard />
                 </ProtectedRoute>
               }
             />

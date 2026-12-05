@@ -1,0 +1,33 @@
+using RideShare.Application.DTOs.Moderation;
+using RideShare.Application.DTOs.Transport;
+
+namespace RideShare.Application.Services;
+
+public interface IModerationService
+{
+    Task<TransportActionResult<ReportModel>> CreateReportAsync(
+        CreateReportRequest request,
+        Guid reporterUserId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<ReportModel>> GetReportsAsync(
+        string? status = null,
+        int limit = 50,
+        CancellationToken cancellationToken = default);
+
+    Task<TransportActionResult<ReportModel>> ResolveReportAsync(
+        Guid reportId,
+        ResolveReportRequest request,
+        Guid adminUserId,
+        CancellationToken cancellationToken = default);
+
+    Task<TransportActionResult<bool>> HideAdAsync(
+        string adType,
+        Guid adId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<AdminUserModel>> GetUsersAsync(
+        string? search = null,
+        int limit = 50,
+        CancellationToken cancellationToken = default);
+}

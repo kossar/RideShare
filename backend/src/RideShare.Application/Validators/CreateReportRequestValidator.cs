@@ -1,0 +1,30 @@
+using FluentValidation;
+using RideShare.Application.DTOs.Moderation;
+
+namespace RideShare.Application.Validators;
+
+public class CreateReportRequestValidator : AbstractValidator<CreateReportRequest>
+{
+    public const int MaxReasonLength = 1000;
+
+    public CreateReportRequestValidator()
+    {
+        RuleFor(x => x)
+            .Must(x => x.TargetUserId.HasValue || x.TargetAdId.HasValue)
+            .WithMessage("Either a target user or target listing must be specified.");
+
+        RuleFor(x => x.TargetAdType)
+            .Must(t => string.Equals(t, "Need", StringComparison.OrdinalIgnoreCase)
+                       || string.Equals(t, "Offer", StringComparison.OrdinalIgnoreCase))
+            .When(x => x.TargetAdId.HasValue)
+            .WithMessage("TargetAdType must be 'Need' or 'Offer' when TargetAdId is provided.");
+
+        RuleFor(x => x.Reason)
+            .NotEmpty()
+            .WithMessage("Report reason is required.")
+            .Must(r => !string.IsNullOrWhiteSpace(r))
+            .WithMessage("Report reason is required.")
+            .MaximumLength(MaxReasonLength)
+            .WithMessage($"Report reason cannot exceed {MaxReasonLength} characters.");
+    }
+}

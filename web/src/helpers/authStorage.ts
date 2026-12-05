@@ -49,3 +49,26 @@ export function saveAuthState(auth: IAuth, rememberMe = true): void {
 export function clearAuthState(): void {
   saveAuthState(EMPTY_AUTH);
 }
+
+const ROLE_CLAIM_URI = "http://schemas.microsoft.com/ws/2008/06/identity/claims/role";
+
+export function isAdminToken(token: string | null | undefined): boolean {
+  if (!token) return false;
+  try {
+    const parts = token.split(".");
+    if (parts.length < 2) return false;
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
+    const payload = JSON.parse(window.atob(padded)) as Record<string, unknown>;
+    const rawRole = payload[ROLE_CLAIM_URI] ?? payload.role ?? payload.roles;
+    if (typeof rawRole === "string") {
+      return rawRole === "Admin";
+    }
+    if (Array.isArray(rawRole)) {
+      return rawRole.includes("Admin");
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}

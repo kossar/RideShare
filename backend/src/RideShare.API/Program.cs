@@ -74,6 +74,25 @@ builder.Services
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
             ClockSkew = TimeSpan.Zero
         };
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                var userId = context.Principal?.GetUserId();
+                if (!userId.HasValue)
+                {
+                    context.Fail("Invalid user token.");
+                    return;
+                }
+
+                var userManager = context.HttpContext.RequestServices.GetRequiredService<UserManager<User>>();
+                var user = await userManager.FindByIdAsync(userId.Value.ToString());
+                if (user != null && !user.IsDeleted && await userManager.IsLockedOutAsync(user))
+                {
+                    context.Fail("User account is suspended.");
+                }
+            }
+        };
     });
 
 builder.Services.AddControllers(options =>

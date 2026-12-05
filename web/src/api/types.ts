@@ -57,3 +57,10 @@ export type CreateReviewRequest =
 export type ReviewModel = ApiSchemas["RideShare.Application.DTOs.Review.ReviewModel"];
 export type UserRatingSummaryModel =
   ApiSchemas["RideShare.Application.DTOs.Review.UserRatingSummaryModel"];
+
+export type CreateReportRequest =
+  ApiSchemas["RideShare.Application.DTOs.Moderation.CreateReportRequest"];
+export type ResolveReportRequest =
+  ApiSchemas["RideShare.Application.DTOs.Moderation.ResolveReportRequest"];
+export type ReportModel = ApiSchemas["RideShare.Application.DTOs.Moderation.ReportModel"];
+export type AdminUserModel = ApiSchemas["RideShare.Application.DTOs.Moderation.AdminUserModel"];

@@ -1,0 +1,17 @@
+namespace RideShare.Application.DTOs.Moderation;
+
+public class ReportModel
+{
+    public Guid Id { get; set; }
+    public Guid ReporterId { get; set; }
+    public string ReporterName { get; set; } = default!;
+    public Guid? TargetUserId { get; set; }
+    public string? TargetUserName { get; set; }
+    public Guid? TargetAdId { get; set; }
+    public string? TargetAdType { get; set; }
+    public string Reason { get; set; } = default!;
+    public string Status { get; set; } = default!;
+    public string? ResolutionNote { get; set; }
+    public DateTime? ResolvedAt { get; set; }
+    public DateTime CreatedAt { get; set; }
+}

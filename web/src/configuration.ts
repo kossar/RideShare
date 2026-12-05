@@ -26,3 +26,5 @@ export const CVehicles = "Vehicles";
 export const CFaq = "Faq";
 export const CNotifications = "Notifications";
 export const CReviews = "Reviews";
+export const CReports = "Reports";
+export const CAdmin = "Admin";
