@@ -21,16 +21,19 @@ public class TransportsController : ControllerBase
 {
     private readonly ITransportAdService _transportAdService;
     private readonly ITransportService _transportService;
+    private readonly IChatService _chatService;
 
     /// <summary>
     /// Initializes a new instance of <see cref="TransportsController"/>.
     /// </summary>
     public TransportsController(
         ITransportAdService transportAdService,
-        ITransportService transportService)
+        ITransportService transportService,
+        IChatService chatService)
     {
         _transportAdService = transportAdService;
         _transportService = transportService;
+        _chatService = chatService;
     }
 
     /// <summary>
@@ -181,6 +184,45 @@ public class TransportsController : ControllerBase
     {
         var result = await _transportService.GetForOfferAsync(offerId, User.GetUserId()!.Value, cancellationToken);
         return ToOkOrError(result);
+    }
+
+    /// <summary>
+    /// Gets chat messages for a ride match (strictly scoped to the two participants) and marks incoming messages as read.
+    /// </summary>
+    [HttpGet("{id:guid}/messages")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(IReadOnlyList<ChatMessageModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<IReadOnlyList<ChatMessageModel>>> GetMessages(
+        Guid id,
+        [FromQuery] int limit = 100,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _chatService.GetMessagesAsync(id, User.GetUserId()!.Value, limit, cancellationToken);
+        return ToOkOrError(result);
+    }
+
+    /// <summary>
+    /// Sends a chat message on a ride match (strictly scoped to the two participants).
+    /// </summary>
+    [HttpPost("{id:guid}/messages")]
+    [Consumes("application/json")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(ChatMessageModel), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ChatMessageModel>> SendMessage(
+        Guid id,
+        [FromBody] SendChatMessageRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _chatService.SendMessageAsync(id, request, User.GetUserId()!.Value, cancellationToken);
+        return ToCreatedOrError(result);
     }
 
     private ActionResult<T> ToCreatedOrError<T>(TransportActionResult<T> result) =>

@@ -331,5 +331,20 @@
     "requestFailed": "Request failed.",
     "deleteFailed": "Delete failed.",
     "updateFailed": "Update failed."
+  },
+  "chat": {
+    "openChat": "Chat",
+    "title": "Ride chat",
+    "withCounterpart": "Chat with {{name}}",
+    "emptyState": "No messages yet. Start a conversation to coordinate pickup location and details.",
+    "placeholder": "Write a message…",
+    "send": "Send",
+    "refresh": "Refresh messages",
+    "close": "Close chat",
+    "you": "You",
+    "loadFailed": "Failed to load messages.",
+    "sendFailed": "Failed to send message.",
+    "readOnlyNotice": "This match is closed — new messages can no longer be sent.",
+    "unreadAria": "{{count}} unread messages"
   }
 }

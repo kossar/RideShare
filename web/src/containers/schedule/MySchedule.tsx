@@ -1,5 +1,7 @@
+import { ChatBubbleOutline as ChatIcon } from "@mui/icons-material";
 import {
   Alert,
+  Badge,
   Box,
   Button,
   Card,
@@ -21,6 +23,7 @@ import { useCallback, useContext, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
 import type { ScheduleItemModel } from "../../api/types";
+import RideChatDrawer from "../../components/chat/RideChatDrawer";
 import { AppContext } from "../../context/AppContext";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
@@ -39,6 +42,18 @@ const MySchedule = () => {
   const [items, setItems] = useState<ScheduleItemModel[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [chatTarget, setChatTarget] = useState<{
+    transportId: string;
+    counterpartName?: string | null;
+    subtitle: string;
+    readOnly: boolean;
+  } | null>(null);
+
+  const handleChatRead = useCallback((transportId: string) => {
+    setItems((prev) =>
+      prev.map((item) => (item.id === transportId ? { ...item, unreadMessageCount: 0 } : item))
+    );
+  }, []);
 
   const scheduleStatusInfo = (
     status?: string | null
@@ -222,14 +237,45 @@ const MySchedule = () => {
                         <Chip label={badge.label} color={badge.color} size="small" />
                       </TableCell>
                       <TableCell align="right">
-                        <Button
-                          component={RouterLink}
-                          to={getDetailPath(item)}
-                          variant="contained"
-                          size="small"
-                        >
-                          {t("common.view")}
-                        </Button>
+                        <Stack direction="row" spacing={1} justifyContent="flex-end">
+                          {item.status !== "Open" && item.id ? (
+                            <Badge
+                              badgeContent={item.unreadMessageCount ?? 0}
+                              color="error"
+                              max={99}
+                            >
+                              <Button
+                                variant="outlined"
+                                size="small"
+                                startIcon={<ChatIcon fontSize="small" />}
+                                aria-label={
+                                  (item.unreadMessageCount ?? 0) > 0
+                                    ? `${t("chat.openChat")} (${t("chat.unreadAria", { count: item.unreadMessageCount })})`
+                                    : undefined
+                                }
+                                onClick={() =>
+                                  setChatTarget({
+                                    transportId: item.id!,
+                                    counterpartName: item.counterpartName,
+                                    subtitle: `${item.originCity} → ${item.destinationCity}`,
+                                    readOnly:
+                                      item.status === "Denied" || item.status === "Cancelled",
+                                  })
+                                }
+                              >
+                                {t("chat.openChat")}
+                              </Button>
+                            </Badge>
+                          ) : null}
+                          <Button
+                            component={RouterLink}
+                            to={getDetailPath(item)}
+                            variant="contained"
+                            size="small"
+                          >
+                            {t("common.view")}
+                          </Button>
+                        </Stack>
                       </TableCell>
                     </TableRow>
                   );
@@ -285,7 +331,31 @@ const MySchedule = () => {
                       <strong>{t("schedule.colCounterpart")}:</strong>{" "}
                       {item.counterpartName ?? t("schedule.waitingForCounterpart")}
                     </Typography>
-                    <Box sx={{ mt: 1.5 }}>
+                    <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
+                      {item.status !== "Open" && item.id ? (
+                        <Badge badgeContent={item.unreadMessageCount ?? 0} color="error" max={99}>
+                          <Button
+                            variant="outlined"
+                            size="small"
+                            startIcon={<ChatIcon fontSize="small" />}
+                            aria-label={
+                              (item.unreadMessageCount ?? 0) > 0
+                                ? `${t("chat.openChat")} (${t("chat.unreadAria", { count: item.unreadMessageCount })})`
+                                : undefined
+                            }
+                            onClick={() =>
+                              setChatTarget({
+                                transportId: item.id!,
+                                counterpartName: item.counterpartName,
+                                subtitle: `${item.originCity} → ${item.destinationCity}`,
+                                readOnly: item.status === "Denied" || item.status === "Cancelled",
+                              })
+                            }
+                          >
+                            {t("chat.openChat")}
+                          </Button>
+                        </Badge>
+                      ) : null}
                       <Button
                         component={RouterLink}
                         to={getDetailPath(item)}
@@ -295,7 +365,7 @@ const MySchedule = () => {
                       >
                         {t("common.view")}
                       </Button>
-                    </Box>
+                    </Stack>
                   </CardContent>
                 </Card>
               );
@@ -303,6 +373,19 @@ const MySchedule = () => {
           </Stack>
         </>
       )}
+
+      {auth.token ? (
+        <RideChatDrawer
+          open={Boolean(chatTarget)}
+          transportId={chatTarget?.transportId ?? null}
+          counterpartName={chatTarget?.counterpartName}
+          subtitle={chatTarget?.subtitle}
+          readOnly={chatTarget?.readOnly}
+          jwt={auth.token}
+          onClose={() => setChatTarget(null)}
+          onMessagesRead={handleChatRead}
+        />
+      ) : null}
     </Container>
   );
 };

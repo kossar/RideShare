@@ -1886,6 +1886,144 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/Transports/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gets chat messages for a ride match (strictly scoped to the two participants) and marks incoming messages as read. */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.ChatMessageModel"][];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Sends a chat message on a ride match (strictly scoped to the two participants). */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.SendChatMessageRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.ChatMessageModel"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/Vehicles": {
         parameters: {
             query?: never;
@@ -2252,6 +2390,21 @@ export interface components {
             /** Format: double */
             longitude?: number;
         };
+        "RideShare.Application.DTOs.Transport.ChatMessageModel": {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            transportId?: string;
+            /** Format: uuid */
+            senderId?: string;
+            senderName?: string | null;
+            content?: string | null;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            readAt?: string | null;
+            isOwnMessage?: boolean;
+        };
         "RideShare.Application.DTOs.Transport.OfferForNeedRequest": {
             vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"];
             /** Format: int32 */
@@ -2285,6 +2438,11 @@ export interface components {
             /** Format: int32 */
             seatCount?: number;
             counterpartName?: string | null;
+            /** Format: int32 */
+            unreadMessageCount?: number;
+        };
+        "RideShare.Application.DTOs.Transport.SendChatMessageRequest": {
+            content?: string | null;
         };
         "RideShare.Application.DTOs.Transport.TransportMatchModel": {
             /** Format: uuid */
@@ -2309,6 +2467,8 @@ export interface components {
             submitter?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"];
             canDecide?: boolean;
             canCancel?: boolean;
+            /** Format: int32 */
+            unreadMessageCount?: number;
         };
         "RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel": {
             /** Format: uuid */
