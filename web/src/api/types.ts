@@ -44,3 +44,10 @@ export type SendChatMessageRequest =
 export type FaqItemModel = ApiSchemas["RideShare.Application.DTOs.Faq.FaqItemModel"];
 export type CreateUpdateFaqRequest =
   ApiSchemas["RideShare.Application.DTOs.Faq.CreateUpdateFaqRequest"];
+
+export type NotificationModel =
+  ApiSchemas["RideShare.Application.DTOs.Notification.NotificationModel"];
+export type NotificationsResponse =
+  ApiSchemas["RideShare.Application.DTOs.Notification.NotificationsResponse"];
+export type MarkAllReadResponse =
+  ApiSchemas["RideShare.Application.DTOs.Notification.MarkAllReadResponse"];

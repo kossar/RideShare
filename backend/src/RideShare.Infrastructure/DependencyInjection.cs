@@ -18,6 +18,19 @@ public static class DependencyInjection
         services.AddSingleton<NominatimGeocodingCache>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
+        services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
+        var emailProvider = configuration[$"{EmailOptions.SectionName}:Provider"];
+        var smtpHost = configuration[$"{EmailOptions.SectionName}:SmtpHost"];
+        if (string.Equals(emailProvider, "Smtp", StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(smtpHost))
+        {
+            services.AddScoped<IEmailSender, SmtpEmailSender>();
+        }
+        else
+        {
+            services.AddScoped<IEmailSender, LoggingEmailSender>();
+        }
+
         var nominatimBaseUrl = configuration["Geocoding:BaseUrl"];
         var userAgent = configuration["Geocoding:UserAgent"];
 

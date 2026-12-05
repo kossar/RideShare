@@ -8,7 +8,9 @@ public sealed record TransportChatAccessInfo(
     Guid Id,
     ETransportStatus Status,
     Guid NeedUserId,
-    Guid OfferUserId);
+    Guid OfferUserId,
+    Guid TargetAdId,
+    bool IsNeedAd);
 
 public interface ITransportRepository
 {

@@ -17,6 +17,7 @@ public class UnitOfWork : IUnitOfWork
         TransportOffers = new TransportOfferRepository(dbContext);
         Transports = new TransportRepository(dbContext);
         ChatMessages = new ChatMessageRepository(dbContext);
+        Notifications = new NotificationRepository(dbContext);
         Faqs = new FaqRepository(dbContext);
     }
 
@@ -26,6 +27,7 @@ public class UnitOfWork : IUnitOfWork
     public ITransportOfferRepository TransportOffers { get; }
     public ITransportRepository Transports { get; }
     public IChatMessageRepository ChatMessages { get; }
+    public INotificationRepository Notifications { get; }
     public IFaqRepository Faqs { get; }
 
     public Schedule AddSchedule(Schedule schedule) => _dbContext.Schedule.Add(schedule).Entity;

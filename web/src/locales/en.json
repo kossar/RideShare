@@ -346,5 +346,13 @@
     "sendFailed": "Failed to send message.",
     "readOnlyNotice": "This match is closed — new messages can no longer be sent.",
     "unreadAria": "{{count}} unread messages"
+  },
+  "notifications": {
+    "title": "Notifications",
+    "bellAria": "Notifications",
+    "bellUnreadAria": "Notifications ({{count}} unread)",
+    "markAllRead": "Mark all read",
+    "emptyState": "You have no notifications yet.",
+    "loadFailed": "Failed to load notifications."
   }
 }

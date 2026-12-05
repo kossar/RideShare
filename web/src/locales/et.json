@@ -346,5 +346,13 @@
     "sendFailed": "Sõnumi saatmine ebaõnnestus.",
     "readOnlyNotice": "See sobivus on suletud — uusi sõnumeid ei saa enam saata.",
     "unreadAria": "{{count}} lugemata sõnumit"
+  },
+  "notifications": {
+    "title": "Teavitused",
+    "bellAria": "Teavitused",
+    "bellUnreadAria": "Teavitused ({{count}} lugemata)",
+    "markAllRead": "Märgi kõik loetuks",
+    "emptyState": "Sul ei ole veel ühtegi teavitust.",
+    "loadFailed": "Teavituste laadimine ebaõnnestus."
   }
 }

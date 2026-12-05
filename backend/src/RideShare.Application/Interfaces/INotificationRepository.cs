@@ -1,0 +1,29 @@
+using RideShare.Application.DTOs.Notification;
+using RideShare.Domain.Entities;
+
+namespace RideShare.Application.Interfaces;
+
+public sealed record NotificationRecipientInfo(Guid UserId, string? Email, string FullName);
+
+public interface INotificationRepository
+{
+    Task<IReadOnlyList<NotificationModel>> GetForUserAsync(
+        Guid userId,
+        int limit,
+        CancellationToken cancellationToken = default);
+
+    Task<int> GetUnreadCountAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    Task<Notification?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
+
+    Task<int> MarkAllAsReadAsync(
+        Guid userId,
+        DateTime readAtUtc,
+        CancellationToken cancellationToken = default);
+
+    Task<NotificationRecipientInfo?> GetRecipientInfoAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
+    Notification Add(Notification notification);
+}

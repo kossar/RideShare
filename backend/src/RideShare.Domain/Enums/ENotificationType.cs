@@ -1,0 +1,11 @@
+namespace RideShare.Domain.Enums;
+
+public enum ENotificationType
+{
+    OfferReceived = 0,
+    RequestReceived = 1,
+    MatchAccepted = 2,
+    MatchDeclined = 3,
+    MatchCancelled = 4,
+    ChatMessageReceived = 5
+}

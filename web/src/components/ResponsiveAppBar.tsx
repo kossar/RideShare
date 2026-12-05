@@ -33,6 +33,7 @@ import { useTranslation } from "react-i18next";
 import { AppContext } from "../context/AppContext";
 import { useThemeMode } from "../context/ThemeContext";
 import { normalizeLanguage, setAppLanguage, SupportedLanguage } from "../i18n";
+import NotificationBell from "./notifications/NotificationBell";
 
 const ResponsiveAppBar = () => {
   const { t, i18n } = useTranslation();
@@ -386,8 +387,9 @@ const ResponsiveAppBar = () => {
             </Button>
           </Stack>
 
-          {/* Right-side controls: theme toggle, language switcher, auth/user menu */}
+          {/* Right-side controls: notifications, theme toggle, language switcher, auth/user menu */}
           <Stack direction="row" spacing={1} alignItems="center">
+            {appState.auth.token !== null ? <NotificationBell jwt={appState.auth.token} /> : null}
             <Tooltip title={themeToggleLabel}>
               <IconButton
                 type="button"

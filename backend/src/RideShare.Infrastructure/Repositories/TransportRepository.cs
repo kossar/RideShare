@@ -92,7 +92,9 @@ public class TransportRepository : ITransportRepository
                 t.Id,
                 t.Status,
                 t.TransportNeed!.UserId,
-                t.TransportOffer!.UserId))
+                t.TransportOffer!.UserId,
+                t.TransportNeed.IsAd ? t.TransportNeedId : t.TransportOfferId,
+                t.TransportNeed.IsAd))
             .FirstOrDefaultAsync(cancellationToken);
     }
 
