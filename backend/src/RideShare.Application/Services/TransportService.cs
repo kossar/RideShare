@@ -341,10 +341,11 @@ public class TransportService : ITransportService
     public Task<IReadOnlyList<ScheduleItemModel>> GetScheduleAsync(
         Guid userId,
         int limit = 50,
+        bool includePast = false,
         CancellationToken cancellationToken = default)
     {
         var clampedLimit = limit <= 0 ? 50 : Math.Min(limit, 100);
-        return _unitOfWork.Transports.GetScheduleAsync(userId, clampedLimit, cancellationToken);
+        return _unitOfWork.Transports.GetScheduleAsync(userId, clampedLimit, includePast, cancellationToken);
     }
 
     private static Guid ResolveDeciderUserId(Transport transport)

@@ -12,6 +12,13 @@ public sealed record TransportChatAccessInfo(
     Guid TargetAdId,
     bool IsNeedAd);
 
+public sealed record TransportReviewAccessInfo(
+    Guid Id,
+    ETransportStatus Status,
+    Guid NeedUserId,
+    Guid OfferUserId,
+    DateTime StartAt);
+
 public interface ITransportRepository
 {
     Task<IReadOnlyList<TransportMatchModel>> GetMatchesForNeedAsync(
@@ -33,6 +40,7 @@ public interface ITransportRepository
 
     Task<Transport?> GetByIdForDecisionAsync(Guid id, CancellationToken cancellationToken = default);
     Task<TransportChatAccessInfo?> GetChatAccessInfoAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<TransportReviewAccessInfo?> GetReviewAccessInfoAsync(Guid id, CancellationToken cancellationToken = default);
     Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default);
     Task<bool> HasActiveSubmissionForOfferAsync(Guid offerId, Guid userId, CancellationToken cancellationToken = default);
     Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default);
@@ -40,6 +48,7 @@ public interface ITransportRepository
     Task<IReadOnlyList<ScheduleItemModel>> GetScheduleAsync(
         Guid userId,
         int limit,
+        bool includePast = false,
         CancellationToken cancellationToken = default);
 
     Transport Add(Transport transport);

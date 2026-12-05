@@ -12,6 +12,7 @@ import { AppContext } from "../../context/AppContext";
 import { ITransportAdListItem } from "../../dto/ITransportAdListModel";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
+import RatingBadge from "../reviews/RatingBadge";
 import CardLogin from "./CardLogin";
 
 export type ITransportAdCardProps = {
@@ -61,22 +62,28 @@ const CardContainer = (props: ITransportAdCardProps) => {
           spacing={1}
           sx={{ mb: 1.5 }}
         >
-          <Chip
-            icon={
-              isNeed ? (
-                <PersonSearchRoundedIcon fontSize="small" />
-              ) : (
-                <DirectionsCarRoundedIcon fontSize="small" />
-              )
-            }
-            label={adTitle}
-            size="small"
-            sx={{
-              bgcolor: accentColor,
-              color: accentContrast,
-              "& .MuiChip-icon": { color: "inherit" },
-            }}
-          />
+          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+            <Chip
+              icon={
+                isNeed ? (
+                  <PersonSearchRoundedIcon fontSize="small" />
+                ) : (
+                  <DirectionsCarRoundedIcon fontSize="small" />
+                )
+              }
+              label={adTitle}
+              size="small"
+              sx={{
+                bgcolor: accentColor,
+                color: accentContrast,
+                "& .MuiChip-icon": { color: "inherit" },
+              }}
+            />
+            <RatingBadge
+              averageRating={props.transportAd.posterAverageRating}
+              reviewCount={props.transportAd.posterReviewCount}
+            />
+          </Stack>
           <Typography variant="caption" color="text.secondary">
             {createdAtText}
           </Typography>

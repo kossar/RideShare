@@ -30,6 +30,7 @@ import type { TransportMatchModel } from "../../api/types";
 import { TransportService } from "../../services/TransportService";
 import RideChatDrawer from "../chat/RideChatDrawer";
 import Errors from "../Errors";
+import RatingBadge from "../reviews/RatingBadge";
 
 export interface RideMatchingSectionProps {
   type: "need" | "offer";
@@ -359,11 +360,25 @@ const RideMatchingSection = ({
                       spacing={1}
                       sx={{ mb: 1 }}
                     >
-                      <Typography variant="subtitle1" fontWeight={600}>
-                        {match.submitter
-                          ? `${match.submitter.firstName} ${match.submitter.lastName}`.trim()
-                          : t("common.user")}
-                      </Typography>
+                      <Stack
+                        direction="row"
+                        spacing={1}
+                        alignItems="center"
+                        flexWrap="wrap"
+                        useFlexGap
+                      >
+                        <Typography variant="subtitle1" fontWeight={600}>
+                          {match.submitter
+                            ? `${match.submitter.firstName} ${match.submitter.lastName}`.trim()
+                            : t("common.user")}
+                        </Typography>
+                        {match.submitter ? (
+                          <RatingBadge
+                            averageRating={match.submitter.averageRating}
+                            reviewCount={match.submitter.reviewCount}
+                          />
+                        ) : null}
+                      </Stack>
                       <Chip label={badge.label} color={badge.color} size="small" />
                     </Stack>
 

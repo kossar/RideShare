@@ -15,4 +15,6 @@ public class TransportAdListModel
     public DateTime StartAt { get; set; }
     public DateTime CreatedAt { get; set; }
     public bool UserCanView { get; set; }
+    public double? PosterAverageRating { get; set; }
+    public int PosterReviewCount { get; set; }
 }

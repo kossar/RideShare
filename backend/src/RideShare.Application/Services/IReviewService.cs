@@ -1,0 +1,21 @@
+using RideShare.Application.DTOs.Review;
+using RideShare.Application.DTOs.Transport;
+
+namespace RideShare.Application.Services;
+
+public interface IReviewService
+{
+    Task<TransportActionResult<ReviewModel>> CreateAsync(
+        CreateReviewRequest request,
+        Guid reviewerUserId,
+        CancellationToken cancellationToken = default);
+
+    Task<UserRatingSummaryModel> GetForUserAsync(
+        Guid userId,
+        int limit = 20,
+        CancellationToken cancellationToken = default);
+
+    Task<(double? AverageRating, int ReviewCount)> GetRatingStatsForUserAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+}

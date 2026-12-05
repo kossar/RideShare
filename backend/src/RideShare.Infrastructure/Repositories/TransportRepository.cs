@@ -98,6 +98,23 @@ public class TransportRepository : ITransportRepository
             .FirstOrDefaultAsync(cancellationToken);
     }
 
+    public Task<TransportReviewAccessInfo?> GetReviewAccessInfoAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return _dbContext.Transports
+            .AsNoTracking()
+            .Where(t => !t.IsDeleted
+                        && t.Id == id
+                        && t.TransportNeed != null && !t.TransportNeed.IsDeleted
+                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted)
+            .Select(t => new TransportReviewAccessInfo(
+                t.Id,
+                t.Status,
+                t.TransportNeed!.UserId,
+                t.TransportOffer!.UserId,
+                t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt))
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
     public Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default)
     {
         return _dbContext.Transports
@@ -144,11 +161,12 @@ public class TransportRepository : ITransportRepository
     public async Task<IReadOnlyList<ScheduleItemModel>> GetScheduleAsync(
         Guid userId,
         int limit,
+        bool includePast = false,
         CancellationToken cancellationToken = default)
     {
         var now = DateTime.UtcNow;
 
-        var matchedItems = await _dbContext.Transports
+        var upcomingMatched = await _dbContext.Transports
             .AsNoTracking()
             .Where(t => !t.IsDeleted
                         && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted)
@@ -182,7 +200,9 @@ public class TransportRepository : ITransportRepository
                     : (t.TransportNeed.User != null ? t.TransportNeed.User.FirstName + " " + t.TransportNeed.User.LastName : null),
                 UnreadMessageCount = t.ChatMessages != null
                     ? t.ChatMessages.Count(m => !m.IsDeleted && m.SenderId != userId && m.ReadAt == null)
-                    : 0
+                    : 0,
+                HasReviewed = false,
+                CanReview = false
             })
             .ToListAsync(cancellationToken);
 
@@ -240,12 +260,66 @@ public class TransportRepository : ITransportRepository
             })
             .ToListAsync(cancellationToken);
 
-        return matchedItems
+        var upcoming = upcomingMatched
             .Concat(openNeeds)
             .Concat(openOffers)
             .OrderBy(x => x.StartAt)
             .Take(limit)
             .ToList();
+
+        if (!includePast)
+        {
+            return upcoming;
+        }
+
+        var remainingCapacity = Math.Max(0, limit - upcoming.Count);
+        if (remainingCapacity == 0)
+        {
+            return upcoming;
+        }
+
+        var pastMatched = await _dbContext.Transports
+            .AsNoTracking()
+            .Where(t => !t.IsDeleted
+                        && (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)
+                        && t.TransportNeed != null && !t.TransportNeed.IsDeleted
+                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted
+                        && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
+                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= now)
+            .OrderByDescending(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
+            .Take(remainingCapacity)
+            .Select(t => new ScheduleItemModel
+            {
+                Id = t.Id,
+                TargetAdId = t.TransportNeed!.IsAd ? t.TransportNeedId : t.TransportOfferId,
+                TargetAdType = t.TransportNeed.IsAd ? "Need" : "Offer",
+                Role = t.TransportNeed.UserId == userId ? "Passenger" : "Driver",
+                Status = t.Status.ToString(),
+                OriginCity = t.TransportNeed.IsAd
+                    ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.City : string.Empty)
+                    : (t.TransportOffer!.StartLocation != null ? t.TransportOffer.StartLocation.City : string.Empty),
+                OriginAddress = t.TransportNeed.IsAd
+                    ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.Address : string.Empty)
+                    : (t.TransportOffer!.StartLocation != null ? t.TransportOffer.StartLocation.Address : string.Empty),
+                DestinationCity = t.TransportNeed.IsAd
+                    ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.City : string.Empty)
+                    : (t.TransportOffer!.DestinationLocation != null ? t.TransportOffer.DestinationLocation.City : string.Empty),
+                StartAt = t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt,
+                Price = t.TransportNeed.IsAd ? t.TransportOffer!.Price : t.TransportNeed.Price,
+                SeatCount = t.TransportNeed.PersonCount,
+                CounterpartName = t.TransportNeed.UserId == userId
+                    ? (t.TransportOffer!.User != null ? t.TransportOffer.User.FirstName + " " + t.TransportOffer.User.LastName : null)
+                    : (t.TransportNeed.User != null ? t.TransportNeed.User.FirstName + " " + t.TransportNeed.User.LastName : null),
+                UnreadMessageCount = t.ChatMessages != null
+                    ? t.ChatMessages.Count(m => !m.IsDeleted && m.SenderId != userId && m.ReadAt == null)
+                    : 0,
+                HasReviewed = t.Reviews != null && t.Reviews.Any(r => !r.IsDeleted && r.ReviewerId == userId),
+                CanReview = t.Reviews == null || !t.Reviews.Any(r => !r.IsDeleted && r.ReviewerId == userId)
+            })
+            .ToListAsync(cancellationToken);
+
+        upcoming.AddRange(pastMatched);
+        return upcoming;
     }
 
     public Transport Add(Transport transport) => _dbContext.Transports.Add(transport).Entity;
@@ -283,7 +357,13 @@ public class TransportRepository : ITransportRepository
                     FirstName = t.User.FirstName,
                     LastName = t.User.LastName,
                     Email = t.User.Email ?? string.Empty,
-                    PhoneNumber = t.User.PhoneNumber
+                    PhoneNumber = t.User.PhoneNumber,
+                    ReviewCount = t.User.ReviewsReceived != null
+                        ? t.User.ReviewsReceived.Count(r => !r.IsDeleted)
+                        : 0,
+                    AverageRating = t.User.ReviewsReceived != null
+                        ? t.User.ReviewsReceived.Where(r => !r.IsDeleted).Average(r => (double?)r.Rating)
+                        : null
                 }
                 : null,
             CanDecide = t.Status == ETransportStatus.Submitted

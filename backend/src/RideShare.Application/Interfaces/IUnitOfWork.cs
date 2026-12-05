@@ -11,6 +11,7 @@ public interface IUnitOfWork
     ITransportRepository Transports { get; }
     IChatMessageRepository ChatMessages { get; }
     INotificationRepository Notifications { get; }
+    IReviewRepository Reviews { get; }
     IFaqRepository Faqs { get; }
 
     Schedule AddSchedule(Schedule schedule);

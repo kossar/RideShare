@@ -15,4 +15,6 @@ public class ScheduleItemModel
     public int SeatCount { get; set; }
     public string? CounterpartName { get; set; }
     public int UnreadMessageCount { get; set; }
+    public bool CanReview { get; set; }
+    public bool HasReviewed { get; set; }
 }

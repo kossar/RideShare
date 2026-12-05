@@ -18,6 +18,7 @@ public static class DependencyInjection
         services.AddScoped<ITransportService, TransportService>();
         services.AddScoped<IChatService, ChatService>();
         services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<IReviewService, ReviewService>();
         services.AddScoped<IFaqService, FaqService>();
 
         return services;

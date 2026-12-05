@@ -44,5 +44,6 @@ public interface ITransportService
     Task<IReadOnlyList<ScheduleItemModel>> GetScheduleAsync(
         Guid userId,
         int limit = 50,
+        bool includePast = false,
         CancellationToken cancellationToken = default);
 }

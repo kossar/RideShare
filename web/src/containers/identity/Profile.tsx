@@ -23,6 +23,7 @@ import { useForm } from "react-hook-form";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import Errors from "../../components/Errors";
+import RatingBadge from "../../components/reviews/RatingBadge";
 import { AppContext } from "../../context/AppContext";
 import { EMPTY_AUTH } from "../../helpers/authStorage";
 import { AccountService } from "../../services/AccountService";
@@ -39,6 +40,10 @@ const Profile = () => {
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [ratingSummary, setRatingSummary] = useState<{
+    averageRating?: number | null;
+    reviewCount?: number;
+  }>({});
 
   const schema = useMemo(() => createProfileSchema(t), [t]);
 
@@ -76,6 +81,10 @@ const Profile = () => {
     setLoadError(null);
     const result = await AccountService.getProfile(token);
     if (result.ok && result.data) {
+      setRatingSummary({
+        averageRating: result.data.averageRating,
+        reviewCount: result.data.reviewCount,
+      });
       reset({
         firstName: result.data.firstName ?? "",
         lastName: result.data.lastName ?? "",
@@ -153,9 +162,26 @@ const Profile = () => {
     <Container maxWidth="sm" component="div">
       <Card sx={{ my: 6 }}>
         <CardContent>
-          <Typography variant="h4" component="h1" gutterBottom px={2}>
-            {t("profile.title")}
-          </Typography>
+          <Stack
+            direction="row"
+            justifyContent="space-between"
+            alignItems="center"
+            flexWrap="wrap"
+            spacing={1}
+            px={2}
+            sx={{ mb: 1 }}
+          >
+            <Typography variant="h4" component="h1">
+              {t("profile.title")}
+            </Typography>
+            {!loading && loadError === null ? (
+              <RatingBadge
+                averageRating={ratingSummary.averageRating}
+                reviewCount={ratingSummary.reviewCount}
+                showNoReviews
+              />
+            ) : null}
+          </Stack>
 
           {loading ? (
             <Stack spacing={2} px={2} py={1}>

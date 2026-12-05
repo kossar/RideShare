@@ -26,6 +26,7 @@ public class AppDbContext : IdentityDbContext<
     public DbSet<QuestionAnswer> QuestionAnswer { get; set; } = default!;
     public DbSet<ChatMessage> ChatMessages { get; set; } = default!;
     public DbSet<Notification> Notifications { get; set; } = default!;
+    public DbSet<Review> Reviews { get; set; } = default!;
 
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
     {
@@ -183,6 +184,29 @@ public class AppDbContext : IdentityDbContext<
         builder.Entity<Notification>().Property(n => n.Body).HasMaxLength(512).IsRequired();
         builder.Entity<Notification>().Property(n => n.LinkUrl).HasMaxLength(256);
         builder.Entity<Notification>().HasIndex(n => new { n.UserId, n.IsDeleted, n.ReadAt, n.CreatedAt });
+
+        // Review
+        builder.Entity<Review>()
+            .HasOne(r => r.Reviewer)
+            .WithMany()
+            .HasForeignKey(r => r.ReviewerId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<Review>()
+            .HasOne(r => r.Reviewee)
+            .WithMany(u => u.ReviewsReceived)
+            .HasForeignKey(r => r.RevieweeId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<Review>()
+            .HasOne(r => r.Transport)
+            .WithMany(t => t.Reviews)
+            .HasForeignKey(r => r.TransportId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<Review>().Property(r => r.Comment).HasMaxLength(500);
+        builder.Entity<Review>().HasIndex(r => new { r.ReviewerId, r.TransportId }).IsUnique();
+        builder.Entity<Review>().HasIndex(r => new { r.RevieweeId, r.IsDeleted, r.CreatedAt });
     }
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>

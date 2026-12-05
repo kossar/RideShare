@@ -1,0 +1,13 @@
+using RideShare.Application.DTOs.Review;
+using RideShare.Domain.Entities;
+
+namespace RideShare.Application.Interfaces;
+
+public interface IReviewRepository
+{
+    Task<bool> ExistsAsync(Guid reviewerId, Guid transportId, CancellationToken cancellationToken = default);
+    Task<ReviewModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<UserRatingSummaryModel> GetSummaryForUserAsync(Guid revieweeUserId, int recentLimit, CancellationToken cancellationToken = default);
+    Task<(double? AverageRating, int ReviewCount)> GetRatingStatsForUserAsync(Guid revieweeUserId, CancellationToken cancellationToken = default);
+    Review Add(Review review);
+}

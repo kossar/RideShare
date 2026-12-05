@@ -354,5 +354,19 @@
     "markAllRead": "Märgi kõik loetuks",
     "emptyState": "Sul ei ole veel ühtegi teavitust.",
     "loadFailed": "Teavituste laadimine ebaõnnestus."
+  },
+  "reviews": {
+    "badgeAria": "Keskmine hinne {{rating}} viiest ({{count}} hinnangut)",
+    "noReviewsYet": "Hinnanguid pole veel",
+    "rateRide": "Hinda sõitu",
+    "reviewed": "Hinnatud",
+    "dialogTitle": "Hinda sõitu",
+    "ratingLabel": "Hinne",
+    "ratingRequired": "Palun vali hinne 1 kuni 5 tähte.",
+    "commentLabel": "Kommentaar (valikuline)",
+    "commentPlaceholder": "Jaga oma kogemust sõidust…",
+    "submit": "Saada hinnang",
+    "submitFailed": "Hinnangu saatmine ebaõnnestus.",
+    "submitSuccess": "Aitäh! Sinu hinnang on salvestatud."
   }
 }
