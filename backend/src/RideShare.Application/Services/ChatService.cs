@@ -12,10 +12,12 @@ public class ChatService : IChatService
     private const int DefaultLimit = 100;
     private const int MaxLimit = 100;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly INotificationService _notificationService;
 
-    public ChatService(IUnitOfWork unitOfWork)
+    public ChatService(IUnitOfWork unitOfWork, INotificationService notificationService)
     {
         _unitOfWork = unitOfWork;
+        _notificationService = notificationService;
     }
 
     public async Task<TransportActionResult<IReadOnlyList<ChatMessageModel>>> GetMessagesAsync(
@@ -101,6 +103,23 @@ public class ChatService : IChatService
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         var dto = await _unitOfWork.ChatMessages.GetDtoByIdAsync(entity.Id, actingUserId, cancellationToken);
+
+        var recipientUserId = actingUserId == access.NeedUserId ? access.OfferUserId : access.NeedUserId;
+        var senderLabel = string.IsNullOrWhiteSpace(dto?.SenderName) ? "Ride participant" : dto.SenderName;
+        var preview = sanitized.Length <= 120 ? sanitized : $"{sanitized[..117]}...";
+        var linkUrl = access.IsNeedAd
+            ? $"/transportneeds/{access.TargetAdId}"
+            : $"/transportoffers/{access.TargetAdId}";
+
+        await _notificationService.NotifyAsync(
+            recipientUserId,
+            ENotificationType.ChatMessageReceived,
+            $"New message from {senderLabel}",
+            preview,
+            linkUrl,
+            access.Id,
+            cancellationToken);
+
         return TransportActionResult.Ok(dto!);
     }
 

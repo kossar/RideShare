@@ -10,6 +10,7 @@ public interface IUnitOfWork
     ITransportOfferRepository TransportOffers { get; }
     ITransportRepository Transports { get; }
     IChatMessageRepository ChatMessages { get; }
+    INotificationRepository Notifications { get; }
     IFaqRepository Faqs { get; }
 
     Schedule AddSchedule(Schedule schedule);

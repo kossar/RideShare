@@ -24,3 +24,4 @@ export const CLocations = "Locations";
 export const CGeocode = "Locations/geocode";
 export const CVehicles = "Vehicles";
 export const CFaq = "Faq";
+export const CNotifications = "Notifications";
