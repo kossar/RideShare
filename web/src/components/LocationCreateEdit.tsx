@@ -1,5 +1,7 @@
+import LocationOnRoundedIcon from "@mui/icons-material/LocationOnRounded";
 import {
   Box,
+  Chip,
   FormControl,
   InputLabel,
   MenuItem,
@@ -8,11 +10,28 @@ import {
   Typography,
 } from "@mui/material";
 import { useTranslation } from "react-i18next";
+import type { GeocodeSuggestionModel } from "../api/types";
 import { ILocationCreateEditProps } from "../types/ILocationCreateEditProps";
+import LocationAutocomplete from "./LocationAutocomplete";
 
 const LocationCreateEdit = (props: ILocationCreateEditProps) => {
   const { t } = useTranslation();
   const savedLocations = props.savedLocations ?? [];
+
+  const handleSuggestion = (suggestion: GeocodeSuggestionModel) => {
+    props.setLocation({
+      ...props.location,
+      country: suggestion.country || props.location.country || t("common.defaultCountry"),
+      province: suggestion.province ?? "",
+      city: suggestion.city || props.location.city,
+      address: suggestion.address || props.location.address,
+      latitude: suggestion.latitude ?? null,
+      longitude: suggestion.longitude ?? null,
+    });
+  };
+
+  const hasCoordinates =
+    typeof props.location.latitude === "number" && typeof props.location.longitude === "number";
 
   return (
     <Box
@@ -49,6 +68,30 @@ const LocationCreateEdit = (props: ILocationCreateEditProps) => {
         </FormControl>
       ) : null}
 
+      <LocationAutocomplete onSelectSuggestion={handleSuggestion} />
+
+      {hasCoordinates ? (
+        <Box sx={{ mb: 1.5 }}>
+          <Chip
+            icon={<LocationOnRoundedIcon fontSize="small" />}
+            size="small"
+            color="primary"
+            variant="outlined"
+            label={t("wizard.locationCoordinatesBadge", {
+              lat: props.location.latitude!.toFixed(4),
+              lon: props.location.longitude!.toFixed(4),
+            })}
+            onDelete={() =>
+              props.setLocation({
+                ...props.location,
+                latitude: null,
+                longitude: null,
+              })
+            }
+          />
+        </Box>
+      ) : null}
+
       <Typography variant="caption" component={"p"}>
         {t("common.requiredFieldsNote")}
       </Typography>
@@ -60,8 +103,15 @@ const LocationCreateEdit = (props: ILocationCreateEditProps) => {
         variant="standard"
         fullWidth
         sx={{ my: 1 }}
-        value={props.location.country}
-        onChange={(e) => props.setLocation({ ...props.location, country: e.target.value })}
+        value={props.location.country ?? ""}
+        onChange={(e) =>
+          props.setLocation({
+            ...props.location,
+            country: e.target.value,
+            latitude: null,
+            longitude: null,
+          })
+        }
       />
       <TextField
         id="Province"
@@ -72,7 +122,7 @@ const LocationCreateEdit = (props: ILocationCreateEditProps) => {
         variant="standard"
         fullWidth
         sx={{ my: 1 }}
-        value={props.location.province}
+        value={props.location.province ?? ""}
         onChange={(e) => props.setLocation({ ...props.location, province: e.target.value })}
       />
       <TextField
@@ -91,7 +141,14 @@ const LocationCreateEdit = (props: ILocationCreateEditProps) => {
         fullWidth
         sx={{ my: 1 }}
         value={props.location.city}
-        onChange={(e) => props.setLocation({ ...props.location, city: e.target.value })}
+        onChange={(e) =>
+          props.setLocation({
+            ...props.location,
+            city: e.target.value,
+            latitude: null,
+            longitude: null,
+          })
+        }
       />
       <TextField
         required
@@ -109,7 +166,14 @@ const LocationCreateEdit = (props: ILocationCreateEditProps) => {
         fullWidth
         sx={{ my: 1 }}
         value={props.location.address}
-        onChange={(e) => props.setLocation({ ...props.location, address: e.target.value })}
+        onChange={(e) =>
+          props.setLocation({
+            ...props.location,
+            address: e.target.value,
+            latitude: null,
+            longitude: null,
+          })
+        }
       />
       <TextField
         id="description"
@@ -120,7 +184,7 @@ const LocationCreateEdit = (props: ILocationCreateEditProps) => {
         variant="standard"
         fullWidth
         sx={{ my: 1 }}
-        value={props.location.description}
+        value={props.location.description ?? ""}
         onChange={(e) => props.setLocation({ ...props.location, description: e.target.value })}
       />
     </Box>

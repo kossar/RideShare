@@ -16,7 +16,9 @@ public static class DomainMappings
         Province = entity.Province,
         City = entity.City,
         Address = entity.Address,
-        Description = entity.Description
+        Description = entity.Description,
+        Latitude = entity.Latitude,
+        Longitude = entity.Longitude
     };
 
     public static Location ToEntity(this CreateUpdateLocationModel dto, Guid userId) => new()
@@ -27,7 +29,9 @@ public static class DomainMappings
         Province = dto.Province,
         City = dto.City,
         Address = dto.Address,
-        Description = dto.Description
+        Description = dto.Description,
+        Latitude = dto.Latitude,
+        Longitude = dto.Longitude
     };
 
     public static VehicleModel ToDto(this Vehicle entity) => new()
@@ -114,6 +118,10 @@ public static class DomainMappings
         Id = entity.Id,
         StartLocationCity = entity.StartLocation?.City ?? string.Empty,
         DestinationLocationCity = entity.DestinationLocation?.City ?? string.Empty,
+        StartLatitude = entity.StartLocation?.Latitude,
+        StartLongitude = entity.StartLocation?.Longitude,
+        DestinationLatitude = entity.DestinationLocation?.Latitude,
+        DestinationLongitude = entity.DestinationLocation?.Longitude,
         PersonSeatCount = entity.PersonCount,
         Price = entity.Price,
         IsTransportNeed = true,
@@ -176,6 +184,10 @@ public static class DomainMappings
         Id = entity.Id,
         StartLocationCity = entity.StartLocation?.City ?? string.Empty,
         DestinationLocationCity = entity.DestinationLocation?.City ?? string.Empty,
+        StartLatitude = entity.StartLocation?.Latitude,
+        StartLongitude = entity.StartLocation?.Longitude,
+        DestinationLatitude = entity.DestinationLocation?.Latitude,
+        DestinationLongitude = entity.DestinationLocation?.Longitude,
         PersonSeatCount = entity.AvailableSeatCount,
         Price = entity.Price,
         IsTransportNeed = false,

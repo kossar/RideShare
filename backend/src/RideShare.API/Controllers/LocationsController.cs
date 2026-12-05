@@ -5,12 +5,13 @@ using Microsoft.AspNetCore.Mvc;
 using RideShare.API.Configuration;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Location;
+using RideShare.Application.Interfaces;
 using RideShare.Application.Services;
 
 namespace RideShare.API.Controllers;
 
 /// <summary>
-/// Locations controller for Create, Read, Update, and Delete operations.
+/// Locations controller for Create, Read, Update, Delete, and Geocoding operations.
 /// </summary>
 [ApiVersion("1.0")]
 [Route("api/v{version:apiVersion}/[controller]")]
@@ -19,13 +20,36 @@ namespace RideShare.API.Controllers;
 public class LocationsController : ControllerBase
 {
     private readonly ILocationService _locationService;
+    private readonly IGeocodingService _geocodingService;
 
     /// <summary>
     /// Initializes a new instance of <see cref="LocationsController"/>.
     /// </summary>
-    public LocationsController(ILocationService locationService)
+    public LocationsController(ILocationService locationService, IGeocodingService geocodingService)
     {
         _locationService = locationService;
+        _geocodingService = geocodingService;
+    }
+
+    /// <summary>
+    /// Searches geocoded address and city suggestions for autocomplete.
+    /// </summary>
+    [HttpGet("geocode")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(IReadOnlyList<GeocodeSuggestionModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<IReadOnlyList<GeocodeSuggestionModel>>> Geocode(
+        [FromQuery] string? q,
+        [FromQuery] int limit = 5,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(q))
+        {
+            return Ok(Array.Empty<GeocodeSuggestionModel>());
+        }
+
+        var suggestions = await _geocodingService.SearchAsync(q, limit, cancellationToken);
+        return Ok(suggestions);
     }
 
     /// <summary>

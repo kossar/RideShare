@@ -494,6 +494,50 @@
         }
       }
     },
+    "/api/v1/Locations/geocode": {
+      "get": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "Searches geocoded address and city suggestions for autocomplete.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 5
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.GeocodeSuggestionModel"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        }
+      }
+    },
     "/api/v1/Locations": {
       "get": {
         "tags": [
@@ -2229,6 +2273,26 @@
             "type": "string",
             "nullable": true
           },
+          "startLatitude": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "startLongitude": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "destinationLatitude": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "destinationLongitude": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
           "personSeatCount": {
             "type": "integer",
             "format": "int32"
@@ -2535,6 +2599,50 @@
           "description": {
             "type": "string",
             "nullable": true
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideShare.Application.DTOs.Location.GeocodeSuggestionModel": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string",
+            "nullable": true
+          },
+          "country": {
+            "type": "string",
+            "nullable": true
+          },
+          "province": {
+            "type": "string",
+            "nullable": true
+          },
+          "city": {
+            "type": "string",
+            "nullable": true
+          },
+          "address": {
+            "type": "string",
+            "nullable": true
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double"
           }
         },
         "additionalProperties": false

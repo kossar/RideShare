@@ -492,6 +492,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/Locations/geocode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Searches geocoded address and city suggestions for autocomplete. */
+        get: {
+            parameters: {
+                query?: {
+                    q?: string;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Location.GeocodeSuggestionModel"][];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/Locations": {
         parameters: {
             query?: never;
@@ -2072,6 +2118,14 @@ export interface components {
             id?: string;
             startLocationCity?: string | null;
             destinationLocationCity?: string | null;
+            /** Format: double */
+            startLatitude?: number | null;
+            /** Format: double */
+            startLongitude?: number | null;
+            /** Format: double */
+            destinationLatitude?: number | null;
+            /** Format: double */
+            destinationLongitude?: number | null;
             /** Format: int32 */
             personSeatCount?: number;
             /** Format: double */
@@ -2172,6 +2226,21 @@ export interface components {
             city?: string | null;
             address?: string | null;
             description?: string | null;
+            /** Format: double */
+            latitude?: number | null;
+            /** Format: double */
+            longitude?: number | null;
+        };
+        "RideShare.Application.DTOs.Location.GeocodeSuggestionModel": {
+            displayName?: string | null;
+            country?: string | null;
+            province?: string | null;
+            city?: string | null;
+            address?: string | null;
+            /** Format: double */
+            latitude?: number;
+            /** Format: double */
+            longitude?: number;
         };
         "RideShare.Application.DTOs.Transport.OfferForNeedRequest": {
             vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"];

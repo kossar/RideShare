@@ -248,6 +248,10 @@
     "countryHelperText": "Tühjaks jätmisel määratakse riigiks Eesti",
     "selectSavedVehicle": "Vali salvestatud sõiduk",
     "enterNewVehicle": "Sisesta uus sõiduk",
+    "locationAutocompleteLabel": "Otsi aadressi või linna",
+    "locationAutocompletePlaceholder": "Nt Narva mnt 1, Tallinn",
+    "locationAutocompleteNoOptions": "Sobivaid aadresse ei leitud",
+    "locationCoordinatesBadge": "Koordinaadid: {{lat}}, {{lon}}",
     "recurrence": {
       "title": "Korduv sõit (valikuline)",
       "description": "Lisa täiendavaid väljumisaegu (kokku kuni {{max}} sõitu).",
@@ -304,7 +308,10 @@
     "priceNumber": "Hind peab olema number",
     "priceNonNegative": "Hind ei saa olla negatiivne",
     "startAtRequired": "Algusaeg on kohustuslik",
-    "startAtFuture": "Algusaeg peab olema tulevikus"
+    "startAtFuture": "Algusaeg peab olema tulevikus",
+    "latitudeRange": "Laiuskraad peab olema vahemikus -90 kuni 90",
+    "longitudeRange": "Pikkuskraad peab olema vahemikus -180 kuni 180",
+    "coordinatesPairRequired": "Laius- ja pikkuskraad peavad olema mõlemad määratud või mõlemad tühjad"
   },
   "errors": {
     "pageNotFound": "Lehte ei leitud",

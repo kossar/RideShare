@@ -38,7 +38,9 @@ public class LocationRepository : ILocationRepository
                 Province = l.Province,
                 City = l.City,
                 Address = l.Address,
-                Description = l.Description
+                Description = l.Description,
+                Latitude = l.Latitude,
+                Longitude = l.Longitude
             })
             .ToListAsync(cancellationToken);
 
@@ -63,7 +65,9 @@ public class LocationRepository : ILocationRepository
                 Province = l.Province,
                 City = l.City,
                 Address = l.Address,
-                Description = l.Description
+                Description = l.Description,
+                Latitude = l.Latitude,
+                Longitude = l.Longitude
             })
             .FirstOrDefaultAsync(cancellationToken);
     }

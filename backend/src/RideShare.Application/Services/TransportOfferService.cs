@@ -156,6 +156,8 @@ public class TransportOfferService : ITransportOfferService
             existing.StartLocation.City = model.StartLocation.City;
             existing.StartLocation.Address = model.StartLocation.Address;
             existing.StartLocation.Description = model.StartLocation.Description;
+            existing.StartLocation.Latitude = model.StartLocation.Latitude;
+            existing.StartLocation.Longitude = model.StartLocation.Longitude;
         }
 
         if (existing.DestinationLocation != null && model.DestinationLocation != null)
@@ -165,6 +167,8 @@ public class TransportOfferService : ITransportOfferService
             existing.DestinationLocation.City = model.DestinationLocation.City;
             existing.DestinationLocation.Address = model.DestinationLocation.Address;
             existing.DestinationLocation.Description = model.DestinationLocation.Description;
+            existing.DestinationLocation.Latitude = model.DestinationLocation.Latitude;
+            existing.DestinationLocation.Longitude = model.DestinationLocation.Longitude;
         }
 
         if (existing.Vehicle != null && model.Vehicle != null)
