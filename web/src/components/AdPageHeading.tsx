@@ -1,4 +1,4 @@
-import { Box, Button, Grid, Typography } from "@mui/material";
+import { Button, Stack, Typography } from "@mui/material";
 import { useContext } from "react";
 import { NavLink } from "react-router-dom";
 import { AppContext } from "../context/AppContext";
@@ -7,28 +7,29 @@ const AdPageHeading = (props: { title: string; buttonName: string; uri: string }
   const appState = useContext(AppContext);
 
   return (
-    <Grid container mt={2}>
-      <Grid item xs={12} md={7}>
-        <Typography variant="h4" component="h1">
-          {props.title}
-        </Typography>
-      </Grid>
+    <Stack
+      direction={{ xs: "column", sm: "row" }}
+      justifyContent="space-between"
+      alignItems={{ xs: "flex-start", sm: "center" }}
+      spacing={1.5}
+      sx={{ mt: 3, mb: 1 }}
+    >
+      <Typography variant="h4" component="h1">
+        {props.title}
+      </Typography>
       {appState.auth.token !== null ? (
-        <Grid item xs={12} md={5} sx={{ alignContent: "center" }}>
-          <Box sx={{ mt: { xs: 1, md: 0 }, display: "flex", justifyContent: "flex-end" }}>
-            <Button
-              title={props.buttonName}
-              variant="contained"
-              size="large"
-              component={NavLink}
-              to={props.uri}
-            >
-              {props.buttonName}
-            </Button>
-          </Box>
-        </Grid>
+        <Button
+          title={props.buttonName}
+          variant="contained"
+          size="large"
+          component={NavLink}
+          to={props.uri}
+        >
+          {props.buttonName}
+        </Button>
       ) : null}
-    </Grid>
+    </Stack>
   );
 };
+
 export default AdPageHeading;

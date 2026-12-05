@@ -125,7 +125,7 @@ const MySchedule = () => {
           <Chip
             label={t("schedule.roleDriver")}
             size="small"
-            sx={{ bgcolor: "info.dark", color: "info.contrastText" }}
+            sx={{ bgcolor: "info.main", color: "info.contrastText" }}
           />
         </Stack>
       </Stack>
@@ -187,7 +187,7 @@ const MySchedule = () => {
                       key={`${item.id}-${item.targetAdType}`}
                       sx={{
                         borderLeft: 4,
-                        borderLeftColor: isPassenger ? "primary.main" : "info.dark",
+                        borderLeftColor: isPassenger ? "primary.main" : "info.main",
                       }}
                     >
                       <TableCell>
@@ -197,7 +197,7 @@ const MySchedule = () => {
                           }
                           size="small"
                           sx={{
-                            bgcolor: isPassenger ? "primary.main" : "info.dark",
+                            bgcolor: isPassenger ? "primary.main" : "info.main",
                             color: isPassenger ? "primary.contrastText" : "info.contrastText",
                           }}
                         />
@@ -249,7 +249,7 @@ const MySchedule = () => {
                   variant="outlined"
                   sx={{
                     borderLeft: 5,
-                    borderLeftColor: isPassenger ? "primary.main" : "info.dark",
+                    borderLeftColor: isPassenger ? "primary.main" : "info.main",
                   }}
                 >
                   <CardContent>
@@ -263,7 +263,7 @@ const MySchedule = () => {
                         label={isPassenger ? t("schedule.rolePassenger") : t("schedule.roleDriver")}
                         size="small"
                         sx={{
-                          bgcolor: isPassenger ? "primary.main" : "info.dark",
+                          bgcolor: isPassenger ? "primary.main" : "info.main",
                           color: isPassenger ? "primary.contrastText" : "info.contrastText",
                         }}
                       />

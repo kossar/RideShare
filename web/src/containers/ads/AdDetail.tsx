@@ -324,14 +324,15 @@ const AdDetail = ({ type }: AdDetailProps) => {
         <Card>
           <CardHeader
             sx={{
-              bgcolor: isNeed ? "primary.main" : "info.dark",
-              color: "primary.contrastText",
+              bgcolor: isNeed ? "primary.main" : "info.main",
+              color: isNeed ? "primary.contrastText" : "info.contrastText",
             }}
             title={
               isNeed
                 ? t("ads.detail.needHeading", { count, unit: countLabel })
                 : t("ads.detail.offerHeading", { count, unit: countLabel })
             }
+            titleTypographyProps={{ component: "h1", variant: "h5" }}
             subheader={
               ad.createdAt
                 ? t("ads.card.createdAt", { date: ToTextHelper.dateToText(ad.createdAt, lang) })

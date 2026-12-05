@@ -40,10 +40,10 @@ const HomeIndex = () => {
   return (
     <>
       {auth.token === null ? <Welcome /> : null}
-      <Container maxWidth={auth.token ? "lg" : "sm"} component="div" sx={{ my: 2 }}>
+      <Container maxWidth={auth.token ? "lg" : "md"} component="div" sx={{ my: 3 }}>
         <Grid container spacing={3}>
           <Grid item xs={12} lg={auth.token ? 8 : 12}>
-            <Typography variant="h4" component="h1" mt={1}>
+            <Typography variant="h4" component={auth.token ? "h1" : "h2"} mt={1}>
               {t("home.latestAds")}
             </Typography>
             {loading ? (

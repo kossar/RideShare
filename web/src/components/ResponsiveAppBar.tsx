@@ -1,30 +1,48 @@
 import * as React from "react";
 import { useContext } from "react";
-import AppBar from "@mui/material/AppBar";
-import Box from "@mui/material/Box";
-import Toolbar from "@mui/material/Toolbar";
-import IconButton from "@mui/material/IconButton";
-import Typography from "@mui/material/Typography";
-import Menu from "@mui/material/Menu";
+import DarkModeRoundedIcon from "@mui/icons-material/DarkModeRounded";
+import DirectionsCarRoundedIcon from "@mui/icons-material/DirectionsCarRounded";
+import LightModeRoundedIcon from "@mui/icons-material/LightModeRounded";
 import MenuIcon from "@mui/icons-material/Menu";
-import Container from "@mui/material/Container";
-import Avatar from "@mui/material/Avatar";
-import Button from "@mui/material/Button";
-import Tooltip from "@mui/material/Tooltip";
-import MenuItem from "@mui/material/MenuItem";
-import Drawer from "@mui/material/Drawer";
-import { ButtonGroup, Divider, List, ListItem, ListItemText } from "@mui/material";
+import {
+  AppBar,
+  Avatar,
+  Box,
+  Button,
+  ButtonGroup,
+  Container,
+  Divider,
+  Drawer,
+  IconButton,
+  List,
+  ListItem,
+  ListItemButton,
+  ListItemText,
+  Menu,
+  MenuItem,
+  Stack,
+  Toolbar,
+  Tooltip,
+  Typography,
+} from "@mui/material";
+import { alpha, useTheme } from "@mui/material/styles";
 import { NavLink, useNavigate } from "react-router-dom";
-import { teal } from "@mui/material/colors";
 import { useTranslation } from "react-i18next";
 import { AppContext } from "../context/AppContext";
+import { useThemeMode } from "../context/ThemeContext";
 import { normalizeLanguage, setAppLanguage, SupportedLanguage } from "../i18n";
 
 const ResponsiveAppBar = () => {
   const { t, i18n } = useTranslation();
-  const [isOpen, setState] = React.useState(false);
+  const theme = useTheme();
+  const { mode, toggleColorMode } = useThemeMode();
+  const [drawerOpen, setDrawerOpen] = React.useState(false);
+  const [anchorElUser, setAnchorElUser] = React.useState<null | HTMLElement>(null);
   const appState = useContext(AppContext);
+  const navigate = useNavigate();
+
   const currentLang = normalizeLanguage(i18n.language);
+  const isDark = mode === "dark";
 
   const handleLanguageChange = (lang: SupportedLanguage) => {
     void setAppLanguage(lang);
@@ -36,9 +54,7 @@ const ResponsiveAppBar = () => {
       appState.auth.firstname.length > 0 &&
       appState.auth.lastname.length > 0
     ) {
-      const firstLetter = appState.auth.firstname.toUpperCase()[0];
-      const lastLetter = appState.auth.lastname.toUpperCase()[0];
-      return `${firstLetter}${lastLetter}`;
+      return `${appState.auth.firstname[0].toUpperCase()}${appState.auth.lastname[0].toUpperCase()}`;
     }
     return "XX";
   };
@@ -51,29 +67,42 @@ const ResponsiveAppBar = () => {
     ) {
       return;
     }
-
-    setState(open);
+    setDrawerOpen(open);
   };
-
-  const [anchorElUser, setAnchorElUser] = React.useState<null | HTMLElement>(null);
 
   const handleOpenUserMenu = (event: React.MouseEvent<HTMLElement>) => {
     setAnchorElUser(event.currentTarget);
   };
 
   const handleCloseNavMenu = () => {
-    setState(false);
+    setDrawerOpen(false);
   };
 
   const handleCloseUserMenu = () => {
     setAnchorElUser(null);
   };
-  const navigate = useNavigate();
 
   const handleLogOut = () => {
     appState.setState({ firstname: "", lastname: "", token: null });
     navigate("/");
   };
+
+  const navLinkSx = {
+    px: 1.5,
+    py: 0.75,
+    borderRadius: 2,
+    color: "text.primary",
+    fontWeight: 600,
+    "&:hover": {
+      bgcolor: alpha(theme.palette.primary.main, 0.08),
+    },
+    "&.active": {
+      color: "primary.main",
+      bgcolor: alpha(theme.palette.primary.main, isDark ? 0.16 : 0.1),
+    },
+  };
+
+  const themeToggleLabel = isDark ? t("nav.switchToLightMode") : t("nav.switchToDarkMode");
 
   const renderLanguageSwitcher = () => (
     <ButtonGroup
@@ -82,18 +111,11 @@ const ResponsiveAppBar = () => {
       role="group"
       aria-label={t("nav.languageSwitcher")}
       sx={{
-        ml: 1,
         "& .MuiButton-root": {
           minWidth: 36,
           px: 1,
-          py: 0.25,
-          color: "white",
-          borderColor: "rgba(255, 255, 255, 0.5)",
-          fontWeight: 500,
-        },
-        "& .MuiButton-root:hover": {
-          borderColor: "white",
-          bgcolor: "rgba(255, 255, 255, 0.12)",
+          py: 0.35,
+          borderColor: "divider",
         },
       }}
     >
@@ -103,8 +125,12 @@ const ResponsiveAppBar = () => {
         aria-pressed={currentLang === "et"}
         onClick={() => handleLanguageChange("et")}
         sx={{
-          bgcolor: currentLang === "et" ? "rgba(255, 255, 255, 0.25)" : "transparent",
-          fontWeight: currentLang === "et" ? 700 : 400,
+          bgcolor:
+            currentLang === "et"
+              ? alpha(theme.palette.primary.main, isDark ? 0.22 : 0.12)
+              : "transparent",
+          color: currentLang === "et" ? "primary.main" : "text.secondary",
+          fontWeight: currentLang === "et" ? 700 : 500,
         }}
       >
         ET
@@ -115,8 +141,12 @@ const ResponsiveAppBar = () => {
         aria-pressed={currentLang === "en"}
         onClick={() => handleLanguageChange("en")}
         sx={{
-          bgcolor: currentLang === "en" ? "rgba(255, 255, 255, 0.25)" : "transparent",
-          fontWeight: currentLang === "en" ? 700 : 400,
+          bgcolor:
+            currentLang === "en"
+              ? alpha(theme.palette.primary.main, isDark ? 0.22 : 0.12)
+              : "transparent",
+          color: currentLang === "en" ? "primary.main" : "text.secondary",
+          fontWeight: currentLang === "en" ? 700 : 500,
         }}
       >
         EN
@@ -125,129 +155,17 @@ const ResponsiveAppBar = () => {
   );
 
   return (
-    <AppBar position="static">
+    <AppBar position="sticky" color="default">
       <Container maxWidth="xl">
-        <Toolbar disableGutters>
-          <Box sx={{ flexGrow: 1, display: { xs: "none", md: "flex" } }}>
-            <Typography
-              variant="h6"
-              noWrap
-              component="div"
-              sx={{ mr: 2, display: { xs: "none", md: "flex" } }}
-            >
-              {t("common.brand")}
-            </Typography>
-          </Box>
-
-          <Drawer anchor={"left"} open={isOpen} onClose={toggleDrawer(false)}>
-            <Box
-              sx={{ width: 250 }}
-              role="presentation"
-              onClick={toggleDrawer(false)}
-              onKeyDown={toggleDrawer(false)}
-            >
-              <List>
-                <ListItem button>
-                  <Typography textAlign="center" variant="h6" noWrap>
-                    {t("common.brand")}
-                  </Typography>
-                </ListItem>
-              </List>
-              <Divider />
-              <List role={"navigation"}>
-                <ListItem button component={NavLink} to={"/"}>
-                  <ListItemText primary={t("nav.home")} />
-                </ListItem>
-                <ListItem button component={NavLink} to={"/transportneeds"}>
-                  <ListItemText primary={t("nav.needs")} />
-                </ListItem>
-                <ListItem button component={NavLink} to={"/transportoffers"}>
-                  <ListItemText primary={t("nav.offers")} />
-                </ListItem>
-                {appState.auth.token !== null ? (
-                  <ListItem button component={NavLink} to={"/my-schedule"}>
-                    <ListItemText primary={t("nav.mySchedule")} />
-                  </ListItem>
-                ) : null}
-                <ListItem button component={NavLink} to={"/faq"}>
-                  <ListItemText primary={t("nav.faq")} />
-                </ListItem>
-              </List>
-              <Divider />
-              {appState.auth.token === null ? (
-                <List>
-                  <ListItem button={false}>
-                    <Button
-                      title={t("nav.login")}
-                      variant="contained"
-                      size="small"
-                      component={NavLink}
-                      to="/identity/login"
-                      onClick={handleCloseNavMenu}
-                      sx={{
-                        bgcolor: teal[700],
-                      }}
-                    >
-                      {t("nav.login")}
-                    </Button>
-                  </ListItem>
-                  <ListItem button={false}>
-                    <Button
-                      title={t("nav.register")}
-                      variant="contained"
-                      size="small"
-                      component={NavLink}
-                      to="/identity/register"
-                      onClick={handleCloseNavMenu}
-                      sx={{
-                        bgcolor: teal[700],
-                      }}
-                    >
-                      {t("nav.register")}
-                    </Button>
-                  </ListItem>
-                </List>
-              ) : (
-                <List>
-                  <ListItem button component={NavLink} to={"/account/profile"}>
-                    <ListItemText primary={t("nav.myProfile")} />
-                  </ListItem>
-                  <ListItem>
-                    <Button
-                      title={t("nav.addAd")}
-                      variant="contained"
-                      size="small"
-                      component={NavLink}
-                      to="/add"
-                      onClick={handleCloseNavMenu}
-                      sx={{
-                        bgcolor: teal[700],
-                      }}
-                    >
-                      {t("nav.addAd")}
-                    </Button>
-                  </ListItem>
-                  <ListItem>
-                    <Button
-                      title={t("nav.logout")}
-                      variant="text"
-                      size="small"
-                      onClick={handleLogOut}
-                      color="error"
-                    >
-                      {t("nav.logout")}
-                    </Button>
-                  </ListItem>
-                </List>
-              )}
-            </Box>
-          </Drawer>
-          <Box sx={{ flexGrow: 1, display: { xs: "flex", md: "none" } }}>
+        <Toolbar disableGutters sx={{ minHeight: { xs: 60, md: 68 }, gap: 1 }}>
+          {/* Mobile menu button */}
+          <Box sx={{ display: { xs: "flex", md: "none" } }}>
             <IconButton
-              size="large"
+              size="medium"
               aria-label={t("nav.openNavMenu")}
-              aria-controls="menu-appbar"
+              aria-controls="mobile-nav-drawer"
               aria-haspopup="true"
+              aria-expanded={drawerOpen}
               onClick={toggleDrawer(true)}
               color="inherit"
             >
@@ -255,179 +173,344 @@ const ResponsiveAppBar = () => {
             </IconButton>
           </Box>
 
-          <Typography
-            variant="h6"
-            noWrap
-            component="div"
-            sx={{ flexGrow: 1, display: { xs: "flex", md: "none" } }}
+          {/* Brand */}
+          <Box
+            component={NavLink}
+            to="/"
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              gap: 1,
+              textDecoration: "none",
+              color: "text.primary",
+              mr: { md: 3 },
+              flexGrow: { xs: 1, md: 0 },
+            }}
           >
-            {t("common.brand")}
-          </Typography>
-
-          <Box sx={{ flexGrow: 2, display: { xs: "none", md: "flex" } }}>
-            <Button
-              key={"Avaleht"}
-              component={NavLink}
-              to="/"
-              onClick={handleCloseNavMenu}
-              sx={{ my: 2, color: "white", display: "block" }}
+            <Box
+              sx={{
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: 34,
+                height: 34,
+                borderRadius: 2,
+                bgcolor: "primary.main",
+                color: "primary.contrastText",
+              }}
             >
+              <DirectionsCarRoundedIcon fontSize="small" />
+            </Box>
+            <Typography variant="h6" noWrap component="span" fontWeight={800}>
+              {t("common.brand")}
+            </Typography>
+          </Box>
+
+          {/* Mobile drawer */}
+          <Drawer
+            id="mobile-nav-drawer"
+            anchor="left"
+            open={drawerOpen}
+            onClose={toggleDrawer(false)}
+          >
+            <Box
+              sx={{ width: 270, display: "flex", flexDirection: "column", height: "100%" }}
+              role="presentation"
+              onClick={toggleDrawer(false)}
+              onKeyDown={toggleDrawer(false)}
+            >
+              <Stack direction="row" alignItems="center" spacing={1.25} sx={{ p: 2 }}>
+                <Box
+                  sx={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    width: 32,
+                    height: 32,
+                    borderRadius: 2,
+                    bgcolor: "primary.main",
+                    color: "primary.contrastText",
+                  }}
+                >
+                  <DirectionsCarRoundedIcon fontSize="small" />
+                </Box>
+                <Typography variant="h6" fontWeight={800} noWrap>
+                  {t("common.brand")}
+                </Typography>
+              </Stack>
+              <Divider />
+              <List component="nav" aria-label={t("common.brand")}>
+                <ListItem disablePadding>
+                  <ListItemButton component={NavLink} to="/" end>
+                    <ListItemText primary={t("nav.home")} />
+                  </ListItemButton>
+                </ListItem>
+                <ListItem disablePadding>
+                  <ListItemButton component={NavLink} to="/transportneeds">
+                    <ListItemText primary={t("nav.needs")} />
+                  </ListItemButton>
+                </ListItem>
+                <ListItem disablePadding>
+                  <ListItemButton component={NavLink} to="/transportoffers">
+                    <ListItemText primary={t("nav.offers")} />
+                  </ListItemButton>
+                </ListItem>
+                {appState.auth.token !== null ? (
+                  <ListItem disablePadding>
+                    <ListItemButton component={NavLink} to="/my-schedule">
+                      <ListItemText primary={t("nav.mySchedule")} />
+                    </ListItemButton>
+                  </ListItem>
+                ) : null}
+                <ListItem disablePadding>
+                  <ListItemButton component={NavLink} to="/faq">
+                    <ListItemText primary={t("nav.faq")} />
+                  </ListItemButton>
+                </ListItem>
+              </List>
+              <Divider />
+              {appState.auth.token === null ? (
+                <Stack spacing={1.25} sx={{ p: 2 }}>
+                  <Button
+                    title={t("nav.login")}
+                    variant="contained"
+                    size="medium"
+                    fullWidth
+                    component={NavLink}
+                    to="/identity/login"
+                    onClick={handleCloseNavMenu}
+                  >
+                    {t("nav.login")}
+                  </Button>
+                  <Button
+                    title={t("nav.register")}
+                    variant="outlined"
+                    size="medium"
+                    fullWidth
+                    component={NavLink}
+                    to="/identity/register"
+                    onClick={handleCloseNavMenu}
+                  >
+                    {t("nav.register")}
+                  </Button>
+                </Stack>
+              ) : (
+                <List>
+                  <ListItem disablePadding>
+                    <ListItemButton component={NavLink} to="/account/profile">
+                      <ListItemText primary={t("nav.myProfile")} />
+                    </ListItemButton>
+                  </ListItem>
+                  <ListItem sx={{ pt: 1 }}>
+                    <Stack spacing={1} width="100%">
+                      <Button
+                        variant="contained"
+                        size="small"
+                        fullWidth
+                        component={NavLink}
+                        to="/transportneeds/create"
+                        onClick={handleCloseNavMenu}
+                      >
+                        {t("ads.needsCta")}
+                      </Button>
+                      <Button
+                        variant="outlined"
+                        color="info"
+                        size="small"
+                        fullWidth
+                        component={NavLink}
+                        to="/transportoffers/create"
+                        onClick={handleCloseNavMenu}
+                      >
+                        {t("ads.offersCta")}
+                      </Button>
+                      <Button
+                        title={t("nav.logout")}
+                        variant="text"
+                        size="small"
+                        fullWidth
+                        onClick={handleLogOut}
+                        color="error"
+                      >
+                        {t("nav.logout")}
+                      </Button>
+                    </Stack>
+                  </ListItem>
+                </List>
+              )}
+            </Box>
+          </Drawer>
+
+          {/* Desktop primary navigation */}
+          <Stack
+            component="nav"
+            aria-label={t("common.brand")}
+            direction="row"
+            spacing={0.5}
+            alignItems="center"
+            sx={{ flexGrow: 1, display: { xs: "none", md: "flex" } }}
+          >
+            <Button component={NavLink} to="/" end onClick={handleCloseNavMenu} sx={navLinkSx}>
               {t("nav.home")}
             </Button>
             <Button
-              key={"Soovid"}
               component={NavLink}
               to="/transportneeds"
               onClick={handleCloseNavMenu}
-              sx={{ my: 2, color: "white", display: "block" }}
+              sx={navLinkSx}
             >
               {t("nav.needs")}
             </Button>
             <Button
-              key={"Pakkumised"}
               component={NavLink}
               to="/transportoffers"
               onClick={handleCloseNavMenu}
-              sx={{ my: 2, color: "white", display: "block" }}
+              sx={navLinkSx}
             >
               {t("nav.offers")}
             </Button>
             {appState.auth.token !== null ? (
               <Button
-                key={"MinuPlaan"}
                 component={NavLink}
                 to="/my-schedule"
                 onClick={handleCloseNavMenu}
-                sx={{ my: 2, color: "white", display: "block" }}
+                sx={navLinkSx}
               >
                 {t("nav.mySchedule")}
               </Button>
             ) : null}
-          </Box>
-
-          <Box sx={{ flexGrow: 1, display: { xs: "none", md: "flex" }, alignItems: "center" }}>
-            <Button
-              key={"KKK"}
-              component={NavLink}
-              to="/faq"
-              onClick={handleCloseNavMenu}
-              sx={{ my: 2, color: "white", display: "block" }}
-            >
+            <Button component={NavLink} to="/faq" onClick={handleCloseNavMenu} sx={navLinkSx}>
               {t("nav.faq")}
             </Button>
-            {appState.auth.token !== null ? (
-              <Tooltip title={t("nav.openSettings")}>
-                <IconButton onClick={handleOpenUserMenu} aria-label={t("nav.userMenu")}>
-                  <Typography
-                    variant="button"
-                    display="block"
-                    gutterBottom
-                    sx={{ my: 2, mr: 2, color: "white", display: "block" }}
-                  >
-                    {appState.auth.firstname}
-                  </Typography>
-                  <Avatar
+          </Stack>
+
+          {/* Right-side controls: theme toggle, language switcher, auth/user menu */}
+          <Stack direction="row" spacing={1} alignItems="center">
+            <Tooltip title={themeToggleLabel}>
+              <IconButton
+                type="button"
+                onClick={toggleColorMode}
+                aria-label={themeToggleLabel}
+                size="small"
+                sx={{
+                  border: 1,
+                  borderColor: "divider",
+                  borderRadius: 2,
+                  color: "text.primary",
+                }}
+              >
+                {isDark ? (
+                  <LightModeRoundedIcon fontSize="small" />
+                ) : (
+                  <DarkModeRoundedIcon fontSize="small" />
+                )}
+              </IconButton>
+            </Tooltip>
+
+            {renderLanguageSwitcher()}
+
+            <Box
+              sx={{ display: { xs: "none", md: "flex" }, alignItems: "center", gap: 1, ml: 0.5 }}
+            >
+              {appState.auth.token !== null ? (
+                <Tooltip title={t("nav.openSettings")}>
+                  <IconButton
+                    onClick={handleOpenUserMenu}
+                    aria-label={t("nav.userMenu")}
+                    aria-controls={anchorElUser ? "menu-appbar" : undefined}
+                    aria-haspopup="true"
+                    aria-expanded={Boolean(anchorElUser)}
                     sx={{
-                      my: 1,
-                      bgcolor: teal[700],
-                      border: "1px solid #ffffff",
-                      width: 35,
-                      height: 35,
+                      borderRadius: 2,
+                      px: 1,
+                      gap: 1,
+                      "&:hover": {
+                        bgcolor: alpha(theme.palette.primary.main, 0.08),
+                      },
                     }}
                   >
-                    {avatarText()}
-                  </Avatar>
-                </IconButton>
-              </Tooltip>
-            ) : (
-              <Box sx={{ flexGrow: 2, display: { xs: "none", md: "flex" }, alignItems: "center" }}>
-                <Button
-                  title={t("nav.login")}
-                  variant="contained"
-                  size="small"
-                  component={NavLink}
-                  to="/identity/login"
-                  onClick={handleCloseNavMenu}
-                  sx={{
-                    bgcolor: teal[700],
-                    border: 1,
-                    my: 2,
-                    padding: "6px 16px",
-                    color: "white",
-                    display: "block",
+                    <Typography variant="body2" fontWeight={600} color="text.primary">
+                      {appState.auth.firstname}
+                    </Typography>
+                    <Avatar
+                      sx={{
+                        bgcolor: "primary.main",
+                        color: "primary.contrastText",
+                        width: 34,
+                        height: 34,
+                        fontSize: "0.875rem",
+                        fontWeight: 700,
+                      }}
+                    >
+                      {avatarText()}
+                    </Avatar>
+                  </IconButton>
+                </Tooltip>
+              ) : (
+                <>
+                  <Button
+                    title={t("nav.login")}
+                    variant="outlined"
+                    size="small"
+                    component={NavLink}
+                    to="/identity/login"
+                    onClick={handleCloseNavMenu}
+                  >
+                    {t("nav.login")}
+                  </Button>
+                  <Button
+                    title={t("nav.register")}
+                    variant="contained"
+                    size="small"
+                    component={NavLink}
+                    to="/identity/register"
+                    onClick={handleCloseNavMenu}
+                  >
+                    {t("nav.register")}
+                  </Button>
+                </>
+              )}
+              <Menu
+                sx={{ mt: "45px" }}
+                id="menu-appbar"
+                anchorEl={anchorElUser}
+                anchorOrigin={{
+                  vertical: "top",
+                  horizontal: "right",
+                }}
+                keepMounted
+                transformOrigin={{
+                  vertical: "top",
+                  horizontal: "right",
+                }}
+                open={Boolean(anchorElUser)}
+                onClose={handleCloseUserMenu}
+              >
+                <MenuItem
+                  onClick={() => {
+                    handleCloseUserMenu();
+                    navigate("/account/profile");
                   }}
                 >
-                  {t("nav.login")}
-                </Button>
-                <Typography
-                  variant="subtitle1"
-                  gutterBottom
-                  component="p"
-                  color="white"
-                  mx={2}
-                  my={"auto"}
-                >
-                  {t("common.or")}
-                </Typography>
-                <Button
-                  title={t("nav.register")}
-                  variant="contained"
-                  size="small"
-                  component={NavLink}
-                  to="/identity/register"
-                  onClick={handleCloseNavMenu}
-                  sx={{
-                    bgcolor: teal[700],
-                    border: 1,
-                    my: 2,
-                    padding: "6px 16px",
-                    color: "white",
-                    display: "block",
+                  <Typography textAlign="center">{t("nav.profile")}</Typography>
+                </MenuItem>
+                <MenuItem
+                  onClick={() => {
+                    handleCloseUserMenu();
+                    handleLogOut();
                   }}
                 >
-                  {t("nav.register")}
-                </Button>
-              </Box>
-            )}
-            <Menu
-              sx={{ mt: "45px" }}
-              id="menu-appbar"
-              anchorEl={anchorElUser}
-              anchorOrigin={{
-                vertical: "top",
-                horizontal: "right",
-              }}
-              keepMounted
-              transformOrigin={{
-                vertical: "top",
-                horizontal: "right",
-              }}
-              open={Boolean(anchorElUser)}
-              onClose={handleCloseUserMenu}
-            >
-              <MenuItem
-                onClick={() => {
-                  handleCloseUserMenu();
-                  navigate("/account/profile");
-                }}
-              >
-                <Typography textAlign="center">{t("nav.profile")}</Typography>
-              </MenuItem>
-              <MenuItem
-                onClick={() => {
-                  handleCloseUserMenu();
-                  handleLogOut();
-                }}
-              >
-                <Typography textAlign="center">{t("nav.logout")}</Typography>
-              </MenuItem>
-            </Menu>
-          </Box>
-
-          <Box sx={{ display: "flex", alignItems: "center" }}>{renderLanguageSwitcher()}</Box>
+                  <Typography textAlign="center" color="error">
+                    {t("nav.logout")}
+                  </Typography>
+                </MenuItem>
+              </Menu>
+            </Box>
+          </Stack>
         </Toolbar>
       </Container>
     </AppBar>
   );
 };
+
 export default ResponsiveAppBar;

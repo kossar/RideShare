@@ -72,7 +72,7 @@ const TransportOffersIndex = () => {
   }, [auth.token, filters, reloadTick, setSearchParams]);
 
   return (
-    <Container maxWidth="sm" component="div">
+    <Container maxWidth="md" component="div" sx={{ mb: 4 }}>
       <AdPageHeading
         title={t("ads.offersTitle")}
         buttonName={t("ads.offersCta")}

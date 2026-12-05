@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Login from "../containers/identity/Login";
 import { AppContextProvider } from "../context/AppContext";
+import { AppThemeProvider, THEME_STORAGE_KEY } from "../context/ThemeContext";
 import { LANGUAGE_STORAGE_KEY, setAppLanguage } from "../i18n";
 import ResponsiveAppBar from "./ResponsiveAppBar";
 
@@ -15,7 +16,9 @@ function renderAppBar() {
           setState: vi.fn(),
         }}
       >
-        <ResponsiveAppBar />
+        <AppThemeProvider>
+          <ResponsiveAppBar />
+        </AppThemeProvider>
       </AppContextProvider>
     </MemoryRouter>
   );
@@ -25,6 +28,7 @@ describe("ResponsiveAppBar language switcher", () => {
   afterEach(async () => {
     cleanup();
     window.localStorage.removeItem(LANGUAGE_STORAGE_KEY);
+    window.localStorage.removeItem(THEME_STORAGE_KEY);
     await setAppLanguage("et");
   });
 
@@ -91,5 +95,17 @@ describe("ResponsiveAppBar language switcher", () => {
       expect(screen.getByText("Email is required")).toBeInTheDocument();
       expect(screen.getByText("Password is required")).toBeInTheDocument();
     });
+  });
+
+  it("toggles Light and Dark theme from the header button", async () => {
+    window.localStorage.setItem(THEME_STORAGE_KEY, "light");
+    await setAppLanguage("et");
+    renderAppBar();
+
+    const darkToggle = screen.getByRole("button", { name: "Lülitu tumedale režiimile" });
+    fireEvent.click(darkToggle);
+
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe("dark");
+    expect(screen.getByRole("button", { name: "Lülitu heledale režiimile" })).toBeInTheDocument();
   });
 });
