@@ -7,7 +7,7 @@ using RideShare.Infrastructure.Persistence;
 
 namespace RideShare.Infrastructure.Repositories;
 
-public class FaqRepository : IFaqRepository
+public class FaqRepository : BaseRepository<QuestionAnswer>, IFaqRepository
 {
     private static readonly SemaphoreSlim SeedLock = new(1, 1);
     private static readonly Guid SystemUserId = Guid.Parse("00000000-0000-0000-0000-000000000001");
@@ -47,20 +47,15 @@ public class FaqRepository : IFaqRepository
         )
     };
 
-    private readonly AppDbContext _dbContext;
-
-    public FaqRepository(AppDbContext dbContext)
+    public FaqRepository(AppDbContext dbContext) : base(dbContext)
     {
-        _dbContext = dbContext;
     }
 
     public async Task<IReadOnlyList<FaqItemModel>> GetAllAsync(string? search, CancellationToken cancellationToken = default)
     {
         await EnsureSeededAsync(cancellationToken);
 
-        var query = _dbContext.QuestionAnswer
-            .AsNoTracking()
-            .Where(q => !q.IsDeleted);
+        var query = ReadOnlyQueryable;
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -70,7 +65,7 @@ public class FaqRepository : IFaqRepository
                 term = term[..MaxSearchLength];
             }
 
-            if (_dbContext.Database.IsNpgsql())
+            if (DbContext.Database.IsNpgsql())
             {
                 var pattern = $"%{EscapeLike(term)}%";
                 query = query.Where(q =>
@@ -101,17 +96,13 @@ public class FaqRepository : IFaqRepository
 
     public Task<QuestionAnswer?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        return _dbContext.QuestionAnswer
-            .FirstOrDefaultAsync(q => !q.IsDeleted && q.Id == id, cancellationToken);
+        return Queryable
+            .FirstOrDefaultAsync(q => q.Id == id, cancellationToken);
     }
-
-    public QuestionAnswer Add(QuestionAnswer entity) => _dbContext.QuestionAnswer.Add(entity).Entity;
-
-    public void Remove(QuestionAnswer entity) => _dbContext.QuestionAnswer.Remove(entity);
 
     private async Task EnsureSeededAsync(CancellationToken cancellationToken)
     {
-        if (await _dbContext.QuestionAnswer.AsNoTracking().AnyAsync(cancellationToken))
+        if (await DbSet.AsNoTracking().AnyAsync(cancellationToken))
         {
             return;
         }
@@ -119,14 +110,14 @@ public class FaqRepository : IFaqRepository
         await SeedLock.WaitAsync(cancellationToken);
         try
         {
-            if (await _dbContext.QuestionAnswer.AsNoTracking().AnyAsync(cancellationToken))
+            if (await DbSet.AsNoTracking().AnyAsync(cancellationToken))
             {
                 return;
             }
 
-            if (!await _dbContext.Users.AsNoTracking().AnyAsync(u => u.Id == SystemUserId, cancellationToken))
+            if (!await DbContext.Users.AsNoTracking().AnyAsync(u => u.Id == SystemUserId, cancellationToken))
             {
-                _dbContext.Users.Add(new User
+                DbContext.Users.Add(new User
                 {
                     Id = SystemUserId,
                     UserName = "system@rideshare.local",
@@ -144,7 +135,7 @@ public class FaqRepository : IFaqRepository
 
             foreach (var (id, question, answer) in DefaultFaqs)
             {
-                _dbContext.QuestionAnswer.Add(new QuestionAnswer
+                DbSet.Add(new QuestionAnswer
                 {
                     Id = id,
                     UserId = SystemUserId,
@@ -153,7 +144,7 @@ public class FaqRepository : IFaqRepository
                 });
             }
 
-            await _dbContext.SaveChangesAsync(cancellationToken);
+            await DbContext.SaveChangesAsync(cancellationToken);
         }
         finally
         {

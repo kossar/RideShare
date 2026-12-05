@@ -6,13 +6,10 @@ using RideShare.Infrastructure.Persistence;
 
 namespace RideShare.Infrastructure.Repositories;
 
-public class ChatMessageRepository : IChatMessageRepository
+public class ChatMessageRepository : BaseRepository<ChatMessage>, IChatMessageRepository
 {
-    private readonly AppDbContext _dbContext;
-
-    public ChatMessageRepository(AppDbContext dbContext)
+    public ChatMessageRepository(AppDbContext dbContext) : base(dbContext)
     {
-        _dbContext = dbContext;
     }
 
     public async Task<IReadOnlyList<ChatMessageModel>> GetForTransportAsync(
@@ -21,9 +18,8 @@ public class ChatMessageRepository : IChatMessageRepository
         int limit,
         CancellationToken cancellationToken = default)
     {
-        var latestDescending = await _dbContext.ChatMessages
-            .AsNoTracking()
-            .Where(m => !m.IsDeleted && m.TransportId == transportId)
+        var latestDescending = await ReadOnlyQueryable
+            .Where(m => m.TransportId == transportId)
             .OrderByDescending(m => m.CreatedAt)
             .ThenByDescending(m => m.Id)
             .Take(limit)
@@ -51,9 +47,8 @@ public class ChatMessageRepository : IChatMessageRepository
         Guid viewerUserId,
         CancellationToken cancellationToken = default)
     {
-        return _dbContext.ChatMessages
-            .AsNoTracking()
-            .Where(m => !m.IsDeleted && m.Id == messageId)
+        return ReadOnlyQueryable
+            .Where(m => m.Id == messageId)
             .Select(m => new ChatMessageModel
             {
                 Id = m.Id,
@@ -76,9 +71,8 @@ public class ChatMessageRepository : IChatMessageRepository
         DateTime readAtUtc,
         CancellationToken cancellationToken = default)
     {
-        var unread = await _dbContext.ChatMessages
-            .Where(m => !m.IsDeleted
-                        && m.TransportId == transportId
+        var unread = await Queryable
+            .Where(m => m.TransportId == transportId
                         && m.SenderId != readerUserId
                         && m.ReadAt == null)
             .ToListAsync(cancellationToken);
@@ -95,6 +89,4 @@ public class ChatMessageRepository : IChatMessageRepository
 
         return unread.Count;
     }
-
-    public ChatMessage Add(ChatMessage message) => _dbContext.ChatMessages.Add(message).Entity;
 }

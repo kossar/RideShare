@@ -10,14 +10,12 @@ using RideShare.Infrastructure.Persistence;
 
 namespace RideShare.Infrastructure.Repositories;
 
-public class TransportNeedRepository : ITransportNeedRepository
+public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransportNeedRepository
 {
     private const int MaxCorridorCandidates = 1000;
-    private readonly AppDbContext _dbContext;
 
-    public TransportNeedRepository(AppDbContext dbContext)
+    public TransportNeedRepository(AppDbContext dbContext) : base(dbContext)
     {
-        _dbContext = dbContext;
     }
 
     public async Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(
@@ -31,9 +29,8 @@ public class TransportNeedRepository : ITransportNeedRepository
         var canView = viewerUserId.HasValue && viewerUserId.Value != Guid.Empty;
         var now = DateTime.UtcNow;
 
-        var query = _dbContext.TransportNeed
-            .AsNoTracking()
-            .Where(tn => !tn.IsDeleted && tn.StartAt > now && tn.IsAd);
+        var query = ReadOnlyQueryable
+            .Where(tn => tn.StartAt > now && tn.IsAd);
 
         if (filterUserId.HasValue && filterUserId.Value != Guid.Empty)
         {
@@ -42,7 +39,7 @@ public class TransportNeedRepository : ITransportNeedRepository
 
         if (filter != null)
         {
-            var isNpgsql = _dbContext.Database.IsNpgsql();
+            var isNpgsql = DbContext.Database.IsNpgsql();
 
             if (!string.IsNullOrWhiteSpace(filter.OriginCity))
             {
@@ -234,9 +231,8 @@ public class TransportNeedRepository : ITransportNeedRepository
         var canView = viewerUserId.HasValue && viewerUserId.Value != Guid.Empty;
         var now = DateTime.UtcNow;
 
-        return await _dbContext.TransportNeed
-            .AsNoTracking()
-            .Where(tn => !tn.IsDeleted && tn.StartAt > now && tn.IsAd)
+        return await ReadOnlyQueryable
+            .Where(tn => tn.StartAt > now && tn.IsAd)
             .OrderByDescending(tn => tn.CreatedAt)
             .Take(count)
             .Select(tn => new TransportAdListModel
@@ -269,9 +265,8 @@ public class TransportNeedRepository : ITransportNeedRepository
         var hasViewer = viewerUserId.HasValue && viewerUserId.Value != Guid.Empty;
         var viewerId = viewerUserId ?? Guid.Empty;
 
-        return _dbContext.TransportNeed
-            .AsNoTracking()
-            .Where(tn => !tn.IsDeleted && tn.Id == id)
+        return ReadOnlyQueryable
+            .Where(tn => tn.Id == id)
             .Select(tn => new TransportNeedModel
             {
                 Id = tn.Id,
@@ -333,37 +328,29 @@ public class TransportNeedRepository : ITransportNeedRepository
 
     public Task<TransportNeed?> GetActiveEntityByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        return _dbContext.TransportNeed
-            .AsNoTracking()
-            .FirstOrDefaultAsync(tn => !tn.IsDeleted && tn.Id == id, cancellationToken);
+        return ReadOnlyQueryable
+            .FirstOrDefaultAsync(tn => tn.Id == id, cancellationToken);
     }
 
     public Task<TransportNeed?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        return _dbContext.TransportNeed
+        return Queryable
             .Include(tn => tn.StartLocation)
             .Include(tn => tn.DestinationLocation)
-            .FirstOrDefaultAsync(tn => !tn.IsDeleted && tn.IsAd && tn.Id == id && tn.UserId == userId, cancellationToken);
+            .FirstOrDefaultAsync(tn => tn.IsAd && tn.Id == id && tn.UserId == userId, cancellationToken);
     }
 
     public Task<TransportNeed?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        return _dbContext.TransportNeed
-            .FirstOrDefaultAsync(tn => !tn.IsDeleted && tn.IsAd && tn.Id == id && tn.UserId == userId, cancellationToken);
+        return Queryable
+            .FirstOrDefaultAsync(tn => tn.IsAd && tn.Id == id && tn.UserId == userId, cancellationToken);
     }
 
     public Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        return _dbContext.TransportNeed
-            .AsNoTracking()
-            .AnyAsync(tn => !tn.IsDeleted && tn.Id == id && tn.UserId == userId, cancellationToken);
+        return ReadOnlyQueryable
+            .AnyAsync(tn => tn.Id == id && tn.UserId == userId, cancellationToken);
     }
-
-    public TransportNeed Add(TransportNeed transportNeed) => _dbContext.TransportNeed.Add(transportNeed).Entity;
-
-    public void Update(TransportNeed transportNeed) => _dbContext.TransportNeed.Update(transportNeed);
-
-    public void Remove(TransportNeed transportNeed) => _dbContext.TransportNeed.Remove(transportNeed);
 
     private static string EscapeLike(string value) =>
         value.Replace(@"\", @"\\", StringComparison.Ordinal)

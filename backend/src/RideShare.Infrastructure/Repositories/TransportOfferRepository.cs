@@ -11,14 +11,12 @@ using RideShare.Infrastructure.Persistence;
 
 namespace RideShare.Infrastructure.Repositories;
 
-public class TransportOfferRepository : ITransportOfferRepository
+public class TransportOfferRepository : BaseRepository<TransportOffer>, ITransportOfferRepository
 {
     private const int MaxCorridorCandidates = 1000;
-    private readonly AppDbContext _dbContext;
 
-    public TransportOfferRepository(AppDbContext dbContext)
+    public TransportOfferRepository(AppDbContext dbContext) : base(dbContext)
     {
-        _dbContext = dbContext;
     }
 
     public async Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(
@@ -32,9 +30,8 @@ public class TransportOfferRepository : ITransportOfferRepository
         var canView = viewerUserId.HasValue && viewerUserId.Value != Guid.Empty;
         var now = DateTime.UtcNow;
 
-        var query = _dbContext.TransportOffer
-            .AsNoTracking()
-            .Where(to => !to.IsDeleted && to.StartAt > now && to.IsAd);
+        var query = ReadOnlyQueryable
+            .Where(to => to.StartAt > now && to.IsAd);
 
         if (filterUserId.HasValue && filterUserId.Value != Guid.Empty)
         {
@@ -43,7 +40,7 @@ public class TransportOfferRepository : ITransportOfferRepository
 
         if (filter != null)
         {
-            var isNpgsql = _dbContext.Database.IsNpgsql();
+            var isNpgsql = DbContext.Database.IsNpgsql();
 
             if (!string.IsNullOrWhiteSpace(filter.OriginCity))
             {
@@ -235,9 +232,8 @@ public class TransportOfferRepository : ITransportOfferRepository
         var canView = viewerUserId.HasValue && viewerUserId.Value != Guid.Empty;
         var now = DateTime.UtcNow;
 
-        return await _dbContext.TransportOffer
-            .AsNoTracking()
-            .Where(to => !to.IsDeleted && to.StartAt > now && to.IsAd)
+        return await ReadOnlyQueryable
+            .Where(to => to.StartAt > now && to.IsAd)
             .OrderByDescending(to => to.CreatedAt)
             .Take(count)
             .Select(to => new TransportAdListModel
@@ -270,9 +266,8 @@ public class TransportOfferRepository : ITransportOfferRepository
         var hasViewer = viewerUserId.HasValue && viewerUserId.Value != Guid.Empty;
         var viewerId = viewerUserId ?? Guid.Empty;
 
-        return _dbContext.TransportOffer
-            .AsNoTracking()
-            .Where(to => !to.IsDeleted && to.Id == id)
+        return ReadOnlyQueryable
+            .Where(to => to.Id == id)
             .Select(to => new TransportOfferModel
             {
                 Id = to.Id,
@@ -344,38 +339,30 @@ public class TransportOfferRepository : ITransportOfferRepository
 
     public Task<TransportOffer?> GetActiveEntityByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        return _dbContext.TransportOffer
-            .AsNoTracking()
-            .FirstOrDefaultAsync(to => !to.IsDeleted && to.Id == id, cancellationToken);
+        return ReadOnlyQueryable
+            .FirstOrDefaultAsync(to => to.Id == id, cancellationToken);
     }
 
     public Task<TransportOffer?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        return _dbContext.TransportOffer
+        return Queryable
             .Include(to => to.StartLocation)
             .Include(to => to.DestinationLocation)
             .Include(to => to.Vehicle)
-            .FirstOrDefaultAsync(to => !to.IsDeleted && to.IsAd && to.Id == id && to.UserId == userId, cancellationToken);
+            .FirstOrDefaultAsync(to => to.IsAd && to.Id == id && to.UserId == userId, cancellationToken);
     }
 
     public Task<TransportOffer?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        return _dbContext.TransportOffer
-            .FirstOrDefaultAsync(to => !to.IsDeleted && to.IsAd && to.Id == id && to.UserId == userId, cancellationToken);
+        return Queryable
+            .FirstOrDefaultAsync(to => to.IsAd && to.Id == id && to.UserId == userId, cancellationToken);
     }
 
     public Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        return _dbContext.TransportOffer
-            .AsNoTracking()
-            .AnyAsync(to => !to.IsDeleted && to.Id == id && to.UserId == userId, cancellationToken);
+        return ReadOnlyQueryable
+            .AnyAsync(to => to.Id == id && to.UserId == userId, cancellationToken);
     }
-
-    public TransportOffer Add(TransportOffer transportOffer) => _dbContext.TransportOffer.Add(transportOffer).Entity;
-
-    public void Update(TransportOffer transportOffer) => _dbContext.TransportOffer.Update(transportOffer);
-
-    public void Remove(TransportOffer transportOffer) => _dbContext.TransportOffer.Remove(transportOffer);
 
     private static string EscapeLike(string value) =>
         value.Replace(@"\", @"\\", StringComparison.Ordinal)

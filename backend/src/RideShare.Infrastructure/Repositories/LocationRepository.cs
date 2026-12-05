@@ -7,13 +7,10 @@ using RideShare.Infrastructure.Persistence;
 
 namespace RideShare.Infrastructure.Repositories;
 
-public class LocationRepository : ILocationRepository
+public class LocationRepository : BaseRepository<Location>, ILocationRepository
 {
-    private readonly AppDbContext _dbContext;
-
-    public LocationRepository(AppDbContext dbContext)
+    public LocationRepository(AppDbContext dbContext) : base(dbContext)
     {
-        _dbContext = dbContext;
     }
 
     public async Task<PagedResult<CreateUpdateLocationModel>> GetPagedByUserAsync(
@@ -22,9 +19,8 @@ public class LocationRepository : ILocationRepository
         int pageSize,
         CancellationToken cancellationToken = default)
     {
-        var query = _dbContext.Location
-            .AsNoTracking()
-            .Where(l => !l.IsDeleted && l.UserId == userId);
+        var query = ReadOnlyQueryable
+            .Where(l => l.UserId == userId);
 
         var totalCount = await query.CountAsync(cancellationToken);
         var items = await query
@@ -55,9 +51,8 @@ public class LocationRepository : ILocationRepository
 
     public Task<CreateUpdateLocationModel?> GetDtoByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        return _dbContext.Location
-            .AsNoTracking()
-            .Where(l => !l.IsDeleted && l.Id == id && l.UserId == userId)
+        return ReadOnlyQueryable
+            .Where(l => l.Id == id && l.UserId == userId)
             .Select(l => new CreateUpdateLocationModel
             {
                 Id = l.Id,
@@ -74,20 +69,13 @@ public class LocationRepository : ILocationRepository
 
     public Task<Location?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        return _dbContext.Location
-            .FirstOrDefaultAsync(l => !l.IsDeleted && l.Id == id && l.UserId == userId, cancellationToken);
+        return Queryable
+            .FirstOrDefaultAsync(l => l.Id == id && l.UserId == userId, cancellationToken);
     }
 
     public Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        return _dbContext.Location
-            .AsNoTracking()
-            .AnyAsync(l => !l.IsDeleted && l.Id == id && l.UserId == userId, cancellationToken);
+        return ReadOnlyQueryable
+            .AnyAsync(l => l.Id == id && l.UserId == userId, cancellationToken);
     }
-
-    public Location Add(Location location) => _dbContext.Location.Add(location).Entity;
-
-    public void Update(Location location) => _dbContext.Location.Update(location);
-
-    public void Remove(Location location) => _dbContext.Location.Remove(location);
 }
