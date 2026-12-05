@@ -6,12 +6,14 @@ on:
     paths:
       - "web/**"
       - "contracts/**"
+      - "docker-compose.yml"
       - ".github/workflows/web-ci.yml"
   pull_request:
     branches: [master]
     paths:
       - "web/**"
       - "contracts/**"
+      - "docker-compose.yml"
       - ".github/workflows/web-ci.yml"
   workflow_dispatch:
 
@@ -73,3 +75,26 @@ jobs:
 
       - name: Audit npm vulnerabilities
         run: npm audit --audit-level=high
+
+  docker-build:
+    name: Docker Build (Web)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Validate docker-compose.yml
+        run: docker compose --env-file .env.example config --quiet
+
+      - name: Build Web Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: web
+          file: web/Dockerfile
+          push: false
+          load: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
