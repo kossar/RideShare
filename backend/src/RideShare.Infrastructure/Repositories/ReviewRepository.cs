@@ -6,27 +6,22 @@ using RideShare.Infrastructure.Persistence;
 
 namespace RideShare.Infrastructure.Repositories;
 
-public class ReviewRepository : IReviewRepository
+public class ReviewRepository : BaseRepository<Review>, IReviewRepository
 {
-    private readonly AppDbContext _dbContext;
-
-    public ReviewRepository(AppDbContext dbContext)
+    public ReviewRepository(AppDbContext dbContext) : base(dbContext)
     {
-        _dbContext = dbContext;
     }
 
     public Task<bool> ExistsAsync(Guid reviewerId, Guid transportId, CancellationToken cancellationToken = default)
     {
-        return _dbContext.Reviews
-            .AsNoTracking()
-            .AnyAsync(r => !r.IsDeleted && r.ReviewerId == reviewerId && r.TransportId == transportId, cancellationToken);
+        return ReadOnlyQueryable
+            .AnyAsync(r => r.ReviewerId == reviewerId && r.TransportId == transportId, cancellationToken);
     }
 
     public Task<ReviewModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        return _dbContext.Reviews
-            .AsNoTracking()
-            .Where(r => !r.IsDeleted && r.Id == id)
+        return ReadOnlyQueryable
+            .Where(r => r.Id == id)
             .Select(r => new ReviewModel
             {
                 Id = r.Id,
@@ -59,9 +54,8 @@ public class ReviewRepository : IReviewRepository
             };
         }
 
-        var recent = await _dbContext.Reviews
-            .AsNoTracking()
-            .Where(r => !r.IsDeleted && r.RevieweeId == revieweeUserId)
+        var recent = await ReadOnlyQueryable
+            .Where(r => r.RevieweeId == revieweeUserId)
             .OrderByDescending(r => r.CreatedAt)
             .ThenByDescending(r => r.Id)
             .Take(recentLimit)
@@ -92,9 +86,8 @@ public class ReviewRepository : IReviewRepository
         Guid revieweeUserId,
         CancellationToken cancellationToken = default)
     {
-        var stats = await _dbContext.Reviews
-            .AsNoTracking()
-            .Where(r => !r.IsDeleted && r.RevieweeId == revieweeUserId)
+        var stats = await ReadOnlyQueryable
+            .Where(r => r.RevieweeId == revieweeUserId)
             .GroupBy(_ => 1)
             .Select(g => new
             {
@@ -110,6 +103,4 @@ public class ReviewRepository : IReviewRepository
 
         return (Math.Round(stats.Average, 1), stats.Count);
     }
-
-    public Review Add(Review review) => _dbContext.Reviews.Add(review).Entity;
 }

@@ -7,13 +7,10 @@ using RideShare.Infrastructure.Persistence;
 
 namespace RideShare.Infrastructure.Repositories;
 
-public class VehicleRepository : IVehicleRepository
+public class VehicleRepository : BaseRepository<Vehicle>, IVehicleRepository
 {
-    private readonly AppDbContext _dbContext;
-
-    public VehicleRepository(AppDbContext dbContext)
+    public VehicleRepository(AppDbContext dbContext) : base(dbContext)
     {
-        _dbContext = dbContext;
     }
 
     public async Task<PagedResult<VehicleModel>> GetPagedByUserAsync(
@@ -22,9 +19,8 @@ public class VehicleRepository : IVehicleRepository
         int pageSize,
         CancellationToken cancellationToken = default)
     {
-        var query = _dbContext.Vehicle
-            .AsNoTracking()
-            .Where(v => !v.IsDeleted && v.UserId == userId);
+        var query = ReadOnlyQueryable
+            .Where(v => v.UserId == userId);
 
         var totalCount = await query.CountAsync(cancellationToken);
         var items = await query
@@ -52,9 +48,8 @@ public class VehicleRepository : IVehicleRepository
 
     public Task<VehicleModel?> GetDtoByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        return _dbContext.Vehicle
-            .AsNoTracking()
-            .Where(v => !v.IsDeleted && v.Id == id && v.UserId == userId)
+        return ReadOnlyQueryable
+            .Where(v => v.Id == id && v.UserId == userId)
             .Select(v => new VehicleModel
             {
                 Id = v.Id,
@@ -68,20 +63,13 @@ public class VehicleRepository : IVehicleRepository
 
     public Task<Vehicle?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        return _dbContext.Vehicle
-            .FirstOrDefaultAsync(v => !v.IsDeleted && v.Id == id && v.UserId == userId, cancellationToken);
+        return Queryable
+            .FirstOrDefaultAsync(v => v.Id == id && v.UserId == userId, cancellationToken);
     }
 
     public Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        return _dbContext.Vehicle
-            .AsNoTracking()
-            .AnyAsync(v => !v.IsDeleted && v.Id == id && v.UserId == userId, cancellationToken);
+        return ReadOnlyQueryable
+            .AnyAsync(v => v.Id == id && v.UserId == userId, cancellationToken);
     }
-
-    public Vehicle Add(Vehicle vehicle) => _dbContext.Vehicle.Add(vehicle).Entity;
-
-    public void Update(Vehicle vehicle) => _dbContext.Vehicle.Update(vehicle);
-
-    public void Remove(Vehicle vehicle) => _dbContext.Vehicle.Remove(vehicle);
 }

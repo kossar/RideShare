@@ -9,13 +9,10 @@ using RideShare.Infrastructure.Persistence;
 
 namespace RideShare.Infrastructure.Repositories;
 
-public class TransportRepository : ITransportRepository
+public class TransportRepository : BaseRepository<Transport>, ITransportRepository
 {
-    private readonly AppDbContext _dbContext;
-
-    public TransportRepository(AppDbContext dbContext)
+    public TransportRepository(AppDbContext dbContext) : base(dbContext)
     {
-        _dbContext = dbContext;
     }
 
     public async Task<IReadOnlyList<TransportMatchModel>> GetMatchesForNeedAsync(
@@ -24,9 +21,8 @@ public class TransportRepository : ITransportRepository
         Guid viewerUserId,
         CancellationToken cancellationToken = default)
     {
-        var query = _dbContext.Transports
-            .AsNoTracking()
-            .Where(t => !t.IsDeleted && t.TransportNeedId == needId);
+        var query = ReadOnlyQueryable
+            .Where(t => t.TransportNeedId == needId);
 
         if (onlySubmitterUserId.HasValue)
         {
@@ -45,9 +41,8 @@ public class TransportRepository : ITransportRepository
         Guid viewerUserId,
         CancellationToken cancellationToken = default)
     {
-        var query = _dbContext.Transports
-            .AsNoTracking()
-            .Where(t => !t.IsDeleted && t.TransportOfferId == offerId);
+        var query = ReadOnlyQueryable
+            .Where(t => t.TransportOfferId == offerId);
 
         if (onlySubmitterUserId.HasValue)
         {
@@ -65,27 +60,24 @@ public class TransportRepository : ITransportRepository
         Guid viewerUserId,
         CancellationToken cancellationToken = default)
     {
-        var query = _dbContext.Transports
-            .AsNoTracking()
-            .Where(t => !t.IsDeleted && t.Id == id);
+        var query = ReadOnlyQueryable
+            .Where(t => t.Id == id);
 
         return ProjectMatches(query, viewerUserId).FirstOrDefaultAsync(cancellationToken);
     }
 
     public Task<Transport?> GetByIdForDecisionAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        return _dbContext.Transports
+        return Queryable
             .Include(t => t.TransportNeed)
             .Include(t => t.TransportOffer)
-            .FirstOrDefaultAsync(t => !t.IsDeleted && t.Id == id, cancellationToken);
+            .FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
     }
 
     public Task<TransportChatAccessInfo?> GetChatAccessInfoAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        return _dbContext.Transports
-            .AsNoTracking()
-            .Where(t => !t.IsDeleted
-                        && t.Id == id
+        return ReadOnlyQueryable
+            .Where(t => t.Id == id
                         && t.TransportNeed != null && !t.TransportNeed.IsDeleted
                         && t.TransportOffer != null && !t.TransportOffer.IsDeleted)
             .Select(t => new TransportChatAccessInfo(
@@ -100,10 +92,8 @@ public class TransportRepository : ITransportRepository
 
     public Task<TransportReviewAccessInfo?> GetReviewAccessInfoAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        return _dbContext.Transports
-            .AsNoTracking()
-            .Where(t => !t.IsDeleted
-                        && t.Id == id
+        return ReadOnlyQueryable
+            .Where(t => t.Id == id
                         && t.TransportNeed != null && !t.TransportNeed.IsDeleted
                         && t.TransportOffer != null && !t.TransportOffer.IsDeleted)
             .Select(t => new TransportReviewAccessInfo(
@@ -117,11 +107,9 @@ public class TransportRepository : ITransportRepository
 
     public Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default)
     {
-        return _dbContext.Transports
-            .AsNoTracking()
+        return ReadOnlyQueryable
             .AnyAsync(
-                t => !t.IsDeleted
-                     && t.TransportNeedId == needId
+                t => t.TransportNeedId == needId
                      && t.UserId == userId
                      && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted),
                 cancellationToken);
@@ -129,11 +117,9 @@ public class TransportRepository : ITransportRepository
 
     public Task<bool> HasActiveSubmissionForOfferAsync(Guid offerId, Guid userId, CancellationToken cancellationToken = default)
     {
-        return _dbContext.Transports
-            .AsNoTracking()
+        return ReadOnlyQueryable
             .AnyAsync(
-                t => !t.IsDeleted
-                     && t.TransportOfferId == offerId
+                t => t.TransportOfferId == offerId
                      && t.UserId == userId
                      && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted),
                 cancellationToken);
@@ -141,20 +127,17 @@ public class TransportRepository : ITransportRepository
 
     public Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default)
     {
-        return _dbContext.Transports
-            .AsNoTracking()
+        return ReadOnlyQueryable
             .AnyAsync(
-                t => !t.IsDeleted
-                     && t.TransportNeedId == needId
+                t => t.TransportNeedId == needId
                      && t.Status == ETransportStatus.Accepted,
                 cancellationToken);
     }
 
     public async Task<int> GetAcceptedSeatCountForOfferAsync(Guid offerId, CancellationToken cancellationToken = default)
     {
-        return await _dbContext.Transports
-            .AsNoTracking()
-            .Where(t => !t.IsDeleted && t.TransportOfferId == offerId && t.Status == ETransportStatus.Accepted)
+        return await ReadOnlyQueryable
+            .Where(t => t.TransportOfferId == offerId && t.Status == ETransportStatus.Accepted)
             .SumAsync(t => t.TransportNeed != null ? t.TransportNeed.PersonCount : 0, cancellationToken);
     }
 
@@ -166,10 +149,8 @@ public class TransportRepository : ITransportRepository
     {
         var now = DateTime.UtcNow;
 
-        var upcomingMatched = await _dbContext.Transports
-            .AsNoTracking()
-            .Where(t => !t.IsDeleted
-                        && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted)
+        var upcomingMatched = await ReadOnlyQueryable
+            .Where(t => (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted)
                         && t.TransportNeed != null && !t.TransportNeed.IsDeleted
                         && t.TransportOffer != null && !t.TransportOffer.IsDeleted
                         && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
@@ -206,10 +187,8 @@ public class TransportRepository : ITransportRepository
             })
             .ToListAsync(cancellationToken);
 
-        var openNeeds = await _dbContext.TransportNeed
-            .AsNoTracking()
-            .Where(tn => !tn.IsDeleted
-                         && tn.IsAd
+        var openNeeds = await ReadOnlyQueryableFor<TransportNeed>()
+            .Where(tn => tn.IsAd
                          && tn.UserId == userId
                          && tn.StartAt > now
                          && (tn.Transports == null || !tn.Transports.Any(t =>
@@ -233,10 +212,8 @@ public class TransportRepository : ITransportRepository
             })
             .ToListAsync(cancellationToken);
 
-        var openOffers = await _dbContext.TransportOffer
-            .AsNoTracking()
-            .Where(to => !to.IsDeleted
-                         && to.IsAd
+        var openOffers = await ReadOnlyQueryableFor<TransportOffer>()
+            .Where(to => to.IsAd
                          && to.UserId == userId
                          && to.StartAt > now
                          && (to.Transports == null || !to.Transports.Any(t =>
@@ -278,10 +255,8 @@ public class TransportRepository : ITransportRepository
             return upcoming;
         }
 
-        var pastMatched = await _dbContext.Transports
-            .AsNoTracking()
-            .Where(t => !t.IsDeleted
-                        && (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)
+        var pastMatched = await ReadOnlyQueryable
+            .Where(t => (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)
                         && t.TransportNeed != null && !t.TransportNeed.IsDeleted
                         && t.TransportOffer != null && !t.TransportOffer.IsDeleted
                         && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
@@ -321,8 +296,6 @@ public class TransportRepository : ITransportRepository
         upcoming.AddRange(pastMatched);
         return upcoming;
     }
-
-    public Transport Add(Transport transport) => _dbContext.Transports.Add(transport).Entity;
 
     private static IQueryable<TransportMatchModel> ProjectMatches(IQueryable<Transport> query, Guid viewerUserId)
     {
