@@ -95,6 +95,7 @@ const RideMapView = ({
     layerGroupRef.current = group;
 
     return () => {
+      map.stop();
       map.remove();
       mapRef.current = null;
       layerGroupRef.current = null;
@@ -108,9 +109,10 @@ const RideMapView = ({
     if (!visible || !mapRef.current) return;
     const map = mapRef.current;
     const rafId = window.requestAnimationFrame(() => {
-      map.invalidateSize();
+      if (mapRef.current !== map) return;
+      map.invalidateSize({ animate: false });
       if (lastBoundsRef.current) {
-        map.fitBounds(lastBoundsRef.current, { padding: [36, 36], maxZoom: 12 });
+        map.fitBounds(lastBoundsRef.current, { padding: [36, 36], maxZoom: 12, animate: false });
       }
     });
     return () => window.cancelAnimationFrame(rafId);
@@ -240,10 +242,10 @@ const RideMapView = ({
     if (boundsPoints.length > 0) {
       const bounds = L.latLngBounds(boundsPoints);
       lastBoundsRef.current = bounds;
-      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 12 });
+      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 12, animate: false });
     } else {
       lastBoundsRef.current = null;
-      map.setView(ESTONIA_CENTER, DEFAULT_ZOOM);
+      map.setView(ESTONIA_CENTER, DEFAULT_ZOOM, { animate: false });
     }
   }, [
     corridor,

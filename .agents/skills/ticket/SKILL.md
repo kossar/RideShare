@@ -30,8 +30,8 @@ Follow this repeatable loop for any GitHub issue `#<N>`. Every rule lives in its
 
 ## Step 4: Mechanical Verification (Code Judges)
 Run `.\scripts\verify.ps1` (or `./scripts/verify.sh`) locally.
-- Every required check must pass with exit code `0`. A skipped check is never "passed".
-- Fix all build, lint, typecheck, analyzer, contract-drift, and test failures before moving to review.
+- Every required check — including real-browser Playwright E2E smoke tests (`npm run test:e2e`) for web changes — must pass with exit code `0`. A skipped check is never "passed".
+- Fix all build, lint, typecheck, analyzer, contract-drift, unit/integration, and browser E2E failures before moving to review.
 
 ## Step 5: Independent Pre-PR Code Review
 Activate the `code-review` skill (`.agents/skills/code-review/SKILL.md`):

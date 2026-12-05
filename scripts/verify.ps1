@@ -8,7 +8,8 @@
 #>
 param(
     [ValidateSet("all", "backend", "web")]
-    [string]$Scope = "all"
+    [string]$Scope = "all",
+    [switch]$SkipE2E
 )
 
 $ErrorActionPreference = "Stop"
@@ -65,6 +66,9 @@ if ($Scope -in @("all", "web")) {
         Invoke-Step "Web: TypeScript typecheck" { npm run typecheck }
         Invoke-Step "Web: Unit tests" { npm run test:ci }
         Invoke-Step "Web: Production build" { npm run build }
+        if (-not $SkipE2E) {
+            Invoke-Step "Web: Browser E2E smoke tests (Playwright)" { npm run test:e2e }
+        }
     } finally {
         Pop-Location
     }

@@ -30,6 +30,11 @@ run_web() {
 
   echo "==> Web: Production build"
   (cd "$REPO_ROOT/web" && npm run build)
+
+  if [ "${SKIP_E2E:-0}" != "1" ]; then
+    echo "==> Web: Browser E2E smoke tests (Playwright)"
+    (cd "$REPO_ROOT/web" && npm run test:e2e)
+  fi
 }
 
 case "$SCOPE" in
