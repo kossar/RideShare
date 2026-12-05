@@ -19,6 +19,7 @@ public class UnitOfWork : IUnitOfWork
         ChatMessages = new ChatMessageRepository(dbContext);
         Notifications = new NotificationRepository(dbContext);
         Reviews = new ReviewRepository(dbContext);
+        Reports = new ReportRepository(dbContext);
         Faqs = new FaqRepository(dbContext);
     }
 
@@ -30,6 +31,7 @@ public class UnitOfWork : IUnitOfWork
     public IChatMessageRepository ChatMessages { get; }
     public INotificationRepository Notifications { get; }
     public IReviewRepository Reviews { get; }
+    public IReportRepository Reports { get; }
     public IFaqRepository Faqs { get; }
 
     public Schedule AddSchedule(Schedule schedule) => _dbContext.Schedule.Add(schedule).Entity;

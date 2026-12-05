@@ -32,6 +32,7 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { AppContext } from "../context/AppContext";
 import { useThemeMode } from "../context/ThemeContext";
+import { isAdminToken } from "../helpers/authStorage";
 import { normalizeLanguage, setAppLanguage, SupportedLanguage } from "../i18n";
 import NotificationBell from "./notifications/NotificationBell";
 
@@ -46,6 +47,7 @@ const ResponsiveAppBar = () => {
 
   const currentLang = normalizeLanguage(i18n.language);
   const isDark = mode === "dark";
+  const isAdmin = isAdminToken(appState.auth.token);
 
   const handleLanguageChange = (lang: SupportedLanguage) => {
     void setAppLanguage(lang);
@@ -265,6 +267,13 @@ const ResponsiveAppBar = () => {
                     </ListItemButton>
                   </ListItem>
                 ) : null}
+                {isAdmin ? (
+                  <ListItem disablePadding>
+                    <ListItemButton component={NavLink} to="/admin">
+                      <ListItemText primary={t("nav.admin")} />
+                    </ListItemButton>
+                  </ListItem>
+                ) : null}
                 <ListItem disablePadding>
                   <ListItemButton component={NavLink} to="/faq">
                     <ListItemText primary={t("nav.faq")} />
@@ -380,6 +389,11 @@ const ResponsiveAppBar = () => {
                 sx={navLinkSx}
               >
                 {t("nav.mySchedule")}
+              </Button>
+            ) : null}
+            {isAdmin ? (
+              <Button component={NavLink} to="/admin" onClick={handleCloseNavMenu} sx={navLinkSx}>
+                {t("nav.admin")}
               </Button>
             ) : null}
             <Button component={NavLink} to="/faq" onClick={handleCloseNavMenu} sx={navLinkSx}>

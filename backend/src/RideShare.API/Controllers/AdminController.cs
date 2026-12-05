@@ -1,0 +1,224 @@
+using Asp.Versioning;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using RideShare.API.Configuration;
+using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Moderation;
+using RideShare.Application.DTOs.Transport;
+using RideShare.Application.Services;
+using RideShare.Domain.Identity;
+
+namespace RideShare.API.Controllers;
+
+/// <summary>
+/// Admin-only moderation endpoints for reports, listings, and user accounts.
+/// </summary>
+[ApiVersion("1.0")]
+[Route("api/v{version:apiVersion}/[controller]")]
+[ApiController]
+[Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme, Roles = "Admin")]
+public class AdminController : ControllerBase
+{
+    private readonly IModerationService _moderationService;
+    private readonly UserManager<User> _userManager;
+    private readonly ILogger<AdminController> _logger;
+
+    /// <summary>
+    /// Initializes a new instance of <see cref="AdminController"/>.
+    /// </summary>
+    public AdminController(
+        IModerationService moderationService,
+        UserManager<User> userManager,
+        ILogger<AdminController> logger)
+    {
+        _moderationService = moderationService;
+        _userManager = userManager;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Lists abuse reports, optionally filtered by status (Open, Resolved, Dismissed).
+    /// </summary>
+    [HttpGet("reports")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(IReadOnlyList<ReportModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<IReadOnlyList<ReportModel>>> GetReports(
+        [FromQuery] string? status = null,
+        [FromQuery] int limit = 50,
+        CancellationToken cancellationToken = default)
+    {
+        var reports = await _moderationService.GetReportsAsync(status, limit, cancellationToken);
+        return Ok(reports);
+    }
+
+    /// <summary>
+    /// Marks a report as Resolved or Dismissed with an optional note.
+    /// </summary>
+    [HttpPost("reports/{id:guid}/resolve")]
+    [Consumes("application/json")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(ReportModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ReportModel>> ResolveReport(
+        Guid id,
+        [FromBody] ResolveReportRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _moderationService.ResolveReportAsync(id, request, User.GetUserId()!.Value, cancellationToken);
+        return result.Outcome switch
+        {
+            TransportOutcome.Success => Ok(result.Data),
+            TransportOutcome.BadRequest => BadRequest(new Message(result.ErrorMessage ?? "Bad request.")),
+            TransportOutcome.NotFound => NotFound(new Message(result.ErrorMessage ?? "Not found.")),
+            _ => StatusCode(StatusCodes.Status500InternalServerError, new Message("Unexpected error."))
+        };
+    }
+
+    /// <summary>
+    /// Soft-deletes (hides) a ride need or ride offer listing.
+    /// </summary>
+    [HttpDelete("ads/{adType}/{id:guid}")]
+    [Produces("application/json")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> HideAd(
+        string adType,
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _moderationService.HideAdAsync(adType, id, cancellationToken);
+        return result.Outcome switch
+        {
+            TransportOutcome.Success => NoContent(),
+            TransportOutcome.BadRequest => BadRequest(new Message(result.ErrorMessage ?? "Bad request.")),
+            TransportOutcome.NotFound => NotFound(new Message(result.ErrorMessage ?? "Not found.")),
+            _ => StatusCode(StatusCodes.Status500InternalServerError, new Message("Unexpected error."))
+        };
+    }
+
+    /// <summary>
+    /// Lists non-deleted user accounts for moderation (limit clamped to 1..100).
+    /// </summary>
+    [HttpGet("users")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(IReadOnlyList<AdminUserModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<IReadOnlyList<AdminUserModel>>> GetUsers(
+        [FromQuery] string? search = null,
+        [FromQuery] int limit = 50,
+        CancellationToken cancellationToken = default)
+    {
+        var results = await _moderationService.GetUsersAsync(search, limit, cancellationToken);
+        return Ok(results);
+    }
+
+    /// <summary>
+    /// Locks/suspends a user account so they cannot log in or use existing tokens.
+    /// </summary>
+    [HttpPost("users/{id:guid}/lock")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(AdminUserModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<AdminUserModel>> LockUser(Guid id)
+    {
+        var adminUserId = User.GetUserId()!.Value;
+        if (id == adminUserId)
+        {
+            return BadRequest(new Message("You cannot lock your own account."));
+        }
+
+        var user = await _userManager.FindByIdAsync(id.ToString());
+        if (user == null || user.IsDeleted)
+        {
+            return NotFound(new Message("User not found."));
+        }
+
+        if (await _userManager.IsInRoleAsync(user, "Admin"))
+        {
+            return BadRequest(new Message("Cannot lock an Admin account."));
+        }
+
+        user.LockoutEnabled = true;
+        user.LockoutEnd = DateTimeOffset.MaxValue;
+        user.ModifiedAt = DateTime.UtcNow;
+
+        var updateResult = await _userManager.UpdateAsync(user);
+        if (!updateResult.Succeeded)
+        {
+            return BadRequest(new Message { Messages = updateResult.Errors.Select(e => e.Description).ToList() });
+        }
+
+        await _userManager.UpdateSecurityStampAsync(user);
+        _logger.LogInformation("Admin {AdminId} locked user {TargetUserId}", adminUserId, user.Id);
+
+        return Ok(new AdminUserModel
+        {
+            Id = user.Id,
+            FirstName = user.FirstName,
+            LastName = user.LastName,
+            Email = user.Email ?? string.Empty,
+            PhoneNumber = user.PhoneNumber,
+            IsLockedOut = true,
+            IsAdmin = false,
+            CreatedAt = user.CreatedAt
+        });
+    }
+
+    /// <summary>
+    /// Unlocks a previously suspended user account.
+    /// </summary>
+    [HttpPost("users/{id:guid}/unlock")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(AdminUserModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<AdminUserModel>> UnlockUser(Guid id)
+    {
+        var user = await _userManager.FindByIdAsync(id.ToString());
+        if (user == null || user.IsDeleted)
+        {
+            return NotFound(new Message("User not found."));
+        }
+
+        user.LockoutEnd = null;
+        user.AccessFailedCount = 0;
+        user.ModifiedAt = DateTime.UtcNow;
+
+        var updateResult = await _userManager.UpdateAsync(user);
+        if (!updateResult.Succeeded)
+        {
+            return BadRequest(new Message { Messages = updateResult.Errors.Select(e => e.Description).ToList() });
+        }
+
+        var isAdmin = await _userManager.IsInRoleAsync(user, "Admin");
+        _logger.LogInformation("Admin {AdminId} unlocked user {TargetUserId}", User.GetUserId()!.Value, user.Id);
+
+        return Ok(new AdminUserModel
+        {
+            Id = user.Id,
+            FirstName = user.FirstName,
+            LastName = user.LastName,
+            Email = user.Email ?? string.Empty,
+            PhoneNumber = user.PhoneNumber,
+            IsLockedOut = false,
+            IsAdmin = isAdmin,
+            CreatedAt = user.CreatedAt
+        });
+    }
+}

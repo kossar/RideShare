@@ -1,3 +1,4 @@
+import { FlagOutlined as FlagIcon } from "@mui/icons-material";
 import {
   Alert,
   Box,
@@ -34,6 +35,7 @@ import type {
   TransportOfferModel,
 } from "../../api/types";
 import RatingBadge from "../../components/reviews/RatingBadge";
+import ReportDialog from "../../components/moderation/ReportDialog";
 import Errors from "../../components/Errors";
 import RideMatchingSection from "../../components/ads/RideMatchingSection";
 import { CTransportNeeds, CTransportOffers } from "../../configuration";
@@ -112,6 +114,8 @@ const AdDetail = ({ type }: AdDetailProps) => {
   const [actionErrors, setActionErrors] = useState<string[]>([]);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [reportDialogOpen, setReportDialogOpen] = useState(false);
+  const [reportSuccess, setReportSuccess] = useState(false);
   const requestIdRef = useRef(0);
 
   const schema = useMemo(() => createEditAdSchema(isNeed, t), [isNeed, t]);
@@ -732,6 +736,27 @@ const AdDetail = ({ type }: AdDetailProps) => {
                       </Button>
                     </Stack>
                   </>
+                ) : appState.auth.token ? (
+                  <Box>
+                    {reportSuccess ? (
+                      <Alert
+                        severity="success"
+                        onClose={() => setReportSuccess(false)}
+                        sx={{ mb: 1.5 }}
+                      >
+                        {t("moderation.submitSuccess")}
+                      </Alert>
+                    ) : null}
+                    <Button
+                      size="small"
+                      variant="text"
+                      color="error"
+                      startIcon={<FlagIcon fontSize="small" />}
+                      onClick={() => setReportDialogOpen(true)}
+                    >
+                      {t("moderation.reportButton")}
+                    </Button>
+                  </Box>
                 ) : null}
 
                 {ad.id && appState.auth.token ? (
@@ -778,6 +803,17 @@ const AdDetail = ({ type }: AdDetailProps) => {
           </Button>
         </DialogActions>
       </Dialog>
+
+      {ad && !ad.isOwner && appState.auth.token ? (
+        <ReportDialog
+          open={reportDialogOpen}
+          targetAdId={ad.id!}
+          targetAdType={type === "need" ? "Need" : "Offer"}
+          jwt={appState.auth.token}
+          onClose={() => setReportDialogOpen(false)}
+          onSubmitted={() => setReportSuccess(true)}
+        />
+      ) : null}
     </Container>
   );
 };

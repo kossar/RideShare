@@ -27,6 +27,7 @@ public class AppDbContext : IdentityDbContext<
     public DbSet<ChatMessage> ChatMessages { get; set; } = default!;
     public DbSet<Notification> Notifications { get; set; } = default!;
     public DbSet<Review> Reviews { get; set; } = default!;
+    public DbSet<Report> Reports { get; set; } = default!;
 
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
     {
@@ -207,6 +208,24 @@ public class AppDbContext : IdentityDbContext<
         builder.Entity<Review>().Property(r => r.Comment).HasMaxLength(500);
         builder.Entity<Review>().HasIndex(r => new { r.ReviewerId, r.TransportId }).IsUnique();
         builder.Entity<Review>().HasIndex(r => new { r.RevieweeId, r.IsDeleted, r.CreatedAt });
+
+        // Report
+        builder.Entity<Report>()
+            .HasOne(r => r.Reporter)
+            .WithMany()
+            .HasForeignKey(r => r.ReporterId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<Report>()
+            .HasOne(r => r.TargetUser)
+            .WithMany()
+            .HasForeignKey(r => r.TargetUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<Report>().Property(r => r.Reason).HasMaxLength(1000).IsRequired();
+        builder.Entity<Report>().Property(r => r.TargetAdType).HasMaxLength(16);
+        builder.Entity<Report>().Property(r => r.ResolutionNote).HasMaxLength(500);
+        builder.Entity<Report>().HasIndex(r => new { r.IsDeleted, r.Status, r.CreatedAt });
     }
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
