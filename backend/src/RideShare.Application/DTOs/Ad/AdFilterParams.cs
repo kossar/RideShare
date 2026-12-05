@@ -2,6 +2,8 @@ namespace RideShare.Application.DTOs.Ad;
 
 public class AdFilterParams
 {
+    public const double DefaultMaxDetourKm = 25.0;
+
     public string? OriginCity { get; set; }
     public string? DestinationCity { get; set; }
     public DateTime? FromDate { get; set; }
@@ -9,6 +11,17 @@ public class AdFilterParams
     public decimal? MaxPrice { get; set; }
     public int? MinSeats { get; set; }
     public string? SortBy { get; set; }
+
+    public double? OriginLat { get; set; }
+    public double? OriginLng { get; set; }
+    public double? DestLat { get; set; }
+    public double? DestLng { get; set; }
+    public double? MaxDetourKm { get; set; }
+
+    public bool HasCorridorSearch() =>
+        OriginLat.HasValue && OriginLng.HasValue && DestLat.HasValue && DestLng.HasValue;
+
+    public double GetEffectiveMaxDetourKm() => MaxDetourKm ?? DefaultMaxDetourKm;
 
     public static DateTime ToUtc(DateTime value) => value.Kind switch
     {

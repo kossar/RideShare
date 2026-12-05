@@ -125,7 +125,18 @@
       "fromDate": "Miinimum kuupäev",
       "toDate": "Maksimum kuupäev",
       "maxPrice": "Maksimum hind (€)",
-      "minSeats": "Minimaalselt kohti"
+      "minSeats": "Minimaalselt kohti",
+      "corridorTitle": "Marsruudi koridori otsing (ka vahepealsed linnad)",
+      "corridorOrigin": "Koridori algus",
+      "corridorDestination": "Koridori lõpp",
+      "corridorSelectCity": "Vali linn",
+      "corridorMaxDetour": "Maks. kõrvalepõige (km)"
+    },
+    "map": {
+      "ariaLabel": "Sõitude kaart",
+      "listView": "Nimekiri",
+      "mapView": "Kaart",
+      "noCoordinatesHint": "Kaardil kuvatakse sõidud, millel on salvestatud koordinaadid."
     },
     "detail": {
       "backToList": "Tagasi nimekirja",

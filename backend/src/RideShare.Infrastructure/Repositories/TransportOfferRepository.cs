@@ -4,6 +4,7 @@ using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
+using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
 using RideShare.Infrastructure.Persistence;
@@ -12,6 +13,7 @@ namespace RideShare.Infrastructure.Repositories;
 
 public class TransportOfferRepository : ITransportOfferRepository
 {
+    private const int MaxCorridorCandidates = 1000;
     private readonly AppDbContext _dbContext;
 
     public TransportOfferRepository(AppDbContext dbContext)
@@ -106,8 +108,6 @@ public class TransportOfferRepository : ITransportOfferRepository
             }
         }
 
-        var totalCount = await query.CountAsync(cancellationToken);
-
         var ordered = (filter?.SortBy?.Trim().ToLowerInvariant()) switch
         {
             "startatasc" => query.OrderBy(to => to.StartAt).ThenByDescending(to => to.CreatedAt),
@@ -115,6 +115,75 @@ public class TransportOfferRepository : ITransportOfferRepository
             "pricedesc" => query.OrderByDescending(to => to.Price).ThenByDescending(to => to.CreatedAt),
             _ => query.OrderByDescending(to => to.CreatedAt)
         };
+
+        if (filter?.HasCorridorSearch() == true)
+        {
+            var originLat = filter.OriginLat!.Value;
+            var originLng = filter.OriginLng!.Value;
+            var destLat = filter.DestLat!.Value;
+            var destLng = filter.DestLng!.Value;
+            var maxDetourKm = filter.GetEffectiveMaxDetourKm();
+            var (minLat, maxLat, minLon, maxLon) = GeoCorridorMath.GetBoundingBox(
+                originLat, originLng, destLat, destLng, maxDetourKm);
+
+            var candidates = await ordered
+                .Where(to =>
+                    to.StartLocation != null
+                    && to.DestinationLocation != null
+                    && to.StartLocation.Latitude != null
+                    && to.StartLocation.Longitude != null
+                    && to.DestinationLocation.Latitude != null
+                    && to.DestinationLocation.Longitude != null
+                    && to.StartLocation.Latitude >= minLat
+                    && to.StartLocation.Latitude <= maxLat
+                    && to.StartLocation.Longitude >= minLon
+                    && to.StartLocation.Longitude <= maxLon
+                    && to.DestinationLocation.Latitude >= minLat
+                    && to.DestinationLocation.Latitude <= maxLat
+                    && to.DestinationLocation.Longitude >= minLon
+                    && to.DestinationLocation.Longitude <= maxLon)
+                .Take(MaxCorridorCandidates)
+                .Select(to => new TransportAdListModel
+                {
+                    Id = to.Id,
+                    StartLocationCity = to.StartLocation != null ? to.StartLocation.City : string.Empty,
+                    DestinationLocationCity = to.DestinationLocation != null ? to.DestinationLocation.City : string.Empty,
+                    StartLatitude = to.StartLocation != null ? to.StartLocation.Latitude : null,
+                    StartLongitude = to.StartLocation != null ? to.StartLocation.Longitude : null,
+                    DestinationLatitude = to.DestinationLocation != null ? to.DestinationLocation.Latitude : null,
+                    DestinationLongitude = to.DestinationLocation != null ? to.DestinationLocation.Longitude : null,
+                    PersonSeatCount = to.AvailableSeatCount,
+                    Price = to.Price,
+                    IsTransportNeed = false,
+                    StartAt = to.StartAt,
+                    CreatedAt = to.CreatedAt,
+                    UserCanView = canView
+                })
+                .ToListAsync(cancellationToken);
+
+            var matched = candidates
+                .Where(c => GeoCorridorMath.IsRideInCorridor(
+                    c.StartLatitude,
+                    c.StartLongitude,
+                    c.DestinationLatitude,
+                    c.DestinationLongitude,
+                    originLat,
+                    originLng,
+                    destLat,
+                    destLng,
+                    maxDetourKm))
+                .ToList();
+
+            return new PagedResult<TransportAdListModel>
+            {
+                Items = matched.Skip((page - 1) * pageSize).Take(pageSize).ToList(),
+                Page = page,
+                PageSize = pageSize,
+                TotalCount = matched.Count
+            };
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken);
 
         var items = await ordered
             .Skip((page - 1) * pageSize)

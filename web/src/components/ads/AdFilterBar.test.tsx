@@ -25,6 +25,11 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
       toDate: "",
       maxPrice: "15",
       minSeats: "2",
+      originLat: "",
+      originLng: "",
+      destLat: "",
+      destLng: "",
+      maxDetourKm: "",
       sortBy: "priceAsc",
       page: 2,
     });

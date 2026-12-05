@@ -1,7 +1,9 @@
-import ArrowForwardRoundedIcon from "@mui/icons-material/ArrowForwardRounded";
-import DirectionsCarRoundedIcon from "@mui/icons-material/DirectionsCarRounded";
-import PersonSearchRoundedIcon from "@mui/icons-material/PersonSearchRounded";
-import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
+import {
+  ArrowForwardRounded as ArrowForwardRoundedIcon,
+  DirectionsCarRounded as DirectionsCarRoundedIcon,
+  PersonSearchRounded as PersonSearchRoundedIcon,
+  ScheduleRounded as ScheduleRoundedIcon,
+} from "@mui/icons-material";
 import { Box, Button, Card, CardContent, Chip, Divider, Stack, Typography } from "@mui/material";
 import { useContext } from "react";
 import { useTranslation } from "react-i18next";
@@ -14,6 +16,8 @@ import CardLogin from "./CardLogin";
 
 export type ITransportAdCardProps = {
   transportAd: ITransportAdListItem;
+  selected?: boolean;
+  onSelect?: () => void;
 };
 
 const CardContainer = (props: ITransportAdCardProps) => {
@@ -35,10 +39,15 @@ const CardContainer = (props: ITransportAdCardProps) => {
 
   return (
     <Card
+      onClick={props.onSelect}
+      data-selected={props.selected ? "true" : undefined}
       sx={{
         my: 2,
         borderLeft: 5,
         borderLeftColor: accentColor,
+        borderColor: props.selected ? accentColor : undefined,
+        boxShadow: props.selected ? 4 : undefined,
+        cursor: props.onSelect ? "pointer" : undefined,
         "&:hover": {
           borderColor: accentColor,
         },

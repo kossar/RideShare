@@ -1,9 +1,11 @@
 import * as React from "react";
 import { useContext } from "react";
-import DarkModeRoundedIcon from "@mui/icons-material/DarkModeRounded";
-import DirectionsCarRoundedIcon from "@mui/icons-material/DirectionsCarRounded";
-import LightModeRoundedIcon from "@mui/icons-material/LightModeRounded";
-import MenuIcon from "@mui/icons-material/Menu";
+import {
+  DarkModeRounded as DarkModeRoundedIcon,
+  DirectionsCarRounded as DirectionsCarRoundedIcon,
+  LightModeRounded as LightModeRoundedIcon,
+  Menu as MenuIcon,
+} from "@mui/icons-material";
 import {
   AppBar,
   Avatar,

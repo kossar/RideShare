@@ -125,7 +125,18 @@
       "fromDate": "From date",
       "toDate": "To date",
       "maxPrice": "Max price (€)",
-      "minSeats": "Minimum seats"
+      "minSeats": "Minimum seats",
+      "corridorTitle": "Route corridor search (includes intermediate towns)",
+      "corridorOrigin": "Corridor start",
+      "corridorDestination": "Corridor end",
+      "corridorSelectCity": "Select city",
+      "corridorMaxDetour": "Max detour (km)"
+    },
+    "map": {
+      "ariaLabel": "Rides map",
+      "listView": "List",
+      "mapView": "Map",
+      "noCoordinatesHint": "Rides with saved coordinates are displayed on the map."
     },
     "detail": {
       "backToList": "Back to list",
