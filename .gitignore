@@ -113,6 +113,8 @@ node_modules/
 .pnp
 .pnp.js
 coverage/
+playwright-report/
+test-results/
 web/build/
 dist/
 dist-ssr/

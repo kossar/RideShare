@@ -1,0 +1,218 @@
+import { expect, Page, test } from "@playwright/test";
+
+const TRANSPARENT_PNG_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
+const MOCK_NEEDS = [
+  {
+    id: "11111111-1111-1111-1111-111111111111",
+    startLocationCity: "Paide",
+    destinationLocationCity: "Põltsamaa",
+    startLatitude: 58.8856,
+    startLongitude: 25.5572,
+    destinationLatitude: 58.6525,
+    destinationLongitude: 25.9706,
+    personSeatCount: 2,
+    price: 6,
+    isTransportNeed: true,
+    startAt: "2027-05-10T09:00:00Z",
+    createdAt: "2026-12-01T08:00:00Z",
+    userCanView: false,
+  },
+];
+
+const MOCK_OFFERS = [
+  {
+    id: "22222222-2222-2222-2222-222222222222",
+    startLocationCity: "Tallinn",
+    destinationLocationCity: "Tartu",
+    startLatitude: 59.437,
+    startLongitude: 24.7536,
+    destinationLatitude: 58.378,
+    destinationLongitude: 26.729,
+    personSeatCount: 3,
+    price: 12,
+    isTransportNeed: false,
+    startAt: "2027-05-11T10:30:00Z",
+    createdAt: "2026-12-01T09:00:00Z",
+    userCanView: false,
+  },
+];
+
+const MOCK_FAQS = [
+  {
+    id: "33333333-3333-3333-3333-333333333333",
+    question: "Kuidas Tahan Küüti platvorm töötab?",
+    answer: "Loo konto, sirvi sõite või lisa oma kuulutus.",
+  },
+];
+
+async function mockApiAndTiles(page: Page) {
+  await page.route("https://fonts.{googleapis,gstatic}.com/**", async (route) => {
+    await route.fulfill({ status: 200, contentType: "text/css", body: "" });
+  });
+
+  await page.route("https://*.tile.openstreetmap.org/**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "image/png",
+      body: Buffer.from(TRANSPARENT_PNG_BASE64, "base64"),
+    });
+  });
+
+  await page.route("**/api/v1/**", async (route) => {
+    const url = route.request().url();
+    if (url.includes("/Transports/Latest")) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify([...MOCK_NEEDS, ...MOCK_OFFERS]),
+      });
+      return;
+    }
+    if (url.includes("/TransportNeeds")) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          items: MOCK_NEEDS,
+          page: 1,
+          pageSize: 10,
+          totalCount: MOCK_NEEDS.length,
+          totalPages: 1,
+        }),
+      });
+      return;
+    }
+    if (url.includes("/TransportOffers")) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          items: MOCK_OFFERS,
+          page: 1,
+          pageSize: 10,
+          totalCount: MOCK_OFFERS.length,
+          totalPages: 1,
+        }),
+      });
+      return;
+    }
+    if (url.includes("/Faq")) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(MOCK_FAQS),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([]),
+    });
+  });
+}
+
+test.describe("RideShare browser click-through smoke suite", () => {
+  test("desktop click-through across all primary views, i18n, and Light/Dark mode has zero runtime errors", async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    const consoleErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") {
+        consoleErrors.push(msg.text());
+      }
+    });
+
+    await mockApiAndTiles(page);
+    await page.goto("/");
+
+    // Home renders brand, hero banner, latest listings, and footer
+    await expect(page.getByRole("heading", { name: "Tahan Küüti" })).toBeVisible();
+    await expect(page.getByText("Paide")).toBeVisible();
+    await expect(page.getByText("Põltsamaa")).toBeVisible();
+    await expect(page.getByText("rideshare@info.ee")).toBeVisible();
+
+    // Language switcher ET -> EN -> ET without reload
+    await page.getByRole("button", { name: "Lülitu inglise keelele" }).click();
+    await expect(page.getByRole("link", { name: "Ride requests" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Ride offers" })).toBeVisible();
+    await page.getByRole("button", { name: "Switch to Estonian" }).click();
+    await expect(page.getByRole("link", { name: "Soovid" })).toBeVisible();
+
+    // Theme toggle Light <-> Dark
+    await page.getByRole("button", { name: "Lülitu tumedale režiimile" }).click();
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.dataset.theme))
+      .toBe("dark");
+    await page.getByRole("button", { name: "Lülitu heledale režiimile" }).click();
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.dataset.theme))
+      .toBe("light");
+
+    // Browse Needs + Map + Corridor filters
+    await page.getByRole("link", { name: "Soovid" }).click();
+    await expect(page.getByRole("heading", { name: "Soovid" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Sõitude kaart" })).toBeVisible();
+    await page.getByRole("button", { name: "Otsing ja filtrid" }).click();
+    await expect(page.getByText(/Marsruudi koridori otsing/i)).toBeVisible();
+
+    // Browse Offers + Map
+    await page.getByRole("link", { name: "Pakkumised" }).click();
+    await expect(page.getByRole("heading", { name: "Pakkumised" })).toBeVisible();
+    await expect(page.getByText("Tallinn")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Sõitude kaart" })).toBeVisible();
+
+    // FAQ
+    await page.getByRole("link", { name: "KKK" }).click();
+    await expect(page.getByRole("heading", { name: /Korduma kippuvad küsimused/i })).toBeVisible();
+    await page.getByText("Kuidas Tahan Küüti platvorm töötab?").click();
+    await expect(page.getByText("Loo konto, sirvi sõite või lisa oma kuulutus.")).toBeVisible();
+
+    // Login & Register
+    await page.locator("header").getByRole("link", { name: "Logi sisse" }).click();
+    await expect(page.getByRole("heading", { name: "Logi sisse" })).toBeVisible();
+    await expect(page.getByLabel(/E-mail/i)).toBeVisible();
+
+    await page.locator("header").getByRole("link", { name: "Registreeru" }).click();
+    await expect(page.getByRole("heading", { name: "Registreeru" })).toBeVisible();
+    await expect(page.getByLabel(/Eesnimi/i)).toBeVisible();
+
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
+    expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);
+  });
+
+  test("mobile viewport drawer and List/Map toggle work with zero runtime errors", async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    const consoleErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") {
+        consoleErrors.push(msg.text());
+      }
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await mockApiAndTiles(page);
+    await page.goto("/transportoffers");
+
+    // Open mobile navigation drawer
+    await page.getByRole("button", { name: "Ava navigeerimismenüü" }).click();
+    await expect(page.getByRole("link", { name: "Avaleht" })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // Switch mobile view from List to Map and back
+    await page.getByRole("button", { name: "Kaart" }).click();
+    await expect(page.getByRole("region", { name: "Sõitude kaart" })).toBeVisible();
+    await page.getByRole("button", { name: "Nimekiri" }).click();
+    await expect(page.getByText("Tallinn")).toBeVisible();
+
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
+    expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);
+  });
+});
