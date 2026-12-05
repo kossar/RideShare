@@ -55,13 +55,30 @@ export const profileSchema = createProfileSchema();
 export type ProfileFormValues = z.infer<ReturnType<typeof createProfileSchema>>;
 
 export function createLocationSchema(t: TFunction = defaultT) {
-  return z.object({
-    country: z.string().trim().min(1, t("validation.countryRequired")).max(128),
-    province: z.string().max(128).nullable().optional(),
-    city: z.string().trim().min(1, t("validation.cityRequired")).max(128),
-    address: z.string().trim().min(1, t("validation.addressRequired")).max(256),
-    description: z.string().max(512).nullable().optional(),
-  });
+  return z
+    .object({
+      country: z.string().trim().min(1, t("validation.countryRequired")).max(128),
+      province: z.string().max(128).nullable().optional(),
+      city: z.string().trim().min(1, t("validation.cityRequired")).max(128),
+      address: z.string().trim().min(1, t("validation.addressRequired")).max(256),
+      description: z.string().max(512).nullable().optional(),
+      latitude: z
+        .number()
+        .min(-90, t("validation.latitudeRange"))
+        .max(90, t("validation.latitudeRange"))
+        .nullable()
+        .optional(),
+      longitude: z
+        .number()
+        .min(-180, t("validation.longitudeRange"))
+        .max(180, t("validation.longitudeRange"))
+        .nullable()
+        .optional(),
+    })
+    .refine((data) => (data.latitude == null) === (data.longitude == null), {
+      message: t("validation.coordinatesPairRequired"),
+      path: ["latitude"],
+    });
 }
 
 export const locationSchema = createLocationSchema();

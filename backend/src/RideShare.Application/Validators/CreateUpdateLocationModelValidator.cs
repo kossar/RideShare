@@ -26,5 +26,21 @@ public class CreateUpdateLocationModelValidator : AbstractValidator<CreateUpdate
         RuleFor(x => x.Description)
             .MaximumLength(512)
             .When(x => x.Description != null);
+
+        RuleFor(x => x.Latitude)
+            .Must(v => !double.IsNaN(v!.Value) && !double.IsInfinity(v.Value))
+            .WithMessage("Latitude must be a finite number.")
+            .InclusiveBetween(-90.0, 90.0)
+            .When(x => x.Latitude.HasValue);
+
+        RuleFor(x => x.Longitude)
+            .Must(v => !double.IsNaN(v!.Value) && !double.IsInfinity(v.Value))
+            .WithMessage("Longitude must be a finite number.")
+            .InclusiveBetween(-180.0, 180.0)
+            .When(x => x.Longitude.HasValue);
+
+        RuleFor(x => x)
+            .Must(x => x.Latitude.HasValue == x.Longitude.HasValue)
+            .WithMessage("Latitude and Longitude must both be provided or both be omitted.");
     }
 }

@@ -208,6 +208,11 @@ const AdDetail = ({ type }: AdDetailProps) => {
       return;
     }
 
+    const startAddressUnchanged =
+      values.startCountry.trim() === (ad.startLocation?.country ?? "") &&
+      values.startCity.trim() === (ad.startLocation?.city ?? "") &&
+      values.startAddress.trim() === (ad.startLocation?.address ?? "");
+
     const startLocation: CreateUpdateLocationModel = {
       id: ad.startLocation?.id,
       country: values.startCountry.trim(),
@@ -215,7 +220,14 @@ const AdDetail = ({ type }: AdDetailProps) => {
       city: values.startCity.trim(),
       address: values.startAddress.trim(),
       description: values.startDescription?.trim() || null,
+      latitude: startAddressUnchanged ? (ad.startLocation?.latitude ?? null) : null,
+      longitude: startAddressUnchanged ? (ad.startLocation?.longitude ?? null) : null,
     };
+
+    const destAddressUnchanged =
+      values.destCountry.trim() === (ad.destinationLocation?.country ?? "") &&
+      values.destCity.trim() === (ad.destinationLocation?.city ?? "") &&
+      values.destAddress.trim() === (ad.destinationLocation?.address ?? "");
 
     const destinationLocation: CreateUpdateLocationModel = {
       id: ad.destinationLocation?.id,
@@ -224,6 +236,8 @@ const AdDetail = ({ type }: AdDetailProps) => {
       city: values.destCity.trim(),
       address: values.destAddress.trim(),
       description: values.destDescription?.trim() || null,
+      latitude: destAddressUnchanged ? (ad.destinationLocation?.latitude ?? null) : null,
+      longitude: destAddressUnchanged ? (ad.destinationLocation?.longitude ?? null) : null,
     };
 
     const payload = isNeed

@@ -122,6 +122,8 @@ const TransportOfferCreateEdit = () => {
             city: found.city ?? "",
             address: found.address ?? "",
             description: found.description ?? "",
+            latitude: found.latitude ?? null,
+            longitude: found.longitude ?? null,
           },
         }));
       }
@@ -142,6 +144,8 @@ const TransportOfferCreateEdit = () => {
             city: found.city ?? "",
             address: found.address ?? "",
             description: found.description ?? "",
+            latitude: found.latitude ?? null,
+            longitude: found.longitude ?? null,
           },
         }));
       }
@@ -299,6 +303,8 @@ const TransportOfferCreateEdit = () => {
             city: transportOffer.startLocation.city,
             address: transportOffer.startLocation.address,
             description: transportOffer.startLocation.description || null,
+            latitude: transportOffer.startLocation.latitude ?? null,
+            longitude: transportOffer.startLocation.longitude ?? null,
           },
       destinationLocation: selectedDestLocationId
         ? undefined
@@ -308,6 +314,8 @@ const TransportOfferCreateEdit = () => {
             city: transportOffer.destinationLocation.city,
             address: transportOffer.destinationLocation.address,
             description: transportOffer.destinationLocation.description || null,
+            latitude: transportOffer.destinationLocation.latitude ?? null,
+            longitude: transportOffer.destinationLocation.longitude ?? null,
           },
       vehicle: selectedVehicleId
         ? undefined

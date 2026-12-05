@@ -100,6 +100,8 @@ const TransportNeedCreateEdit = () => {
             city: found.city ?? "",
             address: found.address ?? "",
             description: found.description ?? "",
+            latitude: found.latitude ?? null,
+            longitude: found.longitude ?? null,
           },
         }));
       }
@@ -120,6 +122,8 @@ const TransportNeedCreateEdit = () => {
             city: found.city ?? "",
             address: found.address ?? "",
             description: found.description ?? "",
+            latitude: found.latitude ?? null,
+            longitude: found.longitude ?? null,
           },
         }));
       }
@@ -239,6 +243,8 @@ const TransportNeedCreateEdit = () => {
             city: transportNeed.startLocation.city,
             address: transportNeed.startLocation.address,
             description: transportNeed.startLocation.description || null,
+            latitude: transportNeed.startLocation.latitude ?? null,
+            longitude: transportNeed.startLocation.longitude ?? null,
           },
       destinationLocation: selectedDestLocationId
         ? undefined
@@ -248,6 +254,8 @@ const TransportNeedCreateEdit = () => {
             city: transportNeed.destinationLocation.city,
             address: transportNeed.destinationLocation.address,
             description: transportNeed.destinationLocation.description || null,
+            latitude: transportNeed.destinationLocation.latitude ?? null,
+            longitude: transportNeed.destinationLocation.longitude ?? null,
           },
       personCount: transportNeed.personCount,
       price: transportNeed.price,

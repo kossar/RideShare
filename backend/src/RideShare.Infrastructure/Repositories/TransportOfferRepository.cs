@@ -124,6 +124,10 @@ public class TransportOfferRepository : ITransportOfferRepository
                 Id = to.Id,
                 StartLocationCity = to.StartLocation != null ? to.StartLocation.City : string.Empty,
                 DestinationLocationCity = to.DestinationLocation != null ? to.DestinationLocation.City : string.Empty,
+                StartLatitude = to.StartLocation != null ? to.StartLocation.Latitude : null,
+                StartLongitude = to.StartLocation != null ? to.StartLocation.Longitude : null,
+                DestinationLatitude = to.DestinationLocation != null ? to.DestinationLocation.Latitude : null,
+                DestinationLongitude = to.DestinationLocation != null ? to.DestinationLocation.Longitude : null,
                 PersonSeatCount = to.AvailableSeatCount,
                 Price = to.Price,
                 IsTransportNeed = false,
@@ -160,6 +164,10 @@ public class TransportOfferRepository : ITransportOfferRepository
                 Id = to.Id,
                 StartLocationCity = to.StartLocation != null ? to.StartLocation.City : string.Empty,
                 DestinationLocationCity = to.DestinationLocation != null ? to.DestinationLocation.City : string.Empty,
+                StartLatitude = to.StartLocation != null ? to.StartLocation.Latitude : null,
+                StartLongitude = to.StartLocation != null ? to.StartLocation.Longitude : null,
+                DestinationLatitude = to.DestinationLocation != null ? to.DestinationLocation.Latitude : null,
+                DestinationLongitude = to.DestinationLocation != null ? to.DestinationLocation.Longitude : null,
                 PersonSeatCount = to.AvailableSeatCount,
                 Price = to.Price,
                 IsTransportNeed = false,
@@ -211,7 +219,9 @@ public class TransportOfferRepository : ITransportOfferRepository
                         Province = to.StartLocation.Province,
                         City = to.StartLocation.City,
                         Address = to.StartLocation.Address,
-                        Description = to.StartLocation.Description
+                        Description = to.StartLocation.Description,
+                        Latitude = to.StartLocation.Latitude,
+                        Longitude = to.StartLocation.Longitude
                     },
                 DestinationLocation = to.DestinationLocation == null
                     ? null!
@@ -222,7 +232,9 @@ public class TransportOfferRepository : ITransportOfferRepository
                         Province = to.DestinationLocation.Province,
                         City = to.DestinationLocation.City,
                         Address = to.DestinationLocation.Address,
-                        Description = to.DestinationLocation.Description
+                        Description = to.DestinationLocation.Description,
+                        Latitude = to.DestinationLocation.Latitude,
+                        Longitude = to.DestinationLocation.Longitude
                     },
                 Vehicle = to.Vehicle == null
                     ? null!

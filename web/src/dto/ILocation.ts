@@ -5,6 +5,8 @@ export interface ILocation {
   city: string;
   address: string;
   description: string | undefined;
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 export interface ILocationAdd {

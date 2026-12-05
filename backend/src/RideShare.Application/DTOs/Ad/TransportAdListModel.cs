@@ -5,6 +5,10 @@ public class TransportAdListModel
     public Guid Id { get; set; }
     public string StartLocationCity { get; set; } = default!;
     public string DestinationLocationCity { get; set; } = default!;
+    public double? StartLatitude { get; set; }
+    public double? StartLongitude { get; set; }
+    public double? DestinationLatitude { get; set; }
+    public double? DestinationLongitude { get; set; }
     public int PersonSeatCount { get; set; }
     public decimal Price { get; set; }
     public bool IsTransportNeed { get; set; }
