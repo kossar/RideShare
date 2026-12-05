@@ -903,6 +903,131 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/Reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Creates a rating and optional review for a completed/past accepted ride match. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Review.CreateReviewRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Review.ReviewModel"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/Reviews/user/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gets a user's average rating, review count, and recent reviews. */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                };
+                header?: never;
+                path: {
+                    userId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Review.UserRatingSummaryModel"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/TransportNeeds": {
         parameters: {
             query?: never;
@@ -1947,11 +2072,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets the authenticated user's upcoming schedule (own open listings and active matched rides). */
+        /** Gets the authenticated user's schedule (own open listings and matched rides; pass includePast=true to include past accepted/completed matches). */
         get: {
             parameters: {
                 query?: {
                     limit?: number;
+                    includePast?: boolean;
                 };
                 header?: never;
                 path?: never;
@@ -2417,6 +2543,10 @@ export interface components {
             lastName?: string | null;
             email?: string | null;
             phoneNumber?: string | null;
+            /** Format: double */
+            averageRating?: number | null;
+            /** Format: int32 */
+            reviewCount?: number;
         };
         "RideShare.Application.DTOs.Ad.TransportAdListModel": {
             /** Format: uuid */
@@ -2441,6 +2571,10 @@ export interface components {
             /** Format: date-time */
             createdAt?: string;
             userCanView?: boolean;
+            /** Format: double */
+            posterAverageRating?: number | null;
+            /** Format: int32 */
+            posterReviewCount?: number;
         };
         "RideShare.Application.DTOs.Common.Message": {
             messages?: string[] | null;
@@ -2522,6 +2656,10 @@ export interface components {
             phoneNumber?: string | null;
             /** Format: date-time */
             createdAt?: string;
+            /** Format: double */
+            averageRating?: number | null;
+            /** Format: int32 */
+            reviewCount?: number;
         };
         "RideShare.Application.DTOs.Location.CreateUpdateLocationModel": {
             /** Format: uuid */
@@ -2570,6 +2708,36 @@ export interface components {
             items?: components["schemas"]["RideShare.Application.DTOs.Notification.NotificationModel"][] | null;
             /** Format: int32 */
             unreadCount?: number;
+        };
+        "RideShare.Application.DTOs.Review.CreateReviewRequest": {
+            /** Format: uuid */
+            transportId?: string;
+            /** Format: int32 */
+            rating?: number;
+            comment?: string | null;
+        };
+        "RideShare.Application.DTOs.Review.ReviewModel": {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            transportId?: string;
+            /** Format: uuid */
+            reviewerId?: string;
+            reviewerName?: string | null;
+            /** Format: uuid */
+            revieweeId?: string;
+            /** Format: int32 */
+            rating?: number;
+            comment?: string | null;
+            /** Format: date-time */
+            createdAt?: string;
+        };
+        "RideShare.Application.DTOs.Review.UserRatingSummaryModel": {
+            /** Format: double */
+            averageRating?: number | null;
+            /** Format: int32 */
+            reviewCount?: number;
+            recentReviews?: components["schemas"]["RideShare.Application.DTOs.Review.ReviewModel"][] | null;
         };
         "RideShare.Application.DTOs.Transport.ChatMessageModel": {
             /** Format: uuid */
@@ -2621,6 +2789,8 @@ export interface components {
             counterpartName?: string | null;
             /** Format: int32 */
             unreadMessageCount?: number;
+            canReview?: boolean;
+            hasReviewed?: boolean;
         };
         "RideShare.Application.DTOs.Transport.SendChatMessageRequest": {
             content?: string | null;

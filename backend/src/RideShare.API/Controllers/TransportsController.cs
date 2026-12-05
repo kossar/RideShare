@@ -156,7 +156,7 @@ public class TransportsController : ControllerBase
     }
 
     /// <summary>
-    /// Gets the authenticated user's upcoming schedule (own open listings and active matched rides).
+    /// Gets the authenticated user's schedule (own open listings and matched rides; pass includePast=true to include past accepted/completed matches).
     /// </summary>
     [HttpGet("schedule")]
     [Produces("application/json")]
@@ -164,9 +164,10 @@ public class TransportsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<IReadOnlyList<ScheduleItemModel>>> GetSchedule(
         [FromQuery] int limit = 50,
+        [FromQuery] bool includePast = false,
         CancellationToken cancellationToken = default)
     {
-        var items = await _transportService.GetScheduleAsync(User.GetUserId()!.Value, limit, cancellationToken);
+        var items = await _transportService.GetScheduleAsync(User.GetUserId()!.Value, limit, includePast, cancellationToken);
         return Ok(items);
     }
 

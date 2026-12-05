@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using RideShare.API.Configuration;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
+using RideShare.Application.Services;
 using RideShare.Domain.Identity;
 
 namespace RideShare.API.Controllers.Identity;
@@ -23,6 +24,7 @@ public class AccountController : ControllerBase
     private readonly UserManager<User> _userManager;
     private readonly ILogger<AccountController> _logger;
     private readonly IConfiguration _configuration;
+    private readonly IReviewService _reviewService;
 
     /// <summary>
     /// Constructor of account controller.
@@ -31,12 +33,14 @@ public class AccountController : ControllerBase
         SignInManager<User> signInManager,
         UserManager<User> userManager,
         ILogger<AccountController> logger,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        IReviewService reviewService)
     {
         _signInManager = signInManager;
         _userManager = userManager;
         _logger = logger;
         _configuration = configuration;
+        _reviewService = reviewService;
     }
 
     /// <summary>
@@ -190,7 +194,8 @@ public class AccountController : ControllerBase
             return NotFound(new Message("User profile not found."));
         }
 
-        return Ok(MapToUserProfile(appUser));
+        var (averageRating, reviewCount) = await _reviewService.GetRatingStatsForUserAsync(appUser.Id, HttpContext.RequestAborted);
+        return Ok(MapToUserProfile(appUser, averageRating, reviewCount));
     }
 
     /// <summary>
@@ -253,7 +258,8 @@ public class AccountController : ControllerBase
             return BadRequest(new Message { Messages = updateResult.Errors.Select(e => e.Description).ToList() });
         }
 
-        return Ok(MapToUserProfile(appUser));
+        var (averageRating, reviewCount) = await _reviewService.GetRatingStatsForUserAsync(appUser.Id, HttpContext.RequestAborted);
+        return Ok(MapToUserProfile(appUser, averageRating, reviewCount));
     }
 
     /// <summary>
@@ -318,12 +324,14 @@ public class AccountController : ControllerBase
         return NoContent();
     }
 
-    private static UserProfile MapToUserProfile(User user) => new()
+    private static UserProfile MapToUserProfile(User user, double? averageRating, int reviewCount) => new()
     {
         FirstName = user.FirstName,
         LastName = user.LastName,
         Email = user.Email ?? string.Empty,
         PhoneNumber = user.PhoneNumber,
-        CreatedAt = user.CreatedAt
+        CreatedAt = user.CreatedAt,
+        AverageRating = averageRating,
+        ReviewCount = reviewCount
     };
 }

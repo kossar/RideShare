@@ -157,7 +157,13 @@ public class TransportOfferRepository : ITransportOfferRepository
                     IsTransportNeed = false,
                     StartAt = to.StartAt,
                     CreatedAt = to.CreatedAt,
-                    UserCanView = canView
+                    UserCanView = canView,
+                    PosterReviewCount = to.User != null && to.User.ReviewsReceived != null
+                        ? to.User.ReviewsReceived.Count(r => !r.IsDeleted)
+                        : 0,
+                    PosterAverageRating = to.User != null && to.User.ReviewsReceived != null
+                        ? to.User.ReviewsReceived.Where(r => !r.IsDeleted).Average(r => (double?)r.Rating)
+                        : null
                 })
                 .ToListAsync(cancellationToken);
 
@@ -202,7 +208,13 @@ public class TransportOfferRepository : ITransportOfferRepository
                 IsTransportNeed = false,
                 StartAt = to.StartAt,
                 CreatedAt = to.CreatedAt,
-                UserCanView = canView
+                UserCanView = canView,
+                PosterReviewCount = to.User != null && to.User.ReviewsReceived != null
+                    ? to.User.ReviewsReceived.Count(r => !r.IsDeleted)
+                    : 0,
+                PosterAverageRating = to.User != null && to.User.ReviewsReceived != null
+                    ? to.User.ReviewsReceived.Where(r => !r.IsDeleted).Average(r => (double?)r.Rating)
+                    : null
             })
             .ToListAsync(cancellationToken);
 
@@ -242,7 +254,13 @@ public class TransportOfferRepository : ITransportOfferRepository
                 IsTransportNeed = false,
                 StartAt = to.StartAt,
                 CreatedAt = to.CreatedAt,
-                UserCanView = canView
+                UserCanView = canView,
+                PosterReviewCount = to.User != null && to.User.ReviewsReceived != null
+                    ? to.User.ReviewsReceived.Count(r => !r.IsDeleted)
+                    : 0,
+                PosterAverageRating = to.User != null && to.User.ReviewsReceived != null
+                    ? to.User.ReviewsReceived.Where(r => !r.IsDeleted).Average(r => (double?)r.Rating)
+                    : null
             })
             .ToListAsync(cancellationToken);
     }
@@ -272,7 +290,13 @@ public class TransportOfferRepository : ITransportOfferRepository
                         FirstName = to.User.FirstName,
                         LastName = to.User.LastName,
                         Email = to.User.Email ?? string.Empty,
-                        PhoneNumber = to.User.PhoneNumber
+                        PhoneNumber = to.User.PhoneNumber,
+                        ReviewCount = to.User.ReviewsReceived != null
+                            ? to.User.ReviewsReceived.Count(r => !r.IsDeleted)
+                            : 0,
+                        AverageRating = to.User.ReviewsReceived != null
+                            ? to.User.ReviewsReceived.Where(r => !r.IsDeleted).Average(r => (double?)r.Rating)
+                            : null
                     },
                 AvailableSeatCount = to.AvailableSeatCount,
                 Price = to.Price,

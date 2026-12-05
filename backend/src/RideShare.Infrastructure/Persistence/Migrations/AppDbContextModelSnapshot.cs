@@ -299,6 +299,52 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.ToTable("QuestionAnswer");
                 });
 
+            modelBuilder.Entity("RideShare.Domain.Entities.Review", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Rating")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("RevieweeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ReviewerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TransportId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TransportId");
+
+                    b.HasIndex("ReviewerId", "TransportId")
+                        .IsUnique();
+
+                    b.HasIndex("RevieweeId", "IsDeleted", "CreatedAt");
+
+                    b.ToTable("Reviews");
+                });
+
             modelBuilder.Entity("RideShare.Domain.Entities.Schedule", b =>
                 {
                     b.Property<Guid>("Id")
@@ -783,6 +829,33 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("RideShare.Domain.Entities.Review", b =>
+                {
+                    b.HasOne("RideShare.Domain.Identity.User", "Reviewee")
+                        .WithMany("ReviewsReceived")
+                        .HasForeignKey("RevieweeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("RideShare.Domain.Identity.User", "Reviewer")
+                        .WithMany()
+                        .HasForeignKey("ReviewerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("RideShare.Domain.Entities.Transport", "Transport")
+                        .WithMany("Reviews")
+                        .HasForeignKey("TransportId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Reviewee");
+
+                    b.Navigation("Reviewer");
+
+                    b.Navigation("Transport");
+                });
+
             modelBuilder.Entity("RideShare.Domain.Entities.Schedule", b =>
                 {
                     b.HasOne("RideShare.Domain.Entities.Transport", null)
@@ -949,6 +1022,8 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                 {
                     b.Navigation("ChatMessages");
 
+                    b.Navigation("Reviews");
+
                     b.Navigation("Schedules");
                 });
 
@@ -979,6 +1054,8 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Navigation("Locations");
 
                     b.Navigation("QuestionAnswers");
+
+                    b.Navigation("ReviewsReceived");
 
                     b.Navigation("TransportNeeds");
 

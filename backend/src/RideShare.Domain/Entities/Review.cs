@@ -1,0 +1,16 @@
+using RideShare.Domain.Common;
+using RideShare.Domain.Identity;
+
+namespace RideShare.Domain.Entities;
+
+public class Review : DomainEntity
+{
+    public Guid ReviewerId { get; set; }
+    public User? Reviewer { get; set; }
+    public Guid RevieweeId { get; set; }
+    public User? Reviewee { get; set; }
+    public Guid TransportId { get; set; }
+    public Transport? Transport { get; set; }
+    public int Rating { get; set; }
+    public string? Comment { get; set; }
+}

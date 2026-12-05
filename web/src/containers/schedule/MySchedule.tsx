@@ -1,8 +1,7 @@
-import { ChatBubbleOutline as ChatIcon } from "@mui/icons-material";
+import { ChatBubbleOutline as ChatIcon, StarRounded as StarIcon } from "@mui/icons-material";
 import {
   Alert,
   Badge,
-  Box,
   Button,
   Card,
   CardContent,
@@ -24,6 +23,7 @@ import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
 import type { ScheduleItemModel } from "../../api/types";
 import RideChatDrawer from "../../components/chat/RideChatDrawer";
+import ReviewDialog from "../../components/reviews/ReviewDialog";
 import { AppContext } from "../../context/AppContext";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
@@ -48,11 +48,26 @@ const MySchedule = () => {
     subtitle: string;
     readOnly: boolean;
   } | null>(null);
+  const [reviewTarget, setReviewTarget] = useState<{
+    transportId: string;
+    counterpartName?: string | null;
+    routeLabel: string;
+  } | null>(null);
+  const [reviewSuccess, setReviewSuccess] = useState(false);
 
   const handleChatRead = useCallback((transportId: string) => {
     setItems((prev) =>
       prev.map((item) => (item.id === transportId ? { ...item, unreadMessageCount: 0 } : item))
     );
+  }, []);
+
+  const handleReviewSubmitted = useCallback((transportId: string) => {
+    setItems((prev) =>
+      prev.map((item) =>
+        item.id === transportId ? { ...item, canReview: false, hasReviewed: true } : item
+      )
+    );
+    setReviewSuccess(true);
   }, []);
 
   const scheduleStatusInfo = (
@@ -86,7 +101,7 @@ const MySchedule = () => {
     }
     setLoading(true);
     setLoadError(null);
-    const result = await TransportService.getSchedule(auth.token, 50);
+    const result = await TransportService.getSchedule(auth.token, 50, true);
     if (result.ok && result.data) {
       setItems(result.data);
     } else {
@@ -104,7 +119,7 @@ const MySchedule = () => {
       }
       setLoading(true);
       setLoadError(null);
-      const result = await TransportService.getSchedule(auth.token, 50);
+      const result = await TransportService.getSchedule(auth.token, 50, true);
       if (!active) return;
       if (result.ok && result.data) {
         setItems(result.data);
@@ -144,6 +159,12 @@ const MySchedule = () => {
           />
         </Stack>
       </Stack>
+
+      {reviewSuccess ? (
+        <Alert severity="success" onClose={() => setReviewSuccess(false)} sx={{ mb: 2 }}>
+          {t("reviews.submitSuccess")}
+        </Alert>
+      ) : null}
 
       {loading ? (
         <Stack spacing={2}>
@@ -237,7 +258,37 @@ const MySchedule = () => {
                         <Chip label={badge.label} color={badge.color} size="small" />
                       </TableCell>
                       <TableCell align="right">
-                        <Stack direction="row" spacing={1} justifyContent="flex-end">
+                        <Stack
+                          direction="row"
+                          spacing={1}
+                          justifyContent="flex-end"
+                          flexWrap="wrap"
+                          useFlexGap
+                        >
+                          {item.canReview && item.id ? (
+                            <Button
+                              variant="outlined"
+                              color="warning"
+                              size="small"
+                              startIcon={<StarIcon fontSize="small" />}
+                              onClick={() =>
+                                setReviewTarget({
+                                  transportId: item.id!,
+                                  counterpartName: item.counterpartName,
+                                  routeLabel: `${item.originCity} → ${item.destinationCity}`,
+                                })
+                              }
+                            >
+                              {t("reviews.rateRide")}
+                            </Button>
+                          ) : item.hasReviewed ? (
+                            <Chip
+                              size="small"
+                              color="success"
+                              variant="outlined"
+                              label={t("reviews.reviewed")}
+                            />
+                          ) : null}
                           {item.status !== "Open" && item.id ? (
                             <Badge
                               badgeContent={item.unreadMessageCount ?? 0}
@@ -331,7 +382,31 @@ const MySchedule = () => {
                       <strong>{t("schedule.colCounterpart")}:</strong>{" "}
                       {item.counterpartName ?? t("schedule.waitingForCounterpart")}
                     </Typography>
-                    <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
+                    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1.5 }}>
+                      {item.canReview && item.id ? (
+                        <Button
+                          variant="outlined"
+                          color="warning"
+                          size="small"
+                          startIcon={<StarIcon fontSize="small" />}
+                          onClick={() =>
+                            setReviewTarget({
+                              transportId: item.id!,
+                              counterpartName: item.counterpartName,
+                              routeLabel: `${item.originCity} → ${item.destinationCity}`,
+                            })
+                          }
+                        >
+                          {t("reviews.rateRide")}
+                        </Button>
+                      ) : item.hasReviewed ? (
+                        <Chip
+                          size="small"
+                          color="success"
+                          variant="outlined"
+                          label={t("reviews.reviewed")}
+                        />
+                      ) : null}
                       {item.status !== "Open" && item.id ? (
                         <Badge badgeContent={item.unreadMessageCount ?? 0} color="error" max={99}>
                           <Button
@@ -375,16 +450,27 @@ const MySchedule = () => {
       )}
 
       {auth.token ? (
-        <RideChatDrawer
-          open={Boolean(chatTarget)}
-          transportId={chatTarget?.transportId ?? null}
-          counterpartName={chatTarget?.counterpartName}
-          subtitle={chatTarget?.subtitle}
-          readOnly={chatTarget?.readOnly}
-          jwt={auth.token}
-          onClose={() => setChatTarget(null)}
-          onMessagesRead={handleChatRead}
-        />
+        <>
+          <RideChatDrawer
+            open={Boolean(chatTarget)}
+            transportId={chatTarget?.transportId ?? null}
+            counterpartName={chatTarget?.counterpartName}
+            subtitle={chatTarget?.subtitle}
+            readOnly={chatTarget?.readOnly}
+            jwt={auth.token}
+            onClose={() => setChatTarget(null)}
+            onMessagesRead={handleChatRead}
+          />
+          <ReviewDialog
+            open={Boolean(reviewTarget)}
+            transportId={reviewTarget?.transportId ?? null}
+            counterpartName={reviewTarget?.counterpartName}
+            routeLabel={reviewTarget?.routeLabel}
+            jwt={auth.token}
+            onClose={() => setReviewTarget(null)}
+            onSubmitted={handleReviewSubmitted}
+          />
+        </>
       ) : null}
     </Container>
   );

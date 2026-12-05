@@ -11,4 +11,6 @@ export interface ITransportAdListItem {
   isTransportNeed: boolean;
   startAt: Date;
   createdAt: Date;
+  posterAverageRating?: number | null;
+  posterReviewCount?: number;
 }

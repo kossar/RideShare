@@ -33,6 +33,7 @@ import type {
   TransportNeedModel,
   TransportOfferModel,
 } from "../../api/types";
+import RatingBadge from "../../components/reviews/RatingBadge";
 import Errors from "../../components/Errors";
 import RideMatchingSection from "../../components/ads/RideMatchingSection";
 import { CTransportNeeds, CTransportOffers } from "../../configuration";
@@ -669,10 +670,22 @@ const AdDetail = ({ type }: AdDetailProps) => {
                   </Typography>
                   {ad.poster ? (
                     <Stack spacing={0.5}>
-                      <Typography variant="body1">
-                        <strong>{t("ads.detail.name")}:</strong>{" "}
-                        {[ad.poster.firstName, ad.poster.lastName].filter(Boolean).join(" ")}
-                      </Typography>
+                      <Stack
+                        direction="row"
+                        spacing={1}
+                        alignItems="center"
+                        flexWrap="wrap"
+                        useFlexGap
+                      >
+                        <Typography variant="body1">
+                          <strong>{t("ads.detail.name")}:</strong>{" "}
+                          {[ad.poster.firstName, ad.poster.lastName].filter(Boolean).join(" ")}
+                        </Typography>
+                        <RatingBadge
+                          averageRating={ad.poster.averageRating}
+                          reviewCount={ad.poster.reviewCount}
+                        />
+                      </Stack>
                       {ad.poster.email ? (
                         <Typography variant="body1">
                           <strong>{t("auth.email")}:</strong>{" "}
