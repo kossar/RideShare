@@ -4,6 +4,7 @@ using System.Text;
 using Asp.Versioning;
 using Asp.Versioning.ApiExplorer;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Localization;
 using Microsoft.AspNetCore.Mvc;
@@ -11,15 +12,37 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Writers;
+using Npgsql;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
 using RideShare.API.Configuration;
+using RideShare.API.Health;
+using RideShare.API.Middleware;
 using RideShare.Application;
 using RideShare.Domain.Identity;
 using RideShare.Infrastructure;
 using RideShare.Infrastructure.Persistence;
+using Serilog;
+using Serilog.Events;
+using Serilog.Formatting.Compact;
 using Swashbuckle.AspNetCore.Swagger;
 using Swashbuckle.AspNetCore.SwaggerGen;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Host.UseSerilog((context, services, loggerConfig) =>
+{
+    loggerConfig
+        .MinimumLevel.Information()
+        .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
+        .MinimumLevel.Override("Microsoft.EntityFrameworkCore", LogEventLevel.Warning)
+        .ReadFrom.Configuration(context.Configuration)
+        .ReadFrom.Services(services)
+        .Enrich.FromLogContext()
+        .Enrich.WithProperty("Service", "RideShare.API")
+        .WriteTo.Console(new CompactJsonFormatter());
+});
 
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddApplication();
@@ -100,7 +123,54 @@ builder.Services.AddControllers(options =>
 {
     options.Filters.Add<FluentValidationActionFilter>();
 });
-builder.Services.AddHealthChecks();
+string[] readyHealthTags = ["ready"];
+builder.Services.AddHealthChecks()
+    .AddCheck<DatabaseHealthCheck>("database", tags: readyHealthTags);
+
+var rawOtlpEnv = builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"];
+var otlpEndpoint = !string.IsNullOrWhiteSpace(rawOtlpEnv)
+    ? rawOtlpEnv.Trim()
+    : builder.Configuration["OpenTelemetry:OtlpEndpoint"]?.Trim();
+
+Uri? otlpUri = null;
+if (!string.IsNullOrWhiteSpace(otlpEndpoint))
+{
+    if (!Uri.TryCreate(otlpEndpoint, UriKind.Absolute, out otlpUri)
+        || (otlpUri.Scheme != Uri.UriSchemeHttp && otlpUri.Scheme != Uri.UriSchemeHttps))
+    {
+        throw new InvalidOperationException("OTEL_EXPORTER_OTLP_ENDPOINT must be a valid absolute http/https URI.");
+    }
+}
+
+builder.Services.AddOpenTelemetry()
+    .ConfigureResource(resource => resource.AddService("RideShare.API"))
+    .WithTracing(tracing =>
+    {
+        tracing
+            .AddAspNetCoreInstrumentation(options =>
+            {
+                options.RecordException = true;
+                options.Filter = httpContext => !httpContext.Request.Path.StartsWithSegments("/health");
+            })
+            .AddHttpClientInstrumentation()
+            .AddNpgsql();
+
+        if (otlpUri != null)
+        {
+            tracing.AddOtlpExporter(o => o.Endpoint = otlpUri);
+        }
+    })
+    .WithMetrics(metrics =>
+    {
+        metrics
+            .AddAspNetCoreInstrumentation()
+            .AddHttpClientInstrumentation();
+
+        if (otlpUri != null)
+        {
+            metrics.AddOtlpExporter(o => o.Endpoint = otlpUri);
+        }
+    });
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
     ?? Array.Empty<string>();
@@ -192,6 +262,32 @@ if (string.Equals(app.Configuration["AUTO_MIGRATE"], "true", StringComparison.Or
     }
 }
 
+app.UseMiddleware<CorrelationIdMiddleware>();
+
+app.UseSerilogRequestLogging(options =>
+{
+    options.Logger = app.Services.GetRequiredService<Serilog.ILogger>();
+    options.GetLevel = (httpContext, _, ex) =>
+    {
+        if (ex != null || httpContext.Response.StatusCode >= 500)
+        {
+            return LogEventLevel.Error;
+        }
+
+        if (httpContext.Request.Path.StartsWithSegments("/health"))
+        {
+            return LogEventLevel.Verbose;
+        }
+
+        return LogEventLevel.Information;
+    };
+    options.EnrichDiagnosticContext = (diagnosticContext, httpContext) =>
+    {
+        diagnosticContext.Set("CorrelationId", httpContext.TraceIdentifier);
+        diagnosticContext.Set("RequestHost", httpContext.Request.Host.Value ?? string.Empty);
+    };
+});
+
 app.UseExceptionHandler(exceptionApp =>
 {
     exceptionApp.Run(async context =>
@@ -248,7 +344,9 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
-app.MapHealthChecks("/health");
+app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
+app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
 
 app.Run();
 
