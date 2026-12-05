@@ -67,6 +67,12 @@ public class LocationRepository : BaseRepository<Location>, ILocationRepository
             .FirstOrDefaultAsync(cancellationToken);
     }
 
+    public Task<Location?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    {
+        return Queryable
+            .FirstOrDefaultAsync(l => l.Id == id && l.UserId == userId, cancellationToken);
+    }
+
     public Task<Location?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
         return Queryable

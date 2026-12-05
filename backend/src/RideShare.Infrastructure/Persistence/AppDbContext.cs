@@ -77,6 +77,27 @@ public class AppDbContext : IdentityDbContext<
             .WithMany(o => o.Transports)
             .HasForeignKey(t => t.TransportOfferId);
 
+        builder.Entity<Transport>()
+            .HasIndex(t => t.TransportNeedId, "IX_Transports_TransportNeedId");
+
+        builder.Entity<Transport>()
+            .HasIndex(t => t.TransportOfferId, "IX_Transports_TransportOfferId");
+
+        builder.Entity<Transport>()
+            .HasIndex(t => new { t.TransportNeedId, t.UserId }, "IX_Transports_Active_Need_User")
+            .IsUnique()
+            .HasFilter("\"IsDeleted\" = false AND \"Status\" IN (10, 20)");
+
+        builder.Entity<Transport>()
+            .HasIndex(t => new { t.TransportOfferId, t.UserId }, "IX_Transports_Active_Offer_User")
+            .IsUnique()
+            .HasFilter("\"IsDeleted\" = false AND \"Status\" IN (10, 20)");
+
+        builder.Entity<Transport>()
+            .HasIndex(t => t.TransportNeedId, "IX_Transports_Accepted_Need")
+            .IsUnique()
+            .HasFilter("\"IsDeleted\" = false AND \"Status\" = 20");
+
         // TransportNeed
         builder.Entity<TransportNeed>()
             .HasOne(t => t.StartLocation)

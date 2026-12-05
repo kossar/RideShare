@@ -3969,6 +3969,11 @@
       "RideShare.Application.DTOs.Transport.OfferForNeedRequest": {
         "type": "object",
         "properties": {
+          "vehicleId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "vehicle": {
             "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
           },

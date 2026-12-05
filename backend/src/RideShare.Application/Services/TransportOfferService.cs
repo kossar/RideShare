@@ -147,39 +147,65 @@ public class TransportOfferService : ITransportOfferService
         existing.AvailableSeatCount = model.AvailableSeatCount;
         existing.Price = model.Price;
         existing.Description = model.Description;
-        existing.StartAt = model.StartAt;
+        existing.StartAt = AdFilterParams.ToUtc(model.StartAt);
 
-        if (existing.StartLocation != null && model.StartLocation != null)
+        if (model.StartLocation != null && HasLocationChanged(existing.StartLocation, model.StartLocation))
         {
-            existing.StartLocation.Country = model.StartLocation.Country;
-            existing.StartLocation.Province = model.StartLocation.Province;
-            existing.StartLocation.City = model.StartLocation.City;
-            existing.StartLocation.Address = model.StartLocation.Address;
-            existing.StartLocation.Description = model.StartLocation.Description;
-            existing.StartLocation.Latitude = model.StartLocation.Latitude;
-            existing.StartLocation.Longitude = model.StartLocation.Longitude;
+            var clonedStartEntity = model.StartLocation.ToEntity(userId);
+            clonedStartEntity.Id = Guid.Empty;
+            var clonedStart = _unitOfWork.Locations.Add(clonedStartEntity);
+            existing.StartLocation = clonedStart;
+            existing.StartLocationId = clonedStart.Id;
         }
 
-        if (existing.DestinationLocation != null && model.DestinationLocation != null)
+        if (model.DestinationLocation != null && HasLocationChanged(existing.DestinationLocation, model.DestinationLocation))
         {
-            existing.DestinationLocation.Country = model.DestinationLocation.Country;
-            existing.DestinationLocation.Province = model.DestinationLocation.Province;
-            existing.DestinationLocation.City = model.DestinationLocation.City;
-            existing.DestinationLocation.Address = model.DestinationLocation.Address;
-            existing.DestinationLocation.Description = model.DestinationLocation.Description;
-            existing.DestinationLocation.Latitude = model.DestinationLocation.Latitude;
-            existing.DestinationLocation.Longitude = model.DestinationLocation.Longitude;
+            var clonedDestEntity = model.DestinationLocation.ToEntity(userId);
+            clonedDestEntity.Id = Guid.Empty;
+            var clonedDest = _unitOfWork.Locations.Add(clonedDestEntity);
+            existing.DestinationLocation = clonedDest;
+            existing.DestinationLocationId = clonedDest.Id;
         }
 
-        if (existing.Vehicle != null && model.Vehicle != null)
+        if (model.Vehicle != null && HasVehicleChanged(existing.Vehicle, model.Vehicle))
         {
-            existing.Vehicle.Make = model.Vehicle.Make;
-            existing.Vehicle.Model = model.Vehicle.Model;
-            existing.Vehicle.Number = model.Vehicle.Number;
+            var clonedVehicleEntity = model.Vehicle.ToEntity(userId);
+            clonedVehicleEntity.Id = Guid.Empty;
+            var clonedVehicle = _unitOfWork.Vehicles.Add(clonedVehicleEntity);
+            existing.Vehicle = clonedVehicle;
+            existing.VehicleId = clonedVehicle.Id;
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         return true;
+    }
+
+    private static bool HasLocationChanged(Location? existing, DTOs.Location.CreateUpdateLocationModel incoming)
+    {
+        if (existing == null)
+        {
+            return true;
+        }
+
+        return !string.Equals(existing.Country, incoming.Country, StringComparison.Ordinal)
+               || !string.Equals(existing.Province, incoming.Province, StringComparison.Ordinal)
+               || !string.Equals(existing.City, incoming.City, StringComparison.Ordinal)
+               || !string.Equals(existing.Address, incoming.Address, StringComparison.Ordinal)
+               || !string.Equals(existing.Description, incoming.Description, StringComparison.Ordinal)
+               || existing.Latitude != incoming.Latitude
+               || existing.Longitude != incoming.Longitude;
+    }
+
+    private static bool HasVehicleChanged(Vehicle? existing, DTOs.Vehicle.CreateUpdateVehicleModel incoming)
+    {
+        if (existing == null)
+        {
+            return true;
+        }
+
+        return !string.Equals(existing.Make, incoming.Make, StringComparison.Ordinal)
+               || !string.Equals(existing.Model, incoming.Model, StringComparison.Ordinal)
+               || !string.Equals(existing.Number, incoming.Number, StringComparison.Ordinal);
     }
 
     public async Task<bool> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)

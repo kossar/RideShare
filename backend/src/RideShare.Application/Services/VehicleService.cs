@@ -39,14 +39,16 @@ public class VehicleService : IVehicleService
 
     public async Task<bool> UpdateAsync(Guid id, VehicleModel model, Guid userId, CancellationToken cancellationToken = default)
     {
-        if (!await _unitOfWork.Vehicles.ExistsAsync(id, userId, cancellationToken))
+        var existing = await _unitOfWork.Vehicles.GetByIdForUpdateAsync(id, userId, cancellationToken);
+        if (existing == null)
         {
             return false;
         }
 
-        var entity = model.ToEntity(userId);
-        entity.Id = id;
-        _unitOfWork.Vehicles.Update(entity);
+        existing.Make = model.Make;
+        existing.Model = model.Model;
+        existing.Number = model.Number;
+
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         return true;
     }

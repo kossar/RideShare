@@ -4,7 +4,8 @@ namespace RideShare.Application.DTOs.Transport;
 
 public class OfferForNeedRequest
 {
-    public CreateUpdateVehicleModel Vehicle { get; set; } = default!;
+    public Guid? VehicleId { get; set; }
+    public CreateUpdateVehicleModel? Vehicle { get; set; }
     public int AvailableSeatCount { get; set; }
     public decimal Price { get; set; }
     public string? Description { get; set; }

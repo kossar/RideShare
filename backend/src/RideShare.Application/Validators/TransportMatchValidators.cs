@@ -7,9 +7,18 @@ public class OfferForNeedRequestValidator : AbstractValidator<OfferForNeedReques
 {
     public OfferForNeedRequestValidator()
     {
+        RuleFor(x => x.VehicleId)
+            .NotEqual(Guid.Empty)
+            .When(x => x.VehicleId.HasValue);
+
         RuleFor(x => x.Vehicle)
             .NotNull()
-            .SetValidator(new CreateUpdateVehicleModelValidator());
+            .WithMessage("Either VehicleId or Vehicle details must be provided.")
+            .When(x => !x.VehicleId.HasValue);
+
+        RuleFor(x => x.Vehicle!)
+            .SetValidator(new CreateUpdateVehicleModelValidator())
+            .When(x => x.Vehicle != null);
 
         RuleFor(x => x.AvailableSeatCount)
             .GreaterThan(0)

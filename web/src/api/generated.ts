@@ -3279,6 +3279,8 @@ export interface components {
             isOwnMessage?: boolean;
         };
         "RideShare.Application.DTOs.Transport.OfferForNeedRequest": {
+            /** Format: uuid */
+            vehicleId?: string | null;
             vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"];
             /** Format: int32 */
             availableSeatCount?: number;

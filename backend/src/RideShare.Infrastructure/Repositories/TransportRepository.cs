@@ -74,6 +74,39 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
     }
 
+    public async Task LockParentListingForDecisionAsync(Transport transport, CancellationToken cancellationToken = default)
+    {
+        if (!DbContext.Database.IsNpgsql())
+        {
+            return;
+        }
+
+        if (transport.TransportOffer != null && transport.UserId == transport.TransportOffer.UserId)
+        {
+            await DbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM \"TransportNeed\" WHERE \"Id\" = {transport.TransportNeedId} FOR UPDATE",
+                cancellationToken);
+        }
+        else
+        {
+            await DbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM \"TransportOffer\" WHERE \"Id\" = {transport.TransportOfferId} FOR UPDATE",
+                cancellationToken);
+        }
+
+        // Reload tracked entities after acquiring the row lock so status/capacity reflect committed state.
+        await DbContext.Entry(transport).ReloadAsync(cancellationToken);
+        if (transport.TransportNeed != null)
+        {
+            await DbContext.Entry(transport.TransportNeed).ReloadAsync(cancellationToken);
+        }
+
+        if (transport.TransportOffer != null)
+        {
+            await DbContext.Entry(transport.TransportOffer).ReloadAsync(cancellationToken);
+        }
+    }
+
     public Task<TransportChatAccessInfo?> GetChatAccessInfoAsync(Guid id, CancellationToken cancellationToken = default)
     {
         return ReadOnlyQueryable
