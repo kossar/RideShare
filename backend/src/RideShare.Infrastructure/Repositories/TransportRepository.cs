@@ -80,6 +80,22 @@ public class TransportRepository : ITransportRepository
             .FirstOrDefaultAsync(t => !t.IsDeleted && t.Id == id, cancellationToken);
     }
 
+    public Task<TransportChatAccessInfo?> GetChatAccessInfoAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return _dbContext.Transports
+            .AsNoTracking()
+            .Where(t => !t.IsDeleted
+                        && t.Id == id
+                        && t.TransportNeed != null && !t.TransportNeed.IsDeleted
+                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted)
+            .Select(t => new TransportChatAccessInfo(
+                t.Id,
+                t.Status,
+                t.TransportNeed!.UserId,
+                t.TransportOffer!.UserId))
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
     public Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default)
     {
         return _dbContext.Transports
@@ -161,7 +177,10 @@ public class TransportRepository : ITransportRepository
                 SeatCount = t.TransportNeed.PersonCount,
                 CounterpartName = t.TransportNeed.UserId == userId
                     ? (t.TransportOffer!.User != null ? t.TransportOffer.User.FirstName + " " + t.TransportOffer.User.LastName : null)
-                    : (t.TransportNeed.User != null ? t.TransportNeed.User.FirstName + " " + t.TransportNeed.User.LastName : null)
+                    : (t.TransportNeed.User != null ? t.TransportNeed.User.FirstName + " " + t.TransportNeed.User.LastName : null),
+                UnreadMessageCount = t.ChatMessages != null
+                    ? t.ChatMessages.Count(m => !m.IsDeleted && m.SenderId != userId && m.ReadAt == null)
+                    : 0
             })
             .ToListAsync(cancellationToken);
 
@@ -276,7 +295,10 @@ public class TransportRepository : ITransportRepository
                     t.UserId == viewerUserId
                     || (t.TransportNeed != null && t.TransportNeed.UserId == viewerUserId)
                     || (t.TransportOffer != null && t.TransportOffer.UserId == viewerUserId)
-                )
+                ),
+            UnreadMessageCount = t.ChatMessages != null
+                ? t.ChatMessages.Count(m => !m.IsDeleted && m.SenderId != viewerUserId && m.ReadAt == null)
+                : 0
         });
     }
 }

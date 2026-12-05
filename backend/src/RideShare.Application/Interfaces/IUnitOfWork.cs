@@ -9,6 +9,7 @@ public interface IUnitOfWork
     ITransportNeedRepository TransportNeeds { get; }
     ITransportOfferRepository TransportOffers { get; }
     ITransportRepository Transports { get; }
+    IChatMessageRepository ChatMessages { get; }
     IFaqRepository Faqs { get; }
 
     Schedule AddSchedule(Schedule schedule);

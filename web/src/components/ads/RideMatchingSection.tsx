@@ -1,5 +1,7 @@
+import { ChatBubbleOutline as ChatIcon } from "@mui/icons-material";
 import {
   Alert,
+  Badge,
   Box,
   Button,
   Card,
@@ -26,6 +28,7 @@ import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import type { TransportMatchModel } from "../../api/types";
 import { TransportService } from "../../services/TransportService";
+import RideChatDrawer from "../chat/RideChatDrawer";
 import Errors from "../Errors";
 
 export interface RideMatchingSectionProps {
@@ -90,7 +93,18 @@ const RideMatchingSection = ({
   const [showSubmitForm, setShowSubmitForm] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [cancelTargetId, setCancelTargetId] = useState<string | null>(null);
+  const [chatTarget, setChatTarget] = useState<{
+    transportId: string;
+    counterpartName?: string | null;
+    readOnly: boolean;
+  } | null>(null);
   const requestIdRef = useRef(0);
+
+  const handleChatRead = useCallback((transportId: string) => {
+    setMatches((prev) =>
+      prev.map((m) => (m.id === transportId ? { ...m, unreadMessageCount: 0 } : m))
+    );
+  }, []);
 
   const statusBadge = (
     status?: string | null
@@ -182,6 +196,7 @@ const RideMatchingSection = ({
   useEffect(() => {
     setShowSubmitForm(false);
     setCancelTargetId(null);
+    setChatTarget(null);
     setActionErrors([]);
     setActionMessage(null);
     offerForm.reset({
@@ -393,7 +408,32 @@ const RideMatchingSection = ({
                       ) : null}
                     </Stack>
 
-                    <Stack direction="row" spacing={1.5}>
+                    <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
+                      {match.id ? (
+                        <Badge badgeContent={match.unreadMessageCount ?? 0} color="error" max={99}>
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            startIcon={<ChatIcon fontSize="small" />}
+                            aria-label={
+                              (match.unreadMessageCount ?? 0) > 0
+                                ? `${t("chat.openChat")} (${t("chat.unreadAria", { count: match.unreadMessageCount })})`
+                                : undefined
+                            }
+                            onClick={() =>
+                              setChatTarget({
+                                transportId: match.id!,
+                                counterpartName: match.submitter
+                                  ? `${match.submitter.firstName} ${match.submitter.lastName}`.trim()
+                                  : null,
+                                readOnly: match.status === "Denied" || match.status === "Cancelled",
+                              })
+                            }
+                          >
+                            {t("chat.openChat")}
+                          </Button>
+                        </Badge>
+                      ) : null}
                       {match.canDecide && match.id ? (
                         <>
                           <Button
@@ -458,17 +498,48 @@ const RideMatchingSection = ({
               {isNeed ? activeUserMatch.availableSeatCount : activeUserMatch.personCount} &bull;{" "}
               <strong>{t("ads.fields.price")}:</strong> {activeUserMatch.price ?? 0} €
             </Typography>
-            {activeUserMatch.canCancel && activeUserMatch.id ? (
-              <Button
-                variant="outlined"
-                color="error"
-                size="small"
-                disabled={busyId === activeUserMatch.id}
-                onClick={() => setCancelTargetId(activeUserMatch.id!)}
-              >
-                {t("common.cancel")}
-              </Button>
-            ) : null}
+            <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
+              {activeUserMatch.id ? (
+                <Badge
+                  badgeContent={activeUserMatch.unreadMessageCount ?? 0}
+                  color="error"
+                  max={99}
+                >
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    startIcon={<ChatIcon fontSize="small" />}
+                    aria-label={
+                      (activeUserMatch.unreadMessageCount ?? 0) > 0
+                        ? `${t("chat.openChat")} (${t("chat.unreadAria", { count: activeUserMatch.unreadMessageCount })})`
+                        : undefined
+                    }
+                    onClick={() =>
+                      setChatTarget({
+                        transportId: activeUserMatch.id!,
+                        counterpartName: null,
+                        readOnly:
+                          activeUserMatch.status === "Denied" ||
+                          activeUserMatch.status === "Cancelled",
+                      })
+                    }
+                  >
+                    {t("chat.openChat")}
+                  </Button>
+                </Badge>
+              ) : null}
+              {activeUserMatch.canCancel && activeUserMatch.id ? (
+                <Button
+                  variant="outlined"
+                  color="error"
+                  size="small"
+                  disabled={busyId === activeUserMatch.id}
+                  onClick={() => setCancelTargetId(activeUserMatch.id!)}
+                >
+                  {t("common.cancel")}
+                </Button>
+              ) : null}
+            </Stack>
           </CardContent>
         </Card>
       ) : !showSubmitForm ? (
@@ -659,6 +730,16 @@ const RideMatchingSection = ({
           </Button>
         </DialogActions>
       </Dialog>
+
+      <RideChatDrawer
+        open={Boolean(chatTarget)}
+        transportId={chatTarget?.transportId ?? null}
+        counterpartName={chatTarget?.counterpartName}
+        readOnly={chatTarget?.readOnly}
+        jwt={jwt}
+        onClose={() => setChatTarget(null)}
+        onMessagesRead={handleChatRead}
+      />
     </Box>
   );
 };

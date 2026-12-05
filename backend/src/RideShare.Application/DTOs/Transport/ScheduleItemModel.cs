@@ -14,4 +14,5 @@ public class ScheduleItemModel
     public decimal Price { get; set; }
     public int SeatCount { get; set; }
     public string? CounterpartName { get; set; }
+    public int UnreadMessageCount { get; set; }
 }

@@ -331,5 +331,20 @@
     "requestFailed": "Päring ebaõnnestus.",
     "deleteFailed": "Kustutamine ebaõnnestus.",
     "updateFailed": "Uuendamine ebaõnnestus."
+  },
+  "chat": {
+    "openChat": "Vestlus",
+    "title": "Sõidu vestlus",
+    "withCounterpart": "Vestlus: {{name}}",
+    "emptyState": "Sõnumeid pole veel. Alusta vestlust, et kokku leppida kohtumispaik ja detailid.",
+    "placeholder": "Kirjuta sõnum…",
+    "send": "Saada",
+    "refresh": "Värskenda sõnumeid",
+    "close": "Sulge vestlus",
+    "you": "Sina",
+    "loadFailed": "Sõnumite laadimine ebaõnnestus.",
+    "sendFailed": "Sõnumi saatmine ebaõnnestus.",
+    "readOnlyNotice": "See sobivus on suletud — uusi sõnumeid ei saa enam saata.",
+    "unreadAria": "{{count}} lugemata sõnumit"
   }
 }

@@ -19,4 +19,5 @@ public class TransportMatchModel
     public PosterContactModel? Submitter { get; set; }
     public bool CanDecide { get; set; }
     public bool CanCancel { get; set; }
+    public int UnreadMessageCount { get; set; }
 }

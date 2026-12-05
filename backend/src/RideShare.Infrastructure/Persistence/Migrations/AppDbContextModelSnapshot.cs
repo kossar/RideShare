@@ -110,6 +110,49 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.ToTable("UserToken", (string)null);
                 });
 
+            modelBuilder.Entity("RideShare.Domain.Entities.ChatMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ReadAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SenderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TransportId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SenderId");
+
+                    b.HasIndex("TransportId", "IsDeleted", "CreatedAt");
+
+                    b.HasIndex("TransportId", "IsDeleted", "SenderId", "ReadAt");
+
+                    b.ToTable("ChatMessages");
+                });
+
             modelBuilder.Entity("RideShare.Domain.Entities.Location", b =>
                 {
                     b.Property<Guid>("Id")
@@ -637,6 +680,25 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("RideShare.Domain.Entities.ChatMessage", b =>
+                {
+                    b.HasOne("RideShare.Domain.Identity.User", "Sender")
+                        .WithMany()
+                        .HasForeignKey("SenderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("RideShare.Domain.Entities.Transport", "Transport")
+                        .WithMany("ChatMessages")
+                        .HasForeignKey("TransportId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Sender");
+
+                    b.Navigation("Transport");
+                });
+
             modelBuilder.Entity("RideShare.Domain.Entities.Location", b =>
                 {
                     b.HasOne("RideShare.Domain.Identity.User", "User")
@@ -823,6 +885,8 @@ namespace RideShare.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("RideShare.Domain.Entities.Transport", b =>
                 {
+                    b.Navigation("ChatMessages");
+
                     b.Navigation("Schedules");
                 });
 

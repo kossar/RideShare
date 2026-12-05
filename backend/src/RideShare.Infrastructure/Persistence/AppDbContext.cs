@@ -24,6 +24,7 @@ public class AppDbContext : IdentityDbContext<
     public DbSet<Vehicle> Vehicle { get; set; } = default!;
     public DbSet<Schedule> Schedule { get; set; } = default!;
     public DbSet<QuestionAnswer> QuestionAnswer { get; set; } = default!;
+    public DbSet<ChatMessage> ChatMessages { get; set; } = default!;
 
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
     {
@@ -155,6 +156,21 @@ public class AppDbContext : IdentityDbContext<
 
         builder.Entity<QuestionAnswer>().Property(q => q.Question).HasMaxLength(512);
         builder.Entity<QuestionAnswer>().Property(q => q.Answer).HasMaxLength(2048);
+
+        // ChatMessage
+        builder.Entity<ChatMessage>()
+            .HasOne(m => m.Transport)
+            .WithMany(t => t.ChatMessages)
+            .HasForeignKey(m => m.TransportId);
+
+        builder.Entity<ChatMessage>()
+            .HasOne(m => m.Sender)
+            .WithMany()
+            .HasForeignKey(m => m.SenderId);
+
+        builder.Entity<ChatMessage>().Property(m => m.Content).HasMaxLength(1000).IsRequired();
+        builder.Entity<ChatMessage>().HasIndex(m => new { m.TransportId, m.IsDeleted, m.CreatedAt });
+        builder.Entity<ChatMessage>().HasIndex(m => new { m.TransportId, m.IsDeleted, m.SenderId, m.ReadAt });
     }
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>

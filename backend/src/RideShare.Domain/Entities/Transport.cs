@@ -15,4 +15,5 @@ public class Transport : DomainEntity
     public ETransportStatus Status { get; set; }
 
     public ICollection<Schedule>? Schedules { get; set; }
+    public ICollection<ChatMessage>? ChatMessages { get; set; }
 }

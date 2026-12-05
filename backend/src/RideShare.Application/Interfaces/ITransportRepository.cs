@@ -1,7 +1,14 @@
 using RideShare.Application.DTOs.Transport;
 using RideShare.Domain.Entities;
+using RideShare.Domain.Enums;
 
 namespace RideShare.Application.Interfaces;
+
+public sealed record TransportChatAccessInfo(
+    Guid Id,
+    ETransportStatus Status,
+    Guid NeedUserId,
+    Guid OfferUserId);
 
 public interface ITransportRepository
 {
@@ -23,6 +30,7 @@ public interface ITransportRepository
         CancellationToken cancellationToken = default);
 
     Task<Transport?> GetByIdForDecisionAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<TransportChatAccessInfo?> GetChatAccessInfoAsync(Guid id, CancellationToken cancellationToken = default);
     Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default);
     Task<bool> HasActiveSubmissionForOfferAsync(Guid offerId, Guid userId, CancellationToken cancellationToken = default);
     Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default);

@@ -1,7 +1,9 @@
 import type {
+  ChatMessageModel,
   OfferForNeedRequest,
   RequestForOfferRequest,
   ScheduleItemModel,
+  SendChatMessageRequest,
   TransportMatchModel,
 } from "../api/types";
 import { CTransports } from "../configuration";
@@ -65,6 +67,29 @@ export abstract class TransportService {
   static async getSchedule(jwt: string, limit = 50): Promise<IFetchResponse<ScheduleItemModel[]>> {
     return BaseService.getResource<ScheduleItemModel[]>(
       `${CTransports}/schedule?limit=${limit}`,
+      jwt
+    );
+  }
+
+  static async getMessages(
+    transportId: string,
+    jwt: string,
+    limit = 100
+  ): Promise<IFetchResponse<ChatMessageModel[]>> {
+    return BaseService.getResource<ChatMessageModel[]>(
+      `${CTransports}/${transportId}/messages?limit=${limit}`,
+      jwt
+    );
+  }
+
+  static async sendMessage(
+    transportId: string,
+    payload: SendChatMessageRequest,
+    jwt: string
+  ): Promise<IFetchResponse<ChatMessageModel>> {
+    return BaseService.post<ChatMessageModel>(
+      payload,
+      `${CTransports}/${transportId}/messages`,
       jwt
     );
   }

@@ -1,0 +1,342 @@
+import { Close as CloseIcon, Refresh as RefreshIcon, Send as SendIcon } from "@mui/icons-material";
+import {
+  Alert,
+  Box,
+  Button,
+  CircularProgress,
+  Divider,
+  Drawer,
+  IconButton,
+  Paper,
+  Skeleton,
+  Stack,
+  TextField,
+  Tooltip,
+  Typography,
+} from "@mui/material";
+import { FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { ChatMessageModel } from "../../api/types";
+import { ToTextHelper } from "../../helpers/ToTextHelper";
+import { normalizeLanguage } from "../../i18n";
+import { TransportService } from "../../services/TransportService";
+
+const MAX_MESSAGE_LENGTH = 1000;
+const POLL_INTERVAL_MS = 5000;
+
+export interface RideChatDrawerProps {
+  open: boolean;
+  transportId: string | null;
+  counterpartName?: string | null;
+  subtitle?: string | null;
+  readOnly?: boolean;
+  jwt: string;
+  onClose: () => void;
+  onMessagesRead?: (transportId: string) => void;
+}
+
+const RideChatDrawer = ({
+  open,
+  transportId,
+  counterpartName,
+  subtitle,
+  readOnly = false,
+  jwt,
+  onClose,
+  onMessagesRead,
+}: RideChatDrawerProps) => {
+  const { t, i18n } = useTranslation();
+  const lang = normalizeLanguage(i18n.language);
+
+  const [messages, setMessages] = useState<ChatMessageModel[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+
+  const requestIdRef = useRef(0);
+  const sessionIdRef = useRef(0);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const onMessagesReadRef = useRef(onMessagesRead);
+  onMessagesReadRef.current = onMessagesRead;
+
+  const fetchMessages = useCallback(
+    async (silent = false) => {
+      if (!transportId || !jwt) return;
+      const reqId = ++requestIdRef.current;
+      if (!silent) {
+        setLoading(true);
+        setLoadError(null);
+      }
+
+      const res = await TransportService.getMessages(transportId, jwt);
+      if (reqId !== requestIdRef.current) return;
+
+      if (res.ok && res.data) {
+        setMessages(res.data);
+        setLoadError(null);
+        onMessagesReadRef.current?.(transportId);
+      } else if (!silent) {
+        setLoadError(res.messages?.filter(Boolean).join(" ") || "");
+      }
+
+      if (!silent) {
+        setLoading(false);
+      }
+    },
+    [jwt, transportId]
+  );
+
+  useEffect(() => {
+    sessionIdRef.current += 1;
+    setSending(false);
+    if (!open || !transportId) {
+      setMessages([]);
+      setLoadError(null);
+      setSendError(null);
+      setDraft("");
+      return;
+    }
+
+    void fetchMessages(false);
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") {
+        void fetchMessages(true);
+      }
+    }, POLL_INTERVAL_MS);
+
+    return () => {
+      sessionIdRef.current += 1;
+      requestIdRef.current += 1;
+      window.clearInterval(intervalId);
+    };
+  }, [fetchMessages, open, transportId]);
+
+  useEffect(() => {
+    if (open && messages.length > 0 && typeof bottomRef.current?.scrollIntoView === "function") {
+      bottomRef.current.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [messages.length, open]);
+
+  const submitMessage = async () => {
+    if (!transportId || !jwt || readOnly || sending) return;
+    const trimmed = draft.trim();
+    if (!trimmed || trimmed.length > MAX_MESSAGE_LENGTH) return;
+
+    const activeSessionId = sessionIdRef.current;
+    setSending(true);
+    setSendError(null);
+
+    const res = await TransportService.sendMessage(transportId, { content: trimmed }, jwt);
+    if (activeSessionId !== sessionIdRef.current) return;
+
+    setSending(false);
+
+    if (res.ok && res.data) {
+      const created = res.data;
+      setDraft("");
+      setMessages((prev) => (prev.some((m) => m.id === created.id) ? prev : [...prev, created]));
+    } else {
+      setSendError(res.messages?.filter(Boolean).join(" ") || t("chat.sendFailed"));
+    }
+  };
+
+  const handleFormSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    void submitMessage();
+  };
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      void submitMessage();
+    }
+  };
+
+  const headerTitle = counterpartName?.trim()
+    ? t("chat.withCounterpart", { name: counterpartName.trim() })
+    : t("chat.title");
+
+  return (
+    <Drawer
+      anchor="right"
+      open={open}
+      onClose={onClose}
+      PaperProps={{
+        sx: {
+          width: { xs: "100%", sm: 420 },
+          display: "flex",
+          flexDirection: "column",
+        },
+      }}
+    >
+      <Box sx={{ px: 2.5, py: 2 }}>
+        <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
+          <Box sx={{ minWidth: 0 }}>
+            <Typography variant="h6" noWrap>
+              {headerTitle}
+            </Typography>
+            {subtitle ? (
+              <Typography variant="caption" color="text.secondary" noWrap display="block">
+                {subtitle}
+              </Typography>
+            ) : null}
+          </Box>
+          <Stack direction="row" spacing={0.5}>
+            <Tooltip title={t("chat.refresh")}>
+              <span>
+                <IconButton
+                  size="small"
+                  aria-label={t("chat.refresh")}
+                  onClick={() => void fetchMessages(false)}
+                  disabled={loading || !transportId}
+                >
+                  <RefreshIcon fontSize="small" />
+                </IconButton>
+              </span>
+            </Tooltip>
+            <Tooltip title={t("chat.close")}>
+              <IconButton size="small" aria-label={t("chat.close")} onClick={onClose}>
+                <CloseIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          </Stack>
+        </Stack>
+      </Box>
+
+      <Divider />
+
+      <Box
+        sx={{
+          flexGrow: 1,
+          overflowY: "auto",
+          px: 2.5,
+          py: 2,
+          display: "flex",
+          flexDirection: "column",
+          gap: 1.5,
+        }}
+      >
+        {loading ? (
+          <Stack spacing={1.5}>
+            <Skeleton variant="rounded" height={56} width="75%" />
+            <Skeleton variant="rounded" height={56} width="75%" sx={{ alignSelf: "flex-end" }} />
+            <Skeleton variant="rounded" height={56} width="65%" />
+          </Stack>
+        ) : loadError !== null ? (
+          <Alert
+            severity="error"
+            action={
+              <Button color="inherit" size="small" onClick={() => void fetchMessages(false)}>
+                {t("common.retry")}
+              </Button>
+            }
+          >
+            {loadError || t("chat.loadFailed")}
+          </Alert>
+        ) : messages.length === 0 ? (
+          <Box sx={{ my: "auto", textAlign: "center", px: 2 }}>
+            <Typography variant="body2" color="text.secondary">
+              {t("chat.emptyState")}
+            </Typography>
+          </Box>
+        ) : (
+          messages.map((msg) => {
+            const isOwn = Boolean(msg.isOwnMessage);
+            return (
+              <Box
+                key={msg.id}
+                sx={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: isOwn ? "flex-end" : "flex-start",
+                }}
+              >
+                <Typography variant="caption" color="text.secondary" sx={{ px: 0.75, mb: 0.25 }}>
+                  {isOwn ? t("chat.you") : msg.senderName || t("common.user")}
+                  {msg.createdAt ? ` · ${ToTextHelper.dateToText(msg.createdAt, lang)}` : ""}
+                </Typography>
+                <Paper
+                  elevation={0}
+                  sx={{
+                    px: 1.75,
+                    py: 1,
+                    maxWidth: "85%",
+                    borderRadius: 2.5,
+                    bgcolor: isOwn ? "primary.main" : "action.hover",
+                    color: isOwn ? "primary.contrastText" : "text.primary",
+                    border: isOwn ? "none" : 1,
+                    borderColor: "divider",
+                  }}
+                >
+                  <Typography
+                    variant="body2"
+                    sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}
+                  >
+                    {msg.content}
+                  </Typography>
+                </Paper>
+              </Box>
+            );
+          })
+        )}
+        <div ref={bottomRef} />
+      </Box>
+
+      <Divider />
+
+      <Box sx={{ p: 2 }}>
+        {readOnly ? (
+          <Alert severity="info" variant="outlined">
+            {t("chat.readOnlyNotice")}
+          </Alert>
+        ) : (
+          <Box component="form" noValidate onSubmit={handleFormSubmit}>
+            {sendError ? (
+              <Alert severity="error" sx={{ mb: 1.5 }}>
+                {sendError}
+              </Alert>
+            ) : null}
+            <Stack direction="row" spacing={1} alignItems="flex-end">
+              <TextField
+                fullWidth
+                multiline
+                maxRows={4}
+                size="small"
+                placeholder={t("chat.placeholder")}
+                aria-label={t("chat.placeholder")}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={handleKeyDown}
+                inputProps={{ maxLength: MAX_MESSAGE_LENGTH }}
+                disabled={sending}
+              />
+              <Button
+                type="submit"
+                variant="contained"
+                disabled={sending || !draft.trim()}
+                endIcon={sending ? <CircularProgress size={16} color="inherit" /> : <SendIcon />}
+                sx={{ flexShrink: 0, height: 40 }}
+              >
+                {t("chat.send")}
+              </Button>
+            </Stack>
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              display="block"
+              textAlign="right"
+              sx={{ mt: 0.5 }}
+            >
+              {draft.length} / {MAX_MESSAGE_LENGTH}
+            </Typography>
+          </Box>
+        )}
+      </Box>
+    </Drawer>
+  );
+};
+
+export default RideChatDrawer;
