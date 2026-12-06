@@ -1,5 +1,5 @@
 import { Alert, Card, CardContent, Container, Typography } from "@mui/material";
-import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import type {
@@ -70,6 +70,7 @@ const TransportOfferCreateEdit = () => {
   const [selectedStartLocationId, setSelectedStartLocationId] = useState("");
   const [selectedDestLocationId, setSelectedDestLocationId] = useState("");
   const [selectedVehicleId, setSelectedVehicleId] = useState("");
+  const userEditedVehicleRef = useRef(false);
   const [recurrenceDates, setRecurrenceDates] = useState<string[]>([]);
   const [scheduleName, setScheduleName] = useState("");
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -77,20 +78,48 @@ const TransportOfferCreateEdit = () => {
   useEffect(() => {
     const token = appState.auth.token;
     if (!token) return;
-    let active = true;
+    const controller = new AbortController();
     const loadSaved = async () => {
       const [locRes, vehRes] = await Promise.all([
-        BaseService.getPaged<CreateUpdateLocationModel>(`${CLocations}?page=1&pageSize=50`, token),
-        BaseService.getPaged<VehicleModel>(`${CVehicles}?page=1&pageSize=50`, token),
+        BaseService.getPaged<CreateUpdateLocationModel>(
+          `${CLocations}?page=1&pageSize=50`,
+          token,
+          controller.signal
+        ),
+        BaseService.getPaged<VehicleModel>(
+          `${CVehicles}?page=1&pageSize=50`,
+          token,
+          controller.signal
+        ),
       ]);
-      if (active) {
-        if (locRes.ok && locRes.data) setSavedLocations(locRes.data.items);
-        if (vehRes.ok && vehRes.data) setSavedVehicles(vehRes.data.items);
+      if (controller.signal.aborted || locRes.aborted || vehRes.aborted) {
+        return;
+      }
+      if (locRes.ok && locRes.data) setSavedLocations(locRes.data.items);
+      if (vehRes.ok && vehRes.data) {
+        const vehicles = vehRes.data.items;
+        setSavedVehicles(vehicles);
+        const defaultVehicle = vehicles[0];
+        if (defaultVehicle?.id && !userEditedVehicleRef.current) {
+          setSelectedVehicleId(defaultVehicle.id);
+          setTransportOffer((curr) =>
+            curr.vehicle.number.trim()
+              ? curr
+              : {
+                  ...curr,
+                  vehicle: {
+                    make: defaultVehicle.make ?? "",
+                    model: defaultVehicle.model ?? "",
+                    number: defaultVehicle.number ?? "",
+                  },
+                }
+          );
+        }
       }
     };
     void loadSaved();
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [appState.auth.token]);
 
@@ -105,6 +134,7 @@ const TransportOfferCreateEdit = () => {
   }, []);
 
   const editVehicle = useCallback((vehicle: IVehicle): void => {
+    userEditedVehicleRef.current = true;
     setSelectedVehicleId("");
     setTransportOffer((prev) => ({ ...prev, vehicle }));
   }, []);
@@ -155,6 +185,7 @@ const TransportOfferCreateEdit = () => {
 
   const selectSavedVehicle = useCallback(
     (vehicleId: string): void => {
+      userEditedVehicleRef.current = true;
       setSelectedVehicleId(vehicleId);
       const found = savedVehicles.find((v) => v.id === vehicleId);
       if (found) {

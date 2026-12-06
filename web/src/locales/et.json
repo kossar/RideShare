@@ -92,7 +92,41 @@
     "deleteSectionDescription": "Konto kustutamisel eemaldatakse sinu isikuandmed ja sa ei saa enam sama kontoga sisse logida.",
     "deleteButton": "Kustuta konto",
     "deleteDialogTitle": "Kinnita konto kustutamine",
-    "deleteDialogDescription": "Kas oled kindel, et soovid oma konto jäädavalt kustutada? Sinu isikuandmed anonümiseeritakse ja sind logitakse välja."
+    "deleteDialogDescription": "Kas oled kindel, et soovid oma konto jäädavalt kustutada? Sinu isikuandmed anonümiseeritakse ja sind logitakse välja.",
+    "tabsLabel": "Profiili jaotised",
+    "tabAccount": "Konto andmed",
+    "tabVehicles": "Minu sõidukid",
+    "tabLocations": "Salvestatud aadressid",
+    "vehicles": {
+      "title": "Minu sõidukid",
+      "subtitle": "Lisa oma sõidukid siia, et sõidupakkumiste lisamine oleks kiirem.",
+      "addButton": "Lisa sõiduk",
+      "editTitle": "Muuda sõidukit",
+      "addTitle": "Lisa uus sõiduk",
+      "empty": "Sul ei ole veel ühtegi salvestatud sõidukit.",
+      "loadFailed": "Sõidukite laadimine ebaõnnestus.",
+      "saveFailed": "Sõiduki salvestamine ebaõnnestus.",
+      "deleteFailed": "Sõiduki kustutamine ebaõnnestus.",
+      "savedSuccess": "Sõiduk on salvestatud.",
+      "deletedSuccess": "Sõiduk on kustutatud.",
+      "deleteDialogTitle": "Kustuta sõiduk",
+      "deleteDialogDescription": "Kas oled kindel, et soovid selle sõiduki kustutada?"
+    },
+    "locations": {
+      "title": "Salvestatud aadressid",
+      "subtitle": "Salvesta sageli kasutatavad algus- ja sihtkohad kiiremaks kuulutuste lisamiseks.",
+      "addButton": "Lisa aadress",
+      "editTitle": "Muuda aadressi",
+      "addTitle": "Lisa uus aadress",
+      "empty": "Sul ei ole veel ühtegi salvestatud aadressi.",
+      "loadFailed": "Aadresside laadimine ebaõnnestus.",
+      "saveFailed": "Aadressi salvestamine ebaõnnestus.",
+      "deleteFailed": "Aadressi kustutamine ebaõnnestus.",
+      "savedSuccess": "Aadress on salvestatud.",
+      "deletedSuccess": "Aadress on kustutatud.",
+      "deleteDialogTitle": "Kustuta aadress",
+      "deleteDialogDescription": "Kas oled kindel, et soovid selle salvestatud aadressi kustutada?"
+    }
   },
   "ads": {
     "needsTitle": "Soovid",

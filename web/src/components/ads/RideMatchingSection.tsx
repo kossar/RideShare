@@ -15,6 +15,7 @@ import {
   DialogTitle,
   Grid,
   Link,
+  MenuItem,
   Skeleton,
   Stack,
   TextField,
@@ -26,7 +27,9 @@ import { useForm } from "react-hook-form";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
-import type { TransportMatchModel } from "../../api/types";
+import type { TransportMatchModel, VehicleModel } from "../../api/types";
+import { CVehicles } from "../../configuration";
+import { BaseService } from "../../services/BaseService";
 import { TransportService } from "../../services/TransportService";
 import RideChatDrawer from "../chat/RideChatDrawer";
 import Errors from "../Errors";
@@ -41,11 +44,13 @@ export interface RideMatchingSectionProps {
   jwt: string;
 }
 
-function createOfferFormSchema(minSeats: number, t: TFunction) {
+function createOfferFormSchema(minSeats: number, t: TFunction, usingSavedVehicle: boolean) {
   return z.object({
     vehicleMake: z.string().trim().max(128).optional(),
     vehicleModel: z.string().trim().max(128).optional(),
-    vehicleNumber: z.string().trim().min(1, t("validation.vehicleNumberRequired")).max(32),
+    vehicleNumber: usingSavedVehicle
+      ? z.string().trim().max(32).optional()
+      : z.string().trim().min(1, t("validation.vehicleNumberRequired")).max(32),
     availableSeatCount: z
       .number({ message: t("validation.seatCountNumber") })
       .int()
@@ -92,6 +97,8 @@ const RideMatchingSection = ({
   const [actionErrors, setActionErrors] = useState<string[]>([]);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [showSubmitForm, setShowSubmitForm] = useState(false);
+  const [savedVehicles, setSavedVehicles] = useState<VehicleModel[]>([]);
+  const [selectedVehicleId, setSelectedVehicleId] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [cancelTargetId, setCancelTargetId] = useState<string | null>(null);
   const [chatTarget, setChatTarget] = useState<{
@@ -130,8 +137,8 @@ const RideMatchingSection = ({
   };
 
   const offerSchema = useMemo(
-    () => createOfferFormSchema(Math.max(1, defaultCount), t),
-    [defaultCount, t]
+    () => createOfferFormSchema(Math.max(1, defaultCount), t, Boolean(selectedVehicleId)),
+    [defaultCount, selectedVehicleId, t]
   );
   const requestSchema = useMemo(
     () => createRequestFormSchema(Math.max(1, defaultCount), t),
@@ -216,6 +223,37 @@ const RideMatchingSection = ({
     void loadMatches();
   }, [defaultCount, defaultPrice, loadMatches, offerForm, requestForm]);
 
+  useEffect(() => {
+    if (!isNeed || isOwner || !jwt) {
+      setSavedVehicles([]);
+      setSelectedVehicleId("");
+      return;
+    }
+    const controller = new AbortController();
+    const loadSavedVehicles = async () => {
+      const res = await BaseService.getPaged<VehicleModel>(
+        `${CVehicles}?page=1&pageSize=50`,
+        jwt,
+        controller.signal
+      );
+      if (controller.signal.aborted || res.aborted) {
+        return;
+      }
+      if (res.ok && res.data && res.data.items.length > 0) {
+        setSavedVehicles(res.data.items);
+        const firstId = res.data.items[0].id ?? "";
+        setSelectedVehicleId((prev) => prev || firstId);
+      } else {
+        setSavedVehicles([]);
+        setSelectedVehicleId("");
+      }
+    };
+    void loadSavedVehicles();
+    return () => {
+      controller.abort();
+    };
+  }, [isNeed, isOwner, jwt]);
+
   const activeUserMatch = useMemo(
     () => matches.find((m) => m.status === "Submitted" || m.status === "Accepted"),
     [matches]
@@ -227,11 +265,15 @@ const RideMatchingSection = ({
     const res = await TransportService.offerForNeed(
       adId,
       {
-        vehicle: {
-          make: values.vehicleMake?.trim() || null,
-          model: values.vehicleModel?.trim() || null,
-          number: values.vehicleNumber.trim(),
-        },
+        ...(selectedVehicleId
+          ? { vehicleId: selectedVehicleId }
+          : {
+              vehicle: {
+                make: values.vehicleMake?.trim() || null,
+                model: values.vehicleModel?.trim() || null,
+                number: (values.vehicleNumber ?? "").trim(),
+              },
+            }),
         availableSeatCount: values.availableSeatCount,
         price: values.price,
         description: values.description?.trim() || null,
@@ -569,37 +611,68 @@ const RideMatchingSection = ({
           sx={{ "& .MuiTextField-root": { my: 1 } }}
         >
           <Grid container spacing={2}>
-            <Grid item xs={12} sm={4}>
-              <TextField
-                label={t("ads.fields.vehicleMake")}
-                fullWidth
-                size="small"
-                error={Boolean(offerForm.formState.errors.vehicleMake)}
-                helperText={offerForm.formState.errors.vehicleMake?.message}
-                {...offerForm.register("vehicleMake")}
-              />
-            </Grid>
-            <Grid item xs={12} sm={4}>
-              <TextField
-                label={t("ads.fields.vehicleModel")}
-                fullWidth
-                size="small"
-                error={Boolean(offerForm.formState.errors.vehicleModel)}
-                helperText={offerForm.formState.errors.vehicleModel?.message}
-                {...offerForm.register("vehicleModel")}
-              />
-            </Grid>
-            <Grid item xs={12} sm={4}>
-              <TextField
-                required
-                label={t("ads.fields.vehicleNumber")}
-                fullWidth
-                size="small"
-                error={Boolean(offerForm.formState.errors.vehicleNumber)}
-                helperText={offerForm.formState.errors.vehicleNumber?.message}
-                {...offerForm.register("vehicleNumber")}
-              />
-            </Grid>
+            {savedVehicles.length > 0 ? (
+              <Grid item xs={12}>
+                <TextField
+                  select
+                  label={t("wizard.selectSavedVehicle")}
+                  value={selectedVehicleId}
+                  onChange={(e) => {
+                    setSelectedVehicleId(e.target.value);
+                    offerForm.clearErrors(["vehicleMake", "vehicleModel", "vehicleNumber"]);
+                  }}
+                  fullWidth
+                  size="small"
+                >
+                  <MenuItem value="">{t("wizard.enterNewVehicle")}</MenuItem>
+                  {savedVehicles.map((v) => {
+                    const label =
+                      [v.make, v.model].filter(Boolean).join(" ") || t("common.vehicle");
+                    return (
+                      <MenuItem key={v.id} value={v.id ?? ""}>
+                        {v.number ? `${label} (${v.number})` : label}
+                      </MenuItem>
+                    );
+                  })}
+                </TextField>
+              </Grid>
+            ) : null}
+
+            {!selectedVehicleId ? (
+              <>
+                <Grid item xs={12} sm={4}>
+                  <TextField
+                    label={t("ads.fields.vehicleMake")}
+                    fullWidth
+                    size="small"
+                    error={Boolean(offerForm.formState.errors.vehicleMake)}
+                    helperText={offerForm.formState.errors.vehicleMake?.message}
+                    {...offerForm.register("vehicleMake")}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={4}>
+                  <TextField
+                    label={t("ads.fields.vehicleModel")}
+                    fullWidth
+                    size="small"
+                    error={Boolean(offerForm.formState.errors.vehicleModel)}
+                    helperText={offerForm.formState.errors.vehicleModel?.message}
+                    {...offerForm.register("vehicleModel")}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={4}>
+                  <TextField
+                    required
+                    label={t("ads.fields.vehicleNumber")}
+                    fullWidth
+                    size="small"
+                    error={Boolean(offerForm.formState.errors.vehicleNumber)}
+                    helperText={offerForm.formState.errors.vehicleNumber?.message}
+                    {...offerForm.register("vehicleNumber")}
+                  />
+                </Grid>
+              </>
+            ) : null}
             <Grid item xs={12} sm={6}>
               <TextField
                 required

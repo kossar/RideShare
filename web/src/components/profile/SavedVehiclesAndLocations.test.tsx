@@ -1,0 +1,301 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { vi } from "vitest";
+import { AppContextProvider } from "../../context/AppContext";
+import Profile from "../../containers/identity/Profile";
+import TransportOfferCreateEdit from "../../containers/transport-offers/TransportOfferCreateEdit";
+import { AccountService } from "../../services/AccountService";
+import { BaseService } from "../../services/BaseService";
+import { TransportService } from "../../services/TransportService";
+import RideMatchingSection from "../ads/RideMatchingSection";
+
+describe("Saved Vehicles & Locations management and reuse (#119)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("supports listing, adding, editing, and deleting vehicles from Profile My Vehicles tab", async () => {
+    const user = userEvent.setup();
+
+    vi.spyOn(AccountService, "getProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { firstName: "Mari", lastName: "Tamm", email: "mari@rideshare.ee" },
+    });
+
+    const getPagedSpy = vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [{ id: "veh-1", make: "Skoda", model: "Octavia", number: "123ABC" }],
+        page: 1,
+        pageSize: 50,
+        totalCount: 1,
+        totalPages: 1,
+      },
+    });
+    const postSpy = vi
+      .spyOn(BaseService, "post")
+      .mockResolvedValueOnce({
+        ok: false,
+        statusCode: 409,
+        messages: ["Sellise registrinumbriga sõiduk on juba olemas."],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 201,
+        data: { id: "veh-2", make: "Toyota", model: "Corolla", number: "999XYZ" },
+      });
+    const putSpy = vi.spyOn(BaseService, "put").mockResolvedValue({
+      ok: true,
+      statusCode: 204,
+    });
+    const deleteSpy = vi.spyOn(BaseService, "delete").mockResolvedValue({
+      ok: true,
+      statusCode: 204,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/account/profile?tab=vehicles"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <Profile />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("Skoda Octavia")).toBeInTheDocument();
+    expect(screen.getByText("123ABC")).toBeInTheDocument();
+
+    // Add a new vehicle: first attempt fails with 409 and shows error INSIDE dialog
+    await user.click(screen.getByRole("button", { name: /Lisa sõiduk/i }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/Sõiduki mark/i), "Toyota");
+    await user.type(within(dialog).getByLabelText(/Sõiduki mudel/i), "Corolla");
+    await user.type(within(dialog).getByLabelText(/Registrinumber/i), "999XYZ");
+    await user.click(within(dialog).getByRole("button", { name: /^Salvesta$/i }));
+
+    expect(
+      await within(dialog).findByText(/Sellise registrinumbriga sõiduk on juba olemas/i)
+    ).toBeInTheDocument();
+
+    // Second attempt succeeds
+    await user.click(within(dialog).getByRole("button", { name: /^Salvesta$/i }));
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ make: "Toyota", model: "Corolla", number: "999XYZ" }),
+        "Vehicles",
+        "jwt-123"
+      );
+    });
+
+    // Edit existing vehicle
+    await user.click(await screen.findByRole("button", { name: /Muuda Skoda Octavia/i }));
+    const editDialog = await screen.findByRole("dialog");
+    const editNumberInput = within(editDialog).getByLabelText(/Registrinumber/i);
+    await user.clear(editNumberInput);
+    await user.type(editNumberInput, "123UPD");
+    await user.click(within(editDialog).getByRole("button", { name: /^Salvesta$/i }));
+
+    await waitFor(() => {
+      expect(putSpy).toHaveBeenCalledWith(
+        "Vehicles",
+        "veh-1",
+        expect.objectContaining({ id: "veh-1", make: "Skoda", model: "Octavia", number: "123UPD" }),
+        "jwt-123"
+      );
+    });
+
+    // Delete existing vehicle (wait for edit dialog exit transition to finish)
+    await user.click(await screen.findByRole("button", { name: /Kustuta Skoda Octavia/i }));
+    const confirmDialog = await screen.findByRole("dialog");
+    await user.click(within(confirmDialog).getByRole("button", { name: /^Kustuta$/i }));
+
+    await waitFor(() => {
+      expect(deleteSpy).toHaveBeenCalledWith("Vehicles", "veh-1", "jwt-123");
+    });
+    expect(getPagedSpy).toHaveBeenCalled();
+  });
+
+  it("supports listing and adding saved locations from Profile Saved Locations tab", async () => {
+    const user = userEvent.setup();
+
+    vi.spyOn(AccountService, "getProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { firstName: "Mari", lastName: "Tamm", email: "mari@rideshare.ee" },
+    });
+    vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [{ id: "loc-1", country: "Estonia", city: "Tallinn", address: "Viru 1" }],
+        page: 1,
+        pageSize: 50,
+        totalCount: 1,
+        totalPages: 1,
+      },
+    });
+    const postSpy = vi.spyOn(BaseService, "post").mockResolvedValue({
+      ok: true,
+      statusCode: 201,
+      data: { id: "loc-2", country: "Eesti", city: "Tartu", address: "Raekoja 1" },
+    });
+    const deleteSpy = vi.spyOn(BaseService, "delete").mockResolvedValue({
+      ok: true,
+      statusCode: 204,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/account/profile?tab=locations"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <Profile />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("Tallinn, Viru 1")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Lisa aadress/i }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/^Linn/i), "Tartu");
+    await user.type(within(dialog).getByLabelText(/^Aadress/i), "Raekoja 1");
+    await user.click(within(dialog).getByRole("button", { name: /^Salvesta$/i }));
+
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ country: "Eesti", city: "Tartu", address: "Raekoja 1" }),
+        "Locations",
+        "jwt-123"
+      );
+    });
+
+    // Delete existing location
+    await user.click(await screen.findByRole("button", { name: /Kustuta Tallinn, Viru 1/i }));
+    const confirmDialog = await screen.findByRole("dialog");
+    await user.click(within(confirmDialog).getByRole("button", { name: /^Kustuta$/i }));
+
+    await waitFor(() => {
+      expect(deleteSpy).toHaveBeenCalledWith("Locations", "loc-1", "jwt-123");
+    });
+  });
+
+  it("auto-selects a saved vehicle in RideMatchingSection and submits vehicleId", async () => {
+    const user = userEvent.setup();
+
+    vi.spyOn(TransportService, "getForNeed").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [],
+    });
+    vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [{ id: "veh-saved-1", make: "Volvo", model: "V60", number: "555VOL" }],
+        page: 1,
+        pageSize: 50,
+        totalCount: 1,
+        totalPages: 1,
+      },
+    });
+    const offerSpy = vi.spyOn(TransportService, "offerForNeed").mockResolvedValue({
+      ok: true,
+      statusCode: 201,
+      data: { id: "match-1", status: "Submitted" },
+    });
+
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="need"
+          adId="need-1"
+          isOwner={false}
+          defaultCount={2}
+          defaultPrice={10}
+          jwt="jwt-123"
+        />
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole("button", { name: /Tee pakkumine/i }));
+
+    // Saved vehicle is auto-selected so manual license plate input is hidden
+    expect(screen.getByText(/Volvo V60 \(555VOL\)/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Registrinumber/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Saada pakkumine/i }));
+
+    await waitFor(() => {
+      expect(offerSpy).toHaveBeenCalledWith(
+        "need-1",
+        expect.objectContaining({
+          vehicleId: "veh-saved-1",
+          availableSeatCount: 2,
+          price: 10,
+        }),
+        "jwt-123"
+      );
+    });
+  });
+
+  it("auto-preselects the first saved vehicle in TransportOfferCreateEdit", async () => {
+    vi.spyOn(BaseService, "getPaged").mockImplementation(async (endpoint) => {
+      if (endpoint.startsWith("Vehicles")) {
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: [{ id: "veh-auto-1", make: "Audi", model: "A4", number: "777AUD" }],
+            page: 1,
+            pageSize: 50,
+            totalCount: 1,
+            totalPages: 1,
+          },
+        };
+      }
+      return {
+        ok: true,
+        statusCode: 200,
+        data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+      };
+    });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <TransportOfferCreateEdit />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    // Step 1: Start location
+    await user.type(await screen.findByLabelText(/^Linn/i), "Tallinn");
+    await user.type(screen.getByLabelText(/^Aadress/i), "Viru 1");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    // Step 2: Destination location
+    await user.type(await screen.findByLabelText(/^Linn/i), "Tartu");
+    await user.type(screen.getByLabelText(/^Aadress/i), "Raekoja 1");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    // Step 3: Vehicle should already be pre-filled with Audi A4 / 777AUD
+    expect(await screen.findByDisplayValue("777AUD")).toBeInTheDocument();
+  });
+});
