@@ -1615,12 +1615,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets a paginated list of TransportNeeds owned by the authenticated user. */
+        /** Gets a paginated list of TransportNeeds owned by the authenticated user (status: active, past, or all). */
         get: {
             parameters: {
                 query?: {
                     page?: number;
                     pageSize?: number;
+                    status?: string;
                 };
                 header?: never;
                 path?: never;
@@ -1893,12 +1894,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets a paginated list of TransportOffers owned by the authenticated user. */
+        /** Gets a paginated list of TransportOffers owned by the authenticated user (status: active, past, or all). */
         get: {
             parameters: {
                 query?: {
                     page?: number;
                     pageSize?: number;
+                    status?: string;
                 };
                 header?: never;
                 path?: never;

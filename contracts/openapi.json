@@ -1676,7 +1676,7 @@
         "tags": [
           "TransportNeeds"
         ],
-        "summary": "Gets a paginated list of TransportNeeds owned by the authenticated user.",
+        "summary": "Gets a paginated list of TransportNeeds owned by the authenticated user (status: active, past, or all).",
         "parameters": [
           {
             "name": "page",
@@ -1694,6 +1694,13 @@
               "type": "integer",
               "format": "int32",
               "default": 20
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -2035,7 +2042,7 @@
         "tags": [
           "TransportOffers"
         ],
-        "summary": "Gets a paginated list of TransportOffers owned by the authenticated user.",
+        "summary": "Gets a paginated list of TransportOffers owned by the authenticated user (status: active, past, or all).",
         "parameters": [
           {
             "name": "page",
@@ -2053,6 +2060,13 @@
               "type": "integer",
               "format": "int32",
               "default": 20
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
             }
           }
         ],

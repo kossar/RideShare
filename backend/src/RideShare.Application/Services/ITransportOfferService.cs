@@ -7,7 +7,7 @@ namespace RideShare.Application.Services;
 public interface ITransportOfferService
 {
     Task<PagedResult<TransportAdListModel>> GetPublicAdsAsync(Guid? viewerUserId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, AdFilterParams? filter = null, CancellationToken cancellationToken = default);
-    Task<PagedResult<TransportAdListModel>> GetUserAdsAsync(Guid userId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, CancellationToken cancellationToken = default);
+    Task<PagedResult<TransportAdListModel>> GetUserAdsAsync(Guid userId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, string? status = null, CancellationToken cancellationToken = default);
     Task<TransportOfferModel?> GetByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default);
     Task<TransportOfferModel?> CreateAsync(CreateUpdateTransportOfferModel model, Guid userId, CancellationToken cancellationToken = default);
     Task<bool> UpdateAsync(Guid id, TransportOfferModel model, Guid userId, CancellationToken cancellationToken = default);

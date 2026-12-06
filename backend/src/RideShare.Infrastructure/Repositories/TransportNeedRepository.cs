@@ -254,6 +254,67 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
         };
     }
 
+    public async Task<PagedResult<TransportAdListModel>> GetPagedUserAdsAsync(
+        Guid userId,
+        int page,
+        int pageSize,
+        string? status = null,
+        CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        var baseQuery = ReadOnlyQueryable
+            .Where(tn => tn.IsAd && tn.UserId == userId);
+
+        var normalizedStatus = status?.Trim().ToLowerInvariant();
+        IQueryable<TransportNeed> filtered = normalizedStatus switch
+        {
+            "past" => baseQuery.Where(tn => tn.StartAt <= now),
+            "all" => baseQuery,
+            _ => baseQuery.Where(tn => tn.StartAt > now)
+        };
+
+        var ordered = normalizedStatus is "past" or "all"
+            ? filtered.OrderByDescending(tn => tn.StartAt).ThenByDescending(tn => tn.CreatedAt)
+            : filtered.OrderByDescending(tn => tn.CreatedAt);
+
+        var totalCount = await filtered.CountAsync(cancellationToken);
+
+        var items = await ordered
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(tn => new TransportAdListModel
+            {
+                Id = tn.Id,
+                StartLocationCity = tn.StartLocation != null ? tn.StartLocation.City : string.Empty,
+                DestinationLocationCity = tn.DestinationLocation != null ? tn.DestinationLocation.City : string.Empty,
+                StartLatitude = tn.StartLocation != null ? tn.StartLocation.Latitude : null,
+                StartLongitude = tn.StartLocation != null ? tn.StartLocation.Longitude : null,
+                DestinationLatitude = tn.DestinationLocation != null ? tn.DestinationLocation.Latitude : null,
+                DestinationLongitude = tn.DestinationLocation != null ? tn.DestinationLocation.Longitude : null,
+                PersonSeatCount = tn.PersonCount,
+                Price = tn.Price,
+                IsTransportNeed = true,
+                StartAt = tn.StartAt,
+                CreatedAt = tn.CreatedAt,
+                UserCanView = true,
+                PosterReviewCount = tn.User != null && tn.User.ReviewsReceived != null
+                    ? tn.User.ReviewsReceived.Count(r => !r.IsDeleted)
+                    : 0,
+                PosterAverageRating = tn.User != null && tn.User.ReviewsReceived != null
+                    ? tn.User.ReviewsReceived.Where(r => !r.IsDeleted).Average(r => (double?)r.Rating)
+                    : null
+            })
+            .ToListAsync(cancellationToken);
+
+        return new PagedResult<TransportAdListModel>
+        {
+            Items = items,
+            Page = page,
+            PageSize = pageSize,
+            TotalCount = totalCount
+        };
+    }
+
     public async Task<IReadOnlyList<TransportAdListModel>> GetLatestActiveAdsAsync(
         int count,
         Guid? viewerUserId,

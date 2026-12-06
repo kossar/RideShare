@@ -27,7 +27,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "r
 import { useForm } from "react-hook-form";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { z } from "zod";
 import type {
   CreateUpdateLocationModel,
@@ -99,6 +99,9 @@ const AdDetail = ({ type }: AdDetailProps) => {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
+  const autoEditRequested = searchParams.get("edit") === "1";
+  const autoEditHandledRef = useRef(false);
   const appState = useContext(AppContext);
   const navigate = useNavigate();
 
@@ -194,13 +197,18 @@ const AdDetail = ({ type }: AdDetailProps) => {
     if (result.ok && result.data) {
       setAd(result.data);
       populateForm(result.data);
+      if (autoEditRequested && result.data.isOwner && !autoEditHandledRef.current) {
+        autoEditHandledRef.current = true;
+        setIsEditing(true);
+      }
     } else {
       setLoadError(result.messages?.filter(Boolean).join(" ") || "");
     }
     setLoading(false);
-  }, [appState.auth.token, endpoint, id, populateForm]);
+  }, [appState.auth.token, autoEditRequested, endpoint, id, populateForm]);
 
   useEffect(() => {
+    autoEditHandledRef.current = false;
     setIsEditing(false);
     setSaveSuccess(false);
     setActionErrors([]);
@@ -221,6 +229,10 @@ const AdDetail = ({ type }: AdDetailProps) => {
     const parsedDate = new Date(values.startAt);
     if (Number.isNaN(parsedDate.getTime())) {
       setActionErrors([t("ads.detail.invalidStartAt")]);
+      return;
+    }
+    if (parsedDate.getTime() <= Date.now()) {
+      setActionErrors([t("ads.detail.startAtMustBeFuture")]);
       return;
     }
 
@@ -320,6 +332,11 @@ const AdDetail = ({ type }: AdDetailProps) => {
     : 0;
   const countLabel = t("common.seat", { count });
   const offerVehicle = !isNeed && ad ? (ad as TransportOfferModel).vehicle : null;
+  const isExpired = Boolean(
+    ad?.startAt &&
+    !Number.isNaN(new Date(ad.startAt).getTime()) &&
+    new Date(ad.startAt).getTime() <= Date.now()
+  );
 
   return (
     <Container maxWidth="md" sx={{ my: 4 }}>
@@ -370,17 +387,46 @@ const AdDetail = ({ type }: AdDetailProps) => {
             }
             subheaderTypographyProps={{ color: "inherit" }}
             action={
-              ad.isOwner ? (
-                <Chip
-                  label={t("ads.detail.yourAd")}
-                  size="small"
-                  sx={{ bgcolor: "background.paper", color: "text.primary", mt: 1, mr: 1 }}
-                />
-              ) : null
+              <Stack direction="row" spacing={1} sx={{ mt: 1, mr: 1 }}>
+                {isExpired ? (
+                  <Chip label={t("ads.detail.expired")} size="small" color="warning" />
+                ) : null}
+                {ad.isOwner ? (
+                  <Chip
+                    label={t("ads.detail.yourAd")}
+                    size="small"
+                    sx={{ bgcolor: "background.paper", color: "text.primary" }}
+                  />
+                ) : null}
+              </Stack>
             }
           />
 
           <CardContent>
+            {ad.isOwner && isExpired ? (
+              <Alert
+                severity="warning"
+                sx={{ mb: 2 }}
+                action={
+                  !isEditing ? (
+                    <Button
+                      color="inherit"
+                      size="small"
+                      onClick={() => {
+                        setSaveSuccess(false);
+                        setActionErrors([]);
+                        setIsEditing(true);
+                      }}
+                    >
+                      {t("ads.detail.reschedule")}
+                    </Button>
+                  ) : undefined
+                }
+              >
+                {t("ads.detail.expiredOwnerHint")}
+              </Alert>
+            ) : null}
+
             {saveSuccess ? (
               <Alert severity="success" sx={{ mb: 2 }}>
                 {t("ads.detail.updatedSuccess")}
@@ -729,13 +775,14 @@ const AdDetail = ({ type }: AdDetailProps) => {
                     <Stack direction="row" spacing={2}>
                       <Button
                         variant="contained"
+                        color={isExpired ? "warning" : "primary"}
                         onClick={() => {
                           setSaveSuccess(false);
                           setActionErrors([]);
                           setIsEditing(true);
                         }}
                       >
-                        {t("common.edit")}
+                        {isExpired ? t("ads.detail.reschedule") : t("common.edit")}
                       </Button>
                       <Button
                         variant="outlined"
