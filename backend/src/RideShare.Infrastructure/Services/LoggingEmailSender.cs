@@ -3,7 +3,7 @@ using RideShare.Application.Interfaces;
 
 namespace RideShare.Infrastructure.Services;
 
-public class LoggingEmailSender : IEmailSender
+public class LoggingEmailSender : IEmailSender, IEmailTransport
 {
     private readonly ILogger<LoggingEmailSender> _logger;
 

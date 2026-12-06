@@ -54,6 +54,17 @@ public class NotificationRepository : BaseRepository<Notification>, INotificatio
         DateTime readAtUtc,
         CancellationToken cancellationToken = default)
     {
+        if (DbContext.Database.IsRelational())
+        {
+            return await DbSet
+                .Where(n => !n.IsDeleted && n.UserId == userId && n.ReadAt == null)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(n => n.ReadAt, readAtUtc)
+                        .SetProperty(n => n.ModifiedAt, readAtUtc),
+                    cancellationToken);
+        }
+
         var unread = await Queryable
             .Where(n => n.UserId == userId && n.ReadAt == null)
             .ToListAsync(cancellationToken);
@@ -72,7 +83,7 @@ public class NotificationRepository : BaseRepository<Notification>, INotificatio
     {
         return DbContext.Users
             .AsNoTracking()
-            .Where(u => u.Id == userId)
+            .Where(u => u.Id == userId && !u.IsDeleted)
             .Select(u => new NotificationRecipientInfo(
                 u.Id,
                 u.Email,

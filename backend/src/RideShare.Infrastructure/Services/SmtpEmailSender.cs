@@ -1,11 +1,12 @@
-using System.Net;
-using System.Net.Mail;
+using MailKit.Net.Smtp;
+using MailKit.Security;
 using Microsoft.Extensions.Options;
+using MimeKit;
 using RideShare.Application.Interfaces;
 
 namespace RideShare.Infrastructure.Services;
 
-public class SmtpEmailSender : IEmailSender
+public class SmtpEmailSender : IEmailTransport
 {
     private readonly EmailOptions _options;
 
@@ -21,26 +22,25 @@ public class SmtpEmailSender : IEmailSender
             throw new InvalidOperationException("Email:SmtpHost must be configured when using SmtpEmailSender.");
         }
 
-        using var mail = new MailMessage
-        {
-            From = new MailAddress(_options.FromEmail, _options.FromName),
-            Subject = message.Subject,
-            Body = message.Body,
-            IsBodyHtml = false
-        };
-        mail.To.Add(new MailAddress(message.ToEmail, message.ToName));
+        var mimeMessage = new MimeMessage();
+        mimeMessage.From.Add(new MailboxAddress(_options.FromName, _options.FromEmail));
+        mimeMessage.To.Add(new MailboxAddress(message.ToName, message.ToEmail));
+        mimeMessage.Subject = message.Subject;
+        mimeMessage.Body = new TextPart("plain") { Text = message.Body };
 
-        using var client = new SmtpClient(_options.SmtpHost, _options.SmtpPort)
-        {
-            EnableSsl = _options.UseSsl,
-            Timeout = 10_000
-        };
+        var secureOptions = _options.UseSsl
+            ? (_options.SmtpPort == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls)
+            : SecureSocketOptions.Auto;
+
+        using var client = new SmtpClient { Timeout = 10_000 };
+        await client.ConnectAsync(_options.SmtpHost, _options.SmtpPort, secureOptions, cancellationToken);
 
         if (!string.IsNullOrWhiteSpace(_options.SmtpUsername))
         {
-            client.Credentials = new NetworkCredential(_options.SmtpUsername, _options.SmtpPassword);
+            await client.AuthenticateAsync(_options.SmtpUsername, _options.SmtpPassword ?? string.Empty, cancellationToken);
         }
 
-        await client.SendMailAsync(mail, cancellationToken);
+        await client.SendAsync(new SmtpSendRequest(mimeMessage), cancellationToken);
+        await client.DisconnectAsync(quit: true, cancellationToken);
     }
 }

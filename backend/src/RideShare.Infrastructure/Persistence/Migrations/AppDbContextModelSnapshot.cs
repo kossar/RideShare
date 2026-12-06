@@ -207,6 +207,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("UserId", "IsDeleted", "CreatedAt");
 
+                    b.HasIndex(new[] { "Latitude", "Longitude" }, "IX_Location_Coordinates")
+                        .HasFilter("\"Latitude\" IS NOT NULL AND \"Longitude\" IS NOT NULL");
+
                     b.ToTable("Location");
                 });
 
@@ -295,6 +298,8 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("UserId");
+
+                    b.HasIndex(new[] { "IsDeleted", "CreatedAt" }, "IX_QuestionAnswer_IsDeleted_CreatedAt");
 
                     b.ToTable("QuestionAnswer");
                 });
@@ -488,6 +493,10 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.HasIndex(new[] { "TransportOfferId", "UserId" }, "IX_Transports_Active_Offer_User")
                         .IsUnique()
                         .HasFilter("\"IsDeleted\" = false AND \"Status\" IN (10, 20)");
+
+                    b.HasIndex(new[] { "TransportNeedId", "IsDeleted", "Status" }, "IX_Transports_Need_IsDeleted_Status");
+
+                    b.HasIndex(new[] { "TransportOfferId", "IsDeleted", "Status" }, "IX_Transports_Offer_IsDeleted_Status");
 
                     b.HasIndex(new[] { "TransportNeedId" }, "IX_Transports_TransportNeedId");
 
