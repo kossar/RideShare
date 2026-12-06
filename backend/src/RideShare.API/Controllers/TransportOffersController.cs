@@ -48,6 +48,7 @@ public class TransportOffersController : ControllerBase
 
     /// <summary>
     /// Gets a paginated list of TransportOffers owned by the authenticated user.
+    /// Supports status: "active" (default), "past", or "all".
     /// </summary>
     [HttpGet("mine")]
     [Produces("application/json")]
@@ -56,9 +57,10 @@ public class TransportOffersController : ControllerBase
     public async Task<ActionResult<PagedResult<TransportAdListModel>>> GetMyTransportOffers(
         [FromQuery] int page = PaginationParams.DefaultPage,
         [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
+        [FromQuery] string? status = null,
         CancellationToken cancellationToken = default)
     {
-        var ads = await _transportOfferService.GetUserAdsAsync(User.GetUserId()!.Value, page, pageSize, cancellationToken);
+        var ads = await _transportOfferService.GetUserAdsAsync(User.GetUserId()!.Value, page, pageSize, status, cancellationToken);
         return Ok(ads);
     }
 

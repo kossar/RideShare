@@ -261,11 +261,18 @@ const ResponsiveAppBar = () => {
                   </ListItemButton>
                 </ListItem>
                 {appState.auth.token !== null ? (
-                  <ListItem disablePadding>
-                    <ListItemButton component={NavLink} to="/my-schedule">
-                      <ListItemText primary={t("nav.mySchedule")} />
-                    </ListItemButton>
-                  </ListItem>
+                  <>
+                    <ListItem disablePadding>
+                      <ListItemButton component={NavLink} to="/my-schedule">
+                        <ListItemText primary={t("nav.mySchedule")} />
+                      </ListItemButton>
+                    </ListItem>
+                    <ListItem disablePadding>
+                      <ListItemButton component={NavLink} to="/my-ads">
+                        <ListItemText primary={t("nav.myAds")} />
+                      </ListItemButton>
+                    </ListItem>
+                  </>
                 ) : null}
                 {isAdmin ? (
                   <ListItem disablePadding>
@@ -504,6 +511,14 @@ const ResponsiveAppBar = () => {
                 open={Boolean(anchorElUser)}
                 onClose={handleCloseUserMenu}
               >
+                <MenuItem
+                  onClick={() => {
+                    handleCloseUserMenu();
+                    navigate("/my-ads");
+                  }}
+                >
+                  <Typography textAlign="center">{t("nav.myAds")}</Typography>
+                </MenuItem>
                 <MenuItem
                   onClick={() => {
                     handleCloseUserMenu();

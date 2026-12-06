@@ -37,15 +37,15 @@ public class TransportOfferService : ITransportOfferService
         Guid userId,
         int page = PaginationParams.DefaultPage,
         int pageSize = PaginationParams.DefaultPageSize,
+        string? status = null,
         CancellationToken cancellationToken = default)
     {
         var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
-        return _unitOfWork.TransportOffers.GetPagedActiveAdsAsync(
-            filterUserId: userId,
-            viewerUserId: userId,
+        return _unitOfWork.TransportOffers.GetPagedUserAdsAsync(
+            userId,
             normalizedPage,
             normalizedPageSize,
-            filter: null,
+            status,
             cancellationToken);
     }
 

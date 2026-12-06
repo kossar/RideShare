@@ -28,6 +28,7 @@ const TransportNeedCreateEdit = lazy(
   () => import("./containers/transport-needs/TransportNeedCreateEdit")
 );
 const AdDetail = lazy(() => import("./containers/ads/AdDetail"));
+const MyAds = lazy(() => import("./containers/ads/MyAds"));
 const FaqIndex = lazy(() => import("./containers/faq/FaqIndex"));
 const MySchedule = lazy(() => import("./containers/schedule/MySchedule"));
 const AdminDashboard = lazy(() => import("./containers/admin/AdminDashboard"));
@@ -99,6 +100,14 @@ function App() {
                 element={
                   <ProtectedRoute>
                     <MySchedule />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/my-ads"
+                element={
+                  <ProtectedRoute>
+                    <MyAds />
                   </ProtectedRoute>
                 }
               />
