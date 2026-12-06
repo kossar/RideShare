@@ -272,6 +272,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/Account/ChangePassword": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Changes the authenticated user's password and returns a refreshed JWT token. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.ChangePasswordRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.JwtResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/Admin/reports": {
         parameters: {
             query?: never;
@@ -3107,6 +3183,11 @@ export interface components {
             createdAt?: string;
             /** Format: date-time */
             modifiedAt?: string | null;
+        };
+        "RideShare.Application.DTOs.Identity.ChangePasswordRequest": {
+            currentPassword?: string | null;
+            newPassword?: string | null;
+            confirmNewPassword?: string | null;
         };
         "RideShare.Application.DTOs.Identity.JwtResponse": {
             token?: string | null;

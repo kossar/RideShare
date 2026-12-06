@@ -93,6 +93,15 @@
     "deleteButton": "Delete account",
     "deleteDialogTitle": "Confirm account deletion",
     "deleteDialogDescription": "Are you sure you want to permanently delete your account? Your personal data will be anonymized and you will be logged out.",
+    "password": {
+      "title": "Change password",
+      "currentPassword": "Current password",
+      "newPassword": "New password",
+      "confirmNewPassword": "Confirm new password",
+      "submitButton": "Update password",
+      "changeSuccess": "Password updated successfully.",
+      "changeFailed": "Failed to change password."
+    },
     "tabsLabel": "Profile sections",
     "tabAccount": "Account details",
     "tabVehicles": "My vehicles",
@@ -381,7 +390,9 @@
     "startAtFuture": "Departure time must be in the future",
     "latitudeRange": "Latitude must be between -90 and 90",
     "longitudeRange": "Longitude must be between -180 and 180",
-    "coordinatesPairRequired": "Latitude and longitude must both be provided or both be omitted"
+    "coordinatesPairRequired": "Latitude and longitude must both be provided or both be omitted",
+    "currentPasswordRequired": "Current password is required",
+    "newPasswordMustDiffer": "New password must be different from the current password"
   },
   "errors": {
     "pageNotFound": "Page not found",

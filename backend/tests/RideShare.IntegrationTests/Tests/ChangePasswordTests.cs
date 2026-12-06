@@ -1,0 +1,115 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using FluentAssertions;
+using Microsoft.AspNetCore.Mvc.Testing;
+using RideShare.Application.DTOs.Identity;
+using RideShare.IntegrationTests.Factories;
+using Xunit;
+
+namespace RideShare.IntegrationTests.Tests;
+
+public class ChangePasswordTests : IClassFixture<RideShareWebApplicationFactory>
+{
+    private readonly RideShareWebApplicationFactory _factory;
+
+    public ChangePasswordTests(RideShareWebApplicationFactory factory)
+    {
+        _factory = factory;
+    }
+
+    [Fact]
+    public async Task ChangePassword_Unauthenticated_Returns401()
+    {
+        var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var resp = await client.PostAsJsonAsync("api/v1/Account/ChangePassword", new ChangePasswordRequest
+        {
+            CurrentPassword = "Password1!",
+            NewPassword = "NewPassword2!",
+            ConfirmNewPassword = "NewPassword2!"
+        });
+        resp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task ChangePassword_WrongCurrentPasswordAndValidChange_RevokesOldTokenAndUpdatesLogin()
+    {
+        var email = $"chgpwd_{Guid.NewGuid():N}@test.com";
+        var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var regResp = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = email,
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            Firstname = "Pwd",
+            Lastname = "Tester"
+        });
+        regResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var initialJwt = (await regResp.Content.ReadFromJsonAsync<JwtResponse>())!.Token;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", initialJwt);
+
+        // Wrong current password -> 400
+        var wrongCurrentResp = await client.PostAsJsonAsync("api/v1/Account/ChangePassword", new ChangePasswordRequest
+        {
+            CurrentPassword = "WrongPassword1!",
+            NewPassword = "NewPassword2!",
+            ConfirmNewPassword = "NewPassword2!"
+        });
+        wrongCurrentResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Mismatched confirmation -> 400
+        var mismatchResp = await client.PostAsJsonAsync("api/v1/Account/ChangePassword", new ChangePasswordRequest
+        {
+            CurrentPassword = "Password1!",
+            NewPassword = "NewPassword2!",
+            ConfirmNewPassword = "DifferentPassword3!"
+        });
+        mismatchResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Same as current password -> 400
+        var samePwdResp = await client.PostAsJsonAsync("api/v1/Account/ChangePassword", new ChangePasswordRequest
+        {
+            CurrentPassword = "Password1!",
+            NewPassword = "Password1!",
+            ConfirmNewPassword = "Password1!"
+        });
+        samePwdResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Valid change -> 200 with refreshed JWT
+        var okResp = await client.PostAsJsonAsync("api/v1/Account/ChangePassword", new ChangePasswordRequest
+        {
+            CurrentPassword = "Password1!",
+            NewPassword = "NewPassword2!",
+            ConfirmNewPassword = "NewPassword2!"
+        });
+        okResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var refreshedJwt = (await okResp.Content.ReadFromJsonAsync<JwtResponse>())!.Token;
+        refreshedJwt.Should().NotBeNullOrWhiteSpace();
+        refreshedJwt.Should().NotBe(initialJwt);
+
+        // Old JWT is immediately revoked due to rotated SecurityStamp
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", initialJwt);
+        (await client.GetAsync("api/v1/Account/Profile")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // Refreshed JWT works seamlessly
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", refreshedJwt);
+        (await client.GetAsync("api/v1/Account/Profile")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Old password fails login, new password succeeds
+        var anon = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var oldLoginResp = await anon.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = email,
+            Password = "Password1!"
+        });
+        oldLoginResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        var newLoginResp = await anon.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = email,
+            Password = "NewPassword2!"
+        });
+        newLoginResp.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+}

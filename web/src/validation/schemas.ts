@@ -54,6 +54,25 @@ export const profileSchema = createProfileSchema();
 
 export type ProfileFormValues = z.infer<ReturnType<typeof createProfileSchema>>;
 
+export function createChangePasswordSchema(t: TFunction = defaultT) {
+  return z
+    .object({
+      currentPassword: z.string().min(1, t("validation.currentPasswordRequired")),
+      newPassword: z.string().regex(PASSWORD_REGEX, t("validation.passwordComplexity")),
+      confirmNewPassword: z.string().min(1, t("validation.passwordConfirmationRequired")),
+    })
+    .refine((data) => data.newPassword === data.confirmNewPassword, {
+      message: t("validation.passwordsDoNotMatch"),
+      path: ["confirmNewPassword"],
+    })
+    .refine((data) => data.newPassword !== data.currentPassword, {
+      message: t("validation.newPasswordMustDiffer"),
+      path: ["newPassword"],
+    });
+}
+
+export type ChangePasswordFormValues = z.infer<ReturnType<typeof createChangePasswordSchema>>;
+
 export function createLocationSchema(t: TFunction = defaultT) {
   return z
     .object({

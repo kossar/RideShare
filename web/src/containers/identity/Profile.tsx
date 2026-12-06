@@ -25,6 +25,7 @@ import { useForm } from "react-hook-form";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import Errors from "../../components/Errors";
+import ChangePasswordSection from "../../components/profile/ChangePasswordSection";
 import SavedLocationsSection from "../../components/profile/SavedLocationsSection";
 import SavedVehiclesSection from "../../components/profile/SavedVehiclesSection";
 import RatingBadge from "../../components/reviews/RatingBadge";
@@ -93,10 +94,13 @@ const Profile = () => {
   }, [i18n.language, trigger]);
 
   const loadControllerRef = useRef<AbortController | null>(null);
+  const tokenRef = useRef(appState.auth.token);
+  tokenRef.current = appState.auth.token;
+  const hasToken = Boolean(appState.auth.token);
 
   const loadProfile = useCallback(async () => {
-    const token = appState.auth.token;
-    if (!token) {
+    const token = tokenRef.current;
+    if (!hasToken || !token) {
       return;
     }
     loadControllerRef.current?.abort();
@@ -124,7 +128,7 @@ const Profile = () => {
       setLoadError(result.messages?.filter(Boolean).join(" ") || "");
     }
     setLoading(false);
-  }, [appState.auth.token, reset]);
+  }, [hasToken, reset]);
 
   useEffect(() => {
     void loadProfile();
@@ -323,6 +327,14 @@ const Profile = () => {
               >
                 {t("common.saveChanges")}
               </Button>
+            </Box>
+          )}
+
+          {activeTab === "account" && !loading && loadError === null ? (
+            <Box px={2}>
+              <Divider sx={{ my: 3 }} />
+
+              <ChangePasswordSection />
 
               <Divider sx={{ my: 3 }} />
 
@@ -343,7 +355,7 @@ const Profile = () => {
                 </Button>
               </Box>
             </Box>
-          )}
+          ) : null}
         </CardContent>
       </Card>
 
