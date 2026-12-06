@@ -32,13 +32,28 @@ export function loadAuthState(): IAuth {
   return EMPTY_AUTH;
 }
 
-export function saveAuthState(auth: IAuth, rememberMe = true): void {
+export function isRememberMeEnabled(): boolean {
   try {
+    if (window.localStorage.getItem(AUTH_STORAGE_KEY)) {
+      return true;
+    }
+    if (window.sessionStorage.getItem(AUTH_STORAGE_KEY)) {
+      return false;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return true;
+}
+
+export function saveAuthState(auth: IAuth, rememberMe?: boolean): void {
+  try {
+    const shouldRemember = rememberMe ?? isRememberMeEnabled();
     window.localStorage.removeItem(AUTH_STORAGE_KEY);
     window.sessionStorage.removeItem(AUTH_STORAGE_KEY);
 
     if (auth.token) {
-      const storage = rememberMe ? window.localStorage : window.sessionStorage;
+      const storage = shouldRemember ? window.localStorage : window.sessionStorage;
       storage.setItem(AUTH_STORAGE_KEY, JSON.stringify(auth));
     }
   } catch {

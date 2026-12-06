@@ -4,4 +4,5 @@ export type AddStepperProps = {
   activeStep: number;
   setActiveStep: (step: number) => void;
   submit: () => Promise<void>;
+  submitting?: boolean;
 };

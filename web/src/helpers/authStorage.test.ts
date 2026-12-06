@@ -27,6 +27,18 @@ describe("authStorage", () => {
     expect(loadAuthState()).toEqual(EMPTY_AUTH);
   });
 
+  it("preserves sessionStorage target when saving updated auth without rememberMe flag", () => {
+    const initial = { token: "jwt-123", firstname: "Ott", lastname: "Kossar" };
+    saveAuthState(initial, false);
+    expect(window.sessionStorage.getItem("rideshare_auth")).not.toBeNull();
+    expect(window.localStorage.getItem("rideshare_auth")).toBeNull();
+
+    const updated = { token: "jwt-123", firstname: "Ott-Updated", lastname: "Kossar" };
+    saveAuthState(updated);
+    expect(window.sessionStorage.getItem("rideshare_auth")).toContain("Ott-Updated");
+    expect(window.localStorage.getItem("rideshare_auth")).toBeNull();
+  });
+
   it("handles corrupted storage gracefully", () => {
     window.localStorage.setItem("rideshare_auth", "{not-valid-json");
     expect(loadAuthState()).toEqual(EMPTY_AUTH);

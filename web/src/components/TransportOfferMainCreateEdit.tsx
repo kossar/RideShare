@@ -15,25 +15,31 @@ const TransportOfferMainCreateEdit = (props: ITransportOfferCreateEditProps) => 
   return (
     <Box
       component="form"
+      noValidate
       autoComplete="off"
       px={2}
       sx={{
         "& .MuiTextField-root": { my: 1 },
       }}
     >
-      <Typography variant="caption" component={"p"} my={2} color="palette.info">
+      <Typography variant="caption" component="p" my={2} color="info.main">
         {t("common.requiredFieldsNote")}
       </Typography>
       <TextField
         required
         id="seat-count"
         label={t("ads.fields.availableSeatsShort")}
-        type={"number"}
-        aria-describedby={t("ads.fields.availableSeatCount")}
+        type="number"
         variant="standard"
         fullWidth
         sx={{ my: 1 }}
-        value={props.transportOffer.availableSeatCount}
+        error={props.errors.availableSeatCountError}
+        helperText={
+          props.errors.availableSeatCountError
+            ? props.errors.availableSeatCountErrorText
+            : undefined
+        }
+        value={props.transportOffer.availableSeatCount ?? ""}
         onChange={(e) =>
           props.setTransportOffer({
             ...props.transportOffer,
@@ -45,27 +51,24 @@ const TransportOfferMainCreateEdit = (props: ITransportOfferCreateEditProps) => 
         id="price"
         label={t("ads.fields.price")}
         type="number"
-        autoComplete="current-price"
-        aria-describedby={t("ads.fields.price")}
         variant="standard"
         fullWidth
         sx={{ my: 1 }}
-        value={props.transportOffer.price}
+        error={Boolean(props.errors.priceError)}
+        helperText={props.errors.priceError ? props.errors.priceErrorText : undefined}
+        value={props.transportOffer.price ?? ""}
         onChange={(e) =>
           props.setTransportOffer({ ...props.transportOffer, price: Number(e.target.value) })
         }
       />
       <TextField
-        required
         id="comment"
         label={t("ads.fields.comment")}
         type="text"
-        autoComplete="current-comment"
-        aria-describedby={t("ads.fields.comment")}
         variant="standard"
         fullWidth
         sx={{ my: 1 }}
-        value={props.transportOffer.description}
+        value={props.transportOffer.description ?? ""}
         onChange={(e) =>
           props.setTransportOffer({ ...props.transportOffer, description: e.target.value })
         }
@@ -77,7 +80,15 @@ const TransportOfferMainCreateEdit = (props: ITransportOfferCreateEditProps) => 
           onChange={(newValue) => {
             props.setTransportOffer({ ...props.transportOffer, startAt: newValue });
           }}
-          slotProps={{ textField: { variant: "standard" } }}
+          slotProps={{
+            textField: {
+              required: true,
+              fullWidth: true,
+              variant: "standard",
+              error: props.errors.startAtError,
+              helperText: props.errors.startAtError ? props.errors.startAtErrorText : undefined,
+            },
+          }}
         />
       </LocalizationProvider>
     </Box>

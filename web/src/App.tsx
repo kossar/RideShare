@@ -35,9 +35,9 @@ function App() {
   const { t } = useTranslation();
   const [auth, setAuth] = useState<IAuth>(() => loadAuthState());
 
-  const setState = useCallback((nextAuth: IAuth): void => {
+  const setState = useCallback((nextAuth: IAuth, rememberMe?: boolean): void => {
     setAuth(nextAuth);
-    saveAuthState(nextAuth);
+    saveAuthState(nextAuth, rememberMe);
   }, []);
 
   useEffect(() => {
