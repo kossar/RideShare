@@ -14,25 +14,45 @@ import {
   Divider,
   Skeleton,
   Stack,
+  Tab,
+  Tabs,
   TextField,
   Typography,
 } from "@mui/material";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import Errors from "../../components/Errors";
+import SavedLocationsSection from "../../components/profile/SavedLocationsSection";
+import SavedVehiclesSection from "../../components/profile/SavedVehiclesSection";
 import RatingBadge from "../../components/reviews/RatingBadge";
 import { AppContext } from "../../context/AppContext";
 import { EMPTY_AUTH } from "../../helpers/authStorage";
 import { AccountService } from "../../services/AccountService";
 import { createProfileSchema, ProfileFormValues } from "../../validation/schemas";
 
+type ProfileTab = "account" | "vehicles" | "locations";
+
 const Profile = () => {
   const { t, i18n } = useTranslation();
   const appState = useContext(AppContext);
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawTab = searchParams.get("tab");
+  const activeTab: ProfileTab =
+    rawTab === "vehicles" || rawTab === "locations" ? rawTab : "account";
+
+  const handleTabChange = (_event: React.SyntheticEvent, nextTab: ProfileTab) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextTab === "account") {
+      next.delete("tab");
+    } else {
+      next.set("tab", nextTab);
+    }
+    setSearchParams(next);
+  };
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -171,7 +191,7 @@ const Profile = () => {
   };
 
   return (
-    <Container maxWidth="sm" component="div">
+    <Container maxWidth="md" component="div">
       <Card sx={{ my: 6 }}>
         <CardContent>
           <Stack
@@ -195,7 +215,25 @@ const Profile = () => {
             ) : null}
           </Stack>
 
-          {loading ? (
+          <Box sx={{ borderBottom: 1, borderColor: "divider", mb: 2, px: 2 }}>
+            <Tabs
+              value={activeTab}
+              onChange={handleTabChange}
+              variant="scrollable"
+              scrollButtons="auto"
+              aria-label={t("profile.tabsLabel")}
+            >
+              <Tab value="account" label={t("profile.tabAccount")} />
+              <Tab value="vehicles" label={t("profile.tabVehicles")} />
+              <Tab value="locations" label={t("profile.tabLocations")} />
+            </Tabs>
+          </Box>
+
+          {activeTab === "vehicles" ? (
+            <SavedVehiclesSection />
+          ) : activeTab === "locations" ? (
+            <SavedLocationsSection />
+          ) : loading ? (
             <Stack spacing={2} px={2} py={1}>
               <Skeleton variant="rectangular" height={48} />
               <Skeleton variant="rectangular" height={48} />

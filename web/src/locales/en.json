@@ -92,7 +92,41 @@
     "deleteSectionDescription": "Deleting your account removes your personal data and you will no longer be able to log in with this account.",
     "deleteButton": "Delete account",
     "deleteDialogTitle": "Confirm account deletion",
-    "deleteDialogDescription": "Are you sure you want to permanently delete your account? Your personal data will be anonymized and you will be logged out."
+    "deleteDialogDescription": "Are you sure you want to permanently delete your account? Your personal data will be anonymized and you will be logged out.",
+    "tabsLabel": "Profile sections",
+    "tabAccount": "Account details",
+    "tabVehicles": "My vehicles",
+    "tabLocations": "Saved locations",
+    "vehicles": {
+      "title": "My vehicles",
+      "subtitle": "Save your vehicles here so posting ride offers is faster.",
+      "addButton": "Add vehicle",
+      "editTitle": "Edit vehicle",
+      "addTitle": "Add new vehicle",
+      "empty": "You have no saved vehicles yet.",
+      "loadFailed": "Failed to load vehicles.",
+      "saveFailed": "Failed to save vehicle.",
+      "deleteFailed": "Failed to delete vehicle.",
+      "savedSuccess": "Vehicle saved.",
+      "deletedSuccess": "Vehicle deleted.",
+      "deleteDialogTitle": "Delete vehicle",
+      "deleteDialogDescription": "Are you sure you want to delete this vehicle?"
+    },
+    "locations": {
+      "title": "Saved locations",
+      "subtitle": "Save frequently used origin and destination addresses for faster listing creation.",
+      "addButton": "Add location",
+      "editTitle": "Edit location",
+      "addTitle": "Add new location",
+      "empty": "You have no saved locations yet.",
+      "loadFailed": "Failed to load saved locations.",
+      "saveFailed": "Failed to save location.",
+      "deleteFailed": "Failed to delete location.",
+      "savedSuccess": "Location saved.",
+      "deletedSuccess": "Location deleted.",
+      "deleteDialogTitle": "Delete location",
+      "deleteDialogDescription": "Are you sure you want to delete this saved location?"
+    }
   },
   "ads": {
     "needsTitle": "Ride requests",
