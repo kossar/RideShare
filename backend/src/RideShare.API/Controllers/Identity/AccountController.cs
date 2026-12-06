@@ -266,6 +266,66 @@ public class AccountController : ControllerBase
     }
 
     /// <summary>
+    /// Changes the authenticated user's password and returns a refreshed JWT token.
+    /// </summary>
+    [HttpPost]
+    [ActionName("ChangePassword")]
+    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+    [EnableRateLimiting("auth")]
+    [Produces("application/json")]
+    [Consumes("application/json")]
+    [ProducesResponseType(typeof(JwtResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<JwtResponse>> ChangePassword([FromBody] ChangePasswordRequest dto)
+    {
+        var userId = User.GetUserId();
+        if (userId == null)
+        {
+            return Unauthorized();
+        }
+
+        var appUser = await _userManager.FindByIdAsync(userId.Value.ToString());
+        if (appUser == null || appUser.IsDeleted)
+        {
+            return NotFound(new Message("User profile not found."));
+        }
+
+        var result = await _userManager.ChangePasswordAsync(appUser, dto.CurrentPassword, dto.NewPassword);
+        if (!result.Succeeded)
+        {
+            _logger.LogWarning("Password change failed for user {UserId}", appUser.Id);
+            return BadRequest(new Message { Messages = result.Errors.Select(e => e.Description).ToList() });
+        }
+
+        appUser.ModifiedAt = DateTime.UtcNow;
+        var updateResult = await _userManager.UpdateAsync(appUser);
+        if (!updateResult.Succeeded)
+        {
+            _logger.LogWarning("Failed to update ModifiedAt after password change for user {UserId}", appUser.Id);
+        }
+
+        var claimsPrincipal = await _signInManager.CreateUserPrincipalAsync(appUser);
+        var jwt = IdentityExtensions.GenerateJwt(
+            claimsPrincipal.Claims,
+            _configuration["JWT:Key"]!,
+            _configuration["JWT:Issuer"]!,
+            _configuration["JWT:Issuer"]!,
+            DateTime.UtcNow.AddDays(_configuration.GetValue("JWT:ExpireDays", 7))
+        );
+
+        _logger.LogInformation("Password changed successfully for user {UserId}", appUser.Id);
+        return Ok(new JwtResponse
+        {
+            Token = jwt,
+            Firstname = appUser.FirstName,
+            Lastname = appUser.LastName
+        });
+    }
+
+    /// <summary>
     /// Soft-deletes and anonymizes the authenticated user's account.
     /// </summary>
     [HttpDelete]

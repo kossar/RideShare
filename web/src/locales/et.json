@@ -93,6 +93,15 @@
     "deleteButton": "Kustuta konto",
     "deleteDialogTitle": "Kinnita konto kustutamine",
     "deleteDialogDescription": "Kas oled kindel, et soovid oma konto jäädavalt kustutada? Sinu isikuandmed anonümiseeritakse ja sind logitakse välja.",
+    "password": {
+      "title": "Muuda parooli",
+      "currentPassword": "Praegune parool",
+      "newPassword": "Uus parool",
+      "confirmNewPassword": "Korda uut parooli",
+      "submitButton": "Uuenda parooli",
+      "changeSuccess": "Parool on edukalt muudetud.",
+      "changeFailed": "Parooli muutmine ebaõnnestus."
+    },
     "tabsLabel": "Profiili jaotised",
     "tabAccount": "Konto andmed",
     "tabVehicles": "Minu sõidukid",
@@ -381,7 +390,9 @@
     "startAtFuture": "Algusaeg peab olema tulevikus",
     "latitudeRange": "Laiuskraad peab olema vahemikus -90 kuni 90",
     "longitudeRange": "Pikkuskraad peab olema vahemikus -180 kuni 180",
-    "coordinatesPairRequired": "Laius- ja pikkuskraad peavad olema mõlemad määratud või mõlemad tühjad"
+    "coordinatesPairRequired": "Laius- ja pikkuskraad peavad olema mõlemad määratud või mõlemad tühjad",
+    "currentPasswordRequired": "Praegune parool on kohustuslik",
+    "newPasswordMustDiffer": "Uus parool peab erinema praegusest paroolist"
   },
   "errors": {
     "pageNotFound": "Lehte ei leitud",

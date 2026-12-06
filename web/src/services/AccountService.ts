@@ -1,11 +1,12 @@
 import type {
+  ChangePasswordRequest,
   JwtResponse,
   LoginRequest,
   RegisterRequest,
   UpdateProfileRequest,
   UserProfileResponse,
 } from "../api/types";
-import { CLogin, CProfile, CRegister } from "../configuration";
+import { CChangePassword, CLogin, CProfile, CRegister } from "../configuration";
 import { ILoginInfo } from "../dto/ILoginInfo";
 import { IRegisterInfo } from "../dto/IRegisterInfo";
 import { ValidationInitializer } from "../helpers/ValidationInitializer";
@@ -54,6 +55,13 @@ export abstract class AccountService {
 
   static async deleteProfile(jwt: string): Promise<IFetchResponse<void>> {
     return BaseService.deleteResource<void>(CProfile, jwt);
+  }
+
+  static async changePassword(
+    payload: ChangePasswordRequest,
+    jwt: string
+  ): Promise<IFetchResponse<JwtResponse>> {
+    return BaseService.post<JwtResponse>(payload, CChangePassword, jwt);
   }
 
   public static validateRegister(registerInfo: IRegisterInfo): IRegisterValidationProps {

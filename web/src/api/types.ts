@@ -9,6 +9,8 @@ export type JwtResponse = ApiSchemas["RideShare.Application.DTOs.Identity.JwtRes
 export type UserProfileResponse = ApiSchemas["RideShare.Application.DTOs.Identity.UserProfile"];
 export type UpdateProfileRequest =
   ApiSchemas["RideShare.Application.DTOs.Identity.UpdateProfileRequest"];
+export type ChangePasswordRequest =
+  ApiSchemas["RideShare.Application.DTOs.Identity.ChangePasswordRequest"];
 export type MessageResponse = ApiSchemas["RideShare.Application.DTOs.Common.Message"];
 
 export type PosterContactModel = ApiSchemas["RideShare.Application.DTOs.Ad.PosterContactModel"];

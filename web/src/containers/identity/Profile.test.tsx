@@ -1,10 +1,12 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { vi } from "vitest";
 import { AppContextProvider } from "../../context/AppContext";
 import { EMPTY_AUTH } from "../../helpers/authStorage";
 import { AccountService } from "../../services/AccountService";
+import { IAuth } from "../../types/IAuth";
 import Profile from "./Profile";
 
 describe("Profile page", () => {
@@ -123,5 +125,94 @@ describe("Profile page", () => {
       expect(deleteSpy).toHaveBeenCalledWith("jwt-123");
       expect(setState).toHaveBeenCalledWith(EMPTY_AUTH);
     });
+  });
+
+  it("validates and changes password, keeps success banner visible after token refresh, and shows backend errors", async () => {
+    const user = userEvent.setup();
+    const setStateSpy = vi.fn();
+
+    const getProfileSpy = vi.spyOn(AccountService, "getProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+      },
+    });
+    const changePwdSpy = vi
+      .spyOn(AccountService, "changePassword")
+      .mockResolvedValueOnce({
+        ok: false,
+        statusCode: 400,
+        messages: ["Incorrect password."],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          token: "jwt-refreshed-456",
+          firstname: "Mari",
+          lastname: "Tamm",
+        },
+      });
+
+    const StatefulHarness = () => {
+      const [auth, setAuth] = useState<IAuth>({
+        token: "jwt-123",
+        firstname: "Mari",
+        lastname: "Tamm",
+      });
+      return (
+        <MemoryRouter>
+          <AppContextProvider
+            value={{
+              auth,
+              setState: (next) => {
+                setStateSpy(next);
+                setAuth(next);
+              },
+            }}
+          >
+            <Profile />
+          </AppContextProvider>
+        </MemoryRouter>
+      );
+    };
+
+    render(<StatefulHarness />);
+
+    await screen.findByLabelText(/Eesnimi/i);
+    await user.type(screen.getByLabelText(/Praegune parool/i), "WrongPassword1!");
+    await user.type(screen.getByLabelText(/^Uus parool/i), "NewPassword2!");
+    await user.type(screen.getByLabelText(/Korda uut parooli/i), "NewPassword2!");
+    await user.click(screen.getByRole("button", { name: /Uuenda parooli/i }));
+
+    expect(await screen.findByText(/Incorrect password\./i)).toBeInTheDocument();
+
+    // Retry with valid password -> updates token WITHOUT unmounting ChangePasswordSection
+    const currentInput = screen.getByLabelText(/Praegune parool/i);
+    await user.clear(currentInput);
+    await user.type(currentInput, "OldPassword1!");
+    await user.click(screen.getByRole("button", { name: /Uuenda parooli/i }));
+
+    await waitFor(() => {
+      expect(changePwdSpy).toHaveBeenLastCalledWith(
+        {
+          currentPassword: "OldPassword1!",
+          newPassword: "NewPassword2!",
+          confirmNewPassword: "NewPassword2!",
+        },
+        "jwt-123"
+      );
+      expect(setStateSpy).toHaveBeenCalledWith({
+        token: "jwt-refreshed-456",
+        firstname: "Mari",
+        lastname: "Tamm",
+      });
+    });
+
+    expect(await screen.findByText(/Parool on edukalt muudetud/i)).toBeInTheDocument();
+    expect(getProfileSpy).toHaveBeenCalledTimes(1);
   });
 });

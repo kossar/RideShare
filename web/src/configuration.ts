@@ -15,6 +15,7 @@ export const CApiBaseUrl = ApiBaseUrl + CVersion;
 export const CLogin = "Account/Login";
 export const CRegister = "Account/Register";
 export const CProfile = "Account/Profile";
+export const CChangePassword = "Account/ChangePassword";
 
 export const CTransportNeeds = "TransportNeeds";
 export const CTransportOffers = "TransportOffers";
