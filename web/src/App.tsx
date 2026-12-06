@@ -8,6 +8,7 @@ import { IAuth } from "./types/IAuth";
 import ResponsiveAppBar from "./components/ResponsiveAppBar";
 import Footer from "./components/Footer";
 import ProtectedRoute from "./components/ProtectedRoute";
+import ServerStatusBanner from "./components/ServerStatusBanner";
 import { EMPTY_AUTH, loadAuthState, saveAuthState } from "./helpers/authStorage";
 import { BaseService } from "./services/BaseService";
 
@@ -34,6 +35,8 @@ const AdminDashboard = lazy(() => import("./containers/admin/AdminDashboard"));
 function App() {
   const { t } = useTranslation();
   const [auth, setAuth] = useState<IAuth>(() => loadAuthState());
+  const [serverUnreachable, setServerUnreachable] = useState(false);
+  const [connectivityRetryTick, setConnectivityRetryTick] = useState(0);
 
   const setState = useCallback((nextAuth: IAuth, rememberMe?: boolean): void => {
     setAuth(nextAuth);
@@ -45,10 +48,19 @@ function App() {
       setAuth(EMPTY_AUTH);
       saveAuthState(EMPTY_AUTH);
     });
-    return () => BaseService.setUnauthorizedHandler(undefined);
+    BaseService.setConnectivityHandler((unreachable) => {
+      setServerUnreachable(unreachable);
+    });
+    return () => {
+      BaseService.setUnauthorizedHandler(undefined);
+      BaseService.setConnectivityHandler(undefined);
+    };
   }, []);
 
-  const appState = useMemo(() => ({ auth, setState }), [auth, setState]);
+  const appState = useMemo(
+    () => ({ auth, setState, serverUnreachable, connectivityRetryTick }),
+    [auth, setState, serverUnreachable, connectivityRetryTick]
+  );
 
   return (
     <AppContextProvider value={appState}>
@@ -57,6 +69,10 @@ function App() {
           {t("nav.skipToContent")}
         </a>
         <ResponsiveAppBar />
+        <ServerStatusBanner
+          visible={serverUnreachable}
+          onRetry={() => setConnectivityRetryTick((n) => n + 1)}
+        />
         <main id="main-content" tabIndex={-1} role="main">
           <Suspense
             fallback={

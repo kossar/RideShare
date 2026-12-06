@@ -23,7 +23,7 @@ const HomeIndex = () => {
   const { t } = useTranslation();
   const theme = useTheme();
   const isDesktop = useMediaQuery(theme.breakpoints.up("lg"));
-  const { auth } = useContext(AppContext);
+  const { auth, serverUnreachable = false, connectivityRetryTick = 0 } = useContext(AppContext);
   const [items, setItems] = useState<ITransportAdListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -54,7 +54,7 @@ const HomeIndex = () => {
     return () => {
       controller.abort();
     };
-  }, [auth.token, reloadTick]);
+  }, [auth.token, reloadTick, connectivityRetryTick]);
 
   const showSidebar = Boolean(auth.token) && isDesktop;
 
@@ -73,17 +73,23 @@ const HomeIndex = () => {
                 <Skeleton variant="rounded" height={120} />
               </Box>
             ) : loadError !== null ? (
-              <Alert
-                severity="error"
-                sx={{ mt: 2 }}
-                action={
-                  <Button color="inherit" size="small" onClick={() => setReloadTick((n) => n + 1)}>
-                    {t("common.retry")}
-                  </Button>
-                }
-              >
-                {loadError || t("errors.serverUnreachable")}
-              </Alert>
+              serverUnreachable ? null : (
+                <Alert
+                  severity="error"
+                  sx={{ mt: 2 }}
+                  action={
+                    <Button
+                      color="inherit"
+                      size="small"
+                      onClick={() => setReloadTick((n) => n + 1)}
+                    >
+                      {t("common.retry")}
+                    </Button>
+                  }
+                >
+                  {loadError || t("errors.serverUnreachable")}
+                </Alert>
+              )
             ) : items.length === 0 ? (
               <Typography color="text.secondary" sx={{ mt: 3 }}>
                 {t("home.noActiveAds")}

@@ -8,6 +8,7 @@ import { BaseService } from "./services/BaseService";
 vi.mock("./services/BaseService", () => ({
   BaseService: {
     setUnauthorizedHandler: vi.fn(),
+    setConnectivityHandler: vi.fn(),
     getAll: vi.fn(),
     getPaged: vi.fn(),
     get: vi.fn(),

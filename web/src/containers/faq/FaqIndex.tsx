@@ -12,15 +12,17 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useContext, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import type { FaqItemModel } from "../../api/types";
 import { CFaq } from "../../configuration";
+import { AppContext } from "../../context/AppContext";
 import { BaseService } from "../../services/BaseService";
 
 const FaqIndex = () => {
   const { t } = useTranslation();
+  const { serverUnreachable = false, connectivityRetryTick = 0 } = useContext(AppContext);
   const [searchParams, setSearchParams] = useSearchParams();
   const appliedSearch = searchParams.get("search") ?? "";
 
@@ -57,7 +59,7 @@ const FaqIndex = () => {
     return () => {
       active = false;
     };
-  }, [appliedSearch, reloadTick]);
+  }, [appliedSearch, reloadTick, connectivityRetryTick]);
 
   const handleSearch = (event: FormEvent) => {
     event.preventDefault();
@@ -110,16 +112,18 @@ const FaqIndex = () => {
           <Skeleton variant="rounded" height={56} />
         </Stack>
       ) : loadError !== null ? (
-        <Alert
-          severity="error"
-          action={
-            <Button color="inherit" size="small" onClick={() => setReloadTick((n) => n + 1)}>
-              {t("common.retry")}
-            </Button>
-          }
-        >
-          {loadError || t("faq.loadFailed")}
-        </Alert>
+        serverUnreachable ? null : (
+          <Alert
+            severity="error"
+            action={
+              <Button color="inherit" size="small" onClick={() => setReloadTick((n) => n + 1)}>
+                {t("common.retry")}
+              </Button>
+            }
+          >
+            {loadError || t("faq.loadFailed")}
+          </Alert>
+        )
       ) : items.length === 0 ? (
         <Typography color="text.secondary" sx={{ mt: 2 }}>
           {t("faq.noResults")}

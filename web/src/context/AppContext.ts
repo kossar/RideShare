@@ -3,15 +3,9 @@ import { IAuth } from "../types/IAuth";
 
 export interface IAppState {
   auth: IAuth;
-
   setState: (auth: IAuth, rememberMe?: boolean) => void;
-  // setState: (
-  //     jwt: string | null,
-  //     firstName: string,
-  //     lastName: string,
-  //     supportedLanguages: ISupportedLanguage[],
-  //     currentLanguage: ISupportedLanguage,
-  //     langResources: ILangResources) => void;
+  serverUnreachable?: boolean;
+  connectivityRetryTick?: number;
 }
 
 export const initialAppState: IAppState = {

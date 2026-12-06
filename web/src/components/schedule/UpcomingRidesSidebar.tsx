@@ -22,7 +22,7 @@ import { TransportService } from "../../services/TransportService";
 const UpcomingRidesSidebar = () => {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
-  const { auth } = useContext(AppContext);
+  const { auth, serverUnreachable = false, connectivityRetryTick = 0 } = useContext(AppContext);
   const [items, setItems] = useState<ScheduleItemModel[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -56,7 +56,7 @@ const UpcomingRidesSidebar = () => {
     return () => {
       controller.abort();
     };
-  }, [auth.token, reloadTick]);
+  }, [auth.token, reloadTick, connectivityRetryTick]);
 
   if (!auth.token) {
     return null;
@@ -81,16 +81,22 @@ const UpcomingRidesSidebar = () => {
               <Skeleton variant="rounded" height={48} />
             </Stack>
           ) : loadError !== null ? (
-            <Alert
-              severity="error"
-              action={
-                <Button color="inherit" size="small" onClick={() => setReloadTick((n) => n + 1)}>
-                  {t("common.retry")}
-                </Button>
-              }
-            >
-              {loadError || t("schedule.ridesLoadFailed")}
-            </Alert>
+            serverUnreachable ? (
+              <Typography variant="body2" color="text.secondary">
+                {t("schedule.ridesLoadFailed")}
+              </Typography>
+            ) : (
+              <Alert
+                severity="error"
+                action={
+                  <Button color="inherit" size="small" onClick={() => setReloadTick((n) => n + 1)}>
+                    {t("common.retry")}
+                  </Button>
+                }
+              >
+                {loadError || t("schedule.ridesLoadFailed")}
+              </Alert>
+            )
           ) : items.length === 0 ? (
             <Typography variant="body2" color="text.secondary">
               {t("schedule.noUpcomingRides")}

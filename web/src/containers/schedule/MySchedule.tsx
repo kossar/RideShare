@@ -38,7 +38,7 @@ function getDetailPath(item: ScheduleItemModel): string {
 const MySchedule = () => {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
-  const { auth } = useContext(AppContext);
+  const { auth, serverUnreachable = false, connectivityRetryTick = 0 } = useContext(AppContext);
   const [items, setItems] = useState<ScheduleItemModel[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -132,7 +132,7 @@ const MySchedule = () => {
     return () => {
       active = false;
     };
-  }, [auth.token]);
+  }, [auth.token, connectivityRetryTick]);
 
   return (
     <Container maxWidth="lg" sx={{ my: 4 }}>
@@ -173,16 +173,18 @@ const MySchedule = () => {
           <Skeleton variant="rounded" height={64} />
         </Stack>
       ) : loadError !== null ? (
-        <Alert
-          severity="error"
-          action={
-            <Button color="inherit" size="small" onClick={() => void loadSchedule()}>
-              {t("common.retry")}
-            </Button>
-          }
-        >
-          {loadError || t("schedule.loadFailed")}
-        </Alert>
+        serverUnreachable ? null : (
+          <Alert
+            severity="error"
+            action={
+              <Button color="inherit" size="small" onClick={() => void loadSchedule()}>
+                {t("common.retry")}
+              </Button>
+            }
+          >
+            {loadError || t("schedule.loadFailed")}
+          </Alert>
+        )
       ) : items.length === 0 ? (
         <Card variant="outlined">
           <CardContent>
