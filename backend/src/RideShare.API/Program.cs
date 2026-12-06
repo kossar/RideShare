@@ -50,7 +50,16 @@ builder.Host.UseSerilog((context, services, loggerConfig) =>
 
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddApplication();
-builder.Services.AddDatabaseDeveloperPageExceptionFilter();
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.AddDatabaseDeveloperPageExceptionFilter();
+}
+
+builder.Services.AddResponseCompression(options =>
+{
+    // Safe for HTTPS: stateless Bearer-JWT JSON API without ambient cookie auth or reflected HTML secrets.
+    options.EnableForHttps = true;
+});
 
 var jwtKey = builder.Configuration["JWT:Key"];
 if (string.IsNullOrWhiteSpace(jwtKey) || Encoding.UTF8.GetByteCount(jwtKey) < 32)
@@ -418,7 +427,7 @@ if (!string.Equals(app.Configuration["DISABLE_HTTPS_REDIRECTION"], "true", Strin
 {
     app.UseHttpsRedirection();
 }
-app.UseStaticFiles();
+app.UseResponseCompression();
 app.UseCors("CorsPolicy");
 app.UseRouting();
 

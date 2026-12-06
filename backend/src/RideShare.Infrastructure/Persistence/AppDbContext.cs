@@ -98,6 +98,12 @@ public class AppDbContext : IdentityDbContext<
             .IsUnique()
             .HasFilter("\"IsDeleted\" = false AND \"Status\" = 20");
 
+        builder.Entity<Transport>()
+            .HasIndex(t => new { t.TransportNeedId, t.IsDeleted, t.Status }, "IX_Transports_Need_IsDeleted_Status");
+
+        builder.Entity<Transport>()
+            .HasIndex(t => new { t.TransportOfferId, t.IsDeleted, t.Status }, "IX_Transports_Offer_IsDeleted_Status");
+
         // TransportNeed
         builder.Entity<TransportNeed>()
             .HasOne(t => t.StartLocation)
@@ -171,6 +177,9 @@ public class AppDbContext : IdentityDbContext<
         builder.Entity<Location>().Property(l => l.Address).HasMaxLength(256);
         builder.Entity<Location>().Property(l => l.Description).HasMaxLength(512);
         builder.Entity<Location>().HasIndex(l => new { l.UserId, l.IsDeleted, l.CreatedAt });
+        builder.Entity<Location>()
+            .HasIndex(l => new { l.Latitude, l.Longitude }, "IX_Location_Coordinates")
+            .HasFilter("\"Latitude\" IS NOT NULL AND \"Longitude\" IS NOT NULL");
 
         // QuestionAnswer
         builder.Entity<QuestionAnswer>()
@@ -180,6 +189,8 @@ public class AppDbContext : IdentityDbContext<
 
         builder.Entity<QuestionAnswer>().Property(q => q.Question).HasMaxLength(512);
         builder.Entity<QuestionAnswer>().Property(q => q.Answer).HasMaxLength(2048);
+        builder.Entity<QuestionAnswer>()
+            .HasIndex(q => new { q.IsDeleted, q.CreatedAt }, "IX_QuestionAnswer_IsDeleted_CreatedAt");
 
         // ChatMessage
         builder.Entity<ChatMessage>()

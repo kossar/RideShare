@@ -24,12 +24,17 @@ public static class DependencyInjection
         if (string.Equals(emailProvider, "Smtp", StringComparison.OrdinalIgnoreCase)
             && !string.IsNullOrWhiteSpace(smtpHost))
         {
-            services.AddScoped<IEmailSender, SmtpEmailSender>();
+            services.AddScoped<IEmailTransport, SmtpEmailSender>();
         }
         else
         {
-            services.AddScoped<IEmailSender, LoggingEmailSender>();
+            services.AddScoped<IEmailTransport, LoggingEmailSender>();
         }
+
+        services.AddSingleton<QueuedEmailSender>();
+        services.AddSingleton<IEmailSender>(sp => sp.GetRequiredService<QueuedEmailSender>());
+        services.AddHostedService<EmailBackgroundService>();
+        services.AddHostedService<FaqSeedingHostedService>();
 
         var nominatimBaseUrl = configuration["Geocoding:BaseUrl"];
         var userAgent = configuration["Geocoding:UserAgent"];

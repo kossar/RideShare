@@ -139,6 +139,44 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                     && tn.DestinationLocation.Longitude >= minLon
                     && tn.DestinationLocation.Longitude <= maxLon)
                 .Take(MaxCorridorCandidates)
+                .Select(tn => new
+                {
+                    tn.Id,
+                    StartLat = tn.StartLocation!.Latitude,
+                    StartLng = tn.StartLocation.Longitude,
+                    DestLat = tn.DestinationLocation!.Latitude,
+                    DestLng = tn.DestinationLocation.Longitude
+                })
+                .ToListAsync(cancellationToken);
+
+            var matchedIds = candidates
+                .Where(c => GeoCorridorMath.IsRideInCorridor(
+                    c.StartLat,
+                    c.StartLng,
+                    c.DestLat,
+                    c.DestLng,
+                    originLat,
+                    originLng,
+                    destLat,
+                    destLng,
+                    maxDetourKm))
+                .Select(c => c.Id)
+                .ToList();
+
+            var pageIds = matchedIds.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+            if (pageIds.Count == 0)
+            {
+                return new PagedResult<TransportAdListModel>
+                {
+                    Items = Array.Empty<TransportAdListModel>(),
+                    Page = page,
+                    PageSize = pageSize,
+                    TotalCount = matchedIds.Count
+                };
+            }
+
+            var hydrated = await ReadOnlyQueryable
+                .Where(tn => pageIds.Contains(tn.Id))
                 .Select(tn => new TransportAdListModel
                 {
                     Id = tn.Id,
@@ -163,25 +201,18 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                 })
                 .ToListAsync(cancellationToken);
 
-            var matched = candidates
-                .Where(c => GeoCorridorMath.IsRideInCorridor(
-                    c.StartLatitude,
-                    c.StartLongitude,
-                    c.DestinationLatitude,
-                    c.DestinationLongitude,
-                    originLat,
-                    originLng,
-                    destLat,
-                    destLng,
-                    maxDetourKm))
+            var hydratedById = hydrated.ToDictionary(x => x.Id);
+            var orderedPage = pageIds
+                .Where(hydratedById.ContainsKey)
+                .Select(id => hydratedById[id])
                 .ToList();
 
             return new PagedResult<TransportAdListModel>
             {
-                Items = matched.Skip((page - 1) * pageSize).Take(pageSize).ToList(),
+                Items = orderedPage,
                 Page = page,
                 PageSize = pageSize,
-                TotalCount = matched.Count
+                TotalCount = matchedIds.Count
             };
         }
 

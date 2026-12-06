@@ -71,6 +71,20 @@ public class ChatMessageRepository : BaseRepository<ChatMessage>, IChatMessageRe
         DateTime readAtUtc,
         CancellationToken cancellationToken = default)
     {
+        if (DbContext.Database.IsRelational())
+        {
+            return await DbSet
+                .Where(m => !m.IsDeleted
+                            && m.TransportId == transportId
+                            && m.SenderId != readerUserId
+                            && m.ReadAt == null)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(m => m.ReadAt, readAtUtc)
+                        .SetProperty(m => m.ModifiedAt, readAtUtc),
+                    cancellationToken);
+        }
+
         var unread = await Queryable
             .Where(m => m.TransportId == transportId
                         && m.SenderId != readerUserId
