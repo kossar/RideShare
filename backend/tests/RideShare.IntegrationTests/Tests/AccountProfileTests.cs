@@ -140,7 +140,7 @@ public class AccountProfileTests : IClassFixture<RideShareWebApplicationFactory>
         deleteResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         var getAfterDelete = await client.GetAsync("api/v1/Account/Profile");
-        getAfterDelete.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        getAfterDelete.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 
         client.DefaultRequestHeaders.Authorization = null;
         var loginAfterDelete = await client.PostAsJsonAsync("api/v1/Account/Login", new Login

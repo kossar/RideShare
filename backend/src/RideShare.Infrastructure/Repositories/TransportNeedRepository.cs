@@ -266,7 +266,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
         var viewerId = viewerUserId ?? Guid.Empty;
 
         return ReadOnlyQueryable
-            .Where(tn => tn.Id == id)
+            .Where(tn => tn.Id == id && (tn.IsAd || (hasViewer && tn.UserId == viewerId)))
             .Select(tn => new TransportNeedModel
             {
                 Id = tn.Id,

@@ -267,7 +267,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         var viewerId = viewerUserId ?? Guid.Empty;
 
         return ReadOnlyQueryable
-            .Where(to => to.Id == id)
+            .Where(to => to.Id == id && (to.IsAd || (hasViewer && to.UserId == viewerId)))
             .Select(to => new TransportOfferModel
             {
                 Id = to.Id,

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using RideShare.API.Configuration;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
@@ -49,6 +50,7 @@ public class AccountController : ControllerBase
     /// <param name="dto">Login credentials.</param>
     /// <returns>JWT token response or error.</returns>
     [HttpPost]
+    [EnableRateLimiting("auth")]
     [Produces("application/json")]
     [Consumes("application/json")]
     [ProducesResponseType(typeof(JwtResponse), StatusCodes.Status200OK)]
@@ -60,14 +62,14 @@ public class AccountController : ControllerBase
         var appUser = await _userManager.FindByEmailAsync(dto.Email);
         if (appUser == null || appUser.IsDeleted)
         {
-            _logger.LogWarning("WebApi login failed. User {User} not found or deleted", dto.Email);
+            _logger.LogWarning("WebApi login failed: user not found or deleted");
             return Unauthorized(new Message("Invalid email or password."));
         }
 
         var result = await _signInManager.CheckPasswordSignInAsync(appUser, dto.Password, lockoutOnFailure: true);
         if (result.IsLockedOut)
         {
-            _logger.LogWarning("WebApi login blocked. User {User} is locked out", dto.Email);
+            _logger.LogWarning("WebApi login blocked: user {UserId} is locked out", appUser.Id);
             return StatusCode(StatusCodes.Status423Locked,
                 new Message("Account is temporarily locked due to multiple failed login attempts."));
         }
@@ -82,7 +84,7 @@ public class AccountController : ControllerBase
                 _configuration["JWT:Issuer"]!,
                 DateTime.UtcNow.AddDays(_configuration.GetValue("JWT:ExpireDays", 7))
             );
-            _logger.LogInformation("WebApi login succeeded. User {User}", dto.Email);
+            _logger.LogInformation("WebApi login succeeded for user {UserId}", appUser.Id);
             return Ok(new JwtResponse
             {
                 Token = jwt,
@@ -91,7 +93,7 @@ public class AccountController : ControllerBase
             });
         }
 
-        _logger.LogWarning("WebApi login failed. User {User} - bad password", dto.Email);
+        _logger.LogWarning("WebApi login failed: bad password for user {UserId}", appUser.Id);
         return Unauthorized(new Message("Invalid email or password."));
     }
 
@@ -101,6 +103,7 @@ public class AccountController : ControllerBase
     /// <param name="dto">Register dto object.</param>
     /// <returns>JWT, Firstname, Lastname or Bad Request.</returns>
     [HttpPost]
+    [EnableRateLimiting("auth")]
     [Produces("application/json")]
     [Consumes("application/json")]
     [ProducesResponseType(typeof(JwtResponse), StatusCodes.Status200OK)]
@@ -130,7 +133,7 @@ public class AccountController : ControllerBase
         var existingUser = await _userManager.FindByEmailAsync(dto.Email);
         if (existingUser != null)
         {
-            _logger.LogWarning("Registration attempt for existing user {User}", dto.Email);
+            _logger.LogWarning("Registration attempt for existing user {UserId}", existingUser.Id);
             return BadRequest(new Message("Registration failed. Please check your details and try again."));
         }
 
@@ -147,7 +150,7 @@ public class AccountController : ControllerBase
 
         if (result.Succeeded)
         {
-            _logger.LogInformation("User {Email} created a new account", appUser.Email);
+            _logger.LogInformation("User {UserId} created a new account", appUser.Id);
 
             var claimsPrincipal = await _signInManager.CreateUserPrincipalAsync(appUser);
             var jwt = IdentityExtensions.GenerateJwt(
@@ -157,7 +160,7 @@ public class AccountController : ControllerBase
                 _configuration["JWT:Issuer"]!,
                 DateTime.UtcNow.AddDays(_configuration.GetValue("JWT:ExpireDays", 7))
             );
-            _logger.LogInformation("WebApi login after registration. User {User}", dto.Email);
+            _logger.LogInformation("WebApi login after registration for user {UserId}", appUser.Id);
             return Ok(new JwtResponse
             {
                 Token = jwt,
