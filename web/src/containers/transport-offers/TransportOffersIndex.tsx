@@ -14,7 +14,7 @@ import {
   ToggleButtonGroup,
   Typography,
 } from "@mui/material";
-import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import AdPageHeading from "../../components/AdPageHeading";
@@ -28,11 +28,13 @@ import AdFilterBar, {
   toAdSearchParams,
 } from "../../components/ads/AdFilterBar";
 import CardContainer from "../../components/card/CardContainer";
-import RideMapView, { CorridorLine } from "../../components/map/RideMapView";
+import type { CorridorLine } from "../../components/map/RideMapView";
 import { CTransportOffers } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
 import { ITransportAdListItem } from "../../dto/ITransportAdListModel";
 import { BaseService } from "../../services/BaseService";
+
+const RideMapView = lazy(() => import("../../components/map/RideMapView"));
 
 const PAGE_SIZE = 10;
 
@@ -77,34 +79,39 @@ const TransportOffersIndex = () => {
   );
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     const loadData = async () => {
       setLoading(true);
       setLoadError(null);
       const endpoint = buildAdListEndpoint(CTransportOffers, filters, PAGE_SIZE);
-      const result = await BaseService.getPaged<ITransportAdListItem>(endpoint, auth.token);
-      if (active) {
-        if (result.ok && result.data) {
-          const nextTotalPages = Math.max(1, result.data.totalPages);
-          if (result.data.totalPages > 0 && filters.page > result.data.totalPages) {
-            setSearchParams(toAdSearchParams({ ...filters, page: result.data.totalPages }), {
-              replace: true,
-            });
-            return;
-          }
-          setTransportOffers(result.data.items);
-          setTotalPages(nextTotalPages);
-          setTotalCount(result.data.totalCount);
-        } else {
-          setLoadError(result.messages?.filter(Boolean).join(" ") || "");
-        }
-        setLoading(false);
+      const result = await BaseService.getPaged<ITransportAdListItem>(
+        endpoint,
+        auth.token,
+        controller.signal
+      );
+      if (controller.signal.aborted || result.aborted) {
+        return;
       }
+      if (result.ok && result.data) {
+        const nextTotalPages = Math.max(1, result.data.totalPages);
+        if (result.data.totalPages > 0 && filters.page > result.data.totalPages) {
+          setSearchParams(toAdSearchParams({ ...filters, page: result.data.totalPages }), {
+            replace: true,
+          });
+          return;
+        }
+        setTransportOffers(result.data.items);
+        setTotalPages(nextTotalPages);
+        setTotalCount(result.data.totalCount);
+      } else {
+        setLoadError(result.messages?.filter(Boolean).join(" ") || "");
+      }
+      setLoading(false);
     };
 
     void loadData();
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [auth.token, filters, reloadTick, setSearchParams]);
 
@@ -209,15 +216,17 @@ const TransportOffersIndex = () => {
             top: { md: 84 },
           }}
         >
-          <RideMapView
-            items={transportOffers}
-            selectedAdId={selectedAdId}
-            onSelectAd={setSelectedAdId}
-            onOpenAd={(item) => navigate(`/transportoffers/${item.id}`)}
-            isAuthenticated={Boolean(auth.token)}
-            corridor={corridor}
-            visible={mobileView === "map"}
-          />
+          <Suspense fallback={<Skeleton variant="rounded" height={420} />}>
+            <RideMapView
+              items={transportOffers}
+              selectedAdId={selectedAdId}
+              onSelectAd={setSelectedAdId}
+              onOpenAd={(item) => navigate(`/transportoffers/${item.id}`)}
+              isAuthenticated={Boolean(auth.token)}
+              corridor={corridor}
+              visible={mobileView === "map"}
+            />
+          </Suspense>
         </Grid>
       </Grid>
     </Container>

@@ -72,14 +72,23 @@ const Profile = () => {
     }
   }, [i18n.language, trigger]);
 
+  const loadControllerRef = useRef<AbortController | null>(null);
+
   const loadProfile = useCallback(async () => {
     const token = appState.auth.token;
     if (!token) {
       return;
     }
+    loadControllerRef.current?.abort();
+    const controller = new AbortController();
+    loadControllerRef.current = controller;
+
     setLoading(true);
     setLoadError(null);
-    const result = await AccountService.getProfile(token);
+    const result = await AccountService.getProfile(token, controller.signal);
+    if (controller.signal.aborted || result.aborted) {
+      return;
+    }
     if (result.ok && result.data) {
       setRatingSummary({
         averageRating: result.data.averageRating,
@@ -99,6 +108,9 @@ const Profile = () => {
 
   useEffect(() => {
     void loadProfile();
+    return () => {
+      loadControllerRef.current?.abort();
+    };
   }, [loadProfile]);
 
   const onSubmit = async (values: ProfileFormValues) => {

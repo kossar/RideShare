@@ -208,7 +208,12 @@ describe("AdDetail page", () => {
     );
 
     expect(await screen.findByText(/Sõidusoov: 2 kohta/i)).toBeInTheDocument();
-    expect(getSpy).toHaveBeenCalledWith(CTransportNeeds, "need-456", "jwt-token");
+    expect(getSpy).toHaveBeenCalledWith(
+      CTransportNeeds,
+      "need-456",
+      "jwt-token",
+      expect.any(AbortSignal)
+    );
     expect(screen.getByText(/Pole lisatud/i)).toBeInTheDocument();
     expect(screen.queryByText(/Sõiduk/i)).not.toBeInTheDocument();
   });

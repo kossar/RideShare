@@ -74,8 +74,16 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
     );
 
     await waitFor(() => {
-      expect(getPagedSpy).toHaveBeenCalledWith(expect.stringContaining("originCity=Tallinn"), null);
-      expect(getPagedSpy).toHaveBeenCalledWith(expect.stringContaining("sortBy=priceAsc"), null);
+      expect(getPagedSpy).toHaveBeenCalledWith(
+        expect.stringContaining("originCity=Tallinn"),
+        null,
+        expect.any(AbortSignal)
+      );
+      expect(getPagedSpy).toHaveBeenCalledWith(
+        expect.stringContaining("sortBy=priceAsc"),
+        null,
+        expect.any(AbortSignal)
+      );
     });
 
     expect(await screen.findByText(/Leitud: 3 tulemust/i)).toBeInTheDocument();
@@ -87,7 +95,8 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
     await waitFor(() => {
       expect(getPagedSpy).toHaveBeenCalledWith(
         expect.stringContaining("destinationCity=Tartu"),
-        null
+        null,
+        expect.any(AbortSignal)
       );
     });
 

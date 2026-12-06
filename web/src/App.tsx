@@ -1,27 +1,35 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Box, CircularProgress } from "@mui/material";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Route, Routes } from "react-router-dom";
 import { AppContextProvider } from "./context/AppContext";
 import { AppThemeProvider } from "./context/ThemeContext";
 import { IAuth } from "./types/IAuth";
-import HomeIndex from "./containers/home/HomeIndex";
-import Login from "./containers/identity/Login";
-import Page404 from "./containers/Page404";
-import Profile from "./containers/identity/Profile";
-import Register from "./containers/identity/Register";
 import ResponsiveAppBar from "./components/ResponsiveAppBar";
 import Footer from "./components/Footer";
 import ProtectedRoute from "./components/ProtectedRoute";
-import TransportNeedsIndex from "./containers/transport-needs/TransportNeedsIndex";
-import TransportOffersIndex from "./containers/transport-offers/TransportOffersIndex";
-import TransportOfferCreateEdit from "./containers/transport-offers/TransportOfferCreateEdit";
-import TransportNeedCreateEdit from "./containers/transport-needs/TransportNeedCreateEdit";
-import AdDetail from "./containers/ads/AdDetail";
-import FaqIndex from "./containers/faq/FaqIndex";
-import MySchedule from "./containers/schedule/MySchedule";
-import AdminDashboard from "./containers/admin/AdminDashboard";
 import { EMPTY_AUTH, loadAuthState, saveAuthState } from "./helpers/authStorage";
 import { BaseService } from "./services/BaseService";
+
+const HomeIndex = lazy(() => import("./containers/home/HomeIndex"));
+const Login = lazy(() => import("./containers/identity/Login"));
+const Register = lazy(() => import("./containers/identity/Register"));
+const Profile = lazy(() => import("./containers/identity/Profile"));
+const Page404 = lazy(() => import("./containers/Page404"));
+const TransportNeedsIndex = lazy(() => import("./containers/transport-needs/TransportNeedsIndex"));
+const TransportOffersIndex = lazy(
+  () => import("./containers/transport-offers/TransportOffersIndex")
+);
+const TransportOfferCreateEdit = lazy(
+  () => import("./containers/transport-offers/TransportOfferCreateEdit")
+);
+const TransportNeedCreateEdit = lazy(
+  () => import("./containers/transport-needs/TransportNeedCreateEdit")
+);
+const AdDetail = lazy(() => import("./containers/ads/AdDetail"));
+const FaqIndex = lazy(() => import("./containers/faq/FaqIndex"));
+const MySchedule = lazy(() => import("./containers/schedule/MySchedule"));
+const AdminDashboard = lazy(() => import("./containers/admin/AdminDashboard"));
 
 function App() {
   const { t } = useTranslation();
@@ -50,74 +58,82 @@ function App() {
         </a>
         <ResponsiveAppBar />
         <main id="main-content" tabIndex={-1} role="main">
-          <Routes>
-            <Route path="/" element={<HomeIndex />} />
-            <Route path="/faq" element={<FaqIndex />} />
-            <Route path="/identity/login" element={<Login />} />
-            <Route path="/identity/register" element={<Register />} />
-            <Route
-              path="/account/profile"
-              element={
-                <ProtectedRoute>
-                  <Profile />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/my-schedule"
-              element={
-                <ProtectedRoute>
-                  <MySchedule />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/admin"
-              element={
-                <ProtectedRoute>
-                  <AdminDashboard />
-                </ProtectedRoute>
-              }
-            />
+          <Suspense
+            fallback={
+              <Box sx={{ display: "flex", justifyContent: "center", py: 8 }}>
+                <CircularProgress />
+              </Box>
+            }
+          >
+            <Routes>
+              <Route path="/" element={<HomeIndex />} />
+              <Route path="/faq" element={<FaqIndex />} />
+              <Route path="/identity/login" element={<Login />} />
+              <Route path="/identity/register" element={<Register />} />
+              <Route
+                path="/account/profile"
+                element={
+                  <ProtectedRoute>
+                    <Profile />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/my-schedule"
+                element={
+                  <ProtectedRoute>
+                    <MySchedule />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin"
+                element={
+                  <ProtectedRoute>
+                    <AdminDashboard />
+                  </ProtectedRoute>
+                }
+              />
 
-            <Route
-              path="/transportneeds/create"
-              element={
-                <ProtectedRoute>
-                  <TransportNeedCreateEdit />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/transportneeds/:id"
-              element={
-                <ProtectedRoute>
-                  <AdDetail type="need" />
-                </ProtectedRoute>
-              }
-            />
-            <Route path="/transportneeds" element={<TransportNeedsIndex />} />
+              <Route
+                path="/transportneeds/create"
+                element={
+                  <ProtectedRoute>
+                    <TransportNeedCreateEdit />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/transportneeds/:id"
+                element={
+                  <ProtectedRoute>
+                    <AdDetail type="need" />
+                  </ProtectedRoute>
+                }
+              />
+              <Route path="/transportneeds" element={<TransportNeedsIndex />} />
 
-            <Route
-              path="/transportoffers/create"
-              element={
-                <ProtectedRoute>
-                  <TransportOfferCreateEdit />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/transportoffers/:id"
-              element={
-                <ProtectedRoute>
-                  <AdDetail type="offer" />
-                </ProtectedRoute>
-              }
-            />
-            <Route path="/transportoffers" element={<TransportOffersIndex />} />
+              <Route
+                path="/transportoffers/create"
+                element={
+                  <ProtectedRoute>
+                    <TransportOfferCreateEdit />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/transportoffers/:id"
+                element={
+                  <ProtectedRoute>
+                    <AdDetail type="offer" />
+                  </ProtectedRoute>
+                }
+              />
+              <Route path="/transportoffers" element={<TransportOffersIndex />} />
 
-            <Route path="*" element={<Page404 />} />
-          </Routes>
+              <Route path="*" element={<Page404 />} />
+            </Routes>
+          </Suspense>
         </main>
         <Footer />
       </AppThemeProvider>
