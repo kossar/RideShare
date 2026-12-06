@@ -140,7 +140,7 @@ public class TransportOffersController : ControllerBase
         var deleted = await _transportOfferService.DeleteAsync(id, User.GetUserId()!.Value, cancellationToken);
         if (!deleted)
         {
-            return NotFound(new Message("Cant delete. Cannot find id: " + id));
+            return NotFound(new Message("Cannot delete. Cannot find id: " + id));
         }
 
         return NoContent();

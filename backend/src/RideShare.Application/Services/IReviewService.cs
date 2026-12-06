@@ -1,3 +1,4 @@
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Review;
 using RideShare.Application.DTOs.Transport;
 
@@ -5,7 +6,7 @@ namespace RideShare.Application.Services;
 
 public interface IReviewService
 {
-    Task<TransportActionResult<ReviewModel>> CreateAsync(
+    Task<ServiceResult<ReviewModel>> CreateAsync(
         CreateReviewRequest request,
         Guid reviewerUserId,
         CancellationToken cancellationToken = default);

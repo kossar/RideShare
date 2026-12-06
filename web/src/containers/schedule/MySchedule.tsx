@@ -18,7 +18,7 @@ import {
   TableRow,
   Typography,
 } from "@mui/material";
-import { useCallback, useContext, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
 import type { ScheduleItemModel } from "../../api/types";
@@ -94,14 +94,23 @@ const MySchedule = () => {
     }
   };
 
+  const scheduleControllerRef = useRef<AbortController | null>(null);
+
   const loadSchedule = useCallback(async () => {
     if (!auth.token) {
       setLoading(false);
       return;
     }
+    scheduleControllerRef.current?.abort();
+    const controller = new AbortController();
+    scheduleControllerRef.current = controller;
+
     setLoading(true);
     setLoadError(null);
-    const result = await TransportService.getSchedule(auth.token, 50, true);
+    const result = await TransportService.getSchedule(auth.token, 50, true, controller.signal);
+    if (controller.signal.aborted || result.aborted) {
+      return;
+    }
     if (result.ok && result.data) {
       setItems(result.data);
     } else {
@@ -111,28 +120,11 @@ const MySchedule = () => {
   }, [auth.token]);
 
   useEffect(() => {
-    let active = true;
-    const run = async () => {
-      if (!auth.token) {
-        if (active) setLoading(false);
-        return;
-      }
-      setLoading(true);
-      setLoadError(null);
-      const result = await TransportService.getSchedule(auth.token, 50, true);
-      if (!active) return;
-      if (result.ok && result.data) {
-        setItems(result.data);
-      } else {
-        setLoadError(result.messages?.filter(Boolean).join(" ") || "");
-      }
-      setLoading(false);
-    };
-    void run();
+    void loadSchedule();
     return () => {
-      active = false;
+      scheduleControllerRef.current?.abort();
     };
-  }, [auth.token, connectivityRetryTick]);
+  }, [loadSchedule, connectivityRetryTick]);
 
   return (
     <Container maxWidth="lg" sx={{ my: 4 }}>

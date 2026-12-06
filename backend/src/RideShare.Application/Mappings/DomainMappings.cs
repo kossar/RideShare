@@ -1,4 +1,3 @@
-using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
@@ -113,23 +112,6 @@ public static class DomainMappings
         StartAt = dto.StartAt
     };
 
-    public static TransportAdListModel ToAdListDto(this TransportNeed entity, Guid? viewerUserId) => new()
-    {
-        Id = entity.Id,
-        StartLocationCity = entity.StartLocation?.City ?? string.Empty,
-        DestinationLocationCity = entity.DestinationLocation?.City ?? string.Empty,
-        StartLatitude = entity.StartLocation?.Latitude,
-        StartLongitude = entity.StartLocation?.Longitude,
-        DestinationLatitude = entity.DestinationLocation?.Latitude,
-        DestinationLongitude = entity.DestinationLocation?.Longitude,
-        PersonSeatCount = entity.PersonCount,
-        Price = entity.Price,
-        IsTransportNeed = true,
-        StartAt = entity.StartAt,
-        CreatedAt = entity.CreatedAt,
-        UserCanView = viewerUserId.HasValue && viewerUserId.Value != Guid.Empty
-    };
-
     public static TransportOfferModel ToDto(this TransportOffer entity) => new()
     {
         Id = entity.Id,
@@ -177,22 +159,5 @@ public static class DomainMappings
         IsAd = dto.IsAd,
         Description = dto.Description,
         StartAt = dto.StartAt
-    };
-
-    public static TransportAdListModel ToAdListDto(this TransportOffer entity, Guid? viewerUserId) => new()
-    {
-        Id = entity.Id,
-        StartLocationCity = entity.StartLocation?.City ?? string.Empty,
-        DestinationLocationCity = entity.DestinationLocation?.City ?? string.Empty,
-        StartLatitude = entity.StartLocation?.Latitude,
-        StartLongitude = entity.StartLocation?.Longitude,
-        DestinationLatitude = entity.DestinationLocation?.Latitude,
-        DestinationLongitude = entity.DestinationLocation?.Longitude,
-        PersonSeatCount = entity.AvailableSeatCount,
-        Price = entity.Price,
-        IsTransportNeed = false,
-        StartAt = entity.StartAt,
-        CreatedAt = entity.CreatedAt,
-        UserCanView = viewerUserId.HasValue && viewerUserId.Value != Guid.Empty
     };
 }

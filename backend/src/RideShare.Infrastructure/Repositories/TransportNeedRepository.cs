@@ -46,7 +46,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                 var origin = filter.OriginCity.Trim();
                 if (isNpgsql)
                 {
-                    var pattern = $"%{EscapeLike(origin)}%";
+                    var pattern = $"%{LikePatternHelper.Escape(origin)}%";
                     query = query.Where(tn => tn.StartLocation != null && EF.Functions.ILike(tn.StartLocation.City, pattern));
                 }
                 else
@@ -60,7 +60,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                 var dest = filter.DestinationCity.Trim();
                 if (isNpgsql)
                 {
-                    var pattern = $"%{EscapeLike(dest)}%";
+                    var pattern = $"%{LikePatternHelper.Escape(dest)}%";
                     query = query.Where(tn => tn.DestinationLocation != null && EF.Functions.ILike(tn.DestinationLocation.City, pattern));
                 }
                 else
@@ -443,9 +443,4 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
         return ReadOnlyQueryable
             .AnyAsync(tn => tn.Id == id && tn.UserId == userId, cancellationToken);
     }
-
-    private static string EscapeLike(string value) =>
-        value.Replace(@"\", @"\\", StringComparison.Ordinal)
-            .Replace("%", @"\%", StringComparison.Ordinal)
-            .Replace("_", @"\_", StringComparison.Ordinal);
 }

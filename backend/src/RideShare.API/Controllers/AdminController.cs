@@ -74,9 +74,9 @@ public class AdminController : ControllerBase
         var result = await _moderationService.ResolveReportAsync(id, request, User.GetUserId()!.Value, cancellationToken);
         return result.Outcome switch
         {
-            TransportOutcome.Success => Ok(result.Data),
-            TransportOutcome.BadRequest => BadRequest(new Message(result.ErrorMessage ?? "Bad request.")),
-            TransportOutcome.NotFound => NotFound(new Message(result.ErrorMessage ?? "Not found.")),
+            ServiceOutcome.Success => Ok(result.Data),
+            ServiceOutcome.BadRequest => BadRequest(new Message(result.ErrorMessage ?? "Bad request.")),
+            ServiceOutcome.NotFound => NotFound(new Message(result.ErrorMessage ?? "Not found.")),
             _ => StatusCode(StatusCodes.Status500InternalServerError, new Message("Unexpected error."))
         };
     }
@@ -99,9 +99,9 @@ public class AdminController : ControllerBase
         var result = await _moderationService.HideAdAsync(adType, id, cancellationToken);
         return result.Outcome switch
         {
-            TransportOutcome.Success => NoContent(),
-            TransportOutcome.BadRequest => BadRequest(new Message(result.ErrorMessage ?? "Bad request.")),
-            TransportOutcome.NotFound => NotFound(new Message(result.ErrorMessage ?? "Not found.")),
+            ServiceOutcome.Success => NoContent(),
+            ServiceOutcome.BadRequest => BadRequest(new Message(result.ErrorMessage ?? "Bad request.")),
+            ServiceOutcome.NotFound => NotFound(new Message(result.ErrorMessage ?? "Not found.")),
             _ => StatusCode(StatusCodes.Status500InternalServerError, new Message("Unexpected error."))
         };
     }

@@ -60,9 +60,9 @@ public class NotificationsController : ControllerBase
         var result = await _notificationService.MarkAsReadAsync(id, User.GetUserId()!.Value, cancellationToken);
         return result.Outcome switch
         {
-            TransportOutcome.Success => Ok(result.Data),
-            TransportOutcome.Forbidden => StatusCode(StatusCodes.Status403Forbidden, new Message(result.ErrorMessage ?? "Forbidden.")),
-            TransportOutcome.NotFound => NotFound(new Message(result.ErrorMessage ?? "Not found.")),
+            ServiceOutcome.Success => Ok(result.Data),
+            ServiceOutcome.Forbidden => StatusCode(StatusCodes.Status403Forbidden, new Message(result.ErrorMessage ?? "Forbidden.")),
+            ServiceOutcome.NotFound => NotFound(new Message(result.ErrorMessage ?? "Not found.")),
             _ => StatusCode(StatusCodes.Status500InternalServerError, new Message("Unexpected error."))
         };
     }

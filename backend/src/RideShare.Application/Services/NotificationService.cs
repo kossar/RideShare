@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Notification;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.Interfaces;
@@ -41,7 +42,7 @@ public class NotificationService : INotificationService
         };
     }
 
-    public async Task<TransportActionResult<NotificationModel>> MarkAsReadAsync(
+    public async Task<ServiceResult<NotificationModel>> MarkAsReadAsync(
         Guid notificationId,
         Guid actingUserId,
         CancellationToken cancellationToken = default)
@@ -49,12 +50,12 @@ public class NotificationService : INotificationService
         var notification = await _unitOfWork.Notifications.GetByIdAsync(notificationId, cancellationToken);
         if (notification == null)
         {
-            return TransportActionResult.NotFound<NotificationModel>("Notification not found.");
+            return ServiceResult.NotFound<NotificationModel>("Notification not found.");
         }
 
         if (notification.UserId != actingUserId)
         {
-            return TransportActionResult.Forbidden<NotificationModel>("You are not authorized to access this notification.");
+            return ServiceResult.Forbidden<NotificationModel>("You are not authorized to access this notification.");
         }
 
         if (notification.ReadAt == null)
@@ -63,7 +64,7 @@ public class NotificationService : INotificationService
             await _unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
-        return TransportActionResult.Ok(new NotificationModel
+        return ServiceResult.Ok(new NotificationModel
         {
             Id = notification.Id,
             Type = notification.Type.ToString(),
@@ -129,7 +130,7 @@ public class NotificationService : INotificationService
                     new EmailMessage(
                         recipient.Email,
                         recipient.FullName,
-                        $"[Tahan Küüti] {safeTitle}",
+                        $"[Tahan KĆ¼Ć¼ti] {safeTitle}",
                         safeBody),
                     cancellationToken);
             }

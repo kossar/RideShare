@@ -12,7 +12,6 @@
         ],
         "summary": "Logging in endpoint.",
         "requestBody": {
-          "description": "Login credentials.",
           "content": {
             "application/json": {
               "schema": {
@@ -72,7 +71,6 @@
         ],
         "summary": "User registration endpoint.",
         "requestBody": {
-          "description": "Register dto object.",
           "content": {
             "application/json": {
               "schema": {

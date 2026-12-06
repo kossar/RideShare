@@ -10,6 +10,7 @@ import { CChangePassword, CLogin, CProfile, CRegister } from "../configuration";
 import { ILoginInfo } from "../dto/ILoginInfo";
 import { IRegisterInfo } from "../dto/IRegisterInfo";
 import { ValidationInitializer } from "../helpers/ValidationInitializer";
+import i18n from "../i18n";
 import { IAuth } from "../types/IAuth";
 import { IFetchResponse } from "../types/IFetchResponse";
 import { IMessages } from "../types/IMessages";
@@ -36,7 +37,7 @@ export abstract class AccountService {
         lastname: response.data.lastname ?? "",
       };
     }
-    return { messages: response.messages ?? ["Registration failed."] };
+    return { messages: response.messages ?? [i18n.t("auth.registerFailed")] };
   }
 
   static async getProfile(
@@ -118,6 +119,6 @@ export abstract class AccountService {
         lastname: response.data.lastname ?? "",
       };
     }
-    return { messages: response.messages ?? ["Login failed."] };
+    return { messages: response.messages ?? [i18n.t("auth.loginFailed")] };
   }
 }

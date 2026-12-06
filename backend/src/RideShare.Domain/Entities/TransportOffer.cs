@@ -21,6 +21,5 @@ public class TransportOffer : DomainEntity
     public string? Description { get; set; }
     public DateTime StartAt { get; set; }
 
-    public ICollection<Schedule>? Schedules { get; set; }
     public ICollection<Transport>? Transports { get; set; }
 }

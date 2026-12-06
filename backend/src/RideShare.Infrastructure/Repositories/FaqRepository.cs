@@ -28,7 +28,7 @@ public class FaqRepository : BaseRepository<QuestionAnswer>, IFaqRepository
 
             if (DbContext.Database.IsNpgsql())
             {
-                var pattern = $"%{EscapeLike(term)}%";
+                var pattern = $"%{LikePatternHelper.Escape(term)}%";
                 query = query.Where(q =>
                     EF.Functions.ILike(q.Question, pattern)
                     || EF.Functions.ILike(q.Answer, pattern));
@@ -60,9 +60,4 @@ public class FaqRepository : BaseRepository<QuestionAnswer>, IFaqRepository
         return Queryable
             .FirstOrDefaultAsync(q => q.Id == id, cancellationToken);
     }
-
-    private static string EscapeLike(string value) =>
-        value.Replace(@"\", @"\\", StringComparison.Ordinal)
-            .Replace("%", @"\%", StringComparison.Ordinal)
-            .Replace("_", @"\_", StringComparison.Ordinal);
 }

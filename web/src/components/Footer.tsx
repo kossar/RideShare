@@ -1,6 +1,9 @@
 import { Box, Container, Stack, Typography } from "@mui/material";
+import { useTranslation } from "react-i18next";
 
 export default function Footer() {
+  const { t } = useTranslation();
+
   return (
     <Box
       component="footer"
@@ -20,7 +23,7 @@ export default function Footer() {
           spacing={1}
         >
           <Typography variant="body2" color="text.secondary">
-            RideShare &reg; {new Date().getFullYear()}
+            {t("common.brand")} &reg; {new Date().getFullYear()}
           </Typography>
           <Typography variant="body2" color="text.secondary">
             rideshare@info.ee

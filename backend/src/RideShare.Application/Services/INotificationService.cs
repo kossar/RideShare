@@ -1,3 +1,4 @@
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Notification;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Domain.Enums;
@@ -11,7 +12,7 @@ public interface INotificationService
         int limit = 30,
         CancellationToken cancellationToken = default);
 
-    Task<TransportActionResult<NotificationModel>> MarkAsReadAsync(
+    Task<ServiceResult<NotificationModel>> MarkAsReadAsync(
         Guid notificationId,
         Guid actingUserId,
         CancellationToken cancellationToken = default);

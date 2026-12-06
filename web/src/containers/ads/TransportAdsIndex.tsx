@@ -1,0 +1,246 @@
+import {
+  MapRounded as MapRoundedIcon,
+  ViewListRounded as ViewListRoundedIcon,
+} from "@mui/icons-material";
+import {
+  Alert,
+  Box,
+  Button,
+  Container,
+  Grid,
+  Pagination,
+  Skeleton,
+  ToggleButton,
+  ToggleButtonGroup,
+  Typography,
+} from "@mui/material";
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import AdPageHeading from "../../components/AdPageHeading";
+import AdFilterBar, {
+  AdFilterState,
+  AdSortOption,
+  buildAdListEndpoint,
+  EMPTY_AD_FILTERS,
+  hasCorridorFilters,
+  parseAdFiltersFromSearchParams,
+  toAdSearchParams,
+} from "../../components/ads/AdFilterBar";
+import CardContainer from "../../components/card/CardContainer";
+import type { CorridorLine } from "../../components/map/RideMapView";
+import { CTransportNeeds, CTransportOffers } from "../../configuration";
+import { AppContext } from "../../context/AppContext";
+import { ITransportAdListItem } from "../../dto/ITransportAdListModel";
+import { BaseService } from "../../services/BaseService";
+
+const RideMapView = lazy(() => import("../../components/map/RideMapView"));
+
+const PAGE_SIZE = 10;
+
+export interface TransportAdsIndexProps {
+  type: "need" | "offer";
+}
+
+const TransportAdsIndex = ({ type }: TransportAdsIndexProps) => {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const { auth, serverUnreachable = false, connectivityRetryTick = 0 } = useContext(AppContext);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [ads, setAds] = useState<ITransportAdListItem[]>([]);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
+  const [selectedAdId, setSelectedAdId] = useState<string | null>(null);
+  const [mobileView, setMobileView] = useState<"list" | "map">("list");
+
+  const isNeed = type === "need";
+  const apiEndpoint = isNeed ? CTransportNeeds : CTransportOffers;
+  const basePath = isNeed ? "/transportneeds" : "/transportoffers";
+
+  const filters = useMemo(() => parseAdFiltersFromSearchParams(searchParams), [searchParams]);
+
+  const corridor = useMemo<CorridorLine | null>(() => {
+    if (!hasCorridorFilters(filters)) return null;
+    const originLat = Number.parseFloat(filters.originLat!);
+    const originLng = Number.parseFloat(filters.originLng!);
+    const destLat = Number.parseFloat(filters.destLat!);
+    const destLng = Number.parseFloat(filters.destLng!);
+    if (
+      !Number.isFinite(originLat) ||
+      !Number.isFinite(originLng) ||
+      !Number.isFinite(destLat) ||
+      !Number.isFinite(destLng)
+    ) {
+      return null;
+    }
+    return { originLat, originLng, destLat, destLng };
+  }, [filters]);
+
+  const updateFilters = useCallback(
+    (next: AdFilterState) => {
+      setSearchParams(toAdSearchParams(next));
+    },
+    [setSearchParams]
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const loadData = async () => {
+      setLoading(true);
+      setLoadError(null);
+      const endpoint = buildAdListEndpoint(apiEndpoint, filters, PAGE_SIZE);
+      const result = await BaseService.getPaged<ITransportAdListItem>(
+        endpoint,
+        auth.token,
+        controller.signal
+      );
+      if (controller.signal.aborted || result.aborted) {
+        return;
+      }
+      if (result.ok && result.data) {
+        const nextTotalPages = Math.max(1, result.data.totalPages);
+        if (result.data.totalPages > 0 && filters.page > result.data.totalPages) {
+          setSearchParams(toAdSearchParams({ ...filters, page: result.data.totalPages }), {
+            replace: true,
+          });
+          return;
+        }
+        setAds(result.data.items);
+        setTotalPages(nextTotalPages);
+        setTotalCount(result.data.totalCount);
+      } else {
+        setLoadError(result.messages?.filter(Boolean).join(" ") || "");
+      }
+      setLoading(false);
+    };
+
+    void loadData();
+    return () => {
+      controller.abort();
+    };
+  }, [apiEndpoint, auth.token, filters, reloadTick, connectivityRetryTick, setSearchParams]);
+
+  return (
+    <Container maxWidth="xl" component="div" sx={{ mb: 4 }}>
+      <AdPageHeading
+        title={isNeed ? t("ads.needsTitle") : t("ads.offersTitle")}
+        buttonName={isNeed ? t("ads.needsCta") : t("ads.offersCta")}
+        uri={`${basePath}/create`}
+      />
+      <AdFilterBar
+        filters={filters}
+        totalCount={totalCount}
+        loading={loading}
+        hasError={loadError !== null}
+        onApply={updateFilters}
+        onReset={() => updateFilters({ ...EMPTY_AD_FILTERS, sortBy: filters.sortBy })}
+        onSortChange={(sortBy: AdSortOption) => updateFilters({ ...filters, sortBy, page: 1 })}
+      />
+
+      {/* Mobile List / Map toggle */}
+      <Box sx={{ display: { xs: "flex", md: "none" }, justifyContent: "center", mb: 2 }}>
+        <ToggleButtonGroup
+          value={mobileView}
+          exclusive
+          size="small"
+          onChange={(_, next: "list" | "map" | null) => {
+            if (next) setMobileView(next);
+          }}
+          aria-label={t("ads.map.ariaLabel")}
+        >
+          <ToggleButton value="list">
+            <ViewListRoundedIcon fontSize="small" sx={{ mr: 0.75 }} />
+            {t("ads.map.listView")}
+          </ToggleButton>
+          <ToggleButton value="map">
+            <MapRoundedIcon fontSize="small" sx={{ mr: 0.75 }} />
+            {t("ads.map.mapView")}
+          </ToggleButton>
+        </ToggleButtonGroup>
+      </Box>
+
+      <Grid container spacing={3} alignItems="flex-start">
+        <Grid
+          item
+          xs={12}
+          md={5}
+          sx={{ display: { xs: mobileView === "list" ? "block" : "none", md: "block" } }}
+        >
+          {loading ? (
+            <Box sx={{ mt: 2, display: "flex", flexDirection: "column", gap: 2 }}>
+              <Skeleton variant="rounded" height={120} />
+              <Skeleton variant="rounded" height={120} />
+            </Box>
+          ) : loadError !== null ? (
+            serverUnreachable ? null : (
+              <Alert
+                severity="error"
+                sx={{ mt: 2 }}
+                action={
+                  <Button color="inherit" size="small" onClick={() => setReloadTick((n) => n + 1)}>
+                    {t("common.retry")}
+                  </Button>
+                }
+              >
+                {loadError || (isNeed ? t("ads.loadNeedsFailed") : t("ads.loadOffersFailed"))}
+              </Alert>
+            )
+          ) : ads.length === 0 ? (
+            <Typography color="text.secondary" sx={{ mt: 3 }}>
+              {isNeed ? t("ads.noNeedsFound") : t("ads.noOffersFound")}
+            </Typography>
+          ) : (
+            <>
+              {ads.map((ad) => (
+                <CardContainer
+                  key={ad.id}
+                  transportAd={ad}
+                  selected={selectedAdId === ad.id}
+                  onSelect={() => setSelectedAdId(ad.id)}
+                />
+              ))}
+              {totalPages > 1 && (
+                <Box sx={{ display: "flex", justifyContent: "center", my: 3 }}>
+                  <Pagination
+                    count={totalPages}
+                    page={filters.page}
+                    onChange={(_, nextPage) => updateFilters({ ...filters, page: nextPage })}
+                    color="primary"
+                  />
+                </Box>
+              )}
+            </>
+          )}
+        </Grid>
+
+        <Grid
+          item
+          xs={12}
+          md={7}
+          sx={{
+            display: { xs: mobileView === "map" ? "block" : "none", md: "block" },
+            position: { md: "sticky" },
+            top: { md: 84 },
+          }}
+        >
+          <Suspense fallback={<Skeleton variant="rounded" height={420} />}>
+            <RideMapView
+              items={ads}
+              selectedAdId={selectedAdId}
+              onSelectAd={setSelectedAdId}
+              onOpenAd={(item) => navigate(`${basePath}/${item.id}`)}
+              isAuthenticated={Boolean(auth.token)}
+              corridor={corridor}
+              visible={mobileView === "map"}
+            />
+          </Suspense>
+        </Grid>
+      </Grid>
+    </Container>
+  );
+};
+
+export default TransportAdsIndex;
