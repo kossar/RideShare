@@ -39,6 +39,7 @@ public interface ITransportRepository
         CancellationToken cancellationToken = default);
 
     Task<Transport?> GetByIdForDecisionAsync(Guid id, CancellationToken cancellationToken = default);
+    Task LockParentListingForDecisionAsync(Transport transport, CancellationToken cancellationToken = default);
     Task<TransportChatAccessInfo?> GetChatAccessInfoAsync(Guid id, CancellationToken cancellationToken = default);
     Task<TransportReviewAccessInfo?> GetReviewAccessInfoAsync(Guid id, CancellationToken cancellationToken = default);
     Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default);

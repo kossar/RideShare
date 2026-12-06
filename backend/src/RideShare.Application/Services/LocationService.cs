@@ -39,14 +39,20 @@ public class LocationService : ILocationService
 
     public async Task<bool> UpdateAsync(Guid id, CreateUpdateLocationModel model, Guid userId, CancellationToken cancellationToken = default)
     {
-        if (!await _unitOfWork.Locations.ExistsAsync(id, userId, cancellationToken))
+        var existing = await _unitOfWork.Locations.GetByIdForUpdateAsync(id, userId, cancellationToken);
+        if (existing == null)
         {
             return false;
         }
 
-        var entity = model.ToEntity(userId);
-        entity.Id = id;
-        _unitOfWork.Locations.Update(entity);
+        existing.Country = model.Country;
+        existing.Province = model.Province;
+        existing.City = model.City;
+        existing.Address = model.Address;
+        existing.Description = model.Description;
+        existing.Latitude = model.Latitude;
+        existing.Longitude = model.Longitude;
+
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         return true;
     }

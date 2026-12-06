@@ -61,6 +61,12 @@ public class VehicleRepository : BaseRepository<Vehicle>, IVehicleRepository
             .FirstOrDefaultAsync(cancellationToken);
     }
 
+    public Task<Vehicle?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    {
+        return Queryable
+            .FirstOrDefaultAsync(v => v.Id == id && v.UserId == userId, cancellationToken);
+    }
+
     public Task<Vehicle?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
         return Queryable

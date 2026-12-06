@@ -91,7 +91,7 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
             Comment = "Too early"
         })).StatusCode.Should().Be(HttpStatusCode.Conflict);
 
-        // 2. Past ride: first check Submitted (not accepted) -> 409, then accept -> reviewable
+        // 2. Past ride: create future need, match it, move StartAt into the past, then check Submitted -> 409 and Accepted -> reviewable
         var pastNeedResp = await passenger.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
         {
             StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 1" },
@@ -99,7 +99,7 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
             PersonCount = 1,
             Price = 10m,
             IsAd = true,
-            StartAt = DateTime.UtcNow.AddHours(-4)
+            StartAt = DateTime.UtcNow.AddHours(4)
         });
         pastNeedResp.StatusCode.Should().Be(HttpStatusCode.Created);
         var pastNeed = await pastNeedResp.Content.ReadFromJsonAsync<TransportNeedModel>();
@@ -112,6 +112,11 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
         });
         pastMatchResp.StatusCode.Should().Be(HttpStatusCode.Created);
         var pastMatch = await pastMatchResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        // Move departure into the past via PUT so the ride is now eligible for review once accepted
+        pastNeed.StartAt = DateTime.UtcNow.AddHours(-4);
+        (await passenger.PutAsJsonAsync($"api/v1/TransportNeeds/{pastNeed.Id}", pastNeed))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         // Submitted (not accepted) -> 409
         (await passenger.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest

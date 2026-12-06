@@ -475,11 +475,23 @@ namespace RideShare.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TransportNeedId");
-
-                    b.HasIndex("TransportOfferId");
-
                     b.HasIndex("UserId");
+
+                    b.HasIndex(new[] { "TransportNeedId" }, "IX_Transports_Accepted_Need")
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = false AND \"Status\" = 20");
+
+                    b.HasIndex(new[] { "TransportNeedId", "UserId" }, "IX_Transports_Active_Need_User")
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = false AND \"Status\" IN (10, 20)");
+
+                    b.HasIndex(new[] { "TransportOfferId", "UserId" }, "IX_Transports_Active_Offer_User")
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = false AND \"Status\" IN (10, 20)");
+
+                    b.HasIndex(new[] { "TransportNeedId" }, "IX_Transports_TransportNeedId");
+
+                    b.HasIndex(new[] { "TransportOfferId" }, "IX_Transports_TransportOfferId");
 
                     b.ToTable("Transports");
                 });
