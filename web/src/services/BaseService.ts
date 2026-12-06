@@ -20,6 +20,7 @@ export interface IPagedResult<T> {
 
 export abstract class BaseService {
   private static onUnauthorized?: () => void;
+  private static onConnectivityChange?: (unreachable: boolean) => void;
 
   protected static axios = (() => {
     const instance = Axios.create({
@@ -30,11 +31,20 @@ export abstract class BaseService {
     });
 
     instance.interceptors.response.use(
-      (response) => response,
+      (response) => {
+        BaseService.onConnectivityChange?.(false);
+        return response;
+      },
       (error: AxiosError) => {
-        if (!Axios.isCancel(error)) {
+        if (!Axios.isCancel(error) && error?.code !== "ERR_CANCELED") {
+          const status = error.response?.status;
+          if (!error.response || (typeof status === "number" && status >= 500)) {
+            BaseService.onConnectivityChange?.(true);
+          } else {
+            BaseService.onConnectivityChange?.(false);
+          }
           const hadAuthHeader = Boolean(error.config?.headers?.Authorization);
-          if (error.response?.status === 401 && hadAuthHeader) {
+          if (status === 401 && hadAuthHeader) {
             BaseService.onUnauthorized?.();
           }
         }
@@ -47,6 +57,10 @@ export abstract class BaseService {
 
   static setUnauthorizedHandler(handler?: () => void): void {
     this.onUnauthorized = handler;
+  }
+
+  static setConnectivityHandler(handler?: (unreachable: boolean) => void): void {
+    this.onConnectivityChange = handler;
   }
 
   protected static getAxiosConfiguration(

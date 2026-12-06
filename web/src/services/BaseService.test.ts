@@ -1,9 +1,12 @@
+import Axios, { AxiosAdapter, AxiosError, AxiosHeaders } from "axios";
 import { afterEach, vi } from "vitest";
 import { setAppLanguage } from "../i18n";
 import { BaseService } from "./BaseService";
 
 describe("BaseService error handling", () => {
   afterEach(async () => {
+    BaseService.setConnectivityHandler(undefined);
+    BaseService.setUnauthorizedHandler(undefined);
     await setAppLanguage("et");
   });
 
@@ -82,5 +85,88 @@ describe("BaseService error handling", () => {
     expect(result.aborted).toBe(true);
     expect(result.messages).toEqual([]);
     getSpy.mockRestore();
+  });
+
+  it("notifies connectivity handler on network/5xx errors, ignores cancellations, and clears on response", async () => {
+    const axiosInstance = (
+      BaseService as unknown as { axios: { defaults: { adapter?: AxiosAdapter } } }
+    ).axios;
+    const originalAdapter = axiosInstance.defaults.adapter;
+    const connectivityHandler = vi.fn();
+    BaseService.setConnectivityHandler(connectivityHandler);
+
+    try {
+      // 1. Network failure (no response) -> unreachable = true
+      axiosInstance.defaults.adapter = async (config) => {
+        throw new AxiosError("Network Error", "ERR_NETWORK", config);
+      };
+      await BaseService.getAll("TransportOffers");
+      expect(connectivityHandler).toHaveBeenLastCalledWith(true);
+
+      // 2. Canceled request -> should not invoke handler
+      connectivityHandler.mockClear();
+      axiosInstance.defaults.adapter = async () => {
+        throw new Axios.CanceledError("canceled");
+      };
+      await BaseService.getAll("TransportOffers");
+      expect(connectivityHandler).not.toHaveBeenCalled();
+
+      // 3. 503 Service Unavailable -> unreachable = true
+      axiosInstance.defaults.adapter = async (config) => {
+        throw new AxiosError("Service Unavailable", "ERR_BAD_RESPONSE", config, undefined, {
+          status: 503,
+          statusText: "Service Unavailable",
+          headers: new AxiosHeaders(),
+          config,
+          data: {},
+        });
+      };
+      await BaseService.getAll("TransportOffers");
+      expect(connectivityHandler).toHaveBeenLastCalledWith(true);
+
+      // 4. 404 Not Found -> server is reachable -> unreachable = false
+      axiosInstance.defaults.adapter = async (config) => {
+        throw new AxiosError("Not Found", "ERR_BAD_REQUEST", config, undefined, {
+          status: 404,
+          statusText: "Not Found",
+          headers: new AxiosHeaders(),
+          config,
+          data: {},
+        });
+      };
+      await BaseService.getAll("TransportOffers");
+      expect(connectivityHandler).toHaveBeenLastCalledWith(false);
+
+      // 5. 401 Unauthorized with Authorization header -> server reachable (false) AND triggers unauthorized handler
+      const unauthorizedHandler = vi.fn();
+      BaseService.setUnauthorizedHandler(unauthorizedHandler);
+      connectivityHandler.mockClear();
+      axiosInstance.defaults.adapter = async (config) => {
+        throw new AxiosError("Unauthorized", "ERR_BAD_REQUEST", config, undefined, {
+          status: 401,
+          statusText: "Unauthorized",
+          headers: new AxiosHeaders(),
+          config,
+          data: {},
+        });
+      };
+      await BaseService.getAll("TransportOffers", "expired-jwt");
+      expect(connectivityHandler).toHaveBeenLastCalledWith(false);
+      expect(unauthorizedHandler).toHaveBeenCalledTimes(1);
+
+      // 6. 200 OK -> server is reachable -> unreachable = false
+      connectivityHandler.mockClear();
+      axiosInstance.defaults.adapter = async (config) => ({
+        data: [],
+        status: 200,
+        statusText: "OK",
+        headers: new AxiosHeaders(),
+        config,
+      });
+      await BaseService.getAll("TransportOffers");
+      expect(connectivityHandler).toHaveBeenLastCalledWith(false);
+    } finally {
+      axiosInstance.defaults.adapter = originalAdapter;
+    }
   });
 });

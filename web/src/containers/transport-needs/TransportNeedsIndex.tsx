@@ -41,7 +41,7 @@ const PAGE_SIZE = 10;
 const TransportNeedsIndex = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { auth } = useContext(AppContext);
+  const { auth, serverUnreachable = false, connectivityRetryTick = 0 } = useContext(AppContext);
   const [searchParams, setSearchParams] = useSearchParams();
   const [transportNeeds, setTransportNeeds] = useState<ITransportAdListItem[]>([]);
   const [totalPages, setTotalPages] = useState(1);
@@ -113,7 +113,7 @@ const TransportNeedsIndex = () => {
     return () => {
       controller.abort();
     };
-  }, [auth.token, filters, reloadTick, setSearchParams]);
+  }, [auth.token, filters, reloadTick, connectivityRetryTick, setSearchParams]);
 
   return (
     <Container maxWidth="xl" component="div" sx={{ mb: 4 }}>
@@ -167,17 +167,19 @@ const TransportNeedsIndex = () => {
               <Skeleton variant="rounded" height={120} />
             </Box>
           ) : loadError !== null ? (
-            <Alert
-              severity="error"
-              sx={{ mt: 2 }}
-              action={
-                <Button color="inherit" size="small" onClick={() => setReloadTick((n) => n + 1)}>
-                  {t("common.retry")}
-                </Button>
-              }
-            >
-              {loadError || t("ads.loadNeedsFailed")}
-            </Alert>
+            serverUnreachable ? null : (
+              <Alert
+                severity="error"
+                sx={{ mt: 2 }}
+                action={
+                  <Button color="inherit" size="small" onClick={() => setReloadTick((n) => n + 1)}>
+                    {t("common.retry")}
+                  </Button>
+                }
+              >
+                {loadError || t("ads.loadNeedsFailed")}
+              </Alert>
+            )
           ) : transportNeeds.length === 0 ? (
             <Typography color="text.secondary" sx={{ mt: 3 }}>
               {t("ads.noNeedsFound")}
