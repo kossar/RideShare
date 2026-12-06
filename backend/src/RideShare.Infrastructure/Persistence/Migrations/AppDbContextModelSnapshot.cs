@@ -433,17 +433,7 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
-                    b.Property<Guid?>("TransportId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("TransportOfferId")
-                        .HasColumnType("uuid");
-
                     b.HasKey("Id");
-
-                    b.HasIndex("TransportId");
-
-                    b.HasIndex("TransportOfferId");
 
                     b.ToTable("Schedule");
                 });
@@ -955,18 +945,6 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Navigation("Transport");
                 });
 
-            modelBuilder.Entity("RideShare.Domain.Entities.Schedule", b =>
-                {
-                    b.HasOne("RideShare.Domain.Entities.Transport", null)
-                        .WithMany("Schedules")
-                        .HasForeignKey("TransportId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
-                    b.HasOne("RideShare.Domain.Entities.TransportOffer", null)
-                        .WithMany("Schedules")
-                        .HasForeignKey("TransportOfferId");
-                });
-
             modelBuilder.Entity("RideShare.Domain.Entities.Transport", b =>
                 {
                     b.HasOne("RideShare.Domain.Entities.TransportNeed", "TransportNeed")
@@ -1038,7 +1016,8 @@ namespace RideShare.Infrastructure.Persistence.Migrations
 
                     b.HasOne("RideShare.Domain.Entities.Schedule", "Schedule")
                         .WithMany("TransportOffers")
-                        .HasForeignKey("ScheduleId");
+                        .HasForeignKey("ScheduleId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("RideShare.Domain.Entities.Location", "StartLocation")
                         .WithMany("TransportOfferStartLocations")
@@ -1122,8 +1101,6 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Navigation("ChatMessages");
 
                     b.Navigation("Reviews");
-
-                    b.Navigation("Schedules");
                 });
 
             modelBuilder.Entity("RideShare.Domain.Entities.TransportNeed", b =>
@@ -1133,8 +1110,6 @@ namespace RideShare.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("RideShare.Domain.Entities.TransportOffer", b =>
                 {
-                    b.Navigation("Schedules");
-
                     b.Navigation("Transports");
                 });
 

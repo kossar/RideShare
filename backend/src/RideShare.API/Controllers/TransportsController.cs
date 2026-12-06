@@ -226,22 +226,22 @@ public class TransportsController : ControllerBase
         return ToCreatedOrError(result);
     }
 
-    private ActionResult<T> ToCreatedOrError<T>(TransportActionResult<T> result) =>
-        result.Outcome == TransportOutcome.Success
+    private ActionResult<T> ToCreatedOrError<T>(ServiceResult<T> result) =>
+        result.Outcome == ServiceOutcome.Success
             ? StatusCode(StatusCodes.Status201Created, result.Data)
             : ToError(result);
 
-    private ActionResult<T> ToOkOrError<T>(TransportActionResult<T> result) =>
-        result.Outcome == TransportOutcome.Success
+    private ActionResult<T> ToOkOrError<T>(ServiceResult<T> result) =>
+        result.Outcome == ServiceOutcome.Success
             ? Ok(result.Data)
             : ToError(result);
 
-    private ActionResult<T> ToError<T>(TransportActionResult<T> result) => result.Outcome switch
+    private ActionResult<T> ToError<T>(ServiceResult<T> result) => result.Outcome switch
     {
-        TransportOutcome.BadRequest => BadRequest(new Message(result.ErrorMessage ?? "Bad request.")),
-        TransportOutcome.Forbidden => StatusCode(StatusCodes.Status403Forbidden, new Message(result.ErrorMessage ?? "Forbidden.")),
-        TransportOutcome.NotFound => NotFound(new Message(result.ErrorMessage ?? "Not found.")),
-        TransportOutcome.Conflict => Conflict(new Message(result.ErrorMessage ?? "Conflict.")),
+        ServiceOutcome.BadRequest => BadRequest(new Message(result.ErrorMessage ?? "Bad request.")),
+        ServiceOutcome.Forbidden => StatusCode(StatusCodes.Status403Forbidden, new Message(result.ErrorMessage ?? "Forbidden.")),
+        ServiceOutcome.NotFound => NotFound(new Message(result.ErrorMessage ?? "Not found.")),
+        ServiceOutcome.Conflict => Conflict(new Message(result.ErrorMessage ?? "Conflict.")),
         _ => StatusCode(StatusCodes.Status500InternalServerError, new Message("Unexpected error."))
     };
 }

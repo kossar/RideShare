@@ -46,9 +46,9 @@ public class ReportsController : ControllerBase
         var result = await _moderationService.CreateReportAsync(request, User.GetUserId()!.Value, cancellationToken);
         return result.Outcome switch
         {
-            TransportOutcome.Success => StatusCode(StatusCodes.Status201Created, result.Data),
-            TransportOutcome.BadRequest => BadRequest(new Message(result.ErrorMessage ?? "Bad request.")),
-            TransportOutcome.NotFound => NotFound(new Message(result.ErrorMessage ?? "Not found.")),
+            ServiceOutcome.Success => StatusCode(StatusCodes.Status201Created, result.Data),
+            ServiceOutcome.BadRequest => BadRequest(new Message(result.ErrorMessage ?? "Bad request.")),
+            ServiceOutcome.NotFound => NotFound(new Message(result.ErrorMessage ?? "Not found.")),
             _ => StatusCode(StatusCodes.Status500InternalServerError, new Message("Unexpected error."))
         };
     }

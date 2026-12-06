@@ -1,4 +1,5 @@
 using System.Text;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Moderation;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.Interfaces;
@@ -19,7 +20,7 @@ public class ModerationService : IModerationService
         _unitOfWork = unitOfWork;
     }
 
-    public async Task<TransportActionResult<ReportModel>> CreateReportAsync(
+    public async Task<ServiceResult<ReportModel>> CreateReportAsync(
         CreateReportRequest request,
         Guid reporterUserId,
         CancellationToken cancellationToken = default)
@@ -27,12 +28,12 @@ public class ModerationService : IModerationService
         var sanitizedReason = SanitizeText(request.Reason);
         if (string.IsNullOrWhiteSpace(sanitizedReason))
         {
-            return TransportActionResult.BadRequest<ReportModel>("Report reason is required.");
+            return ServiceResult.BadRequest<ReportModel>("Report reason is required.");
         }
 
         if (sanitizedReason.Length > CreateReportRequestValidator.MaxReasonLength)
         {
-            return TransportActionResult.BadRequest<ReportModel>(
+            return ServiceResult.BadRequest<ReportModel>(
                 $"Report reason cannot exceed {CreateReportRequestValidator.MaxReasonLength} characters.");
         }
 
@@ -47,12 +48,12 @@ public class ModerationService : IModerationService
                 var need = await _unitOfWork.TransportNeeds.GetActiveEntityByIdAsync(request.TargetAdId.Value, cancellationToken);
                 if (need == null || !need.IsAd)
                 {
-                    return TransportActionResult.NotFound<ReportModel>("Target ride need listing not found.");
+                    return ServiceResult.NotFound<ReportModel>("Target ride need listing not found.");
                 }
 
                 if (need.UserId == reporterUserId)
                 {
-                    return TransportActionResult.BadRequest<ReportModel>("You cannot report your own listing.");
+                    return ServiceResult.BadRequest<ReportModel>("You cannot report your own listing.");
                 }
 
                 resolvedTargetUserId = need.UserId;
@@ -63,37 +64,37 @@ public class ModerationService : IModerationService
                 var offer = await _unitOfWork.TransportOffers.GetActiveEntityByIdAsync(request.TargetAdId.Value, cancellationToken);
                 if (offer == null || !offer.IsAd)
                 {
-                    return TransportActionResult.NotFound<ReportModel>("Target ride offer listing not found.");
+                    return ServiceResult.NotFound<ReportModel>("Target ride offer listing not found.");
                 }
 
                 if (offer.UserId == reporterUserId)
                 {
-                    return TransportActionResult.BadRequest<ReportModel>("You cannot report your own listing.");
+                    return ServiceResult.BadRequest<ReportModel>("You cannot report your own listing.");
                 }
 
                 resolvedTargetUserId = offer.UserId;
             }
             else
             {
-                return TransportActionResult.BadRequest<ReportModel>("TargetAdType must be 'Need' or 'Offer'.");
+                return ServiceResult.BadRequest<ReportModel>("TargetAdType must be 'Need' or 'Offer'.");
             }
         }
         else if (resolvedTargetUserId.HasValue)
         {
             if (resolvedTargetUserId.Value == reporterUserId)
             {
-                return TransportActionResult.BadRequest<ReportModel>("You cannot report yourself.");
+                return ServiceResult.BadRequest<ReportModel>("You cannot report yourself.");
             }
 
             if (!await _unitOfWork.Reports.ActiveUserExistsAsync(resolvedTargetUserId.Value, cancellationToken))
             {
-                return TransportActionResult.NotFound<ReportModel>("Target user not found.");
+                return ServiceResult.NotFound<ReportModel>("Target user not found.");
             }
         }
 
         if (resolvedTargetUserId.HasValue && resolvedTargetUserId.Value == reporterUserId)
         {
-            return TransportActionResult.BadRequest<ReportModel>("You cannot report yourself.");
+            return ServiceResult.BadRequest<ReportModel>("You cannot report yourself.");
         }
 
         var report = new Report
@@ -110,7 +111,7 @@ public class ModerationService : IModerationService
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         var dto = await _unitOfWork.Reports.GetDtoByIdAsync(report.Id, cancellationToken);
-        return TransportActionResult.Ok(dto!);
+        return ServiceResult.Ok(dto!);
     }
 
     public Task<IReadOnlyList<ReportModel>> GetReportsAsync(
@@ -128,7 +129,7 @@ public class ModerationService : IModerationService
         return _unitOfWork.Reports.GetAllAsync(parsedStatus, clampedLimit, cancellationToken);
     }
 
-    public async Task<TransportActionResult<ReportModel>> ResolveReportAsync(
+    public async Task<ServiceResult<ReportModel>> ResolveReportAsync(
         Guid reportId,
         ResolveReportRequest request,
         Guid adminUserId,
@@ -137,19 +138,19 @@ public class ModerationService : IModerationService
         var report = await _unitOfWork.Reports.GetByIdAsync(reportId, cancellationToken);
         if (report == null)
         {
-            return TransportActionResult.NotFound<ReportModel>("Report not found.");
+            return ServiceResult.NotFound<ReportModel>("Report not found.");
         }
 
         if (!Enum.TryParse<EReportStatus>(request.Status, ignoreCase: true, out var parsedStatus)
             || (parsedStatus != EReportStatus.Resolved && parsedStatus != EReportStatus.Dismissed))
         {
-            return TransportActionResult.BadRequest<ReportModel>("Status must be 'Resolved' or 'Dismissed'.");
+            return ServiceResult.BadRequest<ReportModel>("Status must be 'Resolved' or 'Dismissed'.");
         }
 
         var note = SanitizeText(request.ResolutionNote);
         if (note != null && note.Length > ResolveReportRequestValidator.MaxResolutionNoteLength)
         {
-            return TransportActionResult.BadRequest<ReportModel>(
+            return ServiceResult.BadRequest<ReportModel>(
                 $"Resolution note cannot exceed {ResolveReportRequestValidator.MaxResolutionNoteLength} characters.");
         }
 
@@ -161,10 +162,10 @@ public class ModerationService : IModerationService
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         var dto = await _unitOfWork.Reports.GetDtoByIdAsync(report.Id, cancellationToken);
-        return TransportActionResult.Ok(dto!);
+        return ServiceResult.Ok(dto!);
     }
 
-    public async Task<TransportActionResult<bool>> HideAdAsync(
+    public async Task<ServiceResult<bool>> HideAdAsync(
         string adType,
         Guid adId,
         CancellationToken cancellationToken = default)
@@ -174,12 +175,12 @@ public class ModerationService : IModerationService
             var need = await _unitOfWork.TransportNeeds.GetActiveEntityByIdAsync(adId, cancellationToken);
             if (need == null)
             {
-                return TransportActionResult.NotFound<bool>("Ride need listing not found.");
+                return ServiceResult.NotFound<bool>("Ride need listing not found.");
             }
 
             _unitOfWork.TransportNeeds.Remove(need);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
-            return TransportActionResult.Ok(true);
+            return ServiceResult.Ok(true);
         }
 
         if (string.Equals(adType, "Offer", StringComparison.OrdinalIgnoreCase))
@@ -187,15 +188,15 @@ public class ModerationService : IModerationService
             var offer = await _unitOfWork.TransportOffers.GetActiveEntityByIdAsync(adId, cancellationToken);
             if (offer == null)
             {
-                return TransportActionResult.NotFound<bool>("Ride offer listing not found.");
+                return ServiceResult.NotFound<bool>("Ride offer listing not found.");
             }
 
             _unitOfWork.TransportOffers.Remove(offer);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
-            return TransportActionResult.Ok(true);
+            return ServiceResult.Ok(true);
         }
 
-        return TransportActionResult.BadRequest<bool>("adType must be 'Need' or 'Offer'.");
+        return ServiceResult.BadRequest<bool>("adType must be 'Need' or 'Offer'.");
     }
 
     public Task<IReadOnlyList<AdminUserModel>> GetUsersAsync(

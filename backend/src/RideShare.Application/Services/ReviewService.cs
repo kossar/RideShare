@@ -1,4 +1,5 @@
 using System.Text;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Review;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.Interfaces;
@@ -19,7 +20,7 @@ public class ReviewService : IReviewService
         _unitOfWork = unitOfWork;
     }
 
-    public async Task<TransportActionResult<ReviewModel>> CreateAsync(
+    public async Task<ServiceResult<ReviewModel>> CreateAsync(
         CreateReviewRequest request,
         Guid reviewerUserId,
         CancellationToken cancellationToken = default)
@@ -27,39 +28,39 @@ public class ReviewService : IReviewService
         var access = await _unitOfWork.Transports.GetReviewAccessInfoAsync(request.TransportId, cancellationToken);
         if (access == null)
         {
-            return TransportActionResult.NotFound<ReviewModel>("Ride match not found.");
+            return ServiceResult.NotFound<ReviewModel>("Ride match not found.");
         }
 
         if (access.NeedUserId != reviewerUserId && access.OfferUserId != reviewerUserId)
         {
-            return TransportActionResult.Forbidden<ReviewModel>("You can only review rides you participated in.");
+            return ServiceResult.Forbidden<ReviewModel>("You can only review rides you participated in.");
         }
 
         var revieweeUserId = access.NeedUserId == reviewerUserId ? access.OfferUserId : access.NeedUserId;
         if (revieweeUserId == reviewerUserId)
         {
-            return TransportActionResult.BadRequest<ReviewModel>("You cannot review yourself.");
+            return ServiceResult.BadRequest<ReviewModel>("You cannot review yourself.");
         }
 
         if (access.Status != ETransportStatus.Accepted && access.Status != ETransportStatus.Completed)
         {
-            return TransportActionResult.Conflict<ReviewModel>("You can only review accepted or completed rides.");
+            return ServiceResult.Conflict<ReviewModel>("You can only review accepted or completed rides.");
         }
 
         if (access.StartAt > DateTime.UtcNow)
         {
-            return TransportActionResult.Conflict<ReviewModel>("You can only review a ride after its departure time has passed.");
+            return ServiceResult.Conflict<ReviewModel>("You can only review a ride after its departure time has passed.");
         }
 
         if (await _unitOfWork.Reviews.ExistsAsync(reviewerUserId, access.Id, cancellationToken))
         {
-            return TransportActionResult.Conflict<ReviewModel>("You have already reviewed this ride.");
+            return ServiceResult.Conflict<ReviewModel>("You have already reviewed this ride.");
         }
 
         var sanitizedComment = SanitizeComment(request.Comment);
         if (sanitizedComment != null && sanitizedComment.Length > CreateReviewRequestValidator.MaxCommentLength)
         {
-            return TransportActionResult.BadRequest<ReviewModel>(
+            return ServiceResult.BadRequest<ReviewModel>(
                 $"Comment cannot exceed {CreateReviewRequestValidator.MaxCommentLength} characters.");
         }
 
@@ -76,7 +77,7 @@ public class ReviewService : IReviewService
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         var dto = await _unitOfWork.Reviews.GetDtoByIdAsync(entity.Id, cancellationToken);
-        return TransportActionResult.Ok(dto!);
+        return ServiceResult.Ok(dto!);
     }
 
     public Task<UserRatingSummaryModel> GetForUserAsync(

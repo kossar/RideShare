@@ -48,11 +48,11 @@ public class ReviewsController : ControllerBase
         var result = await _reviewService.CreateAsync(request, User.GetUserId()!.Value, cancellationToken);
         return result.Outcome switch
         {
-            TransportOutcome.Success => StatusCode(StatusCodes.Status201Created, result.Data),
-            TransportOutcome.BadRequest => BadRequest(new Message(result.ErrorMessage ?? "Bad request.")),
-            TransportOutcome.Forbidden => StatusCode(StatusCodes.Status403Forbidden, new Message(result.ErrorMessage ?? "Forbidden.")),
-            TransportOutcome.NotFound => NotFound(new Message(result.ErrorMessage ?? "Not found.")),
-            TransportOutcome.Conflict => Conflict(new Message(result.ErrorMessage ?? "Conflict.")),
+            ServiceOutcome.Success => StatusCode(StatusCodes.Status201Created, result.Data),
+            ServiceOutcome.BadRequest => BadRequest(new Message(result.ErrorMessage ?? "Bad request.")),
+            ServiceOutcome.Forbidden => StatusCode(StatusCodes.Status403Forbidden, new Message(result.ErrorMessage ?? "Forbidden.")),
+            ServiceOutcome.NotFound => NotFound(new Message(result.ErrorMessage ?? "Not found.")),
+            ServiceOutcome.Conflict => Conflict(new Message(result.ErrorMessage ?? "Conflict.")),
             _ => StatusCode(StatusCodes.Status500InternalServerError, new Message("Unexpected error."))
         };
     }

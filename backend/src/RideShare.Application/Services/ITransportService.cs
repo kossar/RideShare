@@ -1,42 +1,43 @@
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Transport;
 
 namespace RideShare.Application.Services;
 
 public interface ITransportService
 {
-    Task<TransportActionResult<TransportMatchModel>> OfferForNeedAsync(
+    Task<ServiceResult<TransportMatchModel>> OfferForNeedAsync(
         Guid needId,
         OfferForNeedRequest request,
         Guid driverUserId,
         CancellationToken cancellationToken = default);
 
-    Task<TransportActionResult<TransportMatchModel>> RequestForOfferAsync(
+    Task<ServiceResult<TransportMatchModel>> RequestForOfferAsync(
         Guid offerId,
         RequestForOfferRequest request,
         Guid passengerUserId,
         CancellationToken cancellationToken = default);
 
-    Task<TransportActionResult<TransportMatchModel>> AcceptAsync(
+    Task<ServiceResult<TransportMatchModel>> AcceptAsync(
         Guid transportId,
         Guid actingUserId,
         CancellationToken cancellationToken = default);
 
-    Task<TransportActionResult<TransportMatchModel>> DeclineAsync(
+    Task<ServiceResult<TransportMatchModel>> DeclineAsync(
         Guid transportId,
         Guid actingUserId,
         CancellationToken cancellationToken = default);
 
-    Task<TransportActionResult<TransportMatchModel>> CancelAsync(
+    Task<ServiceResult<TransportMatchModel>> CancelAsync(
         Guid transportId,
         Guid actingUserId,
         CancellationToken cancellationToken = default);
 
-    Task<TransportActionResult<IReadOnlyList<TransportMatchModel>>> GetForNeedAsync(
+    Task<ServiceResult<IReadOnlyList<TransportMatchModel>>> GetForNeedAsync(
         Guid needId,
         Guid viewerUserId,
         CancellationToken cancellationToken = default);
 
-    Task<TransportActionResult<IReadOnlyList<TransportMatchModel>>> GetForOfferAsync(
+    Task<ServiceResult<IReadOnlyList<TransportMatchModel>>> GetForOfferAsync(
         Guid offerId,
         Guid viewerUserId,
         CancellationToken cancellationToken = default);

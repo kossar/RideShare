@@ -9,7 +9,6 @@ const Errors = (props: IMessages) => {
           <Typography textAlign="center" variant="body1" color="error">
             {message}
           </Typography>
-          {/* <FormHelperText color="error">{message}</FormHelperText> */}
         </ListItem>
       ))}
     </List>

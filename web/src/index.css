@@ -20,6 +20,11 @@ main {
   flex: 1 0 auto;
 }
 
+:root {
+  --skip-link-bg: var(--mui-palette-primary-main, #0f766e);
+  --skip-link-fg: var(--mui-palette-primary-contrastText, #ffffff);
+}
+
 .skip-link {
   position: absolute;
   left: -9999px;
@@ -29,8 +34,8 @@ main {
   font-weight: 600;
   text-decoration: none;
   border-radius: 0 0 8px 0;
-  background-color: #0f766e;
-  color: #ffffff;
+  background-color: var(--skip-link-bg);
+  color: var(--skip-link-fg);
 }
 
 .skip-link:focus {

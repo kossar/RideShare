@@ -1,4 +1,5 @@
 using RideShare.Application.Common;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
@@ -17,7 +18,7 @@ public class TransportService : ITransportService
         _notificationService = notificationService;
     }
 
-    public async Task<TransportActionResult<TransportMatchModel>> OfferForNeedAsync(
+    public async Task<ServiceResult<TransportMatchModel>> OfferForNeedAsync(
         Guid needId,
         OfferForNeedRequest request,
         Guid driverUserId,
@@ -26,33 +27,33 @@ public class TransportService : ITransportService
         var need = await _unitOfWork.TransportNeeds.GetActiveEntityByIdAsync(needId, cancellationToken);
         if (need == null || !need.IsAd)
         {
-            return TransportActionResult.NotFound<TransportMatchModel>("Ride need listing not found.");
+            return ServiceResult.NotFound<TransportMatchModel>("Ride need listing not found.");
         }
 
         if (need.UserId == driverUserId)
         {
-            return TransportActionResult.BadRequest<TransportMatchModel>("You cannot make an offer on your own ride need.");
+            return ServiceResult.BadRequest<TransportMatchModel>("You cannot make an offer on your own ride need.");
         }
 
         if (need.StartAt <= DateTime.UtcNow)
         {
-            return TransportActionResult.Conflict<TransportMatchModel>("Cannot make an offer on a ride need that has already departed.");
+            return ServiceResult.Conflict<TransportMatchModel>("Cannot make an offer on a ride need that has already departed.");
         }
 
         if (request.AvailableSeatCount < need.PersonCount)
         {
-            return TransportActionResult.BadRequest<TransportMatchModel>(
+            return ServiceResult.BadRequest<TransportMatchModel>(
                 $"Available seat count must be at least {need.PersonCount}.");
         }
 
         if (await _unitOfWork.Transports.HasAcceptedMatchForNeedAsync(needId, cancellationToken))
         {
-            return TransportActionResult.Conflict<TransportMatchModel>("This ride need already has an accepted offer.");
+            return ServiceResult.Conflict<TransportMatchModel>("This ride need already has an accepted offer.");
         }
 
         if (await _unitOfWork.Transports.HasActiveSubmissionForNeedAsync(needId, driverUserId, cancellationToken))
         {
-            return TransportActionResult.Conflict<TransportMatchModel>("You already have an active offer for this ride need.");
+            return ServiceResult.Conflict<TransportMatchModel>("You already have an active offer for this ride need.");
         }
 
         Vehicle? inlineVehicle = null;
@@ -61,7 +62,7 @@ public class TransportService : ITransportService
         {
             if (!await _unitOfWork.Vehicles.ExistsAsync(request.VehicleId.Value, driverUserId, cancellationToken))
             {
-                return TransportActionResult.BadRequest<TransportMatchModel>("Selected vehicle was not found.");
+                return ServiceResult.BadRequest<TransportMatchModel>("Selected vehicle was not found.");
             }
 
             vehicleId = request.VehicleId.Value;
@@ -78,7 +79,7 @@ public class TransportService : ITransportService
         }
         else
         {
-            return TransportActionResult.BadRequest<TransportMatchModel>("Either VehicleId or Vehicle details must be provided.");
+            return ServiceResult.BadRequest<TransportMatchModel>("Either VehicleId or Vehicle details must be provided.");
         }
 
         var counterOffer = new TransportOffer
@@ -110,7 +111,7 @@ public class TransportService : ITransportService
         }
         catch (UniqueConstraintViolationException)
         {
-            return TransportActionResult.Conflict<TransportMatchModel>("You already have an active offer for this ride need.");
+            return ServiceResult.Conflict<TransportMatchModel>("You already have an active offer for this ride need.");
         }
 
         await _notificationService.NotifyAsync(
@@ -123,10 +124,10 @@ public class TransportService : ITransportService
             cancellationToken);
 
         var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(transport.Id, driverUserId, cancellationToken);
-        return TransportActionResult.Ok(dto!);
+        return ServiceResult.Ok(dto!);
     }
 
-    public async Task<TransportActionResult<TransportMatchModel>> RequestForOfferAsync(
+    public async Task<ServiceResult<TransportMatchModel>> RequestForOfferAsync(
         Guid offerId,
         RequestForOfferRequest request,
         Guid passengerUserId,
@@ -135,28 +136,28 @@ public class TransportService : ITransportService
         var offer = await _unitOfWork.TransportOffers.GetActiveEntityByIdAsync(offerId, cancellationToken);
         if (offer == null || !offer.IsAd)
         {
-            return TransportActionResult.NotFound<TransportMatchModel>("Ride offer listing not found.");
+            return ServiceResult.NotFound<TransportMatchModel>("Ride offer listing not found.");
         }
 
         if (offer.UserId == passengerUserId)
         {
-            return TransportActionResult.BadRequest<TransportMatchModel>("You cannot request a seat on your own ride offer.");
+            return ServiceResult.BadRequest<TransportMatchModel>("You cannot request a seat on your own ride offer.");
         }
 
         if (offer.StartAt <= DateTime.UtcNow)
         {
-            return TransportActionResult.Conflict<TransportMatchModel>("Cannot request a seat on a ride offer that has already departed.");
+            return ServiceResult.Conflict<TransportMatchModel>("Cannot request a seat on a ride offer that has already departed.");
         }
 
         if (await _unitOfWork.Transports.HasActiveSubmissionForOfferAsync(offerId, passengerUserId, cancellationToken))
         {
-            return TransportActionResult.Conflict<TransportMatchModel>("You already have an active request for this ride offer.");
+            return ServiceResult.Conflict<TransportMatchModel>("You already have an active request for this ride offer.");
         }
 
         var acceptedSeats = await _unitOfWork.Transports.GetAcceptedSeatCountForOfferAsync(offerId, cancellationToken);
         if (acceptedSeats + request.PersonCount > offer.AvailableSeatCount)
         {
-            return TransportActionResult.Conflict<TransportMatchModel>("Not enough available seats on this ride offer.");
+            return ServiceResult.Conflict<TransportMatchModel>("Not enough available seats on this ride offer.");
         }
 
         var counterNeed = new TransportNeed
@@ -186,7 +187,7 @@ public class TransportService : ITransportService
         }
         catch (UniqueConstraintViolationException)
         {
-            return TransportActionResult.Conflict<TransportMatchModel>("You already have an active request for this ride offer.");
+            return ServiceResult.Conflict<TransportMatchModel>("You already have an active request for this ride offer.");
         }
 
         await _notificationService.NotifyAsync(
@@ -199,10 +200,10 @@ public class TransportService : ITransportService
             cancellationToken);
 
         var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(transport.Id, passengerUserId, cancellationToken);
-        return TransportActionResult.Ok(dto!);
+        return ServiceResult.Ok(dto!);
     }
 
-    public async Task<TransportActionResult<TransportMatchModel>> AcceptAsync(
+    public async Task<ServiceResult<TransportMatchModel>> AcceptAsync(
         Guid transportId,
         Guid actingUserId,
         CancellationToken cancellationToken = default)
@@ -211,7 +212,7 @@ public class TransportService : ITransportService
         string? notifyLink = null;
         Guid acceptedTransportId = Guid.Empty;
 
-        TransportActionResult<TransportMatchModel>? decisionResult;
+        ServiceResult<TransportMatchModel>? decisionResult;
         try
         {
             decisionResult = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
@@ -223,13 +224,13 @@ public class TransportService : ITransportService
                     || transport.TransportNeed.IsDeleted
                     || transport.TransportOffer.IsDeleted)
                 {
-                    return TransportActionResult.NotFound<TransportMatchModel>("Transport match not found.");
+                    return ServiceResult.NotFound<TransportMatchModel>("Transport match not found.");
                 }
 
                 var deciderUserId = ResolveDeciderUserId(transport);
                 if (deciderUserId != actingUserId)
                 {
-                    return TransportActionResult.Forbidden<TransportMatchModel>("Only the listing owner can accept this request.");
+                    return ServiceResult.Forbidden<TransportMatchModel>("Only the listing owner can accept this request.");
                 }
 
                 await _unitOfWork.Transports.LockParentListingForDecisionAsync(transport, ct);
@@ -238,24 +239,24 @@ public class TransportService : ITransportService
                     || transport.TransportNeed.IsDeleted
                     || transport.TransportOffer.IsDeleted)
                 {
-                    return TransportActionResult.NotFound<TransportMatchModel>("Transport match not found.");
+                    return ServiceResult.NotFound<TransportMatchModel>("Transport match not found.");
                 }
 
                 if (transport.Status != ETransportStatus.Submitted)
                 {
-                    return TransportActionResult.Conflict<TransportMatchModel>($"Cannot accept a match in status '{transport.Status}'.");
+                    return ServiceResult.Conflict<TransportMatchModel>($"Cannot accept a match in status '{transport.Status}'.");
                 }
 
                 if (transport.UserId == transport.TransportOffer.UserId)
                 {
                     if (transport.TransportOffer.AvailableSeatCount < transport.TransportNeed.PersonCount)
                     {
-                        return TransportActionResult.Conflict<TransportMatchModel>("Offered seats no longer cover the requested person count.");
+                        return ServiceResult.Conflict<TransportMatchModel>("Offered seats no longer cover the requested person count.");
                     }
 
                     if (await _unitOfWork.Transports.HasAcceptedMatchForNeedAsync(transport.TransportNeedId, ct))
                     {
-                        return TransportActionResult.Conflict<TransportMatchModel>("This ride need already has an accepted offer.");
+                        return ServiceResult.Conflict<TransportMatchModel>("This ride need already has an accepted offer.");
                     }
                 }
                 else
@@ -263,7 +264,7 @@ public class TransportService : ITransportService
                     var acceptedSeats = await _unitOfWork.Transports.GetAcceptedSeatCountForOfferAsync(transport.TransportOfferId, ct);
                     if (acceptedSeats + transport.TransportNeed.PersonCount > transport.TransportOffer.AvailableSeatCount)
                     {
-                        return TransportActionResult.Conflict<TransportMatchModel>("Not enough available seats to accept this request.");
+                        return ServiceResult.Conflict<TransportMatchModel>("Not enough available seats to accept this request.");
                     }
                 }
 
@@ -278,7 +279,7 @@ public class TransportService : ITransportService
         }
         catch (UniqueConstraintViolationException)
         {
-            return TransportActionResult.Conflict<TransportMatchModel>("This ride listing already has a conflicting accepted match.");
+            return ServiceResult.Conflict<TransportMatchModel>("This ride listing already has a conflicting accepted match.");
         }
 
         if (decisionResult != null)
@@ -296,10 +297,10 @@ public class TransportService : ITransportService
             cancellationToken);
 
         var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(acceptedTransportId, actingUserId, cancellationToken);
-        return TransportActionResult.Ok(dto!);
+        return ServiceResult.Ok(dto!);
     }
 
-    public async Task<TransportActionResult<TransportMatchModel>> DeclineAsync(
+    public async Task<ServiceResult<TransportMatchModel>> DeclineAsync(
         Guid transportId,
         Guid actingUserId,
         CancellationToken cancellationToken = default)
@@ -311,18 +312,18 @@ public class TransportService : ITransportService
             || transport.TransportNeed.IsDeleted
             || transport.TransportOffer.IsDeleted)
         {
-            return TransportActionResult.NotFound<TransportMatchModel>("Transport match not found.");
+            return ServiceResult.NotFound<TransportMatchModel>("Transport match not found.");
         }
 
         var deciderUserId = ResolveDeciderUserId(transport);
         if (deciderUserId != actingUserId)
         {
-            return TransportActionResult.Forbidden<TransportMatchModel>("Only the listing owner can decline this request.");
+            return ServiceResult.Forbidden<TransportMatchModel>("Only the listing owner can decline this request.");
         }
 
         if (transport.Status != ETransportStatus.Submitted)
         {
-            return TransportActionResult.Conflict<TransportMatchModel>($"Cannot decline a match in status '{transport.Status}'.");
+            return ServiceResult.Conflict<TransportMatchModel>($"Cannot decline a match in status '{transport.Status}'.");
         }
 
         transport.Status = ETransportStatus.Denied;
@@ -338,10 +339,10 @@ public class TransportService : ITransportService
             cancellationToken);
 
         var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(transport.Id, actingUserId, cancellationToken);
-        return TransportActionResult.Ok(dto!);
+        return ServiceResult.Ok(dto!);
     }
 
-    public async Task<TransportActionResult<TransportMatchModel>> CancelAsync(
+    public async Task<ServiceResult<TransportMatchModel>> CancelAsync(
         Guid transportId,
         Guid actingUserId,
         CancellationToken cancellationToken = default)
@@ -353,18 +354,18 @@ public class TransportService : ITransportService
             || transport.TransportNeed.IsDeleted
             || transport.TransportOffer.IsDeleted)
         {
-            return TransportActionResult.NotFound<TransportMatchModel>("Transport match not found.");
+            return ServiceResult.NotFound<TransportMatchModel>("Transport match not found.");
         }
 
         var deciderUserId = ResolveDeciderUserId(transport);
         if (transport.UserId != actingUserId && deciderUserId != actingUserId)
         {
-            return TransportActionResult.Forbidden<TransportMatchModel>("You are not authorized to cancel this match.");
+            return ServiceResult.Forbidden<TransportMatchModel>("You are not authorized to cancel this match.");
         }
 
         if (transport.Status != ETransportStatus.Submitted && transport.Status != ETransportStatus.Accepted)
         {
-            return TransportActionResult.Conflict<TransportMatchModel>($"Cannot cancel a match in status '{transport.Status}'.");
+            return ServiceResult.Conflict<TransportMatchModel>($"Cannot cancel a match in status '{transport.Status}'.");
         }
 
         transport.Status = ETransportStatus.Cancelled;
@@ -381,10 +382,10 @@ public class TransportService : ITransportService
             cancellationToken);
 
         var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(transport.Id, actingUserId, cancellationToken);
-        return TransportActionResult.Ok(dto!);
+        return ServiceResult.Ok(dto!);
     }
 
-    public async Task<TransportActionResult<IReadOnlyList<TransportMatchModel>>> GetForNeedAsync(
+    public async Task<ServiceResult<IReadOnlyList<TransportMatchModel>>> GetForNeedAsync(
         Guid needId,
         Guid viewerUserId,
         CancellationToken cancellationToken = default)
@@ -392,15 +393,15 @@ public class TransportService : ITransportService
         var need = await _unitOfWork.TransportNeeds.GetActiveEntityByIdAsync(needId, cancellationToken);
         if (need == null || !need.IsAd)
         {
-            return TransportActionResult.NotFound<IReadOnlyList<TransportMatchModel>>("Ride need listing not found.");
+            return ServiceResult.NotFound<IReadOnlyList<TransportMatchModel>>("Ride need listing not found.");
         }
 
         Guid? onlySubmitter = need.UserId == viewerUserId ? null : viewerUserId;
         var matches = await _unitOfWork.Transports.GetMatchesForNeedAsync(needId, onlySubmitter, viewerUserId, cancellationToken);
-        return TransportActionResult.Ok(matches);
+        return ServiceResult.Ok(matches);
     }
 
-    public async Task<TransportActionResult<IReadOnlyList<TransportMatchModel>>> GetForOfferAsync(
+    public async Task<ServiceResult<IReadOnlyList<TransportMatchModel>>> GetForOfferAsync(
         Guid offerId,
         Guid viewerUserId,
         CancellationToken cancellationToken = default)
@@ -408,12 +409,12 @@ public class TransportService : ITransportService
         var offer = await _unitOfWork.TransportOffers.GetActiveEntityByIdAsync(offerId, cancellationToken);
         if (offer == null || !offer.IsAd)
         {
-            return TransportActionResult.NotFound<IReadOnlyList<TransportMatchModel>>("Ride offer listing not found.");
+            return ServiceResult.NotFound<IReadOnlyList<TransportMatchModel>>("Ride offer listing not found.");
         }
 
         Guid? onlySubmitter = offer.UserId == viewerUserId ? null : viewerUserId;
         var matches = await _unitOfWork.Transports.GetMatchesForOfferAsync(offerId, onlySubmitter, viewerUserId, cancellationToken);
-        return TransportActionResult.Ok(matches);
+        return ServiceResult.Ok(matches);
     }
 
     public Task<IReadOnlyList<ScheduleItemModel>> GetScheduleAsync(

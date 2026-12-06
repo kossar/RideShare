@@ -21,7 +21,6 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            /** @description Login credentials. */
             requestBody?: {
                 content: {
                     "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.Login"];
@@ -89,7 +88,6 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            /** @description Register dto object. */
             requestBody?: {
                 content: {
                     "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.Register"];

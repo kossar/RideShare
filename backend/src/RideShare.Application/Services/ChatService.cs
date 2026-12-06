@@ -1,4 +1,5 @@
 using System.Text;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.Interfaces;
 using RideShare.Application.Validators;
@@ -20,7 +21,7 @@ public class ChatService : IChatService
         _notificationService = notificationService;
     }
 
-    public async Task<TransportActionResult<IReadOnlyList<ChatMessageModel>>> GetMessagesAsync(
+    public async Task<ServiceResult<IReadOnlyList<ChatMessageModel>>> GetMessagesAsync(
         Guid transportId,
         Guid actingUserId,
         int limit = DefaultLimit,
@@ -29,12 +30,12 @@ public class ChatService : IChatService
         var access = await _unitOfWork.Transports.GetChatAccessInfoAsync(transportId, cancellationToken);
         if (access == null)
         {
-            return TransportActionResult.NotFound<IReadOnlyList<ChatMessageModel>>("Transport match not found.");
+            return ServiceResult.NotFound<IReadOnlyList<ChatMessageModel>>("Transport match not found.");
         }
 
         if (!IsParticipant(access, actingUserId))
         {
-            return TransportActionResult.Forbidden<IReadOnlyList<ChatMessageModel>>("You are not a participant of this ride match.");
+            return ServiceResult.Forbidden<IReadOnlyList<ChatMessageModel>>("You are not a participant of this ride match.");
         }
 
         var markedCount = await _unitOfWork.ChatMessages.MarkIncomingAsReadAsync(
@@ -54,10 +55,10 @@ public class ChatService : IChatService
             clampedLimit,
             cancellationToken);
 
-        return TransportActionResult.Ok(messages);
+        return ServiceResult.Ok(messages);
     }
 
-    public async Task<TransportActionResult<ChatMessageModel>> SendMessageAsync(
+    public async Task<ServiceResult<ChatMessageModel>> SendMessageAsync(
         Guid transportId,
         SendChatMessageRequest request,
         Guid actingUserId,
@@ -66,29 +67,29 @@ public class ChatService : IChatService
         var access = await _unitOfWork.Transports.GetChatAccessInfoAsync(transportId, cancellationToken);
         if (access == null)
         {
-            return TransportActionResult.NotFound<ChatMessageModel>("Transport match not found.");
+            return ServiceResult.NotFound<ChatMessageModel>("Transport match not found.");
         }
 
         if (!IsParticipant(access, actingUserId))
         {
-            return TransportActionResult.Forbidden<ChatMessageModel>("You are not a participant of this ride match.");
+            return ServiceResult.Forbidden<ChatMessageModel>("You are not a participant of this ride match.");
         }
 
         if (access.Status == ETransportStatus.Denied || access.Status == ETransportStatus.Cancelled)
         {
-            return TransportActionResult.Conflict<ChatMessageModel>(
+            return ServiceResult.Conflict<ChatMessageModel>(
                 $"Cannot send messages on a match in status '{access.Status}'.");
         }
 
         var sanitized = SanitizeContent(request.Content);
         if (string.IsNullOrWhiteSpace(sanitized))
         {
-            return TransportActionResult.BadRequest<ChatMessageModel>("Message cannot be empty.");
+            return ServiceResult.BadRequest<ChatMessageModel>("Message cannot be empty.");
         }
 
         if (sanitized.Length > SendChatMessageRequestValidator.MaxMessageLength)
         {
-            return TransportActionResult.BadRequest<ChatMessageModel>(
+            return ServiceResult.BadRequest<ChatMessageModel>(
                 $"Message cannot exceed {SendChatMessageRequestValidator.MaxMessageLength} characters.");
         }
 
@@ -120,7 +121,7 @@ public class ChatService : IChatService
             access.Id,
             cancellationToken);
 
-        return TransportActionResult.Ok(dto!);
+        return ServiceResult.Ok(dto!);
     }
 
     private static bool IsParticipant(TransportChatAccessInfo access, Guid userId) =>

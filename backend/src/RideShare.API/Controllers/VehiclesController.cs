@@ -114,7 +114,7 @@ public class VehiclesController : ControllerBase
         var deleted = await _vehicleService.DeleteAsync(id, User.GetUserId()!.Value, cancellationToken);
         if (deleted == null)
         {
-            return NotFound(new Message("Cant delete. Cannot find id: " + id));
+            return NotFound(new Message("Cannot delete. Cannot find id: " + id));
         }
 
         return Ok(deleted);

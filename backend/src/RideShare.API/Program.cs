@@ -23,7 +23,9 @@ using OpenTelemetry.Trace;
 using RideShare.API.Configuration;
 using RideShare.API.Health;
 using RideShare.API.Middleware;
+using RideShare.API.Services;
 using RideShare.Application;
+using RideShare.Application.Services;
 using RideShare.Domain.Identity;
 using RideShare.Infrastructure;
 using RideShare.Infrastructure.Persistence;
@@ -50,6 +52,7 @@ builder.Host.UseSerilog((context, services, loggerConfig) =>
 
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddApplication();
+builder.Services.AddScoped<IAccountService, AccountService>();
 if (builder.Environment.IsDevelopment())
 {
     builder.Services.AddDatabaseDeveloperPageExceptionFilter();

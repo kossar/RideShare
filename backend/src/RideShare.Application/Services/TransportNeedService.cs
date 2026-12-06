@@ -1,6 +1,7 @@
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.TransportNeed;
+using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Application.Mappings;
 using RideShare.Domain.Entities;
@@ -68,7 +69,7 @@ public class TransportNeedService : ITransportNeedService
             return null;
         }
 
-        var occurrences = BuildOccurrences(model.StartAt, model.RecurrenceDates);
+        var occurrences = OccurrenceHelper.BuildOccurrences(model.StartAt, model.RecurrenceDates);
         Schedule? schedule = null;
         if (occurrences.Count > 1)
         {
@@ -106,25 +107,6 @@ public class TransportNeedService : ITransportNeedService
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         return await _unitOfWork.TransportNeeds.GetDtoByIdAsync(primary!.Id, userId, cancellationToken)
                ?? primary.ToDto();
-    }
-
-    private static List<DateTime> BuildOccurrences(DateTime primaryStartAt, List<DateTime>? recurrenceDates)
-    {
-        var dates = new List<DateTime> { AdFilterParams.ToUtc(primaryStartAt) };
-        if (recurrenceDates != null)
-        {
-            foreach (var d in recurrenceDates)
-            {
-                var utc = AdFilterParams.ToUtc(d);
-                if (!dates.Contains(utc))
-                {
-                    dates.Add(utc);
-                }
-            }
-        }
-
-        dates.Sort();
-        return dates;
     }
 
     public async Task<bool> UpdateAsync(Guid id, TransportNeedModel model, Guid userId, CancellationToken cancellationToken = default)
