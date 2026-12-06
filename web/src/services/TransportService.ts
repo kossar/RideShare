@@ -67,10 +67,15 @@ export abstract class TransportService {
   static async getSchedule(
     jwt: string,
     limit = 50,
-    includePast = false
+    includePast = false,
+    signal?: AbortSignal
   ): Promise<IFetchResponse<ScheduleItemModel[]>> {
     const query = includePast ? `limit=${limit}&includePast=true` : `limit=${limit}`;
-    return BaseService.getResource<ScheduleItemModel[]>(`${CTransports}/schedule?${query}`, jwt);
+    return BaseService.getResource<ScheduleItemModel[]>(
+      `${CTransports}/schedule?${query}`,
+      jwt,
+      signal
+    );
   }
 
   static async getMessages(

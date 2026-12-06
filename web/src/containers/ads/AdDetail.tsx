@@ -166,6 +166,8 @@ const AdDetail = ({ type }: AdDetailProps) => {
     [isNeed, reset]
   );
 
+  const loadControllerRef = useRef<AbortController | null>(null);
+
   const loadAd = useCallback(async () => {
     const token = appState.auth.token;
     if (!id || !token) {
@@ -173,15 +175,20 @@ const AdDetail = ({ type }: AdDetailProps) => {
       return;
     }
 
+    loadControllerRef.current?.abort();
+    const controller = new AbortController();
+    loadControllerRef.current = controller;
+
     const reqId = ++requestIdRef.current;
     setLoading(true);
     setLoadError(null);
     const result = await BaseService.get<TransportNeedModel | TransportOfferModel>(
       endpoint,
       id,
-      token
+      token,
+      controller.signal
     );
-    if (reqId !== requestIdRef.current) {
+    if (reqId !== requestIdRef.current || controller.signal.aborted || result.aborted) {
       return;
     }
     if (result.ok && result.data) {
@@ -198,6 +205,10 @@ const AdDetail = ({ type }: AdDetailProps) => {
     setSaveSuccess(false);
     setActionErrors([]);
     void loadAd();
+    return () => {
+      requestIdRef.current += 1;
+      loadControllerRef.current?.abort();
+    };
   }, [loadAd]);
 
   const onSaveEdit = async (values: EditAdFormValues) => {

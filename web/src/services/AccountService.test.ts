@@ -115,7 +115,7 @@ describe("AccountService API methods", () => {
     );
     await AccountService.deleteProfile("jwt-token");
 
-    expect(getSpy).toHaveBeenCalledWith(CProfile, "jwt-token");
+    expect(getSpy).toHaveBeenCalledWith(CProfile, "jwt-token", undefined);
     expect(putSpy).toHaveBeenCalledWith(
       CProfile,
       expect.objectContaining({ firstName: "Mari-Liis" }),

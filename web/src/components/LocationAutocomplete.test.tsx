@@ -56,7 +56,11 @@ describe("LocationCreateEdit geocoding autocomplete & coordinate validation", ()
     fireEvent.change(searchInput, { target: { value: "Narva mnt" } });
 
     await waitFor(() => {
-      expect(getAllSpy).toHaveBeenCalledWith("Locations/geocode?q=Narva%20mnt&limit=5", "fake-jwt");
+      expect(getAllSpy).toHaveBeenCalledWith(
+        "Locations/geocode?q=Narva%20mnt&limit=5",
+        "fake-jwt",
+        expect.any(AbortSignal)
+      );
     });
 
     const option = await screen.findByText("Narva mnt 1, Tallinn, Estonia");

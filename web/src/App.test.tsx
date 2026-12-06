@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { vi } from "vitest";
 import App from "./App";
@@ -35,5 +35,5 @@ test("renders RideShare app shell without crashing", async () => {
   );
 
   expect(await screen.findByRole("main")).toBeInTheDocument();
-  expect(mockedGetAll).toHaveBeenCalled();
+  await waitFor(() => expect(mockedGetAll).toHaveBeenCalled());
 });

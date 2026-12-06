@@ -38,8 +38,11 @@ export abstract class AccountService {
     return { messages: response.messages ?? ["Registration failed."] };
   }
 
-  static async getProfile(jwt: string): Promise<IFetchResponse<UserProfileResponse>> {
-    return BaseService.getResource<UserProfileResponse>(CProfile, jwt);
+  static async getProfile(
+    jwt: string,
+    signal?: AbortSignal
+  ): Promise<IFetchResponse<UserProfileResponse>> {
+    return BaseService.getResource<UserProfileResponse>(CProfile, jwt, signal);
   }
 
   static async updateProfile(

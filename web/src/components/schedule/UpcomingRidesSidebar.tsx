@@ -36,24 +36,25 @@ const UpcomingRidesSidebar = () => {
       return;
     }
 
-    let active = true;
+    const controller = new AbortController();
     const load = async () => {
       setLoading(true);
       setLoadError(null);
-      const res = await TransportService.getSchedule(auth.token!, 5);
-      if (active) {
-        if (res.ok && res.data) {
-          setItems(res.data);
-        } else {
-          setLoadError(res.messages?.filter(Boolean).join(" ") || "");
-        }
-        setLoading(false);
+      const res = await TransportService.getSchedule(auth.token!, 5, false, controller.signal);
+      if (controller.signal.aborted || res.aborted) {
+        return;
       }
+      if (res.ok && res.data) {
+        setItems(res.data);
+      } else {
+        setLoadError(res.messages?.filter(Boolean).join(" ") || "");
+      }
+      setLoading(false);
     };
 
     void load();
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [auth.token, reloadTick]);
 

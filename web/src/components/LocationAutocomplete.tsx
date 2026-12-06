@@ -26,10 +26,11 @@ const LocationAutocomplete = ({
   useEffect(() => {
     if (skipNextFetchRef.current) {
       skipNextFetchRef.current = false;
+      setLoading(false);
       return;
     }
 
-    let cancelled = false;
+    const controller = new AbortController();
     const trimmed = inputValue.trim();
     if (!auth.token || trimmed.length < 2) {
       setOptions([]);
@@ -41,9 +42,10 @@ const LocationAutocomplete = ({
       setLoading(true);
       const res = await BaseService.getAll<GeocodeSuggestionModel>(
         `${CGeocode}?q=${encodeURIComponent(trimmed)}&limit=5`,
-        auth.token
+        auth.token,
+        controller.signal
       );
-      if (cancelled) {
+      if (controller.signal.aborted || res.aborted) {
         return;
       }
       if (res.ok && res.data) {
@@ -55,7 +57,7 @@ const LocationAutocomplete = ({
     }, debounceMs);
 
     return () => {
-      cancelled = true;
+      controller.abort();
       window.clearTimeout(timer);
     };
   }, [auth.token, debounceMs, inputValue]);

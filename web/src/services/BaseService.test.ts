@@ -57,4 +57,30 @@ describe("BaseService error handling", () => {
     expect(result.messages).toEqual(["Too many requests. Please try again later."]);
     getSpy.mockRestore();
   });
+
+  it("forwards AbortSignal and returns aborted response on canceled requests", async () => {
+    const controller = new AbortController();
+    const getSpy = vi
+      .spyOn(
+        (BaseService as unknown as { axios: { get: (...args: unknown[]) => Promise<unknown> } })
+          .axios,
+        "get"
+      )
+      .mockRejectedValueOnce({ code: "ERR_CANCELED" });
+
+    controller.abort();
+    const result = await BaseService.getAll("TransportOffers", "jwt-123", controller.signal);
+
+    expect(getSpy).toHaveBeenCalledWith(
+      "TransportOffers",
+      expect.objectContaining({
+        headers: { Authorization: "Bearer jwt-123" },
+        signal: controller.signal,
+      })
+    );
+    expect(result.ok).toBe(false);
+    expect(result.aborted).toBe(true);
+    expect(result.messages).toEqual([]);
+    getSpy.mockRestore();
+  });
 });

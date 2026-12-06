@@ -32,9 +32,11 @@ export abstract class BaseService {
     instance.interceptors.response.use(
       (response) => response,
       (error: AxiosError) => {
-        const hadAuthHeader = Boolean(error.config?.headers?.Authorization);
-        if (error.response?.status === 401 && hadAuthHeader) {
-          BaseService.onUnauthorized?.();
+        if (!Axios.isCancel(error)) {
+          const hadAuthHeader = Boolean(error.config?.headers?.Authorization);
+          if (error.response?.status === 401 && hadAuthHeader) {
+            BaseService.onUnauthorized?.();
+          }
         }
         return Promise.reject(error);
       }
@@ -47,13 +49,20 @@ export abstract class BaseService {
     this.onUnauthorized = handler;
   }
 
-  protected static getAxiosConfiguration(jwt?: string | null): AxiosRequestConfig | undefined {
-    if (!jwt) return undefined;
-    return {
-      headers: {
+  protected static getAxiosConfiguration(
+    jwt?: string | null,
+    signal?: AbortSignal
+  ): AxiosRequestConfig | undefined {
+    const config: AxiosRequestConfig = {};
+    if (jwt) {
+      config.headers = {
         Authorization: "Bearer " + jwt,
-      },
-    };
+      };
+    }
+    if (signal) {
+      config.signal = signal;
+    }
+    return Object.keys(config).length > 0 ? config : undefined;
   }
 
   protected static buildEntityUrl(apiEndPoint: string, id: string): string {
@@ -84,12 +93,33 @@ export abstract class BaseService {
     return [error.response.statusText || error.message || i18n.t("errors.unexpected")];
   }
 
+  protected static handleError<T>(err: unknown, signal?: AbortSignal): IFetchResponse<T> {
+    const error = err as AxiosError;
+    if (Axios.isCancel(err) || error?.code === "ERR_CANCELED" || signal?.aborted) {
+      return {
+        ok: false,
+        statusCode: 0,
+        aborted: true,
+        messages: [],
+      };
+    }
+    return {
+      ok: false,
+      statusCode: error.response?.status ?? 0,
+      messages: this.extractErrorMessages(error),
+    };
+  }
+
   static async getPaged<TEntity>(
     apiEndPoint: string,
-    jwt?: string | null
+    jwt?: string | null,
+    signal?: AbortSignal
   ): Promise<IFetchResponse<IPagedResult<TEntity>>> {
     try {
-      const response = await this.axios.get(apiEndPoint, BaseService.getAxiosConfiguration(jwt));
+      const response = await this.axios.get(
+        apiEndPoint,
+        BaseService.getAxiosConfiguration(jwt, signal)
+      );
       if (response.status >= 200 && response.status < 300) {
         return {
           ok: true,
@@ -103,24 +133,20 @@ export abstract class BaseService {
         messages: [response.statusText || i18n.t("errors.requestFailed")],
       };
     } catch (err) {
-      const error = err as AxiosError;
-      return {
-        ok: false,
-        statusCode: error.response?.status ?? 0,
-        messages: this.extractErrorMessages(error),
-      };
+      return this.handleError<IPagedResult<TEntity>>(err, signal);
     }
   }
 
   static async delete<TEntity>(
     apiEndPoint: string,
     id: string,
-    jwt: string
+    jwt: string,
+    signal?: AbortSignal
   ): Promise<IFetchResponse<TEntity>> {
     try {
       const response = await this.axios.delete(
         this.buildEntityUrl(apiEndPoint, id),
-        BaseService.getAxiosConfiguration(jwt)
+        BaseService.getAxiosConfiguration(jwt, signal)
       );
       if (response.status >= 200 && response.status < 300) {
         return {
@@ -135,12 +161,7 @@ export abstract class BaseService {
         messages: [response.statusText || i18n.t("errors.deleteFailed")],
       };
     } catch (err) {
-      const error = err as AxiosError;
-      return {
-        ok: false,
-        statusCode: error.response?.status ?? 0,
-        messages: this.extractErrorMessages(error),
-      };
+      return this.handleError<TEntity>(err, signal);
     }
   }
 
@@ -148,13 +169,14 @@ export abstract class BaseService {
     apiEndPoint: string,
     id: string,
     entity: unknown,
-    jwt: string
+    jwt: string,
+    signal?: AbortSignal
   ): Promise<IFetchResponse<TEntity>> {
     try {
       const response = await this.axios.put(
         this.buildEntityUrl(apiEndPoint, id),
         entity,
-        BaseService.getAxiosConfiguration(jwt)
+        BaseService.getAxiosConfiguration(jwt, signal)
       );
 
       if (response.status >= 200 && response.status < 300) {
@@ -170,25 +192,21 @@ export abstract class BaseService {
         messages: [response.statusText || i18n.t("errors.updateFailed")],
       };
     } catch (err) {
-      const error = err as AxiosError;
-      return {
-        ok: false,
-        statusCode: error.response?.status ?? 0,
-        messages: this.extractErrorMessages(error),
-      };
+      return this.handleError<TEntity>(err, signal);
     }
   }
 
   static async post<TEntity>(
     entity: unknown,
     apiEndPoint: string,
-    jwt?: string
+    jwt?: string,
+    signal?: AbortSignal
   ): Promise<IFetchResponse<TEntity>> {
     try {
       const response = await this.axios.post(
         apiEndPoint,
         entity,
-        BaseService.getAxiosConfiguration(jwt)
+        BaseService.getAxiosConfiguration(jwt, signal)
       );
       if (response.status >= 200 && response.status < 300) {
         return {
@@ -204,23 +222,19 @@ export abstract class BaseService {
         messages: [response.statusText || i18n.t("errors.requestFailed")],
       };
     } catch (err) {
-      const error = err as AxiosError;
-      return {
-        ok: false,
-        statusCode: error.response?.status ?? 0,
-        messages: this.extractErrorMessages(error),
-      };
+      return this.handleError<TEntity>(err, signal);
     }
   }
 
   static async getAll<TEntity>(
     apiEndPoint: string,
-    jwt?: string | null
+    jwt?: string | null,
+    signal?: AbortSignal
   ): Promise<IFetchResponse<TEntity[]>> {
     try {
       const response = await this.axios.get<TEntity[]>(
         apiEndPoint,
-        BaseService.getAxiosConfiguration(jwt)
+        BaseService.getAxiosConfiguration(jwt, signal)
       );
 
       return {
@@ -229,24 +243,20 @@ export abstract class BaseService {
         data: response.data,
       };
     } catch (err) {
-      const error = err as AxiosError;
-      return {
-        ok: false,
-        statusCode: error.response?.status ?? 0,
-        messages: this.extractErrorMessages(error),
-      };
+      return this.handleError<TEntity[]>(err, signal);
     }
   }
 
   static async get<TEntity>(
     apiEndPoint: string,
     id: string,
-    jwt?: string
+    jwt?: string,
+    signal?: AbortSignal
   ): Promise<IFetchResponse<TEntity>> {
     try {
       const response = await this.axios.get<TEntity>(
         this.buildEntityUrl(apiEndPoint, id),
-        BaseService.getAxiosConfiguration(jwt)
+        BaseService.getAxiosConfiguration(jwt, signal)
       );
 
       return {
@@ -255,23 +265,19 @@ export abstract class BaseService {
         data: response.data,
       };
     } catch (err) {
-      const error = err as AxiosError;
-      return {
-        ok: false,
-        statusCode: error.response?.status ?? 0,
-        messages: this.extractErrorMessages(error),
-      };
+      return this.handleError<TEntity>(err, signal);
     }
   }
 
   static async getResource<TEntity>(
     apiEndPoint: string,
-    jwt?: string | null
+    jwt?: string | null,
+    signal?: AbortSignal
   ): Promise<IFetchResponse<TEntity>> {
     try {
       const response = await this.axios.get<TEntity>(
         apiEndPoint,
-        BaseService.getAxiosConfiguration(jwt)
+        BaseService.getAxiosConfiguration(jwt, signal)
       );
 
       return {
@@ -280,25 +286,21 @@ export abstract class BaseService {
         data: response.data,
       };
     } catch (err) {
-      const error = err as AxiosError;
-      return {
-        ok: false,
-        statusCode: error.response?.status ?? 0,
-        messages: this.extractErrorMessages(error),
-      };
+      return this.handleError<TEntity>(err, signal);
     }
   }
 
   static async putResource<TEntity>(
     apiEndPoint: string,
     entity: unknown,
-    jwt: string
+    jwt: string,
+    signal?: AbortSignal
   ): Promise<IFetchResponse<TEntity>> {
     try {
       const response = await this.axios.put<TEntity>(
         apiEndPoint,
         entity,
-        BaseService.getAxiosConfiguration(jwt)
+        BaseService.getAxiosConfiguration(jwt, signal)
       );
 
       if (response.status >= 200 && response.status < 300) {
@@ -314,23 +316,19 @@ export abstract class BaseService {
         messages: [response.statusText || i18n.t("errors.updateFailed")],
       };
     } catch (err) {
-      const error = err as AxiosError;
-      return {
-        ok: false,
-        statusCode: error.response?.status ?? 0,
-        messages: this.extractErrorMessages(error),
-      };
+      return this.handleError<TEntity>(err, signal);
     }
   }
 
   static async deleteResource<TEntity>(
     apiEndPoint: string,
-    jwt: string
+    jwt: string,
+    signal?: AbortSignal
   ): Promise<IFetchResponse<TEntity>> {
     try {
       const response = await this.axios.delete<TEntity>(
         apiEndPoint,
-        BaseService.getAxiosConfiguration(jwt)
+        BaseService.getAxiosConfiguration(jwt, signal)
       );
 
       if (response.status >= 200 && response.status < 300) {
@@ -346,12 +344,7 @@ export abstract class BaseService {
         messages: [response.statusText || i18n.t("errors.deleteFailed")],
       };
     } catch (err) {
-      const error = err as AxiosError;
-      return {
-        ok: false,
-        statusCode: error.response?.status ?? 0,
-        messages: this.extractErrorMessages(error),
-      };
+      return this.handleError<TEntity>(err, signal);
     }
   }
 }
