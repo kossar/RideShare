@@ -20,7 +20,6 @@ import { useTranslation } from "react-i18next";
 import Errors from "../../components/Errors";
 import { CRegister } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
-import { saveAuthState } from "../../helpers/authStorage";
 import { ValidationInitializer } from "../../helpers/ValidationInitializer";
 import { BaseService } from "../../services/BaseService";
 import { IAuth } from "../../types/IAuth";
@@ -68,8 +67,7 @@ const Register = () => {
     const result = await BaseService.post<IAuth | IMessages>(values, CRegister);
     if (result.ok && result.data) {
       const newState = result.data as IAuth;
-      appState.setState(newState);
-      saveAuthState(newState, rememberMe);
+      appState.setState(newState, rememberMe);
       navigate("/");
     } else {
       setDisplayBackEndErrors(true);

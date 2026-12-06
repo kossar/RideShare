@@ -15,25 +15,27 @@ const TransportNeedMainCreateEdit = (props: ITransportNeedCreateEditProps) => {
   return (
     <Box
       component="form"
+      noValidate
       autoComplete="off"
       px={2}
       sx={{
         "& .MuiTextField-root": { my: 1 },
       }}
     >
-      <Typography variant="caption" component={"p"} my={2} color="palette.info">
+      <Typography variant="caption" component="p" my={2} color="info.main">
         {t("common.requiredFieldsNote")}
       </Typography>
       <TextField
         required
         id="person-count"
         label={t("ads.fields.personCount")}
-        type={"number"}
-        aria-describedby={t("ads.fields.personCount")}
+        type="number"
         variant="standard"
         fullWidth
         sx={{ my: 1 }}
-        value={props.transportNeed.personCount}
+        error={props.errors.personCountError}
+        helperText={props.errors.personCountError ? props.errors.personCountErrorText : undefined}
+        value={props.transportNeed.personCount ?? ""}
         onChange={(e) =>
           props.setTransportNeed({ ...props.transportNeed, personCount: Number(e.target.value) })
         }
@@ -42,27 +44,24 @@ const TransportNeedMainCreateEdit = (props: ITransportNeedCreateEditProps) => {
         id="price"
         label={t("ads.fields.price")}
         type="number"
-        autoComplete="current-price"
-        aria-describedby={t("ads.fields.price")}
         variant="standard"
         fullWidth
         sx={{ my: 1 }}
-        value={props.transportNeed.price}
+        error={Boolean(props.errors.priceError)}
+        helperText={props.errors.priceError ? props.errors.priceErrorText : undefined}
+        value={props.transportNeed.price ?? ""}
         onChange={(e) =>
           props.setTransportNeed({ ...props.transportNeed, price: Number(e.target.value) })
         }
       />
       <TextField
-        required
         id="comment"
         label={t("ads.fields.comment")}
         type="text"
-        autoComplete="current-comment"
-        aria-describedby={t("ads.fields.comment")}
         variant="standard"
         fullWidth
         sx={{ my: 1 }}
-        value={props.transportNeed.description}
+        value={props.transportNeed.description ?? ""}
         onChange={(e) =>
           props.setTransportNeed({ ...props.transportNeed, description: e.target.value })
         }
@@ -74,7 +73,15 @@ const TransportNeedMainCreateEdit = (props: ITransportNeedCreateEditProps) => {
           onChange={(newValue) => {
             props.setTransportNeed({ ...props.transportNeed, startAt: newValue });
           }}
-          slotProps={{ textField: { variant: "standard" } }}
+          slotProps={{
+            textField: {
+              required: true,
+              fullWidth: true,
+              variant: "standard",
+              error: props.errors.startAtError,
+              helperText: props.errors.startAtError ? props.errors.startAtErrorText : undefined,
+            },
+          }}
         />
       </LocalizationProvider>
     </Box>

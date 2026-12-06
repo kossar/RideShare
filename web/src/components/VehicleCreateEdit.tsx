@@ -47,30 +47,26 @@ const VehicleCreateEdit = (props: IVehicleCreateEditProps) => {
         </FormControl>
       ) : null}
 
-      <Typography variant="caption" component={"p"}>
+      <Typography variant="caption" component="p">
         {t("common.requiredFieldsNote")}
       </Typography>
       <TextField
-        required
         id="make"
         label={t("ads.fields.vehicleMakeShort")}
-        aria-describedby={t("ads.fields.vehicleMake")}
         variant="standard"
         fullWidth
         sx={{ my: 1 }}
-        value={props.vehicle.make}
+        value={props.vehicle.make ?? ""}
         onChange={(e) => props.setVehicle({ ...props.vehicle, make: e.target.value })}
       />
       <TextField
         id="model"
         label={t("ads.fields.vehicleModelShort")}
         type="text"
-        autoComplete="current-model"
-        aria-describedby={t("ads.fields.vehicleModel")}
         variant="standard"
         fullWidth
         sx={{ my: 1 }}
-        value={props.vehicle.model}
+        value={props.vehicle.model ?? ""}
         onChange={(e) => props.setVehicle({ ...props.vehicle, model: e.target.value })}
       />
       <TextField
@@ -79,16 +75,15 @@ const VehicleCreateEdit = (props: IVehicleCreateEditProps) => {
         label={t("ads.fields.vehicleNumberShort")}
         type="text"
         error={props.vehicleErrors.numberError}
-        aria-errormessage={
-          props.vehicleErrors.numberError ? t("validation.vehicleNumberRequired") : undefined
+        helperText={
+          props.vehicleErrors.numberError
+            ? props.vehicleErrors.numberErrorText || t("validation.vehicleNumberRequired")
+            : undefined
         }
-        helperText={props.vehicleErrors.numberError ? t("validation.vehicleNumberRequired") : null}
-        autoComplete="current-regNr"
-        aria-describedby={t("ads.fields.vehicleNumber")}
         variant="standard"
         fullWidth
         sx={{ my: 1 }}
-        value={props.vehicle.number}
+        value={props.vehicle.number ?? ""}
         onChange={(e) => props.setVehicle({ ...props.vehicle, number: e.target.value })}
       />
     </Box>

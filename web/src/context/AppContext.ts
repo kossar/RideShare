@@ -4,7 +4,7 @@ import { IAuth } from "../types/IAuth";
 export interface IAppState {
   auth: IAuth;
 
-  setState: (auth: IAuth) => void;
+  setState: (auth: IAuth, rememberMe?: boolean) => void;
   // setState: (
   //     jwt: string | null,
   //     firstName: string,

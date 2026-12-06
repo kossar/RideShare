@@ -1,5 +1,14 @@
 import { useContext, useEffect, useState } from "react";
-import { Box, Container, Grid, Skeleton, Typography, useMediaQuery } from "@mui/material";
+import {
+  Alert,
+  Box,
+  Button,
+  Container,
+  Grid,
+  Skeleton,
+  Typography,
+  useMediaQuery,
+} from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import { useTranslation } from "react-i18next";
 import { AppContext } from "../../context/AppContext";
@@ -17,11 +26,14 @@ const HomeIndex = () => {
   const { auth } = useContext(AppContext);
   const [items, setItems] = useState<ITransportAdListItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
     const loadData = async () => {
       setLoading(true);
+      setLoadError(null);
       const result = await BaseService.getAll<ITransportAdListItem>(
         `${CTransportAds}${10}`,
         auth.token,
@@ -32,6 +44,8 @@ const HomeIndex = () => {
       }
       if (result.ok && result.data) {
         setItems(result.data);
+      } else {
+        setLoadError(result.messages?.filter(Boolean).join(" ") || "");
       }
       setLoading(false);
     };
@@ -40,7 +54,7 @@ const HomeIndex = () => {
     return () => {
       controller.abort();
     };
-  }, [auth.token]);
+  }, [auth.token, reloadTick]);
 
   const showSidebar = Boolean(auth.token) && isDesktop;
 
@@ -58,6 +72,18 @@ const HomeIndex = () => {
                 <Skeleton variant="rounded" height={120} />
                 <Skeleton variant="rounded" height={120} />
               </Box>
+            ) : loadError !== null ? (
+              <Alert
+                severity="error"
+                sx={{ mt: 2 }}
+                action={
+                  <Button color="inherit" size="small" onClick={() => setReloadTick((n) => n + 1)}>
+                    {t("common.retry")}
+                  </Button>
+                }
+              >
+                {loadError || t("errors.serverUnreachable")}
+              </Alert>
             ) : items.length === 0 ? (
               <Typography color="text.secondary" sx={{ mt: 3 }}>
                 {t("home.noActiveAds")}

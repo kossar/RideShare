@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Link as RouterLink, useNavigate } from "react-router-dom";
+import { Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   Box,
@@ -24,8 +24,42 @@ import { CLogin } from "../../configuration";
 import Errors from "../../components/Errors";
 import { ValidationInitializer } from "../../helpers/ValidationInitializer";
 import { IAuth } from "../../types/IAuth";
-import { saveAuthState } from "../../helpers/authStorage";
 import { createLoginSchema, LoginFormValues } from "../../validation/schemas";
+
+interface LoginLocationState {
+  from?: {
+    pathname?: string;
+    search?: string;
+    hash?: string;
+  };
+}
+
+function getSafeRedirectPath(state: unknown): string {
+  const from = (state as LoginLocationState | null)?.from;
+  const pathname = from?.pathname;
+  if (
+    typeof pathname !== "string" ||
+    !pathname.startsWith("/") ||
+    pathname.startsWith("//") ||
+    pathname.includes("\\") ||
+    pathname.startsWith("/identity/login") ||
+    pathname.startsWith("/identity/register")
+  ) {
+    return "/";
+  }
+  const search = typeof from?.search === "string" && from.search.startsWith("?") ? from.search : "";
+  const hash = typeof from?.hash === "string" && from.hash.startsWith("#") ? from.hash : "";
+  const candidate = `${pathname}${search}${hash}`;
+  try {
+    const resolved = new URL(candidate, window.location.origin);
+    if (resolved.origin !== window.location.origin) {
+      return "/";
+    }
+  } catch {
+    return "/";
+  }
+  return candidate;
+}
 
 const Login = () => {
   const { t, i18n } = useTranslation();
@@ -34,6 +68,7 @@ const Login = () => {
   const [displayBackEndErrors, setDisplayBackEndErrors] = useState(false);
   const [errorMessages, setErrorMessages] = useState(ValidationInitializer.initMessages());
   const navigate = useNavigate();
+  const location = useLocation();
 
   const schema = useMemo(() => createLoginSchema(t), [t]);
 
@@ -62,9 +97,8 @@ const Login = () => {
 
     if (result.ok && result.data) {
       const newState = result.data as IAuth;
-      appState.setState(newState);
-      saveAuthState(newState, rememberMe);
-      navigate("/");
+      appState.setState(newState, rememberMe);
+      navigate(getSafeRedirectPath(location.state), { replace: true });
     } else {
       setDisplayBackEndErrors(true);
       setErrorMessages({ messages: result.messages ?? [t("auth.loginFailed")] });

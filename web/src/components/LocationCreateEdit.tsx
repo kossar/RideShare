@@ -92,14 +92,23 @@ const LocationCreateEdit = (props: ILocationCreateEditProps) => {
         </Box>
       ) : null}
 
-      <Typography variant="caption" component={"p"}>
+      <Typography variant="caption" component="p">
         {t("common.requiredFieldsNote")}
       </Typography>
+      {props.locationErrors.coordinatesError && props.locationErrors.coordinatesErrorText ? (
+        <Typography variant="caption" color="error" component="p" sx={{ mt: 0.5 }}>
+          {props.locationErrors.coordinatesErrorText}
+        </Typography>
+      ) : null}
       <TextField
         id="country"
         label={t("ads.fields.country")}
-        helperText={t("wizard.countryHelperText")}
-        aria-describedby={t("ads.fields.country")}
+        error={Boolean(props.locationErrors.countryError)}
+        helperText={
+          props.locationErrors.countryError
+            ? props.locationErrors.countryErrorText
+            : t("wizard.countryHelperText")
+        }
         variant="standard"
         fullWidth
         sx={{ my: 1 }}
@@ -117,8 +126,6 @@ const LocationCreateEdit = (props: ILocationCreateEditProps) => {
         id="Province"
         label={t("ads.fields.province")}
         type="text"
-        autoComplete="current-province"
-        aria-describedby={t("ads.fields.province")}
         variant="standard"
         fullWidth
         sx={{ my: 1 }}
@@ -131,16 +138,15 @@ const LocationCreateEdit = (props: ILocationCreateEditProps) => {
         label={t("ads.fields.city")}
         type="text"
         error={props.locationErrors.cityError}
-        aria-errormessage={
-          props.locationErrors.cityError ? t("validation.cityRequired") : undefined
+        helperText={
+          props.locationErrors.cityError
+            ? props.locationErrors.cityErrorText || t("validation.cityRequired")
+            : undefined
         }
-        helperText={props.locationErrors.cityError ? t("validation.cityRequired") : null}
-        autoComplete="current-city"
-        aria-describedby={t("ads.fields.city")}
         variant="standard"
         fullWidth
         sx={{ my: 1 }}
-        value={props.location.city}
+        value={props.location.city ?? ""}
         onChange={(e) =>
           props.setLocation({
             ...props.location,
@@ -156,16 +162,15 @@ const LocationCreateEdit = (props: ILocationCreateEditProps) => {
         label={t("ads.fields.address")}
         type="text"
         error={props.locationErrors.addressError}
-        aria-errormessage={
-          props.locationErrors.addressError ? t("validation.addressRequired") : undefined
+        helperText={
+          props.locationErrors.addressError
+            ? props.locationErrors.addressErrorText || t("validation.addressRequired")
+            : undefined
         }
-        helperText={props.locationErrors.addressError ? t("validation.addressRequired") : null}
-        autoComplete="current-address"
-        aria-describedby={t("ads.fields.address")}
         variant="standard"
         fullWidth
         sx={{ my: 1 }}
-        value={props.location.address}
+        value={props.location.address ?? ""}
         onChange={(e) =>
           props.setLocation({
             ...props.location,
@@ -179,8 +184,6 @@ const LocationCreateEdit = (props: ILocationCreateEditProps) => {
         id="description"
         label={t("ads.fields.description")}
         type="text"
-        autoComplete="current-description"
-        aria-describedby={t("ads.fields.description")}
         variant="standard"
         fullWidth
         sx={{ my: 1 }}
