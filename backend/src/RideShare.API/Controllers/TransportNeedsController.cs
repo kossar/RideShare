@@ -47,8 +47,7 @@ public class TransportNeedsController : ControllerBase
     }
 
     /// <summary>
-    /// Gets a paginated list of TransportNeeds owned by the authenticated user.
-    /// Supports status: "active" (default), "past", or "all".
+    /// Gets a paginated list of TransportNeeds owned by the authenticated user (status: active, past, or all).
     /// </summary>
     [HttpGet("mine")]
     [Produces("application/json")]

@@ -47,8 +47,7 @@ public class TransportOffersController : ControllerBase
     }
 
     /// <summary>
-    /// Gets a paginated list of TransportOffers owned by the authenticated user.
-    /// Supports status: "active" (default), "past", or "all".
+    /// Gets a paginated list of TransportOffers owned by the authenticated user (status: active, past, or all).
     /// </summary>
     [HttpGet("mine")]
     [Produces("application/json")]
