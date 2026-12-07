@@ -10,6 +10,7 @@ public class TransportAdListModel
     public double? DestinationLatitude { get; set; }
     public double? DestinationLongitude { get; set; }
     public int PersonSeatCount { get; set; }
+    public int? RemainingSeatCount { get; set; }
     public decimal Price { get; set; }
     public bool IsTransportNeed { get; set; }
     public DateTime StartAt { get; set; }

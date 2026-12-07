@@ -3289,6 +3289,8 @@ export interface components {
             destinationLongitude?: number | null;
             /** Format: int32 */
             personSeatCount?: number;
+            /** Format: int32 */
+            remainingSeatCount?: number | null;
             /** Format: double */
             price?: number;
             isTransportNeed?: boolean;
@@ -3703,6 +3705,8 @@ export interface components {
             /** Format: date-time */
             createdAt?: string;
             isOwner?: boolean;
+            /** Format: int32 */
+            remainingSeatCount?: number;
             poster?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"];
         };
         "RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel": {

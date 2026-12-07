@@ -167,6 +167,9 @@
     "card": {
       "needTitle": "Request: {{count}} {{unit}}",
       "offerTitle": "Offer: {{count}} {{unit}}",
+      "offerRemainingTitle": "Offer: {{remaining}} / {{total}} seats left",
+      "seatsRemaining": "{{remaining}} / {{total}} seats left",
+      "full": "Full",
       "createdAt": "Posted: {{date}}",
       "startLocation": "Origin:",
       "destinationLocation": "Destination:",
@@ -289,7 +292,8 @@
     "offeredPriceEur": "Offered price (€)",
     "cancelDialogTitle": "Confirm cancellation",
     "cancelDialogDescription": "Are you sure you want to cancel this request?",
-    "cancelConfirm": "Cancel request"
+    "cancelConfirm": "Cancel request",
+    "offerFullNotice": "This ride offer is currently full."
   },
   "schedule": {
     "title": "My schedule",

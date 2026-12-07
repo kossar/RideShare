@@ -3498,6 +3498,11 @@
             "type": "integer",
             "format": "int32"
           },
+          "remainingSeatCount": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
           "price": {
             "type": "number",
             "format": "double"
@@ -4681,6 +4686,10 @@
           },
           "isOwner": {
             "type": "boolean"
+          },
+          "remainingSeatCount": {
+            "type": "integer",
+            "format": "int32"
           },
           "poster": {
             "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.PosterContactModel"

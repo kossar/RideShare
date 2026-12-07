@@ -54,4 +54,23 @@ public class DomainMappingsTests
         entity.StartLocation!.UserId.Should().Be(userId);
         entity.DestinationLocation!.UserId.Should().Be(userId);
     }
+
+    [Fact]
+    public void TransportOffer_ToDto_Sets_RemainingSeatCount_To_AvailableSeatCount()
+    {
+        var offer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
+            AvailableSeatCount = 4,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(1)
+        };
+
+        var dto = offer.ToDto();
+
+        dto.AvailableSeatCount.Should().Be(4);
+        dto.RemainingSeatCount.Should().Be(4);
+    }
 }

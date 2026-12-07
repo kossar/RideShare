@@ -192,4 +192,58 @@ describe("RideMatchingSection", () => {
     });
     expect(await screen.findByText(/Broneeringust keelduti/i)).toBeInTheDocument();
   });
+
+  it("blocks new seat requests when offer is full and caps requests to remaining seats", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [],
+    });
+
+    const { unmount } = render(
+      <RideMatchingSection
+        type="offer"
+        adId="offer-1"
+        isOwner={false}
+        defaultCount={3}
+        remainingSeats={0}
+        defaultPrice={15}
+        jwt="jwt-passenger"
+      />
+    );
+
+    expect(await screen.findByText(/See sõidupakkumine on hetkel täis/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Esita soov$/i })).not.toBeInTheDocument();
+    unmount();
+
+    const onMatchesChanged = vi.fn();
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [],
+    });
+
+    render(
+      <RideMatchingSection
+        type="offer"
+        adId="offer-1"
+        isOwner={false}
+        defaultCount={3}
+        remainingSeats={1}
+        defaultPrice={15}
+        jwt="jwt-passenger"
+        onMatchesChanged={onMatchesChanged}
+      />
+    );
+
+    await user.click(await screen.findByRole("button", { name: /^Esita soov$/i }));
+    const personCountInput = screen.getByLabelText(/Inimeste arv/i);
+    await user.clear(personCountInput);
+    await user.type(personCountInput, "2");
+    await user.click(screen.getByRole("button", { name: /^Saada soov$/i }));
+
+    expect(await screen.findByText(/Maksimaalselt 1 kohta/i)).toBeInTheDocument();
+    expect(onMatchesChanged).not.toHaveBeenCalled();
+  });
 });

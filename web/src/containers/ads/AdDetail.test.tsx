@@ -217,4 +217,108 @@ describe("AdDetail page", () => {
     expect(screen.getByText(/Pole lisatud/i)).toBeInTheDocument();
     expect(screen.queryByText(/Sõiduk/i)).not.toBeInTheDocument();
   });
+
+  it("shows remaining seats and Full badge on offers, hides request CTA when full, and refreshes on accept", async () => {
+    const user = userEvent.setup();
+    const match1 = {
+      id: "match-1",
+      transportNeedId: "need-1",
+      transportOfferId: "offer-123",
+      submitterUserId: "user-2",
+      status: "Submitted",
+      personCount: 2,
+      availableSeatCount: 3,
+      price: 15,
+      submitter: {
+        firstName: "Kati",
+        lastName: "Kask",
+        email: "kati@rideshare.ee",
+      },
+      canDecide: true,
+      canCancel: true,
+    };
+
+    const getSpy = vi
+      .spyOn(BaseService, "get")
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: { ...baseOffer, isOwner: true, availableSeatCount: 3, remainingSeatCount: 2 },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: { ...baseOffer, isOwner: true, availableSeatCount: 3, remainingSeatCount: 0 },
+      });
+
+    vi.spyOn(TransportService, "getForOffer")
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: [match1] })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: [{ ...match1, status: "Accepted", canDecide: false }],
+      });
+    vi.spyOn(TransportService, "accept").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { ...match1, status: "Accepted", canDecide: false },
+    });
+
+    const { unmount } = render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-owner", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("2 / 3 kohta vaba")).toBeInTheDocument();
+    expect(screen.queryByText("Täis")).not.toBeInTheDocument();
+
+    await user.click(await screen.findByRole("button", { name: /^Kinnita$/i }));
+
+    expect(await screen.findByText("0 / 3 kohta vaba")).toBeInTheDocument();
+    expect(screen.getByText("Täis")).toBeInTheDocument();
+    expect(getSpy).toHaveBeenCalledTimes(2);
+    unmount();
+
+    // Non-owner visiting a full offer sees Full badge and cannot submit a new request
+    vi.spyOn(BaseService, "get").mockResolvedValueOnce({
+      ok: true,
+      statusCode: 200,
+      data: { ...baseOffer, isOwner: false, availableSeatCount: 3, remainingSeatCount: 0 },
+    });
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValueOnce({
+      ok: true,
+      statusCode: 200,
+      data: [],
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-other", firstname: "Mari", lastname: "Kask" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("Täis")).toBeInTheDocument();
+    expect(screen.getByText("0 / 3 kohta vaba")).toBeInTheDocument();
+    expect(await screen.findByText(/See sõidupakkumine on hetkel täis/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Esita soov$/i })).not.toBeInTheDocument();
+  });
 });

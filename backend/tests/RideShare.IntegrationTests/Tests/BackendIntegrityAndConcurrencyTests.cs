@@ -502,4 +502,104 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
         responses.Count(r => r.StatusCode == HttpStatusCode.Created).Should().Be(1);
         responses.Count(r => r.StatusCode == HttpStatusCode.Conflict).Should().Be(1);
     }
+
+    [Fact]
+    public async Task AcceptAsync_ConcurrentMultiPassengerAccepts_AllowsUpToCapacityAndRejectsExcess()
+    {
+        var driver = await CreateAuthenticatedClientAsync(email: $"conc_mp_drv_{Guid.NewGuid():N}@test.com");
+        var p1 = await CreateAuthenticatedClientAsync(email: $"conc_mp_p1_{Guid.NewGuid():N}@test.com");
+        var p2 = await CreateAuthenticatedClientAsync(email: $"conc_mp_p2_{Guid.NewGuid():N}@test.com");
+        var p3 = await CreateAuthenticatedClientAsync(email: $"conc_mp_p3_{Guid.NewGuid():N}@test.com");
+
+        var offer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 2" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "RAV4", Number = "777CMP" },
+            AvailableSeatCount = 2,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(2)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var req1 = await (await p1.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer!.Id}", new RequestForOfferRequest { PersonCount = 1, Price = 12m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        var req2 = await (await p2.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest { PersonCount = 1, Price = 12m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        var req3 = await (await p3.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest { PersonCount = 1, Price = 12m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        HttpResponseMessage[] responses;
+        if (IsPostgres())
+        {
+            responses = await Task.WhenAll(
+                driver.PostAsync($"api/v1/Transports/{req1!.Id}/accept", null),
+                driver.PostAsync($"api/v1/Transports/{req2!.Id}/accept", null),
+                driver.PostAsync($"api/v1/Transports/{req3!.Id}/accept", null));
+        }
+        else
+        {
+            var r1 = await driver.PostAsync($"api/v1/Transports/{req1!.Id}/accept", null);
+            var r2 = await driver.PostAsync($"api/v1/Transports/{req2!.Id}/accept", null);
+            var r3 = await driver.PostAsync($"api/v1/Transports/{req3!.Id}/accept", null);
+            responses = [r1, r2, r3];
+        }
+
+        responses.Count(r => r.StatusCode == HttpStatusCode.OK).Should().Be(2);
+        responses.Count(r => r.StatusCode == HttpStatusCode.Conflict).Should().Be(1);
+
+        var offerAfter = await (await driver.GetAsync($"api/v1/TransportOffers/{offer.Id}"))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        offerAfter!.RemainingSeatCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AcceptAsync_ConcurrentMultiSeatAcceptsAfterPartialBooking_PreventsOverbooking()
+    {
+        var driver = await CreateAuthenticatedClientAsync(email: $"conc_part_drv_{Guid.NewGuid():N}@test.com");
+        var p1 = await CreateAuthenticatedClientAsync(email: $"conc_part_p1_{Guid.NewGuid():N}@test.com");
+        var p2 = await CreateAuthenticatedClientAsync(email: $"conc_part_p2_{Guid.NewGuid():N}@test.com");
+        var p3 = await CreateAuthenticatedClientAsync(email: $"conc_part_p3_{Guid.NewGuid():N}@test.com");
+
+        var offer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 2" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V90", Number = "888CMP" },
+            AvailableSeatCount = 3,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(2)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var req1 = await (await p1.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer!.Id}", new RequestForOfferRequest { PersonCount = 1, Price = 15m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        var req2 = await (await p2.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest { PersonCount = 2, Price = 15m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        var req3 = await (await p3.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest { PersonCount = 2, Price = 15m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        (await driver.PostAsync($"api/v1/Transports/{req1!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        HttpResponseMessage[] responses;
+        if (IsPostgres())
+        {
+            responses = await Task.WhenAll(
+                driver.PostAsync($"api/v1/Transports/{req2!.Id}/accept", null),
+                driver.PostAsync($"api/v1/Transports/{req3!.Id}/accept", null));
+        }
+        else
+        {
+            var r2 = await driver.PostAsync($"api/v1/Transports/{req2!.Id}/accept", null);
+            var r3 = await driver.PostAsync($"api/v1/Transports/{req3!.Id}/accept", null);
+            responses = [r2, r3];
+        }
+
+        responses.Count(r => r.StatusCode == HttpStatusCode.OK).Should().Be(1);
+        responses.Count(r => r.StatusCode == HttpStatusCode.Conflict).Should().Be(1);
+
+        var offerAfter = await (await driver.GetAsync($"api/v1/TransportOffers/{offer.Id}"))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        offerAfter!.RemainingSeatCount.Should().Be(0);
+    }
 }

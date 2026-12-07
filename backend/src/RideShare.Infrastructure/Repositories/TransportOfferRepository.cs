@@ -8,6 +8,7 @@ using RideShare.Application.DTOs.Vehicle;
 using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
+using RideShare.Domain.Enums;
 using RideShare.Infrastructure.Persistence;
 
 namespace RideShare.Infrastructure.Repositories;
@@ -92,7 +93,15 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             if (filter.MinSeats.HasValue)
             {
                 var minSeats = filter.MinSeats.Value;
-                query = query.Where(to => to.AvailableSeatCount >= minSeats);
+                query = query.Where(to =>
+                    to.AvailableSeatCount - (to.Transports != null
+                        ? to.Transports
+                            .Where(t => !t.IsDeleted
+                                        && t.Status == ETransportStatus.Accepted
+                                        && t.TransportNeed != null
+                                        && !t.TransportNeed.IsDeleted)
+                            .Sum(t => t.TransportNeed!.PersonCount)
+                        : 0) >= minSeats);
             }
         }
 
@@ -243,6 +252,16 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             DestinationLatitude = to.DestinationLocation != null ? to.DestinationLocation.Latitude : null,
             DestinationLongitude = to.DestinationLocation != null ? to.DestinationLocation.Longitude : null,
             PersonSeatCount = to.AvailableSeatCount,
+            RemainingSeatCount = Math.Max(
+                0,
+                to.AvailableSeatCount - (to.Transports != null
+                    ? to.Transports
+                        .Where(t => !t.IsDeleted
+                                    && t.Status == ETransportStatus.Accepted
+                                    && t.TransportNeed != null
+                                    && !t.TransportNeed.IsDeleted)
+                        .Sum(t => t.TransportNeed!.PersonCount)
+                    : 0)),
             Price = to.Price,
             IsTransportNeed = false,
             StartAt = to.StartAt,
@@ -289,6 +308,16 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                             : null
                     },
                 AvailableSeatCount = to.AvailableSeatCount,
+                RemainingSeatCount = Math.Max(
+                    0,
+                    to.AvailableSeatCount - (to.Transports != null
+                        ? to.Transports
+                            .Where(t => !t.IsDeleted
+                                        && t.Status == ETransportStatus.Accepted
+                                        && t.TransportNeed != null
+                                        && !t.TransportNeed.IsDeleted)
+                            .Sum(t => t.TransportNeed!.PersonCount)
+                        : 0)),
                 Price = to.Price,
                 IsAd = to.IsAd,
                 Description = to.Description,

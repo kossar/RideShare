@@ -266,6 +266,8 @@ const MyAds = () => {
         <Grid container spacing={2}>
           {visibleAds.map((ad) => {
             const expired = statusTab === "past" || isAdExpired(ad.startAt);
+            const hasRemaining = !ad.isTransportNeed && typeof ad.remainingSeatCount === "number";
+            const isFull = hasRemaining && (ad.remainingSeatCount ?? 0) <= 0;
             return (
               <Grid item xs={12} md={6} key={`${ad.isTransportNeed ? "need" : "offer"}-${ad.id}`}>
                 <Card
@@ -303,6 +305,9 @@ const MyAds = () => {
                         {expired ? (
                           <Chip size="small" label={t("myAds.expired")} color="warning" />
                         ) : null}
+                        {isFull ? (
+                          <Chip size="small" label={t("ads.card.full")} color="error" />
+                        ) : null}
                       </Stack>
                       <Typography
                         variant="h6"
@@ -326,8 +331,12 @@ const MyAds = () => {
                         </Typography>
                       </Box>
                       <Typography variant="body2" color="text.secondary">
-                        {ad.personSeatCount ?? 0}{" "}
-                        {t("common.seat", { count: ad.personSeatCount ?? 0 })}
+                        {hasRemaining
+                          ? t("ads.card.seatsRemaining", {
+                              remaining: ad.remainingSeatCount,
+                              total: ad.personSeatCount ?? 0,
+                            })
+                          : `${ad.personSeatCount ?? 0} ${t("common.seat", { count: ad.personSeatCount ?? 0 })}`}
                       </Typography>
                     </Stack>
                   </CardContent>

@@ -124,6 +124,7 @@ public static class DomainMappings
         DestinationLocation = entity.DestinationLocation?.ToDto(),
         Vehicle = entity.Vehicle?.ToCreateUpdateDto(),
         AvailableSeatCount = entity.AvailableSeatCount,
+        RemainingSeatCount = entity.AvailableSeatCount,
         Price = entity.Price,
         IsAd = entity.IsAd,
         Description = entity.Description,

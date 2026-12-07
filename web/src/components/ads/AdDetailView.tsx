@@ -28,6 +28,7 @@ export interface AdDetailViewProps {
   onRequestDelete: () => void;
   onOpenReport: () => void;
   onDismissReportSuccess: () => void;
+  onMatchesChanged?: () => void;
 }
 
 const AdDetailView = ({
@@ -42,11 +43,14 @@ const AdDetailView = ({
   onRequestDelete,
   onOpenReport,
   onDismissReportSuccess,
+  onMatchesChanged,
 }: AdDetailViewProps) => {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
   const isNeed = type === "need";
   const offerVehicle = !isNeed ? (ad as TransportOfferModel).vehicle : null;
+  const remainingSeatCount = !isNeed ? (ad as TransportOfferModel).remainingSeatCount : undefined;
+  const hasRemaining = !isNeed && typeof remainingSeatCount === "number";
 
   return (
     <Stack spacing={3}>
@@ -88,7 +92,11 @@ const AdDetailView = ({
           <Typography variant="subtitle2" color="text.secondary">
             {isNeed ? t("ads.fields.personCount") : t("ads.fields.availableSeatsShort")}
           </Typography>
-          <Typography variant="body1">{count}</Typography>
+          <Typography variant="body1">
+            {hasRemaining
+              ? t("ads.card.seatsRemaining", { remaining: remainingSeatCount, total: count })
+              : count}
+          </Typography>
         </Grid>
 
         <Grid item xs={12} sm={4}>
@@ -207,8 +215,10 @@ const AdDetailView = ({
             adId={ad.id}
             isOwner={Boolean(ad.isOwner)}
             defaultCount={count}
+            remainingSeats={remainingSeatCount}
             defaultPrice={ad.price ?? 0}
             jwt={jwt}
+            onMatchesChanged={onMatchesChanged}
           />
         </>
       ) : null}
