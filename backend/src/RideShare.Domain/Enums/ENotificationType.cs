@@ -7,5 +7,6 @@ public enum ENotificationType
     MatchAccepted = 2,
     MatchDeclined = 3,
     MatchCancelled = 4,
-    ChatMessageReceived = 5
+    ChatMessageReceived = 5,
+    AlertMatched = 6
 }

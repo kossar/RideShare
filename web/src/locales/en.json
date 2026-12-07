@@ -124,6 +124,7 @@
     "tabAccount": "Account details",
     "tabVehicles": "My vehicles",
     "tabLocations": "Saved locations",
+    "tabAlerts": "Saved alerts",
     "vehicles": {
       "title": "My vehicles",
       "subtitle": "Save your vehicles here so posting ride offers is faster.",
@@ -153,6 +154,31 @@
       "deletedSuccess": "Location deleted.",
       "deleteDialogTitle": "Delete location",
       "deleteDialogDescription": "Are you sure you want to delete this saved location?"
+    },
+    "alerts": {
+      "title": "Saved route alerts",
+      "subtitle": "Get notified automatically in the app and by email when a matching ride is posted.",
+      "addButton": "Add alert",
+      "addTitle": "Create route alert",
+      "empty": "You have no saved route alerts yet.",
+      "loadFailed": "Failed to load saved alerts.",
+      "saveFailed": "Failed to save route alert.",
+      "deleteFailed": "Failed to delete route alert.",
+      "savedSuccess": "Route alert saved.",
+      "deletedSuccess": "Route alert deleted.",
+      "deleteDialogTitle": "Delete route alert",
+      "deleteDialogDescription": "Are you sure you want to delete this saved route alert?",
+      "adTypeLabel": "Listing type",
+      "adTypeOffer": "Ride offers",
+      "adTypeNeed": "Ride requests",
+      "adTypeAny": "Offers & requests",
+      "anyCity": "Any",
+      "fromPrefix": "From {{city}}",
+      "toPrefix": "To {{city}}",
+      "dateFrom": "From {{date}}",
+      "dateTo": "Until {{date}}",
+      "maxPriceSummary": "Max €{{price}}",
+      "minSeatsSummary": "Min {{count}} {{unit}}"
     }
   },
   "ads": {
@@ -196,7 +222,12 @@
       "corridorOrigin": "Corridor start",
       "corridorDestination": "Corridor end",
       "corridorSelectCity": "Select city",
-      "corridorMaxDetour": "Max detour (km)"
+      "corridorMaxDetour": "Max detour (km)",
+      "saveAlert": "Save alert for this search",
+      "alertSaved": "Route alert saved! You will be notified when a matching ride is posted.",
+      "alertManageLink": "Manage alerts",
+      "alertRequiresCity": "Enter an origin or destination city first to save a route alert.",
+      "alertSaveFailed": "Failed to save route alert."
     },
     "map": {
       "ariaLabel": "Rides map",
@@ -415,6 +446,8 @@
     "coordinatesPairRequired": "Latitude and longitude must both be provided or both be omitted",
     "currentPasswordRequired": "Current password is required",
     "newPasswordMustDiffer": "New password must be different from the current password",
+    "alertCityRequired": "Enter at least an origin or destination city",
+    "alertDateRange": "End date must be on or after start date",
     "resetTokenRequired": "Reset token is required"
   },
   "errors": {

@@ -24,6 +24,7 @@ public class UnitOfWork : IUnitOfWork
         Reviews = new ReviewRepository(dbContext);
         Reports = new ReportRepository(dbContext);
         Faqs = new FaqRepository(dbContext);
+        SavedAlerts = new SavedAlertRepository(dbContext);
     }
 
     public ILocationRepository Locations { get; }
@@ -36,6 +37,7 @@ public class UnitOfWork : IUnitOfWork
     public IReviewRepository Reviews { get; }
     public IReportRepository Reports { get; }
     public IFaqRepository Faqs { get; }
+    public ISavedAlertRepository SavedAlerts { get; }
 
     public Schedule AddSchedule(Schedule schedule) => _dbContext.Schedule.Add(schedule).Entity;
 

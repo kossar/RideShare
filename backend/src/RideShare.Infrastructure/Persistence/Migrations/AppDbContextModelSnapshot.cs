@@ -410,6 +410,63 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.ToTable("Reviews");
                 });
 
+            modelBuilder.Entity("RideShare.Domain.Entities.SavedAlert", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("AdType")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DestinationCity")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<DateTime?>("FromDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal?>("MaxPrice")
+                        .HasPrecision(9, 2)
+                        .HasColumnType("numeric(9,2)");
+
+                    b.Property<int?>("MinSeats")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("OriginCity")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<DateTime?>("ToDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IsDeleted", "IsActive", "AdType");
+
+                    b.HasIndex("UserId", "IsDeleted", "CreatedAt");
+
+                    b.ToTable("SavedAlerts");
+                });
+
             modelBuilder.Entity("RideShare.Domain.Entities.Schedule", b =>
                 {
                     b.Property<Guid>("Id")
@@ -945,6 +1002,17 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Navigation("Transport");
                 });
 
+            modelBuilder.Entity("RideShare.Domain.Entities.SavedAlert", b =>
+                {
+                    b.HasOne("RideShare.Domain.Identity.User", "User")
+                        .WithMany("SavedAlerts")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("RideShare.Domain.Entities.Transport", b =>
                 {
                     b.HasOne("RideShare.Domain.Entities.TransportNeed", "TransportNeed")
@@ -1130,6 +1198,8 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Navigation("QuestionAnswers");
 
                     b.Navigation("ReviewsReceived");
+
+                    b.Navigation("SavedAlerts");
 
                     b.Navigation("TransportNeeds");
 

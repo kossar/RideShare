@@ -28,6 +28,7 @@ public class AppDbContext : IdentityDbContext<
     public DbSet<Notification> Notifications { get; set; } = default!;
     public DbSet<Review> Reviews { get; set; } = default!;
     public DbSet<Report> Reports { get; set; } = default!;
+    public DbSet<SavedAlert> SavedAlerts { get; set; } = default!;
 
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
     {
@@ -258,6 +259,19 @@ public class AppDbContext : IdentityDbContext<
         builder.Entity<Report>().Property(r => r.TargetAdType).HasMaxLength(16);
         builder.Entity<Report>().Property(r => r.ResolutionNote).HasMaxLength(500);
         builder.Entity<Report>().HasIndex(r => new { r.IsDeleted, r.Status, r.CreatedAt });
+
+        // SavedAlert
+        builder.Entity<SavedAlert>()
+            .HasOne(a => a.User)
+            .WithMany(u => u.SavedAlerts)
+            .HasForeignKey(a => a.UserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<SavedAlert>().Property(a => a.OriginCity).HasMaxLength(128);
+        builder.Entity<SavedAlert>().Property(a => a.DestinationCity).HasMaxLength(128);
+        builder.Entity<SavedAlert>().Property(a => a.MaxPrice).HasPrecision(9, 2);
+        builder.Entity<SavedAlert>().HasIndex(a => new { a.UserId, a.IsDeleted, a.CreatedAt });
+        builder.Entity<SavedAlert>().HasIndex(a => new { a.IsDeleted, a.IsActive, a.AdType });
     }
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>

@@ -5,6 +5,7 @@ import { vi } from "vitest";
 import { CTransportOffers } from "../../configuration";
 import { AppContextProvider } from "../../context/AppContext";
 import TransportOffersIndex from "../../containers/transport-offers/TransportOffersIndex";
+import { AlertService } from "../../services/AlertService";
 import { BaseService } from "../../services/BaseService";
 import { buildAdListEndpoint, parseAdFiltersFromSearchParams } from "./AdFilterBar";
 
@@ -107,5 +108,72 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
       expect(lastCallUrl).not.toContain("originCity=");
       expect(lastCallUrl).not.toContain("destinationCity=");
     });
+  });
+
+  it("saves a route alert for active search filters when authenticated", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [],
+        page: 1,
+        pageSize: 10,
+        totalCount: 0,
+        totalPages: 1,
+      },
+    });
+    const createAlertSpy = vi.spyOn(AlertService, "create").mockResolvedValue({
+      ok: true,
+      statusCode: 201,
+      data: {
+        id: "alert-1",
+        adType: "Offer",
+        originCity: "Tallinn",
+        destinationCity: "Tartu",
+        maxPrice: 15,
+        minSeats: 2,
+        isActive: true,
+      },
+    });
+
+    render(
+      <MemoryRouter
+        initialEntries={[
+          "/transportoffers?originCity=Tallinn&destinationCity=Tartu&maxPrice=15&minSeats=2",
+        ]}
+      >
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers" element={<TransportOffersIndex />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const saveAlertBtn = await screen.findByRole("button", { name: /Salvesta otsingu teavitus/i });
+    await user.click(saveAlertBtn);
+
+    await waitFor(() => {
+      expect(createAlertSpy).toHaveBeenCalledWith(
+        {
+          adType: "Offer",
+          originCity: "Tallinn",
+          destinationCity: "Tartu",
+          fromDate: null,
+          toDate: null,
+          maxPrice: 15,
+          minSeats: 2,
+        },
+        "jwt-123"
+      );
+    });
+
+    expect(await screen.findByText(/Marsruudi teavitus salvestatud!/i)).toBeInTheDocument();
   });
 });

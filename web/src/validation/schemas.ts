@@ -161,6 +161,41 @@ export const vehicleSchema = createVehicleSchema();
 
 export type VehicleFormValues = z.infer<ReturnType<typeof createVehicleSchema>>;
 
+export function createSavedAlertSchema(t: TFunction = defaultT) {
+  return z
+    .object({
+      adType: z.enum(["Offer", "Need", "Any"]),
+      originCity: z.string().trim().max(128).optional(),
+      destinationCity: z.string().trim().max(128).optional(),
+      fromDate: z.string().optional(),
+      toDate: z.string().optional(),
+      maxPrice: z
+        .string()
+        .optional()
+        .refine(
+          (v) => !v || (Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= 9999999),
+          t("validation.priceNonNegative")
+        ),
+      minSeats: z
+        .string()
+        .optional()
+        .refine(
+          (v) => !v || (Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 50),
+          t("validation.availableSeatsMin")
+        ),
+    })
+    .refine((data) => Boolean(data.originCity?.trim() || data.destinationCity?.trim()), {
+      message: t("validation.alertCityRequired"),
+      path: ["originCity"],
+    })
+    .refine((data) => !data.fromDate || !data.toDate || data.fromDate <= data.toDate, {
+      message: t("validation.alertDateRange"),
+      path: ["toDate"],
+    });
+}
+
+export type SavedAlertFormValues = z.infer<ReturnType<typeof createSavedAlertSchema>>;
+
 export function createTransportNeedSchema(t: TFunction = defaultT) {
   return z.object({
     personCount: z.number().int().min(1, t("validation.personCountMin")).max(50),

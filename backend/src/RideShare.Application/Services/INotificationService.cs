@@ -5,6 +5,15 @@ using RideShare.Domain.Enums;
 
 namespace RideShare.Application.Services;
 
+public sealed record NotificationRecipientPayload(
+    Guid RecipientUserId,
+    string? RecipientEmail,
+    string RecipientFullName,
+    string Title,
+    string Body,
+    string? LinkUrl = null,
+    Guid? RelatedTransportId = null);
+
 public interface INotificationService
 {
     Task<NotificationsResponse> GetForUserAsync(
@@ -28,5 +37,10 @@ public interface INotificationService
         string body,
         string? linkUrl = null,
         Guid? relatedTransportId = null,
+        CancellationToken cancellationToken = default);
+
+    Task NotifyManyAsync(
+        ENotificationType type,
+        IReadOnlyList<NotificationRecipientPayload> recipients,
         CancellationToken cancellationToken = default);
 }
