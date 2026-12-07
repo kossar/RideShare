@@ -29,16 +29,13 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
-import { z } from "zod";
 import type { CreateUpdateLocationModel, GeocodeSuggestionModel } from "../../api/types";
 import { CLocations } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
 import { BaseService } from "../../services/BaseService";
-import { createLocationSchema } from "../../validation/schemas";
+import { createLocationSchema, type LocationFormValues } from "../../validation/schemas";
 import Errors from "../Errors";
 import LocationAutocomplete from "../LocationAutocomplete";
-
-type LocationFormValues = z.infer<ReturnType<typeof createLocationSchema>>;
 
 const SavedLocationsSection = () => {
   const { t, i18n } = useTranslation();

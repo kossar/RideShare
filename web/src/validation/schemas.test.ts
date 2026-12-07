@@ -1,4 +1,7 @@
 import {
+  createEditAdSchema,
+  createOfferFormSchema,
+  createRequestFormSchema,
   locationSchema,
   loginSchema,
   profileSchema,
@@ -83,5 +86,55 @@ describe("Zod validation schemas", () => {
         phoneNumber: "1".repeat(65),
       }).success
     ).toBe(false);
+  });
+
+  it("validates edit ad schema for needs and offers", () => {
+    const basePayload = {
+      startCountry: "Estonia",
+      startCity: "Tallinn",
+      startAddress: "Viru 1",
+      destCountry: "Estonia",
+      destCity: "Tartu",
+      destAddress: "Raekoja 1",
+      count: 2,
+      price: 15,
+      startAt: "2026-12-20T12:00",
+    };
+
+    expect(createEditAdSchema(true).safeParse(basePayload).success).toBe(true);
+    expect(createEditAdSchema(false).safeParse(basePayload).success).toBe(false);
+    expect(
+      createEditAdSchema(false).safeParse({ ...basePayload, vehicleNumber: "123ABC" }).success
+    ).toBe(true);
+  });
+
+  it("validates offer and request matching form schemas", () => {
+    const manualOfferSchema = createOfferFormSchema(2, undefined, false);
+    expect(
+      manualOfferSchema.safeParse({
+        vehicleNumber: "123ABC",
+        availableSeatCount: 2,
+        price: 12,
+      }).success
+    ).toBe(true);
+    expect(
+      manualOfferSchema.safeParse({
+        vehicleNumber: "",
+        availableSeatCount: 1,
+        price: 12,
+      }).success
+    ).toBe(false);
+
+    const savedVehicleOfferSchema = createOfferFormSchema(2, undefined, true);
+    expect(
+      savedVehicleOfferSchema.safeParse({
+        availableSeatCount: 3,
+        price: 10,
+      }).success
+    ).toBe(true);
+
+    const requestSchema = createRequestFormSchema(3);
+    expect(requestSchema.safeParse({ personCount: 2, price: 10 }).success).toBe(true);
+    expect(requestSchema.safeParse({ personCount: 4, price: 10 }).success).toBe(false);
   });
 });

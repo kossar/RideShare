@@ -18,12 +18,9 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import Errors from "../../components/Errors";
-import { CRegister } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
 import { ValidationInitializer } from "../../helpers/ValidationInitializer";
-import { BaseService } from "../../services/BaseService";
-import { IAuth } from "../../types/IAuth";
-import { IMessages } from "../../types/IMessages";
+import { AccountService } from "../../services/AccountService";
 import { createRegisterSchema, RegisterFormValues } from "../../validation/schemas";
 
 const Register = () => {
@@ -64,10 +61,9 @@ const Register = () => {
 
   const onSubmit = async (values: RegisterFormValues) => {
     setDisplayBackEndErrors(false);
-    const result = await BaseService.post<IAuth | IMessages>(values, CRegister);
-    if (result.ok && result.data) {
-      const newState = result.data as IAuth;
-      appState.setState(newState, rememberMe);
+    const result = await AccountService.register(values);
+    if ("token" in result) {
+      appState.setState(result, rememberMe);
       navigate("/");
     } else {
       setDisplayBackEndErrors(true);

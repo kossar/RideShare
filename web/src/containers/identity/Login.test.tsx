@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { vi } from "vitest";
 import { AppContextProvider } from "../../context/AppContext";
+import { AccountService } from "../../services/AccountService";
 import { BaseService } from "../../services/BaseService";
 import Login from "./Login";
 
@@ -93,5 +94,34 @@ describe("Login return URL redirect & rememberMe persistence", () => {
     await user.click(screen.getByRole("button", { name: /Logi sisse/i }));
 
     expect(await screen.findByText("Home Fallback")).toBeInTheDocument();
+  });
+
+  it("delegates login to AccountService and displays backend error messages on failure", async () => {
+    const user = userEvent.setup();
+    const loginSpy = vi
+      .spyOn(AccountService, "login")
+      .mockResolvedValue({ messages: ["Invalid credentials"] });
+
+    render(
+      <MemoryRouter initialEntries={["/identity/login"]}>
+        <AppContextProvider
+          value={{ auth: { token: null, firstname: "", lastname: "" }, setState: vi.fn() }}
+        >
+          <Routes>
+            <Route path="/identity/login" element={<Login />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await user.type(screen.getByLabelText(/E-mail/i), "mari@rideshare.ee");
+    await user.type(screen.getByLabelText(/Parool/i), "WrongPass1!");
+    await user.click(screen.getByRole("button", { name: /Logi sisse/i }));
+
+    expect(await screen.findByText("Invalid credentials")).toBeInTheDocument();
+    expect(loginSpy).toHaveBeenCalledWith({
+      email: "mari@rideshare.ee",
+      password: "WrongPass1!",
+    });
   });
 });
