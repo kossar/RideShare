@@ -68,40 +68,45 @@ const AdDetail = ({ type }: AdDetailProps) => {
   const requestIdRef = useRef(0);
   const loadControllerRef = useRef<AbortController | null>(null);
 
-  const loadAd = useCallback(async () => {
-    const token = appState.auth.token;
-    if (!id || !token) {
-      setLoading(false);
-      return;
-    }
-
-    loadControllerRef.current?.abort();
-    const controller = new AbortController();
-    loadControllerRef.current = controller;
-
-    const reqId = ++requestIdRef.current;
-    setLoading(true);
-    setLoadError(null);
-    const result = await BaseService.get<TransportNeedModel | TransportOfferModel>(
-      endpoint,
-      id,
-      token,
-      controller.signal
-    );
-    if (reqId !== requestIdRef.current || controller.signal.aborted || result.aborted) {
-      return;
-    }
-    if (result.ok && result.data) {
-      setAd(result.data);
-      if (autoEditRequested && result.data.isOwner && !autoEditHandledRef.current) {
-        autoEditHandledRef.current = true;
-        setIsEditing(true);
+  const loadAd = useCallback(
+    async (options?: { silent?: boolean }) => {
+      const token = appState.auth.token;
+      if (!id || !token) {
+        setLoading(false);
+        return;
       }
-    } else {
-      setLoadError(result.messages?.filter(Boolean).join(" ") || "");
-    }
-    setLoading(false);
-  }, [appState.auth.token, autoEditRequested, endpoint, id]);
+
+      loadControllerRef.current?.abort();
+      const controller = new AbortController();
+      loadControllerRef.current = controller;
+
+      const reqId = ++requestIdRef.current;
+      if (!options?.silent) {
+        setLoading(true);
+      }
+      setLoadError(null);
+      const result = await BaseService.get<TransportNeedModel | TransportOfferModel>(
+        endpoint,
+        id,
+        token,
+        controller.signal
+      );
+      if (reqId !== requestIdRef.current || controller.signal.aborted || result.aborted) {
+        return;
+      }
+      if (result.ok && result.data) {
+        setAd(result.data);
+        if (autoEditRequested && result.data.isOwner && !autoEditHandledRef.current) {
+          autoEditHandledRef.current = true;
+          setIsEditing(true);
+        }
+      } else {
+        setLoadError(result.messages?.filter(Boolean).join(" ") || "");
+      }
+      setLoading(false);
+    },
+    [appState.auth.token, autoEditRequested, endpoint, id]
+  );
 
   useEffect(() => {
     autoEditHandledRef.current = false;
@@ -232,6 +237,11 @@ const AdDetail = ({ type }: AdDetailProps) => {
       ? ((ad as TransportNeedModel).personCount ?? 0)
       : ((ad as TransportOfferModel).availableSeatCount ?? 0)
     : 0;
+  const remainingSeatCount =
+    !isNeed && ad && typeof (ad as TransportOfferModel).remainingSeatCount === "number"
+      ? (ad as TransportOfferModel).remainingSeatCount
+      : undefined;
+  const isFull = typeof remainingSeatCount === "number" && remainingSeatCount <= 0;
   const countLabel = t("common.seat", { count });
   const isExpired = Boolean(
     ad?.startAt &&
@@ -289,6 +299,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
             subheaderTypographyProps={{ color: "inherit" }}
             action={
               <Stack direction="row" spacing={1} sx={{ mt: 1, mr: 1 }}>
+                {isFull ? <Chip label={t("ads.card.full")} size="small" color="error" /> : null}
                 {isExpired ? (
                   <Chip label={t("ads.detail.expired")} size="small" color="warning" />
                 ) : null}
@@ -351,6 +362,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
                 onRequestDelete={() => setDeleteDialogOpen(true)}
                 onOpenReport={() => setReportDialogOpen(true)}
                 onDismissReportSuccess={() => setReportSuccess(false)}
+                onMatchesChanged={() => void loadAd({ silent: true })}
               />
             )}
           </CardContent>

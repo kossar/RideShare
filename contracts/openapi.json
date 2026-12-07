@@ -315,7 +315,7 @@
         "tags": [
           "Account"
         ],
-        "summary": "Initiates a password reset flow by emailing a reset link if the account exists.\r\nAlways returns 200 OK to prevent account enumeration.",
+        "summary": "Initiates a password reset flow by emailing a reset link if the account exists.\nAlways returns 200 OK to prevent account enumeration.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3498,6 +3498,11 @@
             "type": "integer",
             "format": "int32"
           },
+          "remainingSeatCount": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
           "price": {
             "type": "number",
             "format": "double"
@@ -4681,6 +4686,10 @@
           },
           "isOwner": {
             "type": "boolean"
+          },
+          "remainingSeatCount": {
+            "type": "integer",
+            "format": "int32"
           },
           "poster": {
             "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.PosterContactModel"

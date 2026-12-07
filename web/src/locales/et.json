@@ -167,6 +167,9 @@
     "card": {
       "needTitle": "Soov: {{count}} {{unit}}",
       "offerTitle": "Pakkumine: {{count}} {{unit}}",
+      "offerRemainingTitle": "Pakkumine: {{remaining}} / {{total}} kohta vaba",
+      "seatsRemaining": "{{remaining}} / {{total}} kohta vaba",
+      "full": "Täis",
       "createdAt": "Lisatud: {{date}}",
       "startLocation": "Alguskoht:",
       "destinationLocation": "Sihtkoht:",
@@ -289,7 +292,8 @@
     "offeredPriceEur": "Pakutav hind (€)",
     "cancelDialogTitle": "Kinnita tühistamine",
     "cancelDialogDescription": "Kas oled kindel, et soovid selle taotluse tühistada?",
-    "cancelConfirm": "Tühista taotlus"
+    "cancelConfirm": "Tühista taotlus",
+    "offerFullNotice": "See sõidupakkumine on hetkel täis."
   },
   "schedule": {
     "title": "Minu plaan",

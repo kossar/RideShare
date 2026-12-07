@@ -3,6 +3,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using RideShare.Application.DTOs.Ad;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.Transport;
@@ -295,5 +297,98 @@ public class TransportMatchingTests : IClassFixture<RideShareWebApplicationFacto
             .Should().Be(HttpStatusCode.OK);
         (await passengerClient.PostAsync($"api/v1/Transports/{d2Offer!.Id}/accept", null)).StatusCode
             .Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task RequestForOffer_MultiPassengerBooking_TracksRemainingSeatsAndRestoresOnCancel()
+    {
+        using var driverClient = CreateClient();
+        using var p1Client = CreateClient();
+        using var p2Client = CreateClient();
+        using var p3Client = CreateClient();
+
+        var driverToken = await RegisterAsync(driverClient, $"mp-drv-{Guid.NewGuid():N}@rideshare.ee", "+372 5400 0001", "Jaan", "Tamm");
+        var p1Token = await RegisterAsync(p1Client, $"mp-p1-{Guid.NewGuid():N}@rideshare.ee", "+372 5400 0002", "Kati", "Kask");
+        var p2Token = await RegisterAsync(p2Client, $"mp-p2-{Guid.NewGuid():N}@rideshare.ee", "+372 5400 0003", "Mati", "Mets");
+        var p3Token = await RegisterAsync(p3Client, $"mp-p3-{Guid.NewGuid():N}@rideshare.ee", "+372 5400 0004", "Mari", "Kivi");
+
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        p1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p1Token);
+        p2Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p2Token);
+        p3Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p3Token);
+
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        var originCity = $"Tallinn-{tag}";
+        var destCity = $"Tartu-{tag}";
+
+        var offerResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = originCity, Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = destCity, Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Superb", Number = "321MPR" },
+            AvailableSeatCount = 3,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+        offer!.RemainingSeatCount.Should().Be(3);
+
+        // All 3 passengers submit requests before seats are accepted
+        var m1 = await (await p1Client.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest { PersonCount = 1 }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        var m2 = await (await p2Client.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest { PersonCount = 2 }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        var m3 = await (await p3Client.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest { PersonCount = 1 }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        // Accept passenger 1 (1 seat) -> 2 seats remain
+        (await driverClient.PostAsync($"api/v1/Transports/{m1!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var afterOne = await (await driverClient.GetAsync($"api/v1/TransportOffers/{offer.Id}"))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        afterOne!.RemainingSeatCount.Should().Be(2);
+
+        var minSeats3 = await (await p3Client.GetAsync($"api/v1/TransportOffers?originCity={originCity}&minSeats=3"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        minSeats3!.Items.Should().BeEmpty();
+
+        var minSeats2 = await (await p3Client.GetAsync($"api/v1/TransportOffers?originCity={originCity}&minSeats=2"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        minSeats2!.Items.Should().ContainSingle(x => x.Id == offer.Id && x.RemainingSeatCount == 2);
+
+        // Accept passenger 2 (2 seats) -> 0 seats remain (Full)
+        (await driverClient.PostAsync($"api/v1/Transports/{m2!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var afterTwo = await (await driverClient.GetAsync($"api/v1/TransportOffers/{offer.Id}"))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        afterTwo!.RemainingSeatCount.Should().Be(0);
+
+        // Public list still exposes offer with RemainingSeatCount = 0 so UI can mark it Full, while minSeats=1 hides it
+        var unfiltered = await (await p3Client.GetAsync($"api/v1/TransportOffers?originCity={originCity}"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        unfiltered!.Items.Should().ContainSingle(x => x.Id == offer.Id && x.RemainingSeatCount == 0);
+
+        var minSeats1WhileFull = await (await p3Client.GetAsync($"api/v1/TransportOffers?originCity={originCity}&minSeats=1"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        minSeats1WhileFull!.Items.Should().BeEmpty();
+
+        // Accepting passenger 3 while full fails with 409 Conflict
+        (await driverClient.PostAsync($"api/v1/Transports/{m3!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // Passenger 1 cancels accepted booking -> restores 1 remaining seat
+        (await p1Client.PostAsync($"api/v1/Transports/{m1.Id}/cancel", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var afterCancel = await (await driverClient.GetAsync($"api/v1/TransportOffers/{offer.Id}"))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        afterCancel!.RemainingSeatCount.Should().Be(1);
+
+        var minSeats1AfterCancel = await (await p3Client.GetAsync($"api/v1/TransportOffers?originCity={originCity}&minSeats=1"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        minSeats1AfterCancel!.Items.Should().ContainSingle(x => x.Id == offer.Id && x.RemainingSeatCount == 1);
+
+        // Now driver can accept passenger 3 for the restored seat
+        (await driverClient.PostAsync($"api/v1/Transports/{m3.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var finalOffer = await (await driverClient.GetAsync($"api/v1/TransportOffers/{offer.Id}"))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        finalOffer!.RemainingSeatCount.Should().Be(0);
     }
 }

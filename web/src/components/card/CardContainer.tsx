@@ -27,13 +27,18 @@ const CardContainer = (props: ITransportAdCardProps) => {
   const appState = useContext(AppContext);
   const isNeed = Boolean(props.transportAd.isTransportNeed);
   const seatCount = props.transportAd.personSeatCount ?? 0;
+  const remainingSeatCount = props.transportAd.remainingSeatCount;
+  const hasRemaining = !isNeed && typeof remainingSeatCount === "number";
+  const isFull = hasRemaining && remainingSeatCount <= 0;
   const accentColor = isNeed ? "primary.main" : "info.main";
   const accentContrast = isNeed ? "primary.contrastText" : "info.contrastText";
 
   const unit = t("common.seat", { count: seatCount });
   const adTitle = isNeed
     ? t("ads.card.needTitle", { count: seatCount, unit })
-    : t("ads.card.offerTitle", { count: seatCount, unit });
+    : hasRemaining
+      ? t("ads.card.offerRemainingTitle", { remaining: remainingSeatCount, total: seatCount })
+      : t("ads.card.offerTitle", { count: seatCount, unit });
 
   const createdAtText = t("ads.card.createdAt", {
     date: props.transportAd.createdAt
@@ -82,6 +87,7 @@ const CardContainer = (props: ITransportAdCardProps) => {
                 "& .MuiChip-icon": { color: "inherit" },
               }}
             />
+            {isFull ? <Chip label={t("ads.card.full")} size="small" color="error" /> : null}
             <RatingBadge
               averageRating={props.transportAd.posterAverageRating}
               reviewCount={props.transportAd.posterReviewCount}

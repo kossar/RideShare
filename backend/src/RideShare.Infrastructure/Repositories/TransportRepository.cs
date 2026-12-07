@@ -171,7 +171,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
     {
         return await ReadOnlyQueryable
             .Where(t => t.TransportOfferId == offerId && t.Status == ETransportStatus.Accepted)
-            .SumAsync(t => t.TransportNeed != null ? t.TransportNeed.PersonCount : 0, cancellationToken);
+            .SumAsync(t => t.TransportNeed != null && !t.TransportNeed.IsDeleted ? t.TransportNeed.PersonCount : 0, cancellationToken);
     }
 
     public async Task<IReadOnlyList<ScheduleItemModel>> GetScheduleAsync(

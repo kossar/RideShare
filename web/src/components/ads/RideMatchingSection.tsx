@@ -29,8 +29,10 @@ export interface RideMatchingSectionProps {
   adId: string;
   isOwner: boolean;
   defaultCount: number;
+  remainingSeats?: number;
   defaultPrice: number;
   jwt: string;
+  onMatchesChanged?: () => void;
 }
 
 const RideMatchingSection = ({
@@ -38,11 +40,16 @@ const RideMatchingSection = ({
   adId,
   isOwner,
   defaultCount,
+  remainingSeats,
   defaultPrice,
   jwt,
+  onMatchesChanged,
 }: RideMatchingSectionProps) => {
   const { t } = useTranslation();
   const isNeed = type === "need";
+  const isOfferFull = !isNeed && typeof remainingSeats === "number" && remainingSeats <= 0;
+  const maxRequestSeats =
+    !isNeed && typeof remainingSeats === "number" ? Math.max(1, remainingSeats) : defaultCount;
   const [matches, setMatches] = useState<TransportMatchModel[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -172,6 +179,7 @@ const RideMatchingSection = ({
       setShowSubmitForm(false);
       setActionMessage(t("matching.requestSubmitted"));
       await loadMatches();
+      onMatchesChanged?.();
     } else {
       setActionErrors(res.messages ?? [t("matching.requestSubmitFailed")]);
     }
@@ -192,6 +200,7 @@ const RideMatchingSection = ({
         action === "accept" ? t("matching.bookingAccepted") : t("matching.bookingDeclined")
       );
       await loadMatches();
+      onMatchesChanged?.();
     } else {
       setActionErrors(res.messages ?? [t("matching.actionFailed")]);
     }
@@ -209,6 +218,7 @@ const RideMatchingSection = ({
     if (res.ok) {
       setActionMessage(t("matching.requestCancelled"));
       await loadMatches();
+      onMatchesChanged?.();
     } else {
       setActionErrors(res.messages ?? [t("matching.cancelFailed")]);
     }
@@ -277,6 +287,8 @@ const RideMatchingSection = ({
           onOpenChat={setChatTarget}
           onRequestCancel={setCancelTargetId}
         />
+      ) : isOfferFull ? (
+        <Alert severity="info">{t("matching.offerFullNotice")}</Alert>
       ) : !showSubmitForm ? (
         <Button variant="contained" onClick={() => setShowSubmitForm(true)}>
           {isNeed ? t("matching.makeOffer") : t("matching.submitRequest")}
@@ -293,7 +305,7 @@ const RideMatchingSection = ({
         />
       ) : (
         <RequestForOfferForm
-          defaultCount={defaultCount}
+          defaultCount={maxRequestSeats}
           defaultPrice={defaultPrice}
           onSubmit={handleSubmitRequest}
           onCancel={() => setShowSubmitForm(false)}
