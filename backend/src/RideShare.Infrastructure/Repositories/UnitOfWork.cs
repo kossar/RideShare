@@ -25,6 +25,7 @@ public class UnitOfWork : IUnitOfWork
         Reports = new ReportRepository(dbContext);
         Faqs = new FaqRepository(dbContext);
         SavedAlerts = new SavedAlertRepository(dbContext);
+        UserBlocks = new UserBlockRepository(dbContext);
     }
 
     public ILocationRepository Locations { get; }
@@ -38,6 +39,7 @@ public class UnitOfWork : IUnitOfWork
     public IReportRepository Reports { get; }
     public IFaqRepository Faqs { get; }
     public ISavedAlertRepository SavedAlerts { get; }
+    public IUserBlockRepository UserBlocks { get; }
 
     public Schedule AddSchedule(Schedule schedule) => _dbContext.Schedule.Add(schedule).Entity;
 

@@ -8,6 +8,7 @@ import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
 
 export interface ChatTarget {
   transportId: string;
+  counterpartUserId?: string | null;
   counterpartName?: string | null;
   readOnly: boolean;
 }
@@ -135,6 +136,7 @@ export const MatchCard = ({
                 onClick={() =>
                   onOpenChat({
                     transportId: match.id!,
+                    counterpartUserId: match.submitterUserId ?? null,
                     counterpartName: submitterName,
                     readOnly: match.status === "Denied" || match.status === "Cancelled",
                   })
@@ -187,6 +189,7 @@ export interface ActiveUserMatchCardProps {
   match: TransportMatchModel;
   isNeed: boolean;
   isBusy: boolean;
+  adOwnerUserId?: string;
   onOpenChat: (target: ChatTarget) => void;
   onRequestCancel: (matchId: string) => void;
 }
@@ -195,6 +198,7 @@ export const ActiveUserMatchCard = ({
   match,
   isNeed,
   isBusy,
+  adOwnerUserId,
   onOpenChat,
   onRequestCancel,
 }: ActiveUserMatchCardProps) => {
@@ -236,6 +240,7 @@ export const ActiveUserMatchCard = ({
                 onClick={() =>
                   onOpenChat({
                     transportId: match.id!,
+                    counterpartUserId: adOwnerUserId ?? null,
                     counterpartName: null,
                     readOnly: match.status === "Denied" || match.status === "Cancelled",
                   })

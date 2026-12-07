@@ -13,6 +13,7 @@ public class ScheduleItemModel
     public DateTime StartAt { get; set; }
     public decimal Price { get; set; }
     public int SeatCount { get; set; }
+    public Guid? CounterpartUserId { get; set; }
     public string? CounterpartName { get; set; }
     public int UnreadMessageCount { get; set; }
     public bool CanReview { get; set; }

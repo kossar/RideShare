@@ -6,6 +6,7 @@ import type { TransportNeedModel, TransportOfferModel } from "../../api/types";
 import { CTransportNeeds, CTransportOffers } from "../../configuration";
 import { AppContextProvider } from "../../context/AppContext";
 import { BaseService } from "../../services/BaseService";
+import { AccountService } from "../../services/AccountService";
 import { TransportService } from "../../services/TransportService";
 import AdDetail from "./AdDetail";
 
@@ -322,5 +323,50 @@ describe("AdDetail page", () => {
     expect(screen.getByText("0 / 3 kohta vaba")).toBeInTheDocument();
     expect(await screen.findByText(/See sõidupakkumine on hetkel täis/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Esita soov$/i })).not.toBeInTheDocument();
+  });
+
+  it("allows non-owner to block the ad poster from AdDetail", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: baseOffer,
+    });
+    const blockSpy = vi.spyOn(AccountService, "blockUser").mockResolvedValue({
+      ok: true,
+      statusCode: 201,
+      data: {
+        id: "blk-1",
+        blockedUserId: "user-1",
+        firstName: "Jaan",
+        lastName: "Tamm",
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-token", firstname: "Mari", lastname: "Kask" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const blockBtn = await screen.findByRole("button", { name: /Blokeeri kasutaja/i });
+    await user.click(blockBtn);
+
+    expect(await screen.findByText(/Jaan Tamm blokeerimine takistab/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Blokeeri$/i }));
+
+    await waitFor(() => {
+      expect(blockSpy).toHaveBeenCalledWith("user-1", "jwt-token");
+    });
+    expect(await screen.findByText(/Kasutaja on blokeeritud/i)).toBeInTheDocument();
   });
 });

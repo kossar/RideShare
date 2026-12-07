@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using RideShare.API.Configuration;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
+using RideShare.Application.DTOs.Transport;
 using RideShare.Application.Services;
 
 namespace RideShare.API.Controllers.Identity;
@@ -19,13 +20,15 @@ namespace RideShare.API.Controllers.Identity;
 public class AccountController : ControllerBase
 {
     private readonly IAccountService _accountService;
+    private readonly IUserBlockService _userBlockService;
 
     /// <summary>
     /// Initializes a new instance of <see cref="AccountController"/>.
     /// </summary>
-    public AccountController(IAccountService accountService)
+    public AccountController(IAccountService accountService, IUserBlockService userBlockService)
     {
         _accountService = accountService;
+        _userBlockService = userBlockService;
     }
 
     /// <summary>
@@ -234,6 +237,93 @@ public class AccountController : ControllerBase
             AccountOutcome.NotFound => NotFound(new Message { Messages = result.Errors }),
             AccountOutcome.BadRequest => BadRequest(new Message { Messages = result.Errors }),
             _ => Unauthorized(new Message { Messages = result.Errors })
+        };
+    }
+
+    /// <summary>
+    /// Gets a paginated list of users blocked by the authenticated user.
+    /// </summary>
+    [HttpGet]
+    [ActionName("Blocks")]
+    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(PagedResult<BlockedUserModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<PagedResult<BlockedUserModel>>> GetBlocks(
+        [FromQuery] int page = PaginationParams.DefaultPage,
+        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var userId = User.GetUserId();
+        if (userId == null)
+        {
+            return Unauthorized();
+        }
+
+        var blocks = await _userBlockService.GetBlocksAsync(userId.Value, page, pageSize, cancellationToken);
+        return Ok(blocks);
+    }
+
+    /// <summary>
+    /// Blocks another user so they cannot send ride offers, seat requests, or chat messages to the caller.
+    /// </summary>
+    [HttpPost]
+    [ActionName("Blocks")]
+    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+    [Consumes("application/json")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(BlockedUserModel), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<BlockedUserModel>> BlockUser(
+        [FromBody] CreateUserBlockRequest dto,
+        CancellationToken cancellationToken = default)
+    {
+        var userId = User.GetUserId();
+        if (userId == null)
+        {
+            return Unauthorized();
+        }
+
+        var result = await _userBlockService.BlockUserAsync(userId.Value, dto, cancellationToken);
+        return result.Outcome switch
+        {
+            ServiceOutcome.Success => StatusCode(StatusCodes.Status201Created, result.Data),
+            ServiceOutcome.BadRequest => BadRequest(new Message(result.ErrorMessage ?? "Bad request.")),
+            ServiceOutcome.NotFound => NotFound(new Message(result.ErrorMessage ?? "Not found.")),
+            ServiceOutcome.Conflict => Conflict(new Message(result.ErrorMessage ?? "Conflict.")),
+            _ => StatusCode(StatusCodes.Status500InternalServerError, new Message("Unexpected error."))
+        };
+    }
+
+    /// <summary>
+    /// Unblocks a previously blocked user.
+    /// </summary>
+    [HttpDelete("{blockedUserId:guid}")]
+    [ActionName("Blocks")]
+    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+    [Produces("application/json")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UnblockUser(
+        Guid blockedUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var userId = User.GetUserId();
+        if (userId == null)
+        {
+            return Unauthorized();
+        }
+
+        var result = await _userBlockService.UnblockUserAsync(userId.Value, blockedUserId, cancellationToken);
+        return result.Outcome switch
+        {
+            ServiceOutcome.Success => NoContent(),
+            ServiceOutcome.NotFound => NotFound(new Message(result.ErrorMessage ?? "Not found.")),
+            _ => BadRequest(new Message(result.ErrorMessage ?? "Bad request."))
         };
     }
 

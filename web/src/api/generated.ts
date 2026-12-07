@@ -595,6 +595,168 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/Account/Blocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gets a paginated list of users blocked by the authenticated user. */
+        get: {
+            parameters: {
+                query?: {
+                    page?: number;
+                    pageSize?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Identity.BlockedUserModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Blocks another user so they cannot send ride offers, seat requests, or chat messages to the caller. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.CreateUserBlockRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.BlockedUserModel"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/Account/Blocks/{blockedUserId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Unblocks a previously blocked user. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    blockedUserId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/Admin/reports": {
         parameters: {
             query?: never;
@@ -2704,6 +2866,15 @@ export interface paths {
                         "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
                     };
                 };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
                 /** @description Not Found */
                 404: {
                     headers: {
@@ -2780,6 +2951,15 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
                     };
                 };
                 /** @description Not Found */
@@ -3680,6 +3860,17 @@ export interface components {
             /** Format: int32 */
             readonly totalPages?: number;
         };
+        "RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Identity.BlockedUserModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+            items?: components["schemas"]["RideShare.Application.DTOs.Identity.BlockedUserModel"][] | null;
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            pageSize?: number;
+            /** Format: int32 */
+            totalCount?: number;
+            /** Format: int32 */
+            readonly totalPages?: number;
+        };
         "RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Location.CreateUpdateLocationModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
             items?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"][] | null;
             /** Format: int32 */
@@ -3716,6 +3907,16 @@ export interface components {
             /** Format: date-time */
             modifiedAt?: string | null;
         };
+        "RideShare.Application.DTOs.Identity.BlockedUserModel": {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            blockedUserId?: string;
+            firstName?: string | null;
+            lastName?: string | null;
+            /** Format: date-time */
+            createdAt?: string;
+        };
         "RideShare.Application.DTOs.Identity.ChangePasswordRequest": {
             currentPassword?: string | null;
             newPassword?: string | null;
@@ -3724,6 +3925,10 @@ export interface components {
         "RideShare.Application.DTOs.Identity.ConfirmEmailRequest": {
             email?: string | null;
             token?: string | null;
+        };
+        "RideShare.Application.DTOs.Identity.CreateUserBlockRequest": {
+            /** Format: uuid */
+            blockedUserId?: string;
         };
         "RideShare.Application.DTOs.Identity.ForgotPasswordRequest": {
             email?: string | null;
@@ -3942,6 +4147,8 @@ export interface components {
             price?: number;
             /** Format: int32 */
             seatCount?: number;
+            /** Format: uuid */
+            counterpartUserId?: string | null;
             counterpartName?: string | null;
             /** Format: int32 */
             unreadMessageCount?: number;

@@ -1,5 +1,11 @@
 import { vi } from "vitest";
-import { CConfirmEmail, CProfile, CRegister, CResendConfirmationEmail } from "../configuration";
+import {
+  CAccountBlocks,
+  CConfirmEmail,
+  CProfile,
+  CRegister,
+  CResendConfirmationEmail,
+} from "../configuration";
 import { AccountService } from "./AccountService";
 import { BaseService } from "./BaseService";
 
@@ -148,5 +154,34 @@ describe("AccountService API methods", () => {
       "jwt-token",
       undefined
     );
+  });
+
+  it("calls getBlocks, blockUser, and unblockUser endpoints via BaseService", async () => {
+    const getPagedSpy = vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 20, totalCount: 0, totalPages: 0 },
+    });
+    const postSpy = vi.spyOn(BaseService, "post").mockResolvedValue({
+      ok: true,
+      statusCode: 201,
+      data: { id: "blk-1", blockedUserId: "usr-2", firstName: "Bob", lastName: "Kivi" },
+    });
+    const deleteSpy = vi.spyOn(BaseService, "delete").mockResolvedValue({
+      ok: true,
+      statusCode: 204,
+    });
+
+    await AccountService.getBlocks("jwt-token", 2, 10);
+    await AccountService.blockUser("usr-2", "jwt-token");
+    await AccountService.unblockUser("usr-2", "jwt-token");
+
+    expect(getPagedSpy).toHaveBeenCalledWith(
+      `${CAccountBlocks}?page=2&pageSize=10`,
+      "jwt-token",
+      undefined
+    );
+    expect(postSpy).toHaveBeenCalledWith({ blockedUserId: "usr-2" }, CAccountBlocks, "jwt-token");
+    expect(deleteSpy).toHaveBeenCalledWith(CAccountBlocks, "usr-2", "jwt-token");
   });
 });

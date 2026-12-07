@@ -20,6 +20,7 @@ export const CForgotPassword = "Account/ForgotPassword";
 export const CResetPassword = "Account/ResetPassword";
 export const CConfirmEmail = "Account/ConfirmEmail";
 export const CResendConfirmationEmail = "Account/ResendConfirmationEmail";
+export const CAccountBlocks = "Account/Blocks";
 
 export const CTransportNeeds = "TransportNeeds";
 export const CTransportOffers = "TransportOffers";

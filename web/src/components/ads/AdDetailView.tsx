@@ -1,4 +1,4 @@
-import { FlagOutlined as FlagIcon } from "@mui/icons-material";
+import { BlockOutlined as BlockIcon, FlagOutlined as FlagIcon } from "@mui/icons-material";
 import { Alert, Box, Button, Divider, Grid, Link, Stack, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import type {
@@ -25,10 +25,13 @@ export interface AdDetailViewProps {
   jwt?: string | null;
   deleting: boolean;
   reportSuccess: boolean;
+  blockSuccess: boolean;
   onStartEdit: () => void;
   onRequestDelete: () => void;
   onOpenReport: () => void;
+  onOpenBlock: () => void;
   onDismissReportSuccess: () => void;
+  onDismissBlockSuccess: () => void;
   onMatchesChanged?: () => void;
 }
 
@@ -40,10 +43,13 @@ const AdDetailView = ({
   jwt,
   deleting,
   reportSuccess,
+  blockSuccess,
   onStartEdit,
   onRequestDelete,
   onOpenReport,
+  onOpenBlock,
   onDismissReportSuccess,
+  onDismissBlockSuccess,
   onMatchesChanged,
 }: AdDetailViewProps) => {
   const { t, i18n } = useTranslation();
@@ -196,15 +202,33 @@ const AdDetailView = ({
               {t("moderation.submitSuccess")}
             </Alert>
           ) : null}
-          <Button
-            size="small"
-            variant="text"
-            color="error"
-            startIcon={<FlagIcon fontSize="small" />}
-            onClick={onOpenReport}
-          >
-            {t("moderation.reportButton")}
-          </Button>
+          {blockSuccess ? (
+            <Alert severity="success" onClose={onDismissBlockSuccess} sx={{ mb: 1.5 }}>
+              {t("moderation.blockSuccess")}
+            </Alert>
+          ) : null}
+          <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
+            <Button
+              size="small"
+              variant="text"
+              color="error"
+              startIcon={<FlagIcon fontSize="small" />}
+              onClick={onOpenReport}
+            >
+              {t("moderation.reportButton")}
+            </Button>
+            {ad.userId ? (
+              <Button
+                size="small"
+                variant="text"
+                color="error"
+                startIcon={<BlockIcon fontSize="small" />}
+                onClick={onOpenBlock}
+              >
+                {t("moderation.blockButton")}
+              </Button>
+            ) : null}
+          </Stack>
         </Box>
       ) : null}
 
@@ -215,6 +239,7 @@ const AdDetailView = ({
             key={ad.id}
             type={type}
             adId={ad.id}
+            adOwnerUserId={ad.userId}
             isOwner={Boolean(ad.isOwner)}
             defaultCount={count}
             remainingSeats={remainingSeatCount}

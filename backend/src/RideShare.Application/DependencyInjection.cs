@@ -22,6 +22,7 @@ public static class DependencyInjection
         services.AddScoped<IReviewService, ReviewService>();
         services.AddScoped<IModerationService, ModerationService>();
         services.AddScoped<IFaqService, FaqService>();
+        services.AddScoped<IUserBlockService, UserBlockService>();
 
         return services;
     }

@@ -140,6 +140,7 @@
     "tabVehicles": "My vehicles",
     "tabLocations": "Saved locations",
     "tabAlerts": "Saved alerts",
+    "tabBlocks": "Blocked users",
     "vehicles": {
       "title": "My vehicles",
       "subtitle": "Save your vehicles here so posting ride offers is faster.",
@@ -194,6 +195,18 @@
       "dateTo": "Until {{date}}",
       "maxPriceSummary": "Max €{{price}}",
       "minSeatsSummary": "Min {{count}} {{unit}}"
+    },
+    "blocks": {
+      "title": "Blocked users",
+      "subtitle": "Blocked users cannot send you ride offers, seat requests, or chat messages.",
+      "empty": "You have not blocked any users.",
+      "loadFailed": "Failed to load blocked users.",
+      "unblockButton": "Unblock",
+      "unblockSuccess": "User has been unblocked.",
+      "unblockFailed": "Failed to unblock user.",
+      "blockedOn": "Blocked on {{date}}",
+      "unblockDialogTitle": "Unblock user",
+      "unblockDialogDescription": "Allow {{name}} to send you ride offers, seat requests, and chat messages again?"
     }
   },
   "ads": {
@@ -520,7 +533,17 @@
     "reasonRequired": "Please enter a reason for the report.",
     "submit": "Submit report",
     "submitFailed": "Failed to submit report.",
-    "submitSuccess": "Thank you! Your report has been sent to the administrators."
+    "submitSuccess": "Thank you! Your report has been sent to the administrators.",
+    "blockButton": "Block user",
+    "unblockButton": "Unblock user",
+    "blockDialogTitle": "Block user",
+    "blockDialogDescription": "Blocking {{name}} immediately prevents them from sending you ride offers, seat requests, or chat messages. You can unblock them anytime in your profile settings.",
+    "blockConfirm": "Block user",
+    "blockSuccess": "User blocked. They can no longer send you ride requests, offers, or chat messages.",
+    "blockFailed": "Failed to block user.",
+    "unblockSuccess": "User unblocked.",
+    "unblockFailed": "Failed to unblock user.",
+    "blockedChatNotice": "This user is blocked. Messaging is disabled until you unblock them in Profile settings."
   },
   "admin": {
     "title": "Admin moderation",

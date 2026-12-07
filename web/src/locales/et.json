@@ -140,6 +140,7 @@
     "tabVehicles": "Minu sõidukid",
     "tabLocations": "Salvestatud aadressid",
     "tabAlerts": "Salvestatud teavitused",
+    "tabBlocks": "Blokeeritud kasutajad",
     "vehicles": {
       "title": "Minu sõidukid",
       "subtitle": "Lisa oma sõidukid siia, et sõidupakkumiste lisamine oleks kiirem.",
@@ -194,6 +195,18 @@
       "dateTo": "Kuni {{date}}",
       "maxPriceSummary": "Kuni {{price}} €",
       "minSeatsSummary": "Vähemalt {{count}} {{unit}}"
+    },
+    "blocks": {
+      "title": "Blokeeritud kasutajad",
+      "subtitle": "Blokeeritud kasutajad ei saa sulle saata sõidupakkumisi, kohasoove ega vestlussõnumeid.",
+      "empty": "Sa ei ole ühtegi kasutajat blokeerinud.",
+      "loadFailed": "Blokeeritud kasutajate laadimine ebaõnnestus.",
+      "unblockButton": "Eemalda blokeering",
+      "unblockSuccess": "Kasutaja blokeering on eemaldatud.",
+      "unblockFailed": "Blokeeringu eemaldamine ebaõnnestus.",
+      "blockedOn": "Blokeeritud: {{date}}",
+      "unblockDialogTitle": "Eemalda blokeering",
+      "unblockDialogDescription": "Kas lubada kasutajal {{name}} sulle taas sõidupakkumisi, kohasoove ja vestlussõnumeid saata?"
     }
   },
   "ads": {
@@ -520,7 +533,17 @@
     "reasonRequired": "Palun sisesta teate põhjus.",
     "submit": "Saada teade",
     "submitFailed": "Teate saatmine ebaõnnestus.",
-    "submitSuccess": "Aitäh! Sinu teade on administraatoritele edastatud."
+    "submitSuccess": "Aitäh! Sinu teade on administraatoritele edastatud.",
+    "blockButton": "Blokeeri kasutaja",
+    "unblockButton": "Eemalda blokeering",
+    "blockDialogTitle": "Blokeeri kasutaja",
+    "blockDialogDescription": "Kasutaja {{name}} blokeerimine takistab tal koheselt sulle sõidupakkumisi, kohasoove ja vestlussõnumeid saata. Saad blokeeringu igal ajal oma profiili seadetes eemaldada.",
+    "blockConfirm": "Blokeeri",
+    "blockSuccess": "Kasutaja on blokeeritud. Ta ei saa sulle enam sõidusoove, pakkumisi ega sõnumeid saata.",
+    "blockFailed": "Kasutaja blokeerimine ebaõnnestus.",
+    "unblockSuccess": "Kasutaja blokeering on eemaldatud.",
+    "unblockFailed": "Blokeeringu eemaldamine ebaõnnestus.",
+    "blockedChatNotice": "See kasutaja on blokeeritud. Sõnumite saatmine on keelatud, kuni eemaldad blokeeringu profiili seadetest."
   },
   "admin": {
     "title": "Halduspaneel",

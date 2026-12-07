@@ -209,6 +209,9 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 StartAt = t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt,
                 Price = t.TransportNeed.IsAd ? t.TransportOffer!.Price : t.TransportNeed.Price,
                 SeatCount = t.TransportNeed.PersonCount,
+                CounterpartUserId = t.TransportNeed.UserId == userId
+                    ? t.TransportOffer!.UserId
+                    : t.TransportNeed.UserId,
                 CounterpartName = t.TransportNeed.UserId == userId
                     ? (t.TransportOffer!.User != null ? t.TransportOffer.User.FirstName + " " + t.TransportOffer.User.LastName : null)
                     : (t.TransportNeed.User != null ? t.TransportNeed.User.FirstName + " " + t.TransportNeed.User.LastName : null),
@@ -241,6 +244,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 StartAt = tn.StartAt,
                 Price = tn.Price,
                 SeatCount = tn.PersonCount,
+                CounterpartUserId = null,
                 CounterpartName = null
             })
             .ToListAsync(cancellationToken);
@@ -266,6 +270,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 StartAt = to.StartAt,
                 Price = to.Price,
                 SeatCount = to.AvailableSeatCount,
+                CounterpartUserId = null,
                 CounterpartName = null
             })
             .ToListAsync(cancellationToken);
@@ -315,6 +320,9 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 StartAt = t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt,
                 Price = t.TransportNeed.IsAd ? t.TransportOffer!.Price : t.TransportNeed.Price,
                 SeatCount = t.TransportNeed.PersonCount,
+                CounterpartUserId = t.TransportNeed.UserId == userId
+                    ? t.TransportOffer!.UserId
+                    : t.TransportNeed.UserId,
                 CounterpartName = t.TransportNeed.UserId == userId
                     ? (t.TransportOffer!.User != null ? t.TransportOffer.User.FirstName + " " + t.TransportOffer.User.LastName : null)
                     : (t.TransportNeed.User != null ? t.TransportNeed.User.FirstName + " " + t.TransportNeed.User.LastName : null),
