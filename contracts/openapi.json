@@ -315,7 +315,7 @@
         "tags": [
           "Account"
         ],
-        "summary": "Initiates a password reset flow by emailing a reset link if the account exists.\r\nAlways returns 200 OK to prevent account enumeration.",
+        "summary": "Initiates a password reset flow by emailing a reset link if the account exists.\nAlways returns 200 OK to prevent account enumeration.",
         "requestBody": {
           "content": {
             "application/json": {
