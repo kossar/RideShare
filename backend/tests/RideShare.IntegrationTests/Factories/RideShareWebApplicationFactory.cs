@@ -1,9 +1,11 @@
+using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Npgsql;
 using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Data;
@@ -18,8 +20,7 @@ namespace RideShare.IntegrationTests.Factories;
 /// </summary>
 public class RideShareWebApplicationFactory : WebApplicationFactory<Program>
 {
-    private string? _adminConnectionString;
-    private string? _postgresDatabaseName;
+    private readonly ConcurrentBag<(string AdminConnectionString, string DatabaseName)> _postgresDatabases = [];
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -44,23 +45,24 @@ public class RideShareWebApplicationFactory : WebApplicationFactory<Program>
             var sanitizedSuffix = string.IsNullOrWhiteSpace(requestedDbName)
                 ? dbSuffix
                 : new string(requestedDbName.Where(char.IsLetterOrDigit).Take(20).ToArray()).ToLowerInvariant();
-            _postgresDatabaseName = $"rideshare_test_{sanitizedSuffix}_{Guid.NewGuid().ToString("N")[..6]}";
+            var postgresDatabaseName = $"rideshare_test_{sanitizedSuffix}_{Guid.NewGuid().ToString("N")[..6]}";
 
             var adminBuilder = new NpgsqlConnectionStringBuilder(basePostgresConnection)
             {
                 Database = "postgres",
                 Pooling = false
             };
-            _adminConnectionString = adminBuilder.ConnectionString;
+            var adminConnectionString = adminBuilder.ConnectionString;
 
             var testBuilder = new NpgsqlConnectionStringBuilder(basePostgresConnection)
             {
-                Database = _postgresDatabaseName,
+                Database = postgresDatabaseName,
                 Pooling = false
             };
             postgresTestConnectionString = testBuilder.ConnectionString;
 
-            CreatePostgresDatabase(_adminConnectionString, _postgresDatabaseName);
+            CreatePostgresDatabase(adminConnectionString, postgresDatabaseName);
+            _postgresDatabases.Add((adminConnectionString, postgresDatabaseName));
             builder.UseSetting("ConnectionStrings:Connection", postgresTestConnectionString);
         }
 
@@ -84,20 +86,14 @@ public class RideShareWebApplicationFactory : WebApplicationFactory<Program>
                 });
             }
 
-            var sp = services.BuildServiceProvider();
-            using var scope = sp.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-
-            db.Database.EnsureCreated();
-
-            if (seedData && !db.Users.Any())
-            {
-                var applicationData = new ApplicationData(db);
-                applicationData.InitializeData();
-                db.SaveChanges();
-            }
-
-            db.ChangeTracker.Clear();
+            // Insert at index 0 so schema migration and test seeding run before
+            // application hosted services (e.g. FaqSeedingHostedService).
+            services.Insert(
+                0,
+                ServiceDescriptor.Singleton<IHostedService>(sp =>
+                    new TestDatabaseInitializerHostedService(
+                        sp.GetRequiredService<IServiceScopeFactory>(),
+                        seedData)));
         });
     }
 
@@ -106,14 +102,14 @@ public class RideShareWebApplicationFactory : WebApplicationFactory<Program>
         base.Dispose(disposing);
         if (disposing)
         {
-            DropPostgresDatabase();
+            DropPostgresDatabases();
         }
     }
 
     public override async ValueTask DisposeAsync()
     {
         await base.DisposeAsync();
-        DropPostgresDatabase();
+        DropPostgresDatabases();
         GC.SuppressFinalize(this);
     }
 
@@ -128,31 +124,55 @@ public class RideShareWebApplicationFactory : WebApplicationFactory<Program>
         cmd.ExecuteNonQuery();
     }
 
-    private void DropPostgresDatabase()
+    private void DropPostgresDatabases()
     {
-        if (string.IsNullOrWhiteSpace(_adminConnectionString) || string.IsNullOrWhiteSpace(_postgresDatabaseName))
+        while (_postgresDatabases.TryTake(out var entry))
         {
-            return;
-        }
-
-        var adminConn = _adminConnectionString;
-        var dbName = _postgresDatabaseName;
-        _adminConnectionString = null;
-        _postgresDatabaseName = null;
-
-        try
-        {
-            using var conn = new NpgsqlConnection(adminConn);
-            conn.Open();
-            using var cmd = conn.CreateCommand();
+            try
+            {
+                using var conn = new NpgsqlConnection(entry.AdminConnectionString);
+                conn.Open();
+                using var cmd = conn.CreateCommand();
 #pragma warning disable CA2100 // Database name is generated internally from safe alphanumeric characters
-            cmd.CommandText = $"DROP DATABASE IF EXISTS \"{dbName}\" WITH (FORCE)";
+                cmd.CommandText = $"DROP DATABASE IF EXISTS \"{entry.DatabaseName}\" WITH (FORCE)";
 #pragma warning restore CA2100
-            cmd.ExecuteNonQuery();
+                cmd.ExecuteNonQuery();
+            }
+            catch (NpgsqlException)
+            {
+                // Best-effort cleanup of ephemeral test database
+            }
         }
-        catch (NpgsqlException)
+    }
+
+    private sealed class TestDatabaseInitializerHostedService(
+        IServiceScopeFactory scopeFactory,
+        bool seedData) : IHostedService
+    {
+        public async Task StartAsync(CancellationToken cancellationToken)
         {
-            // Best-effort cleanup of ephemeral test database
+            using var scope = scopeFactory.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+            if (db.Database.IsRelational())
+            {
+                await db.Database.MigrateAsync(cancellationToken);
+            }
+            else
+            {
+                await db.Database.EnsureCreatedAsync(cancellationToken);
+            }
+
+            if (seedData && !await db.Users.AnyAsync(cancellationToken))
+            {
+                var applicationData = new ApplicationData(db);
+                applicationData.InitializeData();
+                await db.SaveChangesAsync(cancellationToken);
+            }
+
+            db.ChangeTracker.Clear();
         }
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }

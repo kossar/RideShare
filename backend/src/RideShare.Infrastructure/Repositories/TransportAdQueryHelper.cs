@@ -1,0 +1,82 @@
+using RideShare.Application.DTOs.Ad;
+using RideShare.Application.DTOs.Common;
+using RideShare.Application.Helpers;
+
+namespace RideShare.Infrastructure.Repositories;
+
+internal sealed record CorridorCandidate(
+    Guid Id,
+    double? StartLat,
+    double? StartLng,
+    double? DestLat,
+    double? DestLng);
+
+internal static class TransportAdQueryHelper
+{
+    public const int MaxCorridorCandidates = 1000;
+
+    public static (DateTime EndBoundary, bool IsExclusive) GetToDateBound(DateTime toDate)
+    {
+        var toUtc = AdFilterParams.ToUtc(toDate);
+        if (toDate.Kind == DateTimeKind.Unspecified
+            && toUtc.TimeOfDay == TimeSpan.Zero
+            && toUtc.Date < DateTime.MaxValue.Date)
+        {
+            return (toUtc.AddDays(1), true);
+        }
+
+        return (toUtc, false);
+    }
+
+    public static (List<Guid> PageIds, int TotalCount) FilterAndPageCorridorCandidates(
+        IEnumerable<CorridorCandidate> candidates,
+        AdFilterParams filter,
+        int page,
+        int pageSize)
+    {
+        var originLat = filter.OriginLat!.Value;
+        var originLng = filter.OriginLng!.Value;
+        var destLat = filter.DestLat!.Value;
+        var destLng = filter.DestLng!.Value;
+        var maxDetourKm = filter.GetEffectiveMaxDetourKm();
+
+        var matchedIds = candidates
+            .Where(c => GeoCorridorMath.IsRideInCorridor(
+                c.StartLat,
+                c.StartLng,
+                c.DestLat,
+                c.DestLng,
+                originLat,
+                originLng,
+                destLat,
+                destLng,
+                maxDetourKm))
+            .Select(c => c.Id)
+            .ToList();
+
+        var pageIds = matchedIds.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+        return (pageIds, matchedIds.Count);
+    }
+
+    public static PagedResult<TransportAdListModel> BuildOrderedCorridorPage(
+        IReadOnlyCollection<TransportAdListModel> hydrated,
+        IReadOnlyList<Guid> pageIds,
+        int page,
+        int pageSize,
+        int totalCount)
+    {
+        var hydratedById = hydrated.ToDictionary(x => x.Id);
+        var orderedPage = pageIds
+            .Where(hydratedById.ContainsKey)
+            .Select(id => hydratedById[id])
+            .ToList();
+
+        return new PagedResult<TransportAdListModel>
+        {
+            Items = orderedPage,
+            Page = page,
+            PageSize = pageSize,
+            TotalCount = totalCount
+        };
+    }
+}

@@ -74,6 +74,7 @@ public class LocationsController : ControllerBase
     [HttpGet("{id}")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(CreateUpdateLocationModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<CreateUpdateLocationModel>> GetLocation(Guid id, CancellationToken cancellationToken)
     {
@@ -94,12 +95,13 @@ public class LocationsController : ControllerBase
     [Produces("application/json")]
     [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> PutLocation(Guid id, CreateUpdateLocationModel createUpdateLocation, CancellationToken cancellationToken)
     {
         if (id != createUpdateLocation.Id)
         {
-            return BadRequest(new Message("Cannot update. Id: " + id + " not found."));
+            return BadRequest(new Message("Route ID does not match payload ID."));
         }
 
         var updated = await _locationService.UpdateAsync(id, createUpdateLocation, User.GetUserId()!.Value, cancellationToken);
@@ -118,8 +120,8 @@ public class LocationsController : ControllerBase
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(CreateUpdateLocationModel), StatusCodes.Status201Created)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<CreateUpdateLocationModel>> PostLocation(CreateUpdateLocationModel createUpdateLocation, CancellationToken cancellationToken)
     {
         var created = await _locationService.CreateAsync(createUpdateLocation, User.GetUserId()!.Value, cancellationToken);
@@ -131,6 +133,7 @@ public class LocationsController : ControllerBase
     /// </summary>
     [HttpDelete("{id}")]
     [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteLocation(Guid id, CancellationToken cancellationToken)
     {

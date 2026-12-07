@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
@@ -12,8 +13,6 @@ namespace RideShare.Infrastructure.Repositories;
 
 public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransportNeedRepository
 {
-    private const int MaxCorridorCandidates = 1000;
-
     public TransportNeedRepository(AppDbContext dbContext) : base(dbContext)
     {
     }
@@ -77,18 +76,10 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
 
             if (filter.ToDate.HasValue)
             {
-                var toUtc = AdFilterParams.ToUtc(filter.ToDate.Value);
-                if (filter.ToDate.Value.Kind == DateTimeKind.Unspecified
-                    && toUtc.TimeOfDay == TimeSpan.Zero
-                    && toUtc.Date < DateTime.MaxValue.Date)
-                {
-                    var endExclusive = toUtc.AddDays(1);
-                    query = query.Where(tn => tn.StartAt < endExclusive);
-                }
-                else
-                {
-                    query = query.Where(tn => tn.StartAt <= toUtc);
-                }
+                var (endBound, isExclusive) = TransportAdQueryHelper.GetToDateBound(filter.ToDate.Value);
+                query = isExclusive
+                    ? query.Where(tn => tn.StartAt < endBound)
+                    : query.Where(tn => tn.StartAt <= endBound);
             }
 
             if (filter.MaxPrice.HasValue)
@@ -114,13 +105,12 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
 
         if (filter?.HasCorridorSearch() == true)
         {
-            var originLat = filter.OriginLat!.Value;
-            var originLng = filter.OriginLng!.Value;
-            var destLat = filter.DestLat!.Value;
-            var destLng = filter.DestLng!.Value;
-            var maxDetourKm = filter.GetEffectiveMaxDetourKm();
             var (minLat, maxLat, minLon, maxLon) = GeoCorridorMath.GetBoundingBox(
-                originLat, originLng, destLat, destLng, maxDetourKm);
+                filter.OriginLat!.Value,
+                filter.OriginLng!.Value,
+                filter.DestLat!.Value,
+                filter.DestLng!.Value,
+                filter.GetEffectiveMaxDetourKm());
 
             var candidates = await ordered
                 .Where(tn =>
@@ -138,32 +128,17 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                     && tn.DestinationLocation.Latitude <= maxLat
                     && tn.DestinationLocation.Longitude >= minLon
                     && tn.DestinationLocation.Longitude <= maxLon)
-                .Take(MaxCorridorCandidates)
-                .Select(tn => new
-                {
+                .Take(TransportAdQueryHelper.MaxCorridorCandidates)
+                .Select(tn => new CorridorCandidate(
                     tn.Id,
-                    StartLat = tn.StartLocation!.Latitude,
-                    StartLng = tn.StartLocation.Longitude,
-                    DestLat = tn.DestinationLocation!.Latitude,
-                    DestLng = tn.DestinationLocation.Longitude
-                })
+                    tn.StartLocation!.Latitude,
+                    tn.StartLocation.Longitude,
+                    tn.DestinationLocation!.Latitude,
+                    tn.DestinationLocation.Longitude))
                 .ToListAsync(cancellationToken);
 
-            var matchedIds = candidates
-                .Where(c => GeoCorridorMath.IsRideInCorridor(
-                    c.StartLat,
-                    c.StartLng,
-                    c.DestLat,
-                    c.DestLng,
-                    originLat,
-                    originLng,
-                    destLat,
-                    destLng,
-                    maxDetourKm))
-                .Select(c => c.Id)
-                .ToList();
-
-            var pageIds = matchedIds.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+            var (pageIds, matchedTotalCount) = TransportAdQueryHelper.FilterAndPageCorridorCandidates(
+                candidates, filter, page, pageSize);
             if (pageIds.Count == 0)
             {
                 return new PagedResult<TransportAdListModel>
@@ -171,49 +146,16 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                     Items = Array.Empty<TransportAdListModel>(),
                     Page = page,
                     PageSize = pageSize,
-                    TotalCount = matchedIds.Count
+                    TotalCount = matchedTotalCount
                 };
             }
 
             var hydrated = await ReadOnlyQueryable
                 .Where(tn => pageIds.Contains(tn.Id))
-                .Select(tn => new TransportAdListModel
-                {
-                    Id = tn.Id,
-                    StartLocationCity = tn.StartLocation != null ? tn.StartLocation.City : string.Empty,
-                    DestinationLocationCity = tn.DestinationLocation != null ? tn.DestinationLocation.City : string.Empty,
-                    StartLatitude = tn.StartLocation != null ? tn.StartLocation.Latitude : null,
-                    StartLongitude = tn.StartLocation != null ? tn.StartLocation.Longitude : null,
-                    DestinationLatitude = tn.DestinationLocation != null ? tn.DestinationLocation.Latitude : null,
-                    DestinationLongitude = tn.DestinationLocation != null ? tn.DestinationLocation.Longitude : null,
-                    PersonSeatCount = tn.PersonCount,
-                    Price = tn.Price,
-                    IsTransportNeed = true,
-                    StartAt = tn.StartAt,
-                    CreatedAt = tn.CreatedAt,
-                    UserCanView = canView,
-                    PosterReviewCount = tn.User != null && tn.User.ReviewsReceived != null
-                        ? tn.User.ReviewsReceived.Count(r => !r.IsDeleted)
-                        : 0,
-                    PosterAverageRating = tn.User != null && tn.User.ReviewsReceived != null
-                        ? tn.User.ReviewsReceived.Where(r => !r.IsDeleted).Average(r => (double?)r.Rating)
-                        : null
-                })
+                .Select(ToListModel(canView))
                 .ToListAsync(cancellationToken);
 
-            var hydratedById = hydrated.ToDictionary(x => x.Id);
-            var orderedPage = pageIds
-                .Where(hydratedById.ContainsKey)
-                .Select(id => hydratedById[id])
-                .ToList();
-
-            return new PagedResult<TransportAdListModel>
-            {
-                Items = orderedPage,
-                Page = page,
-                PageSize = pageSize,
-                TotalCount = matchedIds.Count
-            };
+            return TransportAdQueryHelper.BuildOrderedCorridorPage(hydrated, pageIds, page, pageSize, matchedTotalCount);
         }
 
         var totalCount = await query.CountAsync(cancellationToken);
@@ -221,28 +163,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
         var items = await ordered
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
-            .Select(tn => new TransportAdListModel
-            {
-                Id = tn.Id,
-                StartLocationCity = tn.StartLocation != null ? tn.StartLocation.City : string.Empty,
-                DestinationLocationCity = tn.DestinationLocation != null ? tn.DestinationLocation.City : string.Empty,
-                StartLatitude = tn.StartLocation != null ? tn.StartLocation.Latitude : null,
-                StartLongitude = tn.StartLocation != null ? tn.StartLocation.Longitude : null,
-                DestinationLatitude = tn.DestinationLocation != null ? tn.DestinationLocation.Latitude : null,
-                DestinationLongitude = tn.DestinationLocation != null ? tn.DestinationLocation.Longitude : null,
-                PersonSeatCount = tn.PersonCount,
-                Price = tn.Price,
-                IsTransportNeed = true,
-                StartAt = tn.StartAt,
-                CreatedAt = tn.CreatedAt,
-                UserCanView = canView,
-                PosterReviewCount = tn.User != null && tn.User.ReviewsReceived != null
-                    ? tn.User.ReviewsReceived.Count(r => !r.IsDeleted)
-                    : 0,
-                PosterAverageRating = tn.User != null && tn.User.ReviewsReceived != null
-                    ? tn.User.ReviewsReceived.Where(r => !r.IsDeleted).Average(r => (double?)r.Rating)
-                    : null
-            })
+            .Select(ToListModel(canView))
             .ToListAsync(cancellationToken);
 
         return new PagedResult<TransportAdListModel>
@@ -282,28 +203,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
         var items = await ordered
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
-            .Select(tn => new TransportAdListModel
-            {
-                Id = tn.Id,
-                StartLocationCity = tn.StartLocation != null ? tn.StartLocation.City : string.Empty,
-                DestinationLocationCity = tn.DestinationLocation != null ? tn.DestinationLocation.City : string.Empty,
-                StartLatitude = tn.StartLocation != null ? tn.StartLocation.Latitude : null,
-                StartLongitude = tn.StartLocation != null ? tn.StartLocation.Longitude : null,
-                DestinationLatitude = tn.DestinationLocation != null ? tn.DestinationLocation.Latitude : null,
-                DestinationLongitude = tn.DestinationLocation != null ? tn.DestinationLocation.Longitude : null,
-                PersonSeatCount = tn.PersonCount,
-                Price = tn.Price,
-                IsTransportNeed = true,
-                StartAt = tn.StartAt,
-                CreatedAt = tn.CreatedAt,
-                UserCanView = true,
-                PosterReviewCount = tn.User != null && tn.User.ReviewsReceived != null
-                    ? tn.User.ReviewsReceived.Count(r => !r.IsDeleted)
-                    : 0,
-                PosterAverageRating = tn.User != null && tn.User.ReviewsReceived != null
-                    ? tn.User.ReviewsReceived.Where(r => !r.IsDeleted).Average(r => (double?)r.Rating)
-                    : null
-            })
+            .Select(ToListModel(canView: true))
             .ToListAsync(cancellationToken);
 
         return new PagedResult<TransportAdListModel>
@@ -327,30 +227,33 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
             .Where(tn => tn.StartAt > now && tn.IsAd)
             .OrderByDescending(tn => tn.CreatedAt)
             .Take(count)
-            .Select(tn => new TransportAdListModel
-            {
-                Id = tn.Id,
-                StartLocationCity = tn.StartLocation != null ? tn.StartLocation.City : string.Empty,
-                DestinationLocationCity = tn.DestinationLocation != null ? tn.DestinationLocation.City : string.Empty,
-                StartLatitude = tn.StartLocation != null ? tn.StartLocation.Latitude : null,
-                StartLongitude = tn.StartLocation != null ? tn.StartLocation.Longitude : null,
-                DestinationLatitude = tn.DestinationLocation != null ? tn.DestinationLocation.Latitude : null,
-                DestinationLongitude = tn.DestinationLocation != null ? tn.DestinationLocation.Longitude : null,
-                PersonSeatCount = tn.PersonCount,
-                Price = tn.Price,
-                IsTransportNeed = true,
-                StartAt = tn.StartAt,
-                CreatedAt = tn.CreatedAt,
-                UserCanView = canView,
-                PosterReviewCount = tn.User != null && tn.User.ReviewsReceived != null
-                    ? tn.User.ReviewsReceived.Count(r => !r.IsDeleted)
-                    : 0,
-                PosterAverageRating = tn.User != null && tn.User.ReviewsReceived != null
-                    ? tn.User.ReviewsReceived.Where(r => !r.IsDeleted).Average(r => (double?)r.Rating)
-                    : null
-            })
+            .Select(ToListModel(canView))
             .ToListAsync(cancellationToken);
     }
+
+    private static Expression<Func<TransportNeed, TransportAdListModel>> ToListModel(bool canView) =>
+        tn => new TransportAdListModel
+        {
+            Id = tn.Id,
+            StartLocationCity = tn.StartLocation != null ? tn.StartLocation.City : string.Empty,
+            DestinationLocationCity = tn.DestinationLocation != null ? tn.DestinationLocation.City : string.Empty,
+            StartLatitude = tn.StartLocation != null ? tn.StartLocation.Latitude : null,
+            StartLongitude = tn.StartLocation != null ? tn.StartLocation.Longitude : null,
+            DestinationLatitude = tn.DestinationLocation != null ? tn.DestinationLocation.Latitude : null,
+            DestinationLongitude = tn.DestinationLocation != null ? tn.DestinationLocation.Longitude : null,
+            PersonSeatCount = tn.PersonCount,
+            Price = tn.Price,
+            IsTransportNeed = true,
+            StartAt = tn.StartAt,
+            CreatedAt = tn.CreatedAt,
+            UserCanView = canView,
+            PosterReviewCount = tn.User != null && tn.User.ReviewsReceived != null
+                ? tn.User.ReviewsReceived.Count(r => !r.IsDeleted)
+                : 0,
+            PosterAverageRating = tn.User != null && tn.User.ReviewsReceived != null
+                ? tn.User.ReviewsReceived.Where(r => !r.IsDeleted).Average(r => (double?)r.Rating)
+                : null
+        };
 
     public Task<TransportNeedModel?> GetDtoByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default)
     {

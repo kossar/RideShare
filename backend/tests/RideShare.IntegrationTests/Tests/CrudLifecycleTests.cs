@@ -109,7 +109,7 @@ public class CrudLifecycleTests : IClassFixture<RideShareWebApplicationFactory>
 
         // DELETE
         var delResp = await client.DeleteAsync($"api/v1/Vehicles/{created.Id}");
-        delResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        delResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         // GET after soft-delete -> 404
         (await client.GetAsync($"api/v1/Vehicles/{created.Id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
