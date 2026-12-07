@@ -96,7 +96,7 @@ public class TransportOffersController : ControllerBase
     {
         if (id != transportOffer.Id)
         {
-            return BadRequest(new Message("Cannot update. Id: " + id + " not found."));
+            return BadRequest(new Message("Route ID does not match payload ID."));
         }
 
         var updated = await _transportOfferService.UpdateAsync(id, transportOffer, User.GetUserId()!.Value, cancellationToken);
@@ -115,6 +115,7 @@ public class TransportOffersController : ControllerBase
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(TransportOfferModel), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<TransportOfferModel>> PostTransportOffer(CreateUpdateTransportOfferModel transportOffer, CancellationToken cancellationToken)

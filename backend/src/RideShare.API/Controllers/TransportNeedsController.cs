@@ -96,7 +96,7 @@ public class TransportNeedsController : ControllerBase
     {
         if (id != transportNeed.Id)
         {
-            return BadRequest(new Message("Cannot update. Id: " + id + " not found."));
+            return BadRequest(new Message("Route ID does not match payload ID."));
         }
 
         var updated = await _transportNeedService.UpdateAsync(id, transportNeed, User.GetUserId()!.Value, cancellationToken);

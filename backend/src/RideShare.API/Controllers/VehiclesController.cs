@@ -34,6 +34,7 @@ public class VehiclesController : ControllerBase
     [HttpGet]
     [Produces("application/json")]
     [ProducesResponseType(typeof(PagedResult<VehicleModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<PagedResult<VehicleModel>>> GetVehicles(
         [FromQuery] int page = PaginationParams.DefaultPage,
         [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
@@ -48,8 +49,9 @@ public class VehiclesController : ControllerBase
     /// </summary>
     [HttpGet("{id}")]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(VehicleModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<VehicleModel>> GetVehicle(Guid id, CancellationToken cancellationToken)
     {
         var vehicle = await _vehicleService.GetByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
@@ -75,7 +77,7 @@ public class VehiclesController : ControllerBase
     {
         if (id != vehicle.Id)
         {
-            return BadRequest(new Message("Cannot update. Id: " + id + " not found."));
+            return BadRequest(new Message("Route ID does not match payload ID."));
         }
 
         var updated = await _vehicleService.UpdateAsync(id, vehicle, User.GetUserId()!.Value, cancellationToken);
@@ -94,7 +96,7 @@ public class VehiclesController : ControllerBase
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(VehicleModel), StatusCodes.Status201Created)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<VehicleModel>> PostVehicle([FromBody] CreateUpdateVehicleModel createUpdateVehicle, CancellationToken cancellationToken)
     {
@@ -106,10 +108,10 @@ public class VehiclesController : ControllerBase
     /// Deletes a vehicle owned by the current user.
     /// </summary>
     [HttpDelete("{id}")]
-    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(VehicleModel))]
+    [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
-    public async Task<ActionResult<VehicleModel>> DeleteVehicle(Guid id, CancellationToken cancellationToken)
+    public async Task<IActionResult> DeleteVehicle(Guid id, CancellationToken cancellationToken)
     {
         var deleted = await _vehicleService.DeleteAsync(id, User.GetUserId()!.Value, cancellationToken);
         if (deleted == null)
@@ -117,6 +119,6 @@ public class VehiclesController : ControllerBase
             return NotFound(new Message("Cannot delete. Cannot find id: " + id));
         }
 
-        return Ok(deleted);
+        return NoContent();
     }
 }

@@ -1093,17 +1093,15 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
                     };
                 };
-                /** @description Not Found */
-                404: {
+                /** @description Unauthorized */
+                401: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content: {
-                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
-                    };
+                    content?: never;
                 };
             };
         };
@@ -1140,6 +1138,13 @@ export interface paths {
                     content: {
                         "application/json": components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
                     };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
                 };
                 /** @description Not Found */
                 404: {
@@ -1184,6 +1189,13 @@ export interface paths {
                         "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
                     };
                 };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
                 /** @description Not Found */
                 404: {
                     headers: {
@@ -1210,6 +1222,13 @@ export interface paths {
             responses: {
                 /** @description No Content */
                 204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Unauthorized */
+                401: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -1935,6 +1954,15 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["RideShare.Application.DTOs.TransportOffer.TransportOfferModel"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
                     };
                 };
                 /** @description Unauthorized */
@@ -2892,6 +2920,13 @@ export interface paths {
                         "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Vehicle.VehicleModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
                     };
                 };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         put?: never;
@@ -2918,21 +2953,21 @@ export interface paths {
                         "application/json": components["schemas"]["RideShare.Application.DTOs.Vehicle.VehicleModel"];
                     };
                 };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
                 /** @description Unauthorized */
                 401: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
-                };
-                /** @description Not Found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
-                    };
                 };
             };
         };
@@ -2969,6 +3004,13 @@ export interface paths {
                     content: {
                         "application/json": components["schemas"]["RideShare.Application.DTOs.Vehicle.VehicleModel"];
                     };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
                 };
                 /** @description Not Found */
                 404: {
@@ -3044,16 +3086,12 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description OK */
-                200: {
+                /** @description No Content */
+                204: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content: {
-                        "text/plain": components["schemas"]["RideShare.Application.DTOs.Vehicle.VehicleModel"];
-                        "application/json": components["schemas"]["RideShare.Application.DTOs.Vehicle.VehicleModel"];
-                        "text/json": components["schemas"]["RideShare.Application.DTOs.Vehicle.VehicleModel"];
-                    };
+                    content?: never;
                 };
                 /** @description Unauthorized */
                 401: {
