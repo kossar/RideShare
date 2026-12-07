@@ -106,6 +106,9 @@ public class AppDbContext : IdentityDbContext<
         builder.Entity<Transport>()
             .HasIndex(t => new { t.TransportOfferId, t.IsDeleted, t.Status }, "IX_Transports_Offer_IsDeleted_Status");
 
+        builder.Entity<Transport>()
+            .HasIndex(t => new { t.IsDeleted, t.Status }, "IX_Transports_IsDeleted_Status");
+
         // TransportNeed
         builder.Entity<TransportNeed>()
             .HasOne(t => t.StartLocation)
