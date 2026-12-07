@@ -346,6 +346,125 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/Account/ForgotPassword": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Initiates a password reset flow by emailing a reset link if the account exists.
+         *     Always returns 200 OK to prevent account enumeration.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.ForgotPasswordRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/Account/ResetPassword": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resets a user's password using a valid password reset token and invalidates existing sessions. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.ResetPasswordRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/Admin/reports": {
         parameters: {
             query?: never;
@@ -3132,6 +3251,19 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        "Microsoft.AspNetCore.Mvc.ValidationProblemDetails": {
+            type?: string | null;
+            title?: string | null;
+            /** Format: int32 */
+            status?: number | null;
+            detail?: string | null;
+            instance?: string | null;
+            errors?: {
+                [key: string]: string[];
+            } | null;
+        } & {
+            [key: string]: unknown;
+        };
         "RideShare.Application.DTOs.Ad.PosterContactModel": {
             firstName?: string | null;
             lastName?: string | null;
@@ -3225,6 +3357,9 @@ export interface components {
             newPassword?: string | null;
             confirmNewPassword?: string | null;
         };
+        "RideShare.Application.DTOs.Identity.ForgotPasswordRequest": {
+            email?: string | null;
+        };
         "RideShare.Application.DTOs.Identity.JwtResponse": {
             token?: string | null;
             firstname?: string | null;
@@ -3241,6 +3376,12 @@ export interface components {
             firstname?: string | null;
             lastname?: string | null;
             phoneNumber?: string | null;
+        };
+        "RideShare.Application.DTOs.Identity.ResetPasswordRequest": {
+            email?: string | null;
+            token?: string | null;
+            newPassword?: string | null;
+            confirmNewPassword?: string | null;
         };
         "RideShare.Application.DTOs.Identity.UpdateProfileRequest": {
             firstName?: string | null;

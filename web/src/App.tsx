@@ -15,6 +15,8 @@ import { BaseService } from "./services/BaseService";
 const HomeIndex = lazy(() => import("./containers/home/HomeIndex"));
 const Login = lazy(() => import("./containers/identity/Login"));
 const Register = lazy(() => import("./containers/identity/Register"));
+const ForgotPassword = lazy(() => import("./containers/identity/ForgotPassword"));
+const ResetPassword = lazy(() => import("./containers/identity/ResetPassword"));
 const Profile = lazy(() => import("./containers/identity/Profile"));
 const Page404 = lazy(() => import("./containers/Page404"));
 const TransportNeedsIndex = lazy(() => import("./containers/transport-needs/TransportNeedsIndex"));
@@ -87,6 +89,8 @@ function App() {
               <Route path="/faq" element={<FaqIndex />} />
               <Route path="/identity/login" element={<Login />} />
               <Route path="/identity/register" element={<Register />} />
+              <Route path="/identity/forgot-password" element={<ForgotPassword />} />
+              <Route path="/identity/reset-password" element={<ResetPassword />} />
               <Route
                 path="/account/profile"
                 element={

@@ -172,10 +172,18 @@ test.describe("RideShare browser click-through smoke suite", () => {
     await page.getByText("Kuidas Tahan Küüti platvorm töötab?").click();
     await expect(page.getByText("Loo konto, sirvi sõite või lisa oma kuulutus.")).toBeVisible();
 
-    // Login & Register
+    // Login, Forgot Password, Reset Password & Register
     await page.locator("header").getByRole("link", { name: "Logi sisse" }).click();
     await expect(page.getByRole("heading", { name: "Logi sisse" })).toBeVisible();
     await expect(page.getByLabel(/E-mail/i)).toBeVisible();
+
+    await page.getByRole("link", { name: "Unustasid parooli?" }).click();
+    await expect(page.getByRole("heading", { name: "Unustatud parool" })).toBeVisible();
+    await expect(page.getByLabel(/E-mail/i)).toBeVisible();
+
+    await page.goto("/identity/reset-password?email=test@rideshare.ee&token=demo-token");
+    await expect(page.getByRole("heading", { name: "Lähtesta parool" })).toBeVisible();
+    await expect(page.getByLabel(/Uus parool/i)).toBeVisible();
 
     await page.locator("header").getByRole("link", { name: "Registreeru" }).click();
     await expect(page.getByRole("heading", { name: "Registreeru" })).toBeVisible();
