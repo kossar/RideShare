@@ -18,12 +18,9 @@ import {
   Typography,
 } from "@mui/material";
 import { AppContext } from "../../context/AppContext";
-import { BaseService } from "../../services/BaseService";
-import { IMessages } from "../../types/IMessages";
-import { CLogin } from "../../configuration";
+import { AccountService } from "../../services/AccountService";
 import Errors from "../../components/Errors";
 import { ValidationInitializer } from "../../helpers/ValidationInitializer";
-import { IAuth } from "../../types/IAuth";
 import { createLoginSchema, LoginFormValues } from "../../validation/schemas";
 
 interface LoginLocationState {
@@ -93,11 +90,10 @@ const Login = () => {
 
   const onSubmit = async (values: LoginFormValues) => {
     setDisplayBackEndErrors(false);
-    const result = await BaseService.post<IAuth | IMessages>(values, CLogin);
+    const result = await AccountService.login(values);
 
-    if (result.ok && result.data) {
-      const newState = result.data as IAuth;
-      appState.setState(newState, rememberMe);
+    if ("token" in result) {
+      appState.setState(result, rememberMe);
       navigate(getSafeRedirectPath(location.state), { replace: true });
     } else {
       setDisplayBackEndErrors(true);

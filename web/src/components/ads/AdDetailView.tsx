@@ -1,0 +1,219 @@
+import { FlagOutlined as FlagIcon } from "@mui/icons-material";
+import { Alert, Box, Button, Divider, Grid, Link, Stack, Typography } from "@mui/material";
+import { useTranslation } from "react-i18next";
+import type {
+  CreateUpdateLocationModel,
+  TransportNeedModel,
+  TransportOfferModel,
+} from "../../api/types";
+import { ToTextHelper } from "../../helpers/ToTextHelper";
+import { normalizeLanguage } from "../../i18n";
+import RatingBadge from "../reviews/RatingBadge";
+import RideMatchingSection from "./RideMatchingSection";
+
+function formatLocationLine(loc?: CreateUpdateLocationModel): string {
+  if (!loc) return "-";
+  return [loc.address, loc.city, loc.province, loc.country].filter(Boolean).join(", ");
+}
+
+export interface AdDetailViewProps {
+  ad: TransportNeedModel | TransportOfferModel;
+  type: "need" | "offer";
+  count: number;
+  isExpired: boolean;
+  jwt?: string | null;
+  deleting: boolean;
+  reportSuccess: boolean;
+  onStartEdit: () => void;
+  onRequestDelete: () => void;
+  onOpenReport: () => void;
+  onDismissReportSuccess: () => void;
+}
+
+const AdDetailView = ({
+  ad,
+  type,
+  count,
+  isExpired,
+  jwt,
+  deleting,
+  reportSuccess,
+  onStartEdit,
+  onRequestDelete,
+  onOpenReport,
+  onDismissReportSuccess,
+}: AdDetailViewProps) => {
+  const { t, i18n } = useTranslation();
+  const lang = normalizeLanguage(i18n.language);
+  const isNeed = type === "need";
+  const offerVehicle = !isNeed ? (ad as TransportOfferModel).vehicle : null;
+
+  return (
+    <Stack spacing={3}>
+      <Grid container spacing={3}>
+        <Grid item xs={12} md={6}>
+          <Typography variant="subtitle2" color="text.secondary">
+            {t("ads.fields.startLocation")}
+          </Typography>
+          <Typography variant="body1">{formatLocationLine(ad.startLocation)}</Typography>
+          {ad.startLocation?.description ? (
+            <Typography variant="body2" color="text.secondary">
+              {ad.startLocation.description}
+            </Typography>
+          ) : null}
+        </Grid>
+
+        <Grid item xs={12} md={6}>
+          <Typography variant="subtitle2" color="text.secondary">
+            {t("ads.fields.destinationLocation")}
+          </Typography>
+          <Typography variant="body1">{formatLocationLine(ad.destinationLocation)}</Typography>
+          {ad.destinationLocation?.description ? (
+            <Typography variant="body2" color="text.secondary">
+              {ad.destinationLocation.description}
+            </Typography>
+          ) : null}
+        </Grid>
+
+        <Grid item xs={12} sm={4}>
+          <Typography variant="subtitle2" color="text.secondary">
+            {t("ads.fields.startAt")}
+          </Typography>
+          <Typography variant="body1">
+            {ad.startAt ? ToTextHelper.dateToText(ad.startAt, lang) : "-"}
+          </Typography>
+        </Grid>
+
+        <Grid item xs={12} sm={4}>
+          <Typography variant="subtitle2" color="text.secondary">
+            {isNeed ? t("ads.fields.personCount") : t("ads.fields.availableSeatsShort")}
+          </Typography>
+          <Typography variant="body1">{count}</Typography>
+        </Grid>
+
+        <Grid item xs={12} sm={4}>
+          <Typography variant="subtitle2" color="text.secondary">
+            {t("ads.fields.price")}
+          </Typography>
+          <Typography variant="h6" color="primary.main">
+            {ad.price ?? 0} €
+          </Typography>
+        </Grid>
+
+        {ad.description ? (
+          <Grid item xs={12}>
+            <Typography variant="subtitle2" color="text.secondary">
+              {t("ads.fields.additionalInfo")}
+            </Typography>
+            <Typography variant="body1">{ad.description}</Typography>
+          </Grid>
+        ) : null}
+
+        {offerVehicle ? (
+          <Grid item xs={12}>
+            <Typography variant="subtitle2" color="text.secondary">
+              {t("ads.fields.vehicle")}
+            </Typography>
+            <Typography variant="body1">
+              {[offerVehicle.make, offerVehicle.model].filter(Boolean).join(" ") ||
+                t("common.vehicle")}
+              {offerVehicle.number ? ` (${offerVehicle.number})` : ""}
+            </Typography>
+          </Grid>
+        ) : null}
+      </Grid>
+
+      <Divider />
+
+      <Box>
+        <Typography variant="h6" gutterBottom>
+          {t("ads.detail.contactDetails")}
+        </Typography>
+        {ad.poster ? (
+          <Stack spacing={0.5}>
+            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+              <Typography variant="body1">
+                <strong>{t("ads.detail.name")}:</strong>{" "}
+                {[ad.poster.firstName, ad.poster.lastName].filter(Boolean).join(" ")}
+              </Typography>
+              <RatingBadge
+                averageRating={ad.poster.averageRating}
+                reviewCount={ad.poster.reviewCount}
+              />
+            </Stack>
+            {ad.poster.email ? (
+              <Typography variant="body1">
+                <strong>{t("auth.email")}:</strong>{" "}
+                <Link href={`mailto:${ad.poster.email}`}>{ad.poster.email}</Link>
+              </Typography>
+            ) : null}
+            <Typography variant="body1">
+              <strong>{t("auth.phone")}:</strong>{" "}
+              {ad.poster.phoneNumber ? (
+                <Link href={`tel:${ad.poster.phoneNumber}`}>{ad.poster.phoneNumber}</Link>
+              ) : (
+                t("common.notProvided")
+              )}
+            </Typography>
+          </Stack>
+        ) : (
+          <Typography variant="body2" color="text.secondary">
+            {t("ads.detail.noContactDetails")}
+          </Typography>
+        )}
+      </Box>
+
+      {ad.isOwner ? (
+        <>
+          <Divider />
+          <Stack direction="row" spacing={2}>
+            <Button
+              variant="contained"
+              color={isExpired ? "warning" : "primary"}
+              onClick={onStartEdit}
+            >
+              {isExpired ? t("ads.detail.reschedule") : t("common.edit")}
+            </Button>
+            <Button variant="outlined" color="error" onClick={onRequestDelete} disabled={deleting}>
+              {t("common.delete")}
+            </Button>
+          </Stack>
+        </>
+      ) : jwt ? (
+        <Box>
+          {reportSuccess ? (
+            <Alert severity="success" onClose={onDismissReportSuccess} sx={{ mb: 1.5 }}>
+              {t("moderation.submitSuccess")}
+            </Alert>
+          ) : null}
+          <Button
+            size="small"
+            variant="text"
+            color="error"
+            startIcon={<FlagIcon fontSize="small" />}
+            onClick={onOpenReport}
+          >
+            {t("moderation.reportButton")}
+          </Button>
+        </Box>
+      ) : null}
+
+      {ad.id && jwt ? (
+        <>
+          <Divider />
+          <RideMatchingSection
+            key={ad.id}
+            type={type}
+            adId={ad.id}
+            isOwner={Boolean(ad.isOwner)}
+            defaultCount={count}
+            defaultPrice={ad.price ?? 0}
+            jwt={jwt}
+          />
+        </>
+      ) : null}
+    </Stack>
+  );
+};
+
+export default AdDetailView;

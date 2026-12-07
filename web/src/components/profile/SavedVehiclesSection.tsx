@@ -29,15 +29,12 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
-import { z } from "zod";
 import type { CreateUpdateVehicleModel, VehicleModel } from "../../api/types";
 import { CVehicles } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
 import { BaseService } from "../../services/BaseService";
-import { createVehicleSchema } from "../../validation/schemas";
+import { createVehicleSchema, type VehicleFormValues } from "../../validation/schemas";
 import Errors from "../Errors";
-
-type VehicleFormValues = z.infer<ReturnType<typeof createVehicleSchema>>;
 
 const SavedVehiclesSection = () => {
   const { t, i18n } = useTranslation();

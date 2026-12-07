@@ -169,4 +169,116 @@ describe("BaseService error handling", () => {
       axiosInstance.defaults.adapter = originalAdapter;
     }
   });
+
+  it("executes get, getPaged, getResource, put, putResource, delete, and deleteResource through shared executor", async () => {
+    const axiosInstance = (
+      BaseService as unknown as {
+        axios: {
+          get: (...args: unknown[]) => Promise<unknown>;
+          put: (...args: unknown[]) => Promise<unknown>;
+          delete: (...args: unknown[]) => Promise<unknown>;
+        };
+      }
+    ).axios;
+
+    const getSpy = vi
+      .spyOn(axiosInstance, "get")
+      .mockResolvedValueOnce({ status: 200, statusText: "OK", data: { id: "1" } })
+      .mockResolvedValueOnce({
+        status: 200,
+        statusText: "OK",
+        data: { items: [{ id: "1" }], page: 1, pageSize: 10, totalCount: 1, totalPages: 1 },
+      })
+      .mockResolvedValueOnce({ status: 200, statusText: "OK", data: { email: "a@b.ee" } });
+
+    const putSpy = vi
+      .spyOn(axiosInstance, "put")
+      .mockResolvedValueOnce({ status: 200, statusText: "OK", data: { id: "1", updated: true } })
+      .mockResolvedValueOnce({ status: 200, statusText: "OK", data: { email: "b@b.ee" } });
+
+    const deleteSpy = vi
+      .spyOn(axiosInstance, "delete")
+      .mockResolvedValueOnce({ status: 204, statusText: "No Content", data: undefined })
+      .mockResolvedValueOnce({ status: 204, statusText: "No Content", data: undefined });
+
+    const getRes = await BaseService.get<{ id: string }>("TransportOffers", "1", "jwt-1");
+    const pagedRes = await BaseService.getPaged<{ id: string }>("TransportOffers?page=1", "jwt-1");
+    const resourceRes = await BaseService.getResource<{ email: string }>(
+      "Account/Profile",
+      "jwt-1"
+    );
+    const putRes = await BaseService.put<{ id: string }>(
+      "TransportOffers",
+      "1",
+      { price: 10 },
+      "jwt-1"
+    );
+    const putResourceRes = await BaseService.putResource<{ email: string }>(
+      "Account/Profile",
+      { email: "b@b.ee" },
+      "jwt-1"
+    );
+    const delRes = await BaseService.delete("TransportOffers", "1", "jwt-1");
+    const delResourceRes = await BaseService.deleteResource("Account/Profile", "jwt-1");
+
+    expect(getRes).toEqual({ ok: true, statusCode: 200, data: { id: "1" } });
+    expect(pagedRes.ok).toBe(true);
+    expect(pagedRes.data?.items).toHaveLength(1);
+    expect(resourceRes).toEqual({ ok: true, statusCode: 200, data: { email: "a@b.ee" } });
+    expect(putRes.ok).toBe(true);
+    expect(putResourceRes).toEqual({ ok: true, statusCode: 200, data: { email: "b@b.ee" } });
+    expect(delRes.ok).toBe(true);
+    expect(delResourceRes.ok).toBe(true);
+
+    expect(getSpy).toHaveBeenNthCalledWith(
+      1,
+      "TransportOffers/1",
+      expect.objectContaining({ headers: { Authorization: "Bearer jwt-1" } })
+    );
+    expect(putSpy).toHaveBeenNthCalledWith(
+      1,
+      "TransportOffers/1",
+      { price: 10 },
+      expect.objectContaining({ headers: { Authorization: "Bearer jwt-1" } })
+    );
+    expect(deleteSpy).toHaveBeenNthCalledWith(
+      1,
+      "TransportOffers/1",
+      expect.objectContaining({ headers: { Authorization: "Bearer jwt-1" } })
+    );
+
+    getSpy.mockRestore();
+    putSpy.mockRestore();
+    deleteSpy.mockRestore();
+  });
+
+  it("returns method-specific fallback messages on non-2xx resolved responses", async () => {
+    const axiosInstance = (
+      BaseService as unknown as {
+        axios: {
+          put: (...args: unknown[]) => Promise<unknown>;
+          delete: (...args: unknown[]) => Promise<unknown>;
+        };
+      }
+    ).axios;
+
+    await setAppLanguage("en");
+    const putSpy = vi
+      .spyOn(axiosInstance, "put")
+      .mockResolvedValueOnce({ status: 400, statusText: "", data: null });
+    const deleteSpy = vi
+      .spyOn(axiosInstance, "delete")
+      .mockResolvedValueOnce({ status: 400, statusText: "", data: null });
+
+    const putRes = await BaseService.put("TransportOffers", "1", {}, "jwt-1");
+    const delRes = await BaseService.delete("TransportOffers", "1", "jwt-1");
+
+    expect(putRes.ok).toBe(false);
+    expect(putRes.messages).toEqual(["Update failed."]);
+    expect(delRes.ok).toBe(false);
+    expect(delRes.messages).toEqual(["Delete failed."]);
+
+    putSpy.mockRestore();
+    deleteSpy.mockRestore();
+  });
 });

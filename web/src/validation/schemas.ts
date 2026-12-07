@@ -113,6 +113,8 @@ export function createLocationSchema(t: TFunction = defaultT) {
 
 export const locationSchema = createLocationSchema();
 
+export type LocationFormValues = z.infer<ReturnType<typeof createLocationSchema>>;
+
 export function createVehicleSchema(t: TFunction = defaultT) {
   return z.object({
     make: z.string().max(128).nullable().optional(),
@@ -122,6 +124,8 @@ export function createVehicleSchema(t: TFunction = defaultT) {
 }
 
 export const vehicleSchema = createVehicleSchema();
+
+export type VehicleFormValues = z.infer<ReturnType<typeof createVehicleSchema>>;
 
 export function createTransportNeedSchema(t: TFunction = defaultT) {
   return z.object({
@@ -148,6 +152,80 @@ export function createTransportOfferSchema(t: TFunction = defaultT) {
 }
 
 export const transportOfferSchema = createTransportOfferSchema();
+
+export function createEditAdSchema(isNeed: boolean, t: TFunction = defaultT) {
+  return z.object({
+    startCountry: z.string().trim().min(1, t("validation.startCountryRequired")).max(128),
+    startProvince: z.string().trim().max(128).optional(),
+    startCity: z.string().trim().min(1, t("validation.startCityRequired")).max(128),
+    startAddress: z.string().trim().min(1, t("validation.startAddressRequired")).max(256),
+    startDescription: z.string().trim().max(512).optional(),
+    destCountry: z.string().trim().min(1, t("validation.destCountryRequired")).max(128),
+    destProvince: z.string().trim().max(128).optional(),
+    destCity: z.string().trim().min(1, t("validation.destCityRequired")).max(128),
+    destAddress: z.string().trim().min(1, t("validation.destAddressRequired")).max(256),
+    destDescription: z.string().trim().max(512).optional(),
+    count: z
+      .number({ message: t("validation.countNumber") })
+      .int()
+      .min(1, t("validation.countMin"))
+      .max(50),
+    price: z
+      .number({ message: t("validation.priceNumber") })
+      .min(0, t("validation.priceNonNegative")),
+    startAt: z.string().min(1, t("validation.startAtRequired")),
+    description: z.string().trim().max(512).optional(),
+    vehicleMake: z.string().trim().max(128).optional(),
+    vehicleModel: z.string().trim().max(128).optional(),
+    vehicleNumber: isNeed
+      ? z.string().trim().max(32).optional()
+      : z.string().trim().min(1, t("validation.vehicleNumberRequired")).max(32),
+  });
+}
+
+export type EditAdFormValues = z.infer<ReturnType<typeof createEditAdSchema>>;
+
+export function createOfferFormSchema(
+  minSeats: number,
+  t: TFunction = defaultT,
+  usingSavedVehicle = false
+) {
+  return z.object({
+    vehicleMake: z.string().trim().max(128).optional(),
+    vehicleModel: z.string().trim().max(128).optional(),
+    vehicleNumber: usingSavedVehicle
+      ? z.string().trim().max(32).optional()
+      : z.string().trim().min(1, t("validation.vehicleNumberRequired")).max(32),
+    availableSeatCount: z
+      .number({ message: t("validation.seatCountNumber") })
+      .int()
+      .min(minSeats, t("validation.seatCountMin", { min: minSeats }))
+      .max(50),
+    price: z
+      .number({ message: t("validation.priceNumber") })
+      .min(0, t("validation.priceNonNegative")),
+    description: z.string().trim().max(512).optional(),
+  });
+}
+
+export type OfferFormValues = z.infer<ReturnType<typeof createOfferFormSchema>>;
+
+export function createRequestFormSchema(maxSeats: number, t: TFunction = defaultT) {
+  const safeMax = Math.max(1, maxSeats);
+  return z.object({
+    personCount: z
+      .number({ message: t("validation.personCountNumber") })
+      .int()
+      .min(1, t("validation.personCountMin"))
+      .max(safeMax, t("validation.personCountMax", { max: safeMax })),
+    price: z
+      .number({ message: t("validation.priceNumber") })
+      .min(0, t("validation.priceNonNegative")),
+    description: z.string().trim().max(512).optional(),
+  });
+}
+
+export type RequestFormValues = z.infer<ReturnType<typeof createRequestFormSchema>>;
 
 export const locationValidation = (location: LocationDraft): ILocationValidationProps => {
   const state = ValidationInitializer.initialLocationValidationState();
