@@ -98,6 +98,14 @@ async function mockApiAndTiles(page: Page) {
       });
       return;
     }
+    if (url.includes("/Account/ConfirmEmail")) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ messages: ["Sinu e-maili aadress on kinnitatud."] }),
+      });
+      return;
+    }
     if (url.includes("/Faq")) {
       await route.fulfill({
         status: 200,
@@ -184,6 +192,10 @@ test.describe("RideShare browser click-through smoke suite", () => {
     await page.goto("/identity/reset-password?email=test@rideshare.ee&token=demo-token");
     await expect(page.getByRole("heading", { name: "Lähtesta parool" })).toBeVisible();
     await expect(page.getByLabel(/Uus parool/i)).toBeVisible();
+
+    await page.goto("/identity/confirm-email?email=test@rideshare.ee&token=demo-token");
+    await expect(page.getByRole("heading", { name: "Kinnita e-mail" })).toBeVisible();
+    await expect(page.getByText(/Sinu e-maili aadress on kinnitatud/i)).toBeVisible();
 
     await page.locator("header").getByRole("link", { name: "Registreeru" }).click();
     await expect(page.getByRole("heading", { name: "Registreeru" })).toBeVisible();

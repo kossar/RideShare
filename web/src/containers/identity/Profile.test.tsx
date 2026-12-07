@@ -215,4 +215,85 @@ describe("Profile page", () => {
     expect(await screen.findByText(/Parool on edukalt muudetud/i)).toBeInTheDocument();
     expect(getProfileSpy).toHaveBeenCalledTimes(1);
   });
+
+  it("shows verified badge when emailConfirmed is true and hides resend banner", async () => {
+    vi.spyOn(AccountService, "getProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        emailConfirmed: true,
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <Profile />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/E-mail kinnitatud/i)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Saada kinnituskiri uuesti/i })
+    ).not.toBeInTheDocument();
+  });
+
+  it("resends verification email when unverified and shows rate-limit error on 429", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(AccountService, "getProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        emailConfirmed: false,
+      },
+    });
+    const resendSpy = vi
+      .spyOn(AccountService, "resendConfirmationEmail")
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: { messages: ["Verification email sent."] },
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        statusCode: 429,
+        messages: [],
+      });
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <Profile />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const resendBtn = await screen.findByRole("button", { name: /Saada kinnituskiri uuesti/i });
+    await user.click(resendBtn);
+
+    await waitFor(() => {
+      expect(resendSpy).toHaveBeenCalledWith("jwt-123");
+    });
+    expect(await screen.findByText(/Kinnituskiri saadetud/i)).toBeInTheDocument();
+
+    await user.click(resendBtn);
+    expect(await screen.findByText(/Liiga palju päringuid/i)).toBeInTheDocument();
+  });
 });

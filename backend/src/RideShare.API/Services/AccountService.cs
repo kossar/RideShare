@@ -90,6 +90,7 @@ internal sealed class AccountService : IAccountService
         }
 
         _logger.LogInformation("User {UserId} created a new account", appUser.Id);
+        await SendVerificationEmailAsync(appUser, cancellationToken);
         var response = await GenerateJwtResponseAsync(appUser);
         _logger.LogInformation("WebApi login after registration for user {UserId}", appUser.Id);
         return AccountResult.Ok(response);
@@ -224,12 +225,8 @@ internal sealed class AccountService : IAccountService
         }
 
         var token = await _userManager.GeneratePasswordResetTokenAsync(appUser);
-        var resetUrl = BuildPasswordResetUrl(appUser.Email, token);
-        var recipientName = $"{appUser.FirstName} {appUser.LastName}".Trim();
-        if (string.IsNullOrWhiteSpace(recipientName))
-        {
-            recipientName = appUser.Email;
-        }
+        var resetUrl = BuildFrontendTokenUrl("/identity/reset-password", appUser.Email, token);
+        var recipientName = GetRecipientName(appUser);
 
         var emailMessage = new EmailMessage(
             appUser.Email,
@@ -240,6 +237,68 @@ internal sealed class AccountService : IAccountService
         await _emailSender.SendAsync(emailMessage, cancellationToken);
         _logger.LogInformation("Password reset email queued for user {UserId}", appUser.Id);
         return AccountResult.Ok(new Message(uniformMessage));
+    }
+
+    public async Task<AccountResult<Message>> ConfirmEmailAsync(
+        ConfirmEmailRequest dto,
+        CancellationToken cancellationToken = default)
+    {
+        const string invalidTokenMessage = "Invalid or expired email confirmation token.";
+        var trimmedEmail = dto.Email.Trim();
+        var appUser = await _userManager.FindByEmailAsync(trimmedEmail);
+        if (appUser == null || appUser.IsDeleted)
+        {
+            _logger.LogWarning("Email confirmation failed: user not found or deleted");
+            return AccountResult.BadRequest<Message>(invalidTokenMessage);
+        }
+
+        var result = await _userManager.ConfirmEmailAsync(appUser, dto.Token);
+        if (!result.Succeeded)
+        {
+            _logger.LogWarning("Email confirmation failed for user {UserId}", appUser.Id);
+            var hasInvalidToken = result.Errors.Any(e =>
+                string.Equals(e.Code, "InvalidToken", StringComparison.OrdinalIgnoreCase));
+            if (hasInvalidToken)
+            {
+                return AccountResult.BadRequest<Message>(invalidTokenMessage);
+            }
+
+            return AccountResult.BadRequest<Message>(result.Errors.Select(e => e.Description));
+        }
+
+        appUser.ModifiedAt = DateTime.UtcNow;
+        var updateResult = await _userManager.UpdateAsync(appUser);
+        if (!updateResult.Succeeded)
+        {
+            _logger.LogWarning("Failed to update ModifiedAt after email confirmation for user {UserId}", appUser.Id);
+        }
+
+        _logger.LogInformation("Email confirmed successfully for user {UserId}", appUser.Id);
+        return AccountResult.Ok(new Message("Your email address has been confirmed."));
+    }
+
+    public async Task<AccountResult<Message>> ResendConfirmationEmailAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var appUser = await _userManager.FindByIdAsync(userId.ToString());
+        if (appUser == null || appUser.IsDeleted)
+        {
+            return AccountResult.NotFound<Message>("User profile not found.");
+        }
+
+        if (string.IsNullOrWhiteSpace(appUser.Email))
+        {
+            return AccountResult.BadRequest<Message>("User does not have an email address.");
+        }
+
+        if (appUser.EmailConfirmed)
+        {
+            return AccountResult.BadRequest<Message>("Your email address is already confirmed.");
+        }
+
+        await SendVerificationEmailAsync(appUser, cancellationToken);
+        return AccountResult.Ok(new Message("Verification email sent. Please check your inbox."));
     }
 
     public async Task<AccountResult<Message>> ResetPasswordAsync(
@@ -382,11 +441,39 @@ internal sealed class AccountService : IAccountService
         Email = user.Email ?? string.Empty,
         PhoneNumber = user.PhoneNumber,
         CreatedAt = user.CreatedAt,
+        EmailConfirmed = user.EmailConfirmed,
         AverageRating = averageRating,
         ReviewCount = reviewCount
     };
 
-    private string BuildPasswordResetUrl(string email, string token)
+    private async Task SendVerificationEmailAsync(User appUser, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(appUser.Email))
+        {
+            return;
+        }
+
+        var token = await _userManager.GenerateEmailConfirmationTokenAsync(appUser);
+        var confirmUrl = BuildFrontendTokenUrl("/identity/confirm-email", appUser.Email, token);
+        var recipientName = GetRecipientName(appUser);
+
+        var emailMessage = new EmailMessage(
+            appUser.Email,
+            recipientName,
+            "Confirm your Tahan Küüti email address",
+            $"Hello {recipientName},\n\nWelcome to Tahan Küüti! Please confirm your email address by opening the link below:\n{confirmUrl}\n\nIf you did not create this account, you can safely ignore this email.");
+
+        await _emailSender.SendAsync(emailMessage, cancellationToken);
+        _logger.LogInformation("Email confirmation link queued for user {UserId}", appUser.Id);
+    }
+
+    private static string GetRecipientName(User appUser)
+    {
+        var recipientName = $"{appUser.FirstName} {appUser.LastName}".Trim();
+        return string.IsNullOrWhiteSpace(recipientName) ? (appUser.Email ?? string.Empty) : recipientName;
+    }
+
+    private string BuildFrontendTokenUrl(string relativePath, string email, string token)
     {
         var configuredBaseUrl = _configuration["Frontend:BaseUrl"];
         if (string.IsNullOrWhiteSpace(configuredBaseUrl))
@@ -399,7 +486,7 @@ internal sealed class AccountService : IAccountService
             ? configuredBaseUrl.TrimEnd('/')
             : "https://rideshare.ee";
 
-        return $"{baseUrl}/identity/reset-password?email={Uri.EscapeDataString(email)}&token={Uri.EscapeDataString(token)}";
+        return $"{baseUrl}{relativePath}?email={Uri.EscapeDataString(email)}&token={Uri.EscapeDataString(token)}";
     }
 
     private sealed class IdentityRollbackException : Exception;

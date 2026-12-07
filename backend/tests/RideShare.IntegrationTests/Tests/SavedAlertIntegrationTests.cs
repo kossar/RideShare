@@ -301,13 +301,16 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
         (await (await offerSub.GetAsync("api/v1/Notifications")).Content.ReadFromJsonAsync<NotificationsResponse>())!
             .UnreadCount.Should().Be(1);
 
-        // Verify queued emails
-        emailRecorder.Sent.Where(e => e.ToEmail == offerSubEmail).Should().ContainSingle();
-        emailRecorder.Sent.Where(e => e.ToEmail == needSubEmail).Should().ContainSingle();
-        emailRecorder.Sent.Where(e => e.ToEmail == anySubEmail).Should().HaveCount(2);
-        emailRecorder.Sent.Where(e => e.ToEmail == posterEmail).Should().BeEmpty();
-        emailRecorder.Sent.Where(e => e.ToEmail == mismatchSubEmail).Should().BeEmpty();
-        emailRecorder.Sent.Where(e => e.ToEmail == deletedSubEmail || e.ToEmail.Contains("deleted.invalid"))
+        // Verify queued alert emails (excluding registration verification emails)
+        var alertEmails = emailRecorder.Sent
+            .Where(e => !e.Body.Contains("/identity/confirm-email?", StringComparison.Ordinal))
+            .ToList();
+        alertEmails.Where(e => e.ToEmail == offerSubEmail).Should().ContainSingle();
+        alertEmails.Where(e => e.ToEmail == needSubEmail).Should().ContainSingle();
+        alertEmails.Where(e => e.ToEmail == anySubEmail).Should().HaveCount(2);
+        alertEmails.Where(e => e.ToEmail == posterEmail).Should().BeEmpty();
+        alertEmails.Where(e => e.ToEmail == mismatchSubEmail).Should().BeEmpty();
+        alertEmails.Where(e => e.ToEmail == deletedSubEmail || e.ToEmail.Contains("deleted.invalid"))
             .Should().BeEmpty();
     }
 }

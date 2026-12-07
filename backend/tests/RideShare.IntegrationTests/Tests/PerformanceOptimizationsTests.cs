@@ -34,13 +34,16 @@ public class PerformanceOptimizationsTests : IClassFixture<RideShareWebApplicati
         private readonly TaskCompletionSource<EmailMessage> _firstMessage =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public Task<EmailMessage> WaitForFirstMessageAsync(TimeSpan timeout) =>
+        public Task<EmailMessage> WaitForNotificationAsync(TimeSpan timeout) =>
             _firstMessage.Task.WaitAsync(timeout);
 
         public Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
         {
             Delivered.Enqueue(message);
-            _firstMessage.TrySetResult(message);
+            if (message.Subject.Contains("New ride offer received", StringComparison.Ordinal))
+            {
+                _firstMessage.TrySetResult(message);
+            }
             return Task.CompletedTask;
         }
     }
@@ -100,7 +103,7 @@ public class PerformanceOptimizationsTests : IClassFixture<RideShareWebApplicati
         });
         offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
 
-        var delivered = await transport.WaitForFirstMessageAsync(TimeSpan.FromSeconds(5));
+        var delivered = await transport.WaitForNotificationAsync(TimeSpan.FromSeconds(5));
         delivered.ToEmail.Should().Be(passengerEmail);
         delivered.Subject.Should().Contain("New ride offer received");
     }

@@ -364,6 +364,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                     LastName = t.User.LastName,
                     Email = t.User.Email ?? string.Empty,
                     PhoneNumber = t.User.PhoneNumber,
+                    EmailConfirmed = t.User.EmailConfirmed,
                     ReviewCount = t.User.ReviewsReceived != null
                         ? t.User.ReviewsReceived.Count(r => !r.IsDeleted)
                         : 0,

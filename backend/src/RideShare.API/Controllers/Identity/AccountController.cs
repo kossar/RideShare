@@ -169,6 +169,47 @@ public class AccountController : ControllerBase
     }
 
     /// <summary>
+    /// Confirms a user's email address using a valid confirmation token.
+    /// </summary>
+    [HttpPost]
+    [AllowAnonymous]
+    [EnableRateLimiting("auth")]
+    [Produces("application/json")]
+    [Consumes("application/json")]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<Message>> ConfirmEmail([FromBody] ConfirmEmailRequest dto, CancellationToken cancellationToken)
+    {
+        var result = await _accountService.ConfirmEmailAsync(dto, cancellationToken);
+        return ToActionResult(result);
+    }
+
+    /// <summary>
+    /// Re-sends an email verification link to the authenticated user's email address.
+    /// </summary>
+    [HttpPost]
+    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+    [EnableRateLimiting("auth")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<Message>> ResendConfirmationEmail(CancellationToken cancellationToken)
+    {
+        var userId = User.GetUserId();
+        if (userId == null)
+        {
+            return Unauthorized();
+        }
+
+        var result = await _accountService.ResendConfirmationEmailAsync(userId.Value, cancellationToken);
+        return ToActionResult(result);
+    }
+
+    /// <summary>
     /// Soft-deletes and anonymizes the authenticated user's account.
     /// </summary>
     [HttpDelete]

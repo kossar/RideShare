@@ -139,8 +139,8 @@ public class NotificationIntegrationTests : IClassFixture<RideShareWebApplicatio
         passengerNotifs.Items.Should().HaveCount(2);
         passengerNotifs.Items.Select(n => n.Type).Should().Contain("OfferReceived").And.Contain("ChatMessageReceived");
 
-        // Emails were triggered for passenger
-        emailRecorder.Sent.Where(e => e.ToEmail == passengerEmail).Should().HaveCount(2);
+        // Emails were triggered for passenger (excluding registration verification email)
+        emailRecorder.Sent.Where(e => e.ToEmail == passengerEmail && !e.Body.Contains("/identity/confirm-email?", StringComparison.Ordinal)).Should().HaveCount(2);
 
         // Bystander cannot read/mark passenger's notification (403 Forbidden)
         var targetNotifId = passengerNotifs.Items[0].Id;
@@ -184,6 +184,6 @@ public class NotificationIntegrationTests : IClassFixture<RideShareWebApplicatio
             .Content.ReadFromJsonAsync<NotificationsResponse>();
         driverNotifs!.UnreadCount.Should().Be(2);
         driverNotifs.Items.Select(n => n.Type).Should().Contain("MatchAccepted").And.Contain("MatchCancelled");
-        emailRecorder.Sent.Where(e => e.ToEmail == driverEmail).Should().HaveCount(2);
+        emailRecorder.Sent.Where(e => e.ToEmail == driverEmail && !e.Body.Contains("/identity/confirm-email?", StringComparison.Ordinal)).Should().HaveCount(2);
     }
 }

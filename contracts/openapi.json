@@ -408,6 +408,115 @@
         }
       }
     },
+    "/api/v1/Account/ConfirmEmail": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Confirms a user's email address using a valid confirmation token.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ConfirmEmailRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/Account/ResendConfirmationEmail": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Re-sends an email verification link to the authenticated user's email address.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/Admin/reports": {
       "get": {
         "tags": [
@@ -3657,6 +3766,9 @@
             "type": "string",
             "nullable": true
           },
+          "emailConfirmed": {
+            "type": "boolean"
+          },
           "averageRating": {
             "type": "number",
             "format": "double",
@@ -3729,6 +3841,9 @@
             "format": "date-time"
           },
           "userCanView": {
+            "type": "boolean"
+          },
+          "posterEmailConfirmed": {
             "type": "boolean"
           },
           "posterAverageRating": {
@@ -4022,6 +4137,20 @@
         },
         "additionalProperties": false
       },
+      "RideShare.Application.DTOs.Identity.ConfirmEmailRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "token": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "RideShare.Application.DTOs.Identity.ForgotPasswordRequest": {
         "type": "object",
         "properties": {
@@ -4160,6 +4289,9 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "emailConfirmed": {
+            "type": "boolean"
           },
           "averageRating": {
             "type": "number",
@@ -4516,6 +4648,9 @@
           "reviewCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "emailConfirmed": {
+            "type": "boolean"
           },
           "recentReviews": {
             "type": "array",

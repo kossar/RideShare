@@ -30,6 +30,7 @@ import SavedAlertsSection from "../../components/profile/SavedAlertsSection";
 import SavedLocationsSection from "../../components/profile/SavedLocationsSection";
 import SavedVehiclesSection from "../../components/profile/SavedVehiclesSection";
 import RatingBadge from "../../components/reviews/RatingBadge";
+import VerifiedEmailBadge from "../../components/reviews/VerifiedEmailBadge";
 import { AppContext } from "../../context/AppContext";
 import { EMPTY_AUTH } from "../../helpers/authStorage";
 import { AccountService } from "../../services/AccountService";
@@ -62,6 +63,10 @@ const Profile = () => {
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [emailConfirmed, setEmailConfirmed] = useState(false);
+  const [resendingVerification, setResendingVerification] = useState(false);
+  const [resendSuccess, setResendSuccess] = useState(false);
+  const [resendErrors, setResendErrors] = useState<string[]>([]);
   const [ratingSummary, setRatingSummary] = useState<{
     averageRating?: number | null;
     reviewCount?: number;
@@ -115,6 +120,7 @@ const Profile = () => {
       return;
     }
     if (result.ok && result.data) {
+      setEmailConfirmed(Boolean(result.data.emailConfirmed));
       setRatingSummary({
         averageRating: result.data.averageRating,
         reviewCount: result.data.reviewCount,
@@ -170,10 +176,43 @@ const Profile = () => {
         email: result.data.email ?? values.email.trim(),
         phoneNumber: result.data.phoneNumber ?? "",
       });
+      setEmailConfirmed(Boolean(result.data.emailConfirmed));
+      setResendSuccess(false);
+      setResendErrors([]);
       setSaveSuccess(true);
     } else {
       setBackendErrors(result.messages ?? [t("profile.saveFailed")]);
     }
+  };
+
+  const handleResendVerification = async () => {
+    const token = appState.auth.token;
+    if (!token) {
+      return;
+    }
+    setResendingVerification(true);
+    setResendSuccess(false);
+    setResendErrors([]);
+    const result = await AccountService.resendConfirmationEmail(token);
+    setResendingVerification(false);
+
+    if (result.ok) {
+      setResendSuccess(true);
+      return;
+    }
+
+    if (result.statusCode === 429) {
+      setResendErrors(
+        result.messages && result.messages.length > 0 ? result.messages : [t("auth.rateLimited")]
+      );
+      return;
+    }
+
+    setResendErrors(
+      result.messages && result.messages.length > 0
+        ? result.messages
+        : [t("profile.resendVerificationFailed")]
+    );
   };
 
   const handleConfirmDelete = async () => {
@@ -212,11 +251,14 @@ const Profile = () => {
               {t("profile.title")}
             </Typography>
             {!loading && loadError === null ? (
-              <RatingBadge
-                averageRating={ratingSummary.averageRating}
-                reviewCount={ratingSummary.reviewCount}
-                showNoReviews
-              />
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                <VerifiedEmailBadge verified={emailConfirmed} />
+                <RatingBadge
+                  averageRating={ratingSummary.averageRating}
+                  reviewCount={ratingSummary.reviewCount}
+                  showNoReviews
+                />
+              </Stack>
             ) : null}
           </Stack>
 
@@ -270,6 +312,35 @@ const Profile = () => {
               px={2}
               sx={{ "& .MuiTextField-root": { my: 1 } }}
             >
+              {!emailConfirmed ? (
+                <Alert
+                  severity="warning"
+                  sx={{ mb: 2 }}
+                  action={
+                    <Button
+                      color="inherit"
+                      size="small"
+                      disabled={resendingVerification}
+                      startIcon={
+                        resendingVerification ? (
+                          <CircularProgress size={14} color="inherit" />
+                        ) : null
+                      }
+                      onClick={() => void handleResendVerification()}
+                    >
+                      {t("profile.resendVerificationButton")}
+                    </Button>
+                  }
+                >
+                  {t("profile.emailUnverifiedBanner")}
+                </Alert>
+              ) : null}
+              {resendSuccess ? (
+                <Alert severity="success" sx={{ mb: 2 }}>
+                  {t("profile.resendVerificationSuccess")}
+                </Alert>
+              ) : null}
+              {resendErrors.length > 0 ? <Errors messages={resendErrors} /> : null}
               {saveSuccess ? (
                 <Alert severity="success" sx={{ mb: 2 }}>
                   {t("profile.saveSuccess")}

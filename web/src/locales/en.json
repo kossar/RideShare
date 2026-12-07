@@ -96,6 +96,15 @@
     "resetPasswordMissingLinkInfo": "Open the password reset link from your email, or enter your email and reset token below.",
     "backToLogin": "Back to log in",
     "requestNewResetLink": "Request a new reset link",
+    "confirmEmailTitle": "Confirm email",
+    "confirmEmailDescription": "Verify your email address to activate your trust badge and receive notifications.",
+    "confirmEmailVerifying": "Confirming your email address...",
+    "confirmEmailSuccess": "Your email address has been confirmed.",
+    "confirmEmailFailed": "Failed to confirm email. The verification link may be invalid or expired.",
+    "confirmEmailMissingLinkInfo": "Open the verification link from your email, or enter your email and verification token below.",
+    "confirmEmailToken": "Verification token",
+    "confirmEmailSubmit": "Confirm email",
+    "goToProfile": "Go to my profile",
     "rateLimited": "Too many requests. Please wait a moment and try again.",
     "noAccountYet": "Don't have an account yet?",
     "alreadyHaveAccount": "Already have an account?"
@@ -106,6 +115,12 @@
     "saveFailed": "Failed to save profile.",
     "deleteFailed": "Failed to delete account.",
     "saveSuccess": "Profile changes have been saved.",
+    "emailVerifiedBadge": "Verified email",
+    "emailVerifiedAria": "Email address verified",
+    "emailUnverifiedBanner": "Your email address is not verified yet. Verify your email so other users can trust your profile and you receive ride notifications.",
+    "resendVerificationButton": "Resend verification email",
+    "resendVerificationSuccess": "Verification email sent! Please check your inbox.",
+    "resendVerificationFailed": "Failed to resend verification email. Please try again.",
     "deleteSectionTitle": "Delete account",
     "deleteSectionDescription": "Deleting your account removes your personal data and you will no longer be able to log in with this account.",
     "deleteButton": "Delete account",
@@ -448,7 +463,8 @@
     "newPasswordMustDiffer": "New password must be different from the current password",
     "alertCityRequired": "Enter at least an origin or destination city",
     "alertDateRange": "End date must be on or after start date",
-    "resetTokenRequired": "Reset token is required"
+    "resetTokenRequired": "Reset token is required",
+    "confirmEmailTokenRequired": "Verification token is required"
   },
   "errors": {
     "pageNotFound": "Page not found",

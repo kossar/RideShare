@@ -38,5 +38,7 @@ public interface IAccountService
     Task<AccountResult<JwtResponse>> ChangePasswordAsync(Guid userId, ChangePasswordRequest dto, CancellationToken cancellationToken = default);
     Task<AccountResult<Message>> ForgotPasswordAsync(ForgotPasswordRequest dto, CancellationToken cancellationToken = default);
     Task<AccountResult<Message>> ResetPasswordAsync(ResetPasswordRequest dto, CancellationToken cancellationToken = default);
+    Task<AccountResult<Message>> ConfirmEmailAsync(ConfirmEmailRequest dto, CancellationToken cancellationToken = default);
+    Task<AccountResult<Message>> ResendConfirmationEmailAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<AccountResult<bool>> DeleteProfileAsync(Guid userId, CancellationToken cancellationToken = default);
 }

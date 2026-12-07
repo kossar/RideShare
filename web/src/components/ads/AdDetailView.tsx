@@ -9,6 +9,7 @@ import type {
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import RatingBadge from "../reviews/RatingBadge";
+import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
 import RideMatchingSection from "./RideMatchingSection";
 
 function formatLocationLine(loc?: CreateUpdateLocationModel): string {
@@ -148,6 +149,7 @@ const AdDetailView = ({
                 averageRating={ad.poster.averageRating}
                 reviewCount={ad.poster.reviewCount}
               />
+              <VerifiedEmailBadge verified={ad.poster.emailConfirmed} />
             </Stack>
             {ad.poster.email ? (
               <Typography variant="body1">

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ReviewService } from "../../services/ReviewService";
 import RatingBadge from "./RatingBadge";
 import ReviewDialog from "./ReviewDialog";
+import VerifiedEmailBadge from "./VerifiedEmailBadge";
 
 vi.mock("../../services/ReviewService", () => ({
   ReviewService: {
@@ -25,6 +26,14 @@ describe("RatingBadge & ReviewDialog", () => {
 
     rerender(<RatingBadge averageRating={null} reviewCount={0} showNoReviews />);
     expect(screen.getByText(/Hinnanguid pole veel/i)).toBeInTheDocument();
+  });
+
+  it("renders VerifiedEmailBadge only when verified is true", () => {
+    const { rerender } = render(<VerifiedEmailBadge verified={false} />);
+    expect(screen.queryByText(/E-mail kinnitatud/i)).not.toBeInTheDocument();
+
+    rerender(<VerifiedEmailBadge verified />);
+    expect(screen.getByText(/E-mail kinnitatud/i)).toBeInTheDocument();
   });
 
   it("submits rating and comment and invokes onSubmitted", async () => {

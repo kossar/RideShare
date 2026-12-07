@@ -18,6 +18,8 @@ export const CProfile = "Account/Profile";
 export const CChangePassword = "Account/ChangePassword";
 export const CForgotPassword = "Account/ForgotPassword";
 export const CResetPassword = "Account/ResetPassword";
+export const CConfirmEmail = "Account/ConfirmEmail";
+export const CResendConfirmationEmail = "Account/ResendConfirmationEmail";
 
 export const CTransportNeeds = "TransportNeeds";
 export const CTransportOffers = "TransportOffers";

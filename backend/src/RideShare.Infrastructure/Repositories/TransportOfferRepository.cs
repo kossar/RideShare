@@ -267,6 +267,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             StartAt = to.StartAt,
             CreatedAt = to.CreatedAt,
             UserCanView = canView,
+            PosterEmailConfirmed = to.User != null && to.User.EmailConfirmed,
             PosterReviewCount = to.User != null && to.User.ReviewsReceived != null
                 ? to.User.ReviewsReceived.Count(r => !r.IsDeleted)
                 : 0,
@@ -300,6 +301,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                         LastName = to.User.LastName,
                         Email = to.User.Email ?? string.Empty,
                         PhoneNumber = to.User.PhoneNumber,
+                        EmailConfirmed = to.User.EmailConfirmed,
                         ReviewCount = to.User.ReviewsReceived != null
                             ? to.User.ReviewsReceived.Count(r => !r.IsDeleted)
                             : 0,

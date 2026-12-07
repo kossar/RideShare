@@ -17,6 +17,7 @@ const Login = lazy(() => import("./containers/identity/Login"));
 const Register = lazy(() => import("./containers/identity/Register"));
 const ForgotPassword = lazy(() => import("./containers/identity/ForgotPassword"));
 const ResetPassword = lazy(() => import("./containers/identity/ResetPassword"));
+const ConfirmEmail = lazy(() => import("./containers/identity/ConfirmEmail"));
 const Profile = lazy(() => import("./containers/identity/Profile"));
 const Page404 = lazy(() => import("./containers/Page404"));
 const TransportNeedsIndex = lazy(() => import("./containers/transport-needs/TransportNeedsIndex"));
@@ -91,6 +92,7 @@ function App() {
               <Route path="/identity/register" element={<Register />} />
               <Route path="/identity/forgot-password" element={<ForgotPassword />} />
               <Route path="/identity/reset-password" element={<ResetPassword />} />
+              <Route path="/identity/confirm-email" element={<ConfirmEmail />} />
               <Route
                 path="/account/profile"
                 element={
