@@ -1,18 +1,21 @@
 ---
 name: ticket
 description: >-
-  End-to-end issue-to-PR workflow for kossar/RideShare. Use when implementing a
-  GitHub issue from start to finish with planning, mechanical verification, and
-  an independent pre-PR code review.
+  End-to-end issue-to-PR workflow for kossar/RideShare. Use when the user
+  invokes /ticket, asks to pick up the next ticket/issue, or implements a
+  specific GitHub issue from start to finish with planning, mechanical
+  verification, and an independent pre-PR code review.
 ---
 
 # RideShare Ticket Workflow (`/ticket`)
 
-Follow this repeatable loop for any GitHub issue `#<N>`. Every rule lives in its canonical file (`AGENTS.md`, `backend/AGENTS.md`, `web/AGENTS.md`, `.agents/rules/security.md`) — read the relevant ones before editing.
+Follow this repeatable loop for `/ticket` (auto-picks the next ready issue) or `/ticket <N>` (works on issue `#<N>`). Every rule lives in its canonical file (`AGENTS.md`, `backend/AGENTS.md`, `web/AGENTS.md`, `.agents/rules/security.md`) — read the relevant ones before editing.
 
 ## Step 1: Gather & Claim
 1. Check open PRs (`gh pr list --state open`, excluding Dependabot). Fix any failing or commented PR before starting a new issue.
-2. Read the issue: `gh issue view <N> --repo kossar/RideShare`.
+2. Select the target issue:
+   - If the user passed an issue number (`#<N>`), read it with `gh issue view <N> --repo kossar/RideShare`.
+   - If no issue number was given, list open `status:ready` issues (`gh issue list --repo kossar/RideShare --state open --label "status:ready" --json number,title,labels,milestone --limit 50`) and pick the highest-priority issue in the earliest open milestone (`priority:P0-critical` → `priority:P1-high` → `priority:P2-medium` → `priority:P3-low`, breaking ties by lowest issue number), then read it with `gh issue view <N> --repo kossar/RideShare`.
 3. Swap label `status:ready` → `status:in-progress` and branch from updated `master`:
    `git checkout master && git pull origin master && git checkout -b issue-<N>-<short-slug>`.
 
