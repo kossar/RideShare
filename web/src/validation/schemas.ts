@@ -84,6 +84,40 @@ export function createChangePasswordSchema(t: TFunction = defaultT) {
 
 export type ChangePasswordFormValues = z.infer<ReturnType<typeof createChangePasswordSchema>>;
 
+export function createForgotPasswordSchema(t: TFunction = defaultT) {
+  return z.object({
+    email: z
+      .string()
+      .trim()
+      .min(1, t("validation.emailRequired"))
+      .email(t("validation.emailInvalid"))
+      .max(128),
+  });
+}
+
+export type ForgotPasswordFormValues = z.infer<ReturnType<typeof createForgotPasswordSchema>>;
+
+export function createResetPasswordSchema(t: TFunction = defaultT) {
+  return z
+    .object({
+      email: z
+        .string()
+        .trim()
+        .min(1, t("validation.emailRequired"))
+        .email(t("validation.emailInvalid"))
+        .max(128),
+      token: z.string().trim().min(1, t("validation.resetTokenRequired")).max(1024),
+      newPassword: z.string().regex(PASSWORD_REGEX, t("validation.passwordComplexity")).max(128),
+      confirmNewPassword: z.string().min(1, t("validation.passwordConfirmationRequired")),
+    })
+    .refine((data) => data.newPassword === data.confirmNewPassword, {
+      message: t("validation.passwordsDoNotMatch"),
+      path: ["confirmNewPassword"],
+    });
+}
+
+export type ResetPasswordFormValues = z.infer<ReturnType<typeof createResetPasswordSchema>>;
+
 export function createLocationSchema(t: TFunction = defaultT) {
   return z
     .object({

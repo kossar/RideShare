@@ -1,3 +1,4 @@
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 
 namespace RideShare.Application.Services;
@@ -35,5 +36,7 @@ public interface IAccountService
     Task<AccountResult<UserProfile>> GetProfileAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<AccountResult<UserProfile>> UpdateProfileAsync(Guid userId, UpdateProfileRequest dto, CancellationToken cancellationToken = default);
     Task<AccountResult<JwtResponse>> ChangePasswordAsync(Guid userId, ChangePasswordRequest dto, CancellationToken cancellationToken = default);
+    Task<AccountResult<Message>> ForgotPasswordAsync(ForgotPasswordRequest dto, CancellationToken cancellationToken = default);
+    Task<AccountResult<Message>> ResetPasswordAsync(ResetPasswordRequest dto, CancellationToken cancellationToken = default);
     Task<AccountResult<bool>> DeleteProfileAsync(Guid userId, CancellationToken cancellationToken = default);
 }

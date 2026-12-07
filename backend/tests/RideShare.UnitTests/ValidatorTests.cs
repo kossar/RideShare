@@ -85,6 +85,37 @@ public class ValidatorTests
     }
 
     [Fact]
+    public void ForgotAndResetPasswordValidators_EnforceEmailTokenAndPasswordRules()
+    {
+        var forgotValidator = new ForgotPasswordRequestValidator();
+        forgotValidator.Validate(new ForgotPasswordRequest { Email = "user@rideshare.ee" }).IsValid.Should().BeTrue();
+        forgotValidator.Validate(new ForgotPasswordRequest { Email = "" }).IsValid.Should().BeFalse();
+        forgotValidator.Validate(new ForgotPasswordRequest { Email = "invalid-email" }).IsValid.Should().BeFalse();
+
+        var resetValidator = new ResetPasswordRequestValidator();
+        var validReset = new ResetPasswordRequest
+        {
+            Email = "user@rideshare.ee",
+            Token = "valid-token",
+            NewPassword = "NewPassword2!",
+            ConfirmNewPassword = "NewPassword2!"
+        };
+        resetValidator.Validate(validReset).IsValid.Should().BeTrue();
+
+        validReset.Token = "";
+        resetValidator.Validate(validReset).IsValid.Should().BeFalse();
+
+        validReset.Token = "valid-token";
+        validReset.NewPassword = "short";
+        validReset.ConfirmNewPassword = "short";
+        resetValidator.Validate(validReset).IsValid.Should().BeFalse();
+
+        validReset.NewPassword = "NewPassword2!";
+        validReset.ConfirmNewPassword = "Mismatch3!";
+        resetValidator.Validate(validReset).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
     public void TransportMatchValidators_EnforceSeatsPriceAndVehicle()
     {
         var offerValidator = new OfferForNeedRequestValidator();

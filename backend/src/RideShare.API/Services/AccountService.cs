@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using RideShare.API.Configuration;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.Interfaces;
 using RideShare.Application.Services;
@@ -15,6 +16,7 @@ internal sealed class AccountService : IAccountService
     private readonly IConfiguration _configuration;
     private readonly IReviewService _reviewService;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IEmailSender _emailSender;
 
     public AccountService(
         SignInManager<User> signInManager,
@@ -22,7 +24,8 @@ internal sealed class AccountService : IAccountService
         ILogger<AccountService> logger,
         IConfiguration configuration,
         IReviewService reviewService,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IEmailSender emailSender)
     {
         _signInManager = signInManager;
         _userManager = userManager;
@@ -30,6 +33,7 @@ internal sealed class AccountService : IAccountService
         _configuration = configuration;
         _reviewService = reviewService;
         _unitOfWork = unitOfWork;
+        _emailSender = emailSender;
     }
 
     public async Task<AccountResult<JwtResponse>> LoginAsync(Login dto, CancellationToken cancellationToken = default)
@@ -206,6 +210,76 @@ internal sealed class AccountService : IAccountService
         return AccountResult.Ok(response);
     }
 
+    public async Task<AccountResult<Message>> ForgotPasswordAsync(
+        ForgotPasswordRequest dto,
+        CancellationToken cancellationToken = default)
+    {
+        const string uniformMessage = "If an account with that email exists, a password reset link has been sent.";
+        var trimmedEmail = dto.Email.Trim();
+        var appUser = await _userManager.FindByEmailAsync(trimmedEmail);
+        if (appUser == null || appUser.IsDeleted || string.IsNullOrWhiteSpace(appUser.Email))
+        {
+            _logger.LogInformation("Password reset requested for non-existent or deleted account");
+            return AccountResult.Ok(new Message(uniformMessage));
+        }
+
+        var token = await _userManager.GeneratePasswordResetTokenAsync(appUser);
+        var resetUrl = BuildPasswordResetUrl(appUser.Email, token);
+        var recipientName = $"{appUser.FirstName} {appUser.LastName}".Trim();
+        if (string.IsNullOrWhiteSpace(recipientName))
+        {
+            recipientName = appUser.Email;
+        }
+
+        var emailMessage = new EmailMessage(
+            appUser.Email,
+            recipientName,
+            "Reset your Tahan Küüti password",
+            $"Hello {recipientName},\n\nWe received a request to reset your password. Use the link below to choose a new password:\n{resetUrl}\n\nIf you did not request a password reset, you can safely ignore this email.");
+
+        await _emailSender.SendAsync(emailMessage, cancellationToken);
+        _logger.LogInformation("Password reset email queued for user {UserId}", appUser.Id);
+        return AccountResult.Ok(new Message(uniformMessage));
+    }
+
+    public async Task<AccountResult<Message>> ResetPasswordAsync(
+        ResetPasswordRequest dto,
+        CancellationToken cancellationToken = default)
+    {
+        const string invalidTokenMessage = "Invalid or expired password reset token.";
+        var trimmedEmail = dto.Email.Trim();
+        var appUser = await _userManager.FindByEmailAsync(trimmedEmail);
+        if (appUser == null || appUser.IsDeleted)
+        {
+            _logger.LogWarning("Password reset failed: user not found or deleted");
+            return AccountResult.BadRequest<Message>(invalidTokenMessage);
+        }
+
+        var result = await _userManager.ResetPasswordAsync(appUser, dto.Token, dto.NewPassword);
+        if (!result.Succeeded)
+        {
+            _logger.LogWarning("Password reset failed for user {UserId}", appUser.Id);
+            var hasInvalidToken = result.Errors.Any(e =>
+                string.Equals(e.Code, "InvalidToken", StringComparison.OrdinalIgnoreCase));
+            if (hasInvalidToken)
+            {
+                return AccountResult.BadRequest<Message>(invalidTokenMessage);
+            }
+
+            return AccountResult.BadRequest<Message>(result.Errors.Select(e => e.Description));
+        }
+
+        appUser.ModifiedAt = DateTime.UtcNow;
+        var updateResult = await _userManager.UpdateAsync(appUser);
+        if (!updateResult.Succeeded)
+        {
+            _logger.LogWarning("Failed to update ModifiedAt after password reset for user {UserId}", appUser.Id);
+        }
+
+        _logger.LogInformation("Password reset succeeded for user {UserId}", appUser.Id);
+        return AccountResult.Ok(new Message("Your password has been reset successfully."));
+    }
+
     public async Task<AccountResult<bool>> DeleteProfileAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         List<string>? identityErrors = null;
@@ -311,6 +385,22 @@ internal sealed class AccountService : IAccountService
         AverageRating = averageRating,
         ReviewCount = reviewCount
     };
+
+    private string BuildPasswordResetUrl(string email, string token)
+    {
+        var configuredBaseUrl = _configuration["Frontend:BaseUrl"];
+        if (string.IsNullOrWhiteSpace(configuredBaseUrl))
+        {
+            configuredBaseUrl = _configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()?.FirstOrDefault();
+        }
+
+        var baseUrl = Uri.TryCreate(configuredBaseUrl, UriKind.Absolute, out var parsedUri)
+            && (parsedUri.Scheme == Uri.UriSchemeHttp || parsedUri.Scheme == Uri.UriSchemeHttps)
+            ? configuredBaseUrl.TrimEnd('/')
+            : "https://rideshare.ee";
+
+        return $"{baseUrl}/identity/reset-password?email={Uri.EscapeDataString(email)}&token={Uri.EscapeDataString(token)}";
+    }
 
     private sealed class IdentityRollbackException : Exception;
 }
