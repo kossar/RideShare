@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.TransportNeed;
@@ -5,16 +6,24 @@ using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Application.Mappings;
 using RideShare.Domain.Entities;
+using RideShare.Domain.Enums;
 
 namespace RideShare.Application.Services;
 
 public class TransportNeedService : ITransportNeedService
 {
     private readonly IUnitOfWork _unitOfWork;
+    private readonly ISavedAlertService _savedAlertService;
+    private readonly ILogger<TransportNeedService> _logger;
 
-    public TransportNeedService(IUnitOfWork unitOfWork)
+    public TransportNeedService(
+        IUnitOfWork unitOfWork,
+        ISavedAlertService savedAlertService,
+        ILogger<TransportNeedService> logger)
     {
         _unitOfWork = unitOfWork;
+        _savedAlertService = savedAlertService;
+        _logger = logger;
     }
 
     public Task<PagedResult<TransportAdListModel>> GetPublicAdsAsync(
@@ -83,6 +92,7 @@ public class TransportNeedService : ITransportNeedService
         var sharedDestLocation = model.DestinationLocationId.HasValue ? null : model.DestinationLocation?.ToEntity(userId);
 
         TransportNeed? primary = null;
+        var createdEntities = new List<TransportNeed>(occurrences.Count);
         foreach (var occurrenceStart in occurrences)
         {
             var entity = new TransportNeed
@@ -101,12 +111,43 @@ public class TransportNeedService : ITransportNeedService
             };
 
             var added = _unitOfWork.TransportNeeds.Add(entity);
+            createdEntities.Add(added);
             primary ??= added;
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return await _unitOfWork.TransportNeeds.GetDtoByIdAsync(primary!.Id, userId, cancellationToken)
-               ?? primary.ToDto();
+        var dto = await _unitOfWork.TransportNeeds.GetDtoByIdAsync(primary!.Id, userId, cancellationToken)
+                  ?? primary.ToDto();
+
+        if (model.IsAd)
+        {
+            var originCity = dto.StartLocation?.City ?? string.Empty;
+            var destinationCity = dto.DestinationLocation?.City ?? string.Empty;
+            var matchOccurrences = createdEntities.Select(e => new AlertMatchOccurrence(e.Id, e.StartAt)).ToList();
+            try
+            {
+                await _savedAlertService.NotifyMatchingAlertsAsync(
+                    new AlertMatchContext(
+                        EAlertAdType.Need,
+                        userId,
+                        originCity,
+                        destinationCity,
+                        model.Price,
+                        model.PersonCount,
+                        matchOccurrences),
+                    cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Saved alert matching failed for created transport need {TransportNeedId}.", primary!.Id);
+            }
+        }
+
+        return dto;
     }
 
     public async Task<bool> UpdateAsync(Guid id, TransportNeedModel model, Guid userId, CancellationToken cancellationToken = default)

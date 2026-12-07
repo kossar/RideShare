@@ -106,6 +106,7 @@
     "tabAccount": "Konto andmed",
     "tabVehicles": "Minu sõidukid",
     "tabLocations": "Salvestatud aadressid",
+    "tabAlerts": "Salvestatud teavitused",
     "vehicles": {
       "title": "Minu sõidukid",
       "subtitle": "Lisa oma sõidukid siia, et sõidupakkumiste lisamine oleks kiirem.",
@@ -135,6 +136,31 @@
       "deletedSuccess": "Aadress on kustutatud.",
       "deleteDialogTitle": "Kustuta aadress",
       "deleteDialogDescription": "Kas oled kindel, et soovid selle salvestatud aadressi kustutada?"
+    },
+    "alerts": {
+      "title": "Salvestatud marsruudi teavitused",
+      "subtitle": "Saa automaatseid äpi- ja e-posti teavitusi, kui lisatakse sinu otsingule vastav sõit.",
+      "addButton": "Lisa teavitus",
+      "addTitle": "Loo marsruudi teavitus",
+      "empty": "Sul ei ole veel ühtegi salvestatud marsruudi teavitust.",
+      "loadFailed": "Teavituste laadimine ebaõnnestus.",
+      "saveFailed": "Teavituse salvestamine ebaõnnestus.",
+      "deleteFailed": "Teavituse kustutamine ebaõnnestus.",
+      "savedSuccess": "Marsruudi teavitus on salvestatud.",
+      "deletedSuccess": "Marsruudi teavitus on kustutatud.",
+      "deleteDialogTitle": "Kustuta marsruudi teavitus",
+      "deleteDialogDescription": "Kas oled kindel, et soovid selle salvestatud teavituse kustutada?",
+      "adTypeLabel": "Kuulutuse tüüp",
+      "adTypeOffer": "Sõidupakkumised",
+      "adTypeNeed": "Sõidusoovid",
+      "adTypeAny": "Pakkumised ja soovid",
+      "anyCity": "Kõik",
+      "fromPrefix": "Algus: {{city}}",
+      "toPrefix": "Sihtkoht: {{city}}",
+      "dateFrom": "Alates {{date}}",
+      "dateTo": "Kuni {{date}}",
+      "maxPriceSummary": "Kuni {{price}} €",
+      "minSeatsSummary": "Vähemalt {{count}} {{unit}}"
     }
   },
   "ads": {
@@ -175,7 +201,12 @@
       "corridorOrigin": "Koridori algus",
       "corridorDestination": "Koridori lõpp",
       "corridorSelectCity": "Vali linn",
-      "corridorMaxDetour": "Maks. kõrvalepõige (km)"
+      "corridorMaxDetour": "Maks. kõrvalepõige (km)",
+      "saveAlert": "Salvesta otsingu teavitus",
+      "alertSaved": "Marsruudi teavitus salvestatud! Saad teavituse, kui sobiv sõit lisatakse.",
+      "alertManageLink": "Halda teavitusi",
+      "alertRequiresCity": "Sisesta teavituse salvestamiseks vähemalt algus- või sihtkoht.",
+      "alertSaveFailed": "Teavituse salvestamine ebaõnnestus."
     },
     "map": {
       "ariaLabel": "Sõitude kaart",
@@ -392,7 +423,9 @@
     "longitudeRange": "Pikkuskraad peab olema vahemikus -180 kuni 180",
     "coordinatesPairRequired": "Laius- ja pikkuskraad peavad olema mõlemad määratud või mõlemad tühjad",
     "currentPasswordRequired": "Praegune parool on kohustuslik",
-    "newPasswordMustDiffer": "Uus parool peab erinema praegusest paroolist"
+    "newPasswordMustDiffer": "Uus parool peab erinema praegusest paroolist",
+    "alertCityRequired": "Sisesta vähemalt algus- või sihtkoht",
+    "alertDateRange": "Lõppkuupäev peab olema alguskuupäevaga võrdne või hilisem"
   },
   "errors": {
     "pageNotFound": "Lehte ei leitud",

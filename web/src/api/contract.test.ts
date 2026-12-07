@@ -1,4 +1,11 @@
-import type { ApiPaths, JwtResponse, LoginRequest, RegisterRequest } from "./types";
+import type {
+  ApiPaths,
+  CreateSavedAlertRequest,
+  JwtResponse,
+  LoginRequest,
+  RegisterRequest,
+  SavedAlertModel,
+} from "./types";
 import type { IAuth } from "../types/IAuth";
 
 describe("OpenAPI generated contract types", () => {
@@ -11,12 +18,27 @@ describe("OpenAPI generated contract types", () => {
       "/api/v1/Transports/Latest",
       "/api/v1/Locations",
       "/api/v1/Vehicles",
+      "/api/v1/Alerts",
     ];
 
-    expect(expectedRoutes).toHaveLength(7);
+    expect(expectedRoutes).toHaveLength(8);
   });
 
-  it("keeps auth request and response DTOs compatible with generated schema", () => {
+  it("keeps auth and alert request/response DTOs compatible with generated schema", () => {
+    const alertRequest: CreateSavedAlertRequest = {
+      adType: "Offer",
+      originCity: "Tallinn",
+      destinationCity: "Tartu",
+    };
+    const alertModel: SavedAlertModel = {
+      id: "alert-1",
+      adType: "Offer",
+      originCity: "Tallinn",
+      destinationCity: "Tartu",
+      isActive: true,
+    };
+    expect(alertRequest.originCity).toBe("Tallinn");
+    expect(alertModel.adType).toBe("Offer");
     const loginPayload: LoginRequest = {
       email: "user@example.com",
       password: "Password1",

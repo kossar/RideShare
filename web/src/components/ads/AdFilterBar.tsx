@@ -1,8 +1,11 @@
+import { NotificationsActiveOutlined as AlertIcon } from "@mui/icons-material";
 import {
+  Alert,
   Box,
   Button,
   Card,
   CardContent,
+  CircularProgress,
   Collapse,
   Divider,
   FormControl,
@@ -14,9 +17,12 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useContext, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Link as RouterLink, useNavigate } from "react-router-dom";
+import { AppContext } from "../../context/AppContext";
 import { ESTONIAN_CITIES, findCityNameByCoords } from "../../helpers/estonianCities";
+import { AlertService } from "../../services/AlertService";
 
 export type AdSortOption = "newest" | "startAtAsc" | "priceAsc" | "priceDesc";
 
@@ -146,6 +152,7 @@ export function buildAdListEndpoint(
 }
 
 export interface AdFilterBarProps {
+  adType?: "Need" | "Offer";
   filters: AdFilterState;
   totalCount: number;
   loading: boolean;
@@ -156,6 +163,7 @@ export interface AdFilterBarProps {
 }
 
 const AdFilterBar = ({
+  adType,
   filters,
   totalCount,
   loading,
@@ -165,8 +173,15 @@ const AdFilterBar = ({
   onSortChange,
 }: AdFilterBarProps) => {
   const { t } = useTranslation();
+  const navigate = useNavigate();
+  const { auth } = useContext(AppContext);
   const [open, setOpen] = useState(() => hasActiveAdFilters(filters));
   const [draft, setDraft] = useState<AdFilterState>(filters);
+  const [savingAlert, setSavingAlert] = useState(false);
+  const [alertFeedback, setAlertFeedback] = useState<{
+    severity: "success" | "warning" | "error";
+    message: string;
+  } | null>(null);
 
   useEffect(() => {
     setDraft(filters);
@@ -179,7 +194,56 @@ const AdFilterBar = ({
 
   const handleReset = () => {
     setDraft({ ...EMPTY_AD_FILTERS, sortBy: filters.sortBy });
+    setAlertFeedback(null);
     onReset();
+  };
+
+  const handleSaveAlert = async () => {
+    if (!auth.token) {
+      navigate("/login");
+      return;
+    }
+
+    const originCity =
+      draft.originCity.trim() || findCityNameByCoords(draft.originLat ?? "", draft.originLng ?? "");
+    const destinationCity =
+      draft.destinationCity.trim() ||
+      findCityNameByCoords(draft.destLat ?? "", draft.destLng ?? "");
+
+    if (!originCity && !destinationCity) {
+      setAlertFeedback({ severity: "warning", message: t("ads.filter.alertRequiresCity") });
+      return;
+    }
+
+    const rawPrice = draft.maxPrice.trim();
+    const parsedPrice = rawPrice ? Number(rawPrice) : null;
+    const rawSeats = draft.minSeats.trim();
+    const parsedSeats = rawSeats ? Number.parseInt(rawSeats, 10) : null;
+
+    setSavingAlert(true);
+    setAlertFeedback(null);
+    const res = await AlertService.create(
+      {
+        adType: adType ?? "Offer",
+        originCity: originCity || null,
+        destinationCity: destinationCity || null,
+        fromDate: draft.fromDate.trim() || null,
+        toDate: draft.toDate.trim() || null,
+        maxPrice: parsedPrice !== null && Number.isFinite(parsedPrice) ? parsedPrice : null,
+        minSeats: parsedSeats !== null && Number.isFinite(parsedSeats) ? parsedSeats : null,
+      },
+      auth.token
+    );
+    setSavingAlert(false);
+
+    if (res.ok) {
+      setAlertFeedback({ severity: "success", message: t("ads.filter.alertSaved") });
+    } else {
+      setAlertFeedback({
+        severity: "error",
+        message: res.messages?.filter(Boolean).join(" ") || t("ads.filter.alertSaveFailed"),
+      });
+    }
   };
 
   const selectedCorridorOrigin = findCityNameByCoords(draft.originLat ?? "", draft.originLng ?? "");
@@ -384,15 +448,60 @@ const AdFilterBar = ({
                 </Grid>
               </Grid>
 
-              <Stack direction="row" spacing={1.5} justifyContent="flex-end" sx={{ mt: 2 }}>
-                <Button type="button" variant="outlined" onClick={handleReset}>
-                  {t("common.reset")}
-                </Button>
-                <Button type="submit" variant="contained">
-                  {t("common.search")}
-                </Button>
+              <Stack
+                direction={{ xs: "column", sm: "row" }}
+                spacing={1.5}
+                justifyContent="space-between"
+                alignItems={{ xs: "stretch", sm: "center" }}
+                sx={{ mt: 2 }}
+              >
+                <Box>
+                  {adType ? (
+                    <Button
+                      type="button"
+                      variant="outlined"
+                      color="secondary"
+                      startIcon={
+                        savingAlert ? <CircularProgress size={16} color="inherit" /> : <AlertIcon />
+                      }
+                      disabled={savingAlert}
+                      onClick={() => void handleSaveAlert()}
+                    >
+                      {t("ads.filter.saveAlert")}
+                    </Button>
+                  ) : null}
+                </Box>
+                <Stack direction="row" spacing={1.5} justifyContent="flex-end">
+                  <Button type="button" variant="outlined" onClick={handleReset}>
+                    {t("common.reset")}
+                  </Button>
+                  <Button type="submit" variant="contained">
+                    {t("common.search")}
+                  </Button>
+                </Stack>
               </Stack>
             </Box>
+            {alertFeedback ? (
+              <Alert
+                severity={alertFeedback.severity}
+                onClose={() => setAlertFeedback(null)}
+                action={
+                  alertFeedback.severity === "success" ? (
+                    <Button
+                      color="inherit"
+                      size="small"
+                      component={RouterLink}
+                      to="/account/profile?tab=alerts"
+                    >
+                      {t("ads.filter.alertManageLink")}
+                    </Button>
+                  ) : undefined
+                }
+                sx={{ mt: 2 }}
+              >
+                {alertFeedback.message}
+              </Alert>
+            ) : null}
           </CardContent>
         </Card>
       </Collapse>

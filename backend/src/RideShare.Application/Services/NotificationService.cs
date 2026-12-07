@@ -121,18 +121,84 @@ public class NotificationService : INotificationService
         _unitOfWork.Notifications.Add(entity);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        try
-        {
-            var recipient = await _unitOfWork.Notifications.GetRecipientInfoAsync(recipientUserId, cancellationToken);
-            if (recipient != null && !string.IsNullOrWhiteSpace(recipient.Email))
+        await SendEmailSafelyAsync(
+            type,
+            recipientUserId,
+            async ct =>
             {
-                await _emailSender.SendAsync(
-                    new EmailMessage(
+                var recipient = await _unitOfWork.Notifications.GetRecipientInfoAsync(recipientUserId, ct);
+                return recipient == null || string.IsNullOrWhiteSpace(recipient.Email)
+                    ? null
+                    : new EmailMessage(
                         recipient.Email,
                         recipient.FullName,
-                        $"[Tahan KĆ¼Ć¼ti] {safeTitle}",
-                        safeBody),
-                    cancellationToken);
+                        $"[Tahan Küüti] {safeTitle}",
+                        safeBody);
+            },
+            cancellationToken);
+    }
+
+    public async Task NotifyManyAsync(
+        ENotificationType type,
+        IReadOnlyList<NotificationRecipientPayload> recipients,
+        CancellationToken cancellationToken = default)
+    {
+        if (recipients.Count == 0)
+        {
+            return;
+        }
+
+        var emailPayloads = new List<(Guid UserId, EmailMessage Message)>(recipients.Count);
+        foreach (var recipient in recipients)
+        {
+            var safeTitle = Truncate(recipient.Title.Trim(), 160);
+            var safeBody = Truncate(recipient.Body.Trim(), 512);
+            var safeLink = string.IsNullOrWhiteSpace(recipient.LinkUrl)
+                ? null
+                : Truncate(recipient.LinkUrl.Trim(), 256);
+
+            _unitOfWork.Notifications.Add(new Notification
+            {
+                UserId = recipient.RecipientUserId,
+                Type = type,
+                Title = safeTitle,
+                Body = safeBody,
+                LinkUrl = safeLink,
+                RelatedTransportId = recipient.RelatedTransportId
+            });
+
+            if (!string.IsNullOrWhiteSpace(recipient.RecipientEmail))
+            {
+                emailPayloads.Add((
+                    recipient.RecipientUserId,
+                    new EmailMessage(
+                        recipient.RecipientEmail,
+                        recipient.RecipientFullName,
+                        $"[Tahan Küüti] {safeTitle}",
+                        safeBody)));
+            }
+        }
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        foreach (var (userId, message) in emailPayloads)
+        {
+            await SendEmailSafelyAsync(type, userId, _ => Task.FromResult<EmailMessage?>(message), cancellationToken);
+        }
+    }
+
+    private async Task SendEmailSafelyAsync(
+        ENotificationType type,
+        Guid recipientUserId,
+        Func<CancellationToken, Task<EmailMessage?>> buildMessageAsync,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var message = await buildMessageAsync(cancellationToken);
+            if (message != null)
+            {
+                await _emailSender.SendAsync(message, cancellationToken);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

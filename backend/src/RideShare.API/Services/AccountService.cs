@@ -262,6 +262,9 @@ internal sealed class AccountService : IAccountService
                     throw new IdentityRollbackException();
                 }
 
+                await _unitOfWork.SavedAlerts.SoftDeleteByUserIdAsync(appUser.Id, now, cancellationToken);
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+
                 return true;
             }, cancellationToken);
         }

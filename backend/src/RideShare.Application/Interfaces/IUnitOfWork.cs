@@ -14,6 +14,7 @@ public interface IUnitOfWork
     IReviewRepository Reviews { get; }
     IReportRepository Reports { get; }
     IFaqRepository Faqs { get; }
+    ISavedAlertRepository SavedAlerts { get; }
 
     Schedule AddSchedule(Schedule schedule);
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);

@@ -26,6 +26,7 @@ export const CGeocode = "Locations/geocode";
 export const CVehicles = "Vehicles";
 export const CFaq = "Faq";
 export const CNotifications = "Notifications";
+export const CAlerts = "Alerts";
 export const CReviews = "Reviews";
 export const CReports = "Reports";
 export const CAdmin = "Admin";

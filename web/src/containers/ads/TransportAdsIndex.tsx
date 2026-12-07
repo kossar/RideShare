@@ -131,6 +131,7 @@ const TransportAdsIndex = ({ type }: TransportAdsIndexProps) => {
         uri={`${basePath}/create`}
       />
       <AdFilterBar
+        adType={isNeed ? "Need" : "Offer"}
         filters={filters}
         totalCount={totalCount}
         loading={loading}

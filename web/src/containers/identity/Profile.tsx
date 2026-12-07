@@ -26,6 +26,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import Errors from "../../components/Errors";
 import ChangePasswordSection from "../../components/profile/ChangePasswordSection";
+import SavedAlertsSection from "../../components/profile/SavedAlertsSection";
 import SavedLocationsSection from "../../components/profile/SavedLocationsSection";
 import SavedVehiclesSection from "../../components/profile/SavedVehiclesSection";
 import RatingBadge from "../../components/reviews/RatingBadge";
@@ -34,7 +35,7 @@ import { EMPTY_AUTH } from "../../helpers/authStorage";
 import { AccountService } from "../../services/AccountService";
 import { createProfileSchema, ProfileFormValues } from "../../validation/schemas";
 
-type ProfileTab = "account" | "vehicles" | "locations";
+type ProfileTab = "account" | "vehicles" | "locations" | "alerts";
 
 const Profile = () => {
   const { t, i18n } = useTranslation();
@@ -43,7 +44,7 @@ const Profile = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTab = searchParams.get("tab");
   const activeTab: ProfileTab =
-    rawTab === "vehicles" || rawTab === "locations" ? rawTab : "account";
+    rawTab === "vehicles" || rawTab === "locations" || rawTab === "alerts" ? rawTab : "account";
 
   const handleTabChange = (_event: React.SyntheticEvent, nextTab: ProfileTab) => {
     const next = new URLSearchParams(searchParams);
@@ -230,6 +231,7 @@ const Profile = () => {
               <Tab value="account" label={t("profile.tabAccount")} />
               <Tab value="vehicles" label={t("profile.tabVehicles")} />
               <Tab value="locations" label={t("profile.tabLocations")} />
+              <Tab value="alerts" label={t("profile.tabAlerts")} />
             </Tabs>
           </Box>
 
@@ -237,6 +239,8 @@ const Profile = () => {
             <SavedVehiclesSection />
           ) : activeTab === "locations" ? (
             <SavedLocationsSection />
+          ) : activeTab === "alerts" ? (
+            <SavedAlertsSection />
           ) : loading ? (
             <Stack spacing={2} px={2} py={1}>
               <Skeleton variant="rectangular" height={48} />

@@ -54,6 +54,10 @@ export type NotificationsResponse =
 export type MarkAllReadResponse =
   ApiSchemas["RideShare.Application.DTOs.Notification.MarkAllReadResponse"];
 
+export type SavedAlertModel = ApiSchemas["RideShare.Application.DTOs.Alert.SavedAlertModel"];
+export type CreateSavedAlertRequest =
+  ApiSchemas["RideShare.Application.DTOs.Alert.CreateSavedAlertRequest"];
+
 export type CreateReviewRequest =
   ApiSchemas["RideShare.Application.DTOs.Review.CreateReviewRequest"];
 export type ReviewModel = ApiSchemas["RideShare.Application.DTOs.Review.ReviewModel"];
