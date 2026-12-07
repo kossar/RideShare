@@ -372,7 +372,9 @@
     "waitingForCounterpart": "Ootab kaaslast",
     "upcomingTitle": "Järgmised sõidud",
     "noUpcomingRides": "Eelseisvaid sõite pole.",
-    "viewFullSchedule": "Vaata kogu plaani"
+    "viewFullSchedule": "Vaata kogu plaani",
+    "pendingReviewsBanner_one": "Sul on {{count}} lõpetatud sõit, mis ootab sinu hinnangut.",
+    "pendingReviewsBanner_other": "Sul on {{count}} lõpetatud sõitu, mis ootavad sinu hinnangut."
   },
   "myAds": {
     "title": "Minu kuulutused",
@@ -508,12 +510,15 @@
     "bellUnreadAria": "Teavitused ({{count}} lugemata)",
     "markAllRead": "Märgi kõik loetuks",
     "emptyState": "Sul ei ole veel ühtegi teavitust.",
-    "loadFailed": "Teavituste laadimine ebaõnnestus."
+    "loadFailed": "Teavituste laadimine ebaõnnestus.",
+    "pendingReviewsSummary_one": "{{count}} sõit ootab hinnangut",
+    "pendingReviewsSummary_other": "{{count}} sõitu ootab hinnangut"
   },
   "reviews": {
     "badgeAria": "Keskmine hinne {{rating}} viiest ({{count}} hinnangut)",
     "noReviewsYet": "Hinnanguid pole veel",
     "rateRide": "Hinda sõitu",
+    "pendingBadge": "Ootab hinnangut",
     "reviewed": "Hinnatud",
     "dialogTitle": "Hinda sõitu",
     "ratingLabel": "Hinne",

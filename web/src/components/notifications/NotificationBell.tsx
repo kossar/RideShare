@@ -2,12 +2,14 @@ import {
   Circle as CircleIcon,
   DoneAllRounded as DoneAllIcon,
   NotificationsNoneRounded as NotificationsIcon,
+  StarRounded as StarIcon,
 } from "@mui/icons-material";
 import {
   Alert,
   Badge,
   Box,
   Button,
+  Chip,
   Divider,
   IconButton,
   List,
@@ -19,7 +21,8 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
-import { MouseEvent, useCallback, useEffect, useRef, useState } from "react";
+import { alpha } from "@mui/material/styles";
+import { MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import type { NotificationModel } from "../../api/types";
@@ -35,6 +38,20 @@ export interface NotificationBellProps {
 
 function isSafeInternalPath(url?: string | null): url is string {
   return Boolean(url && url.startsWith("/") && !url.startsWith("//") && !url.startsWith("/\\"));
+}
+
+function getNotificationTargetUrl(notification: NotificationModel): string | null {
+  if (notification.type === "ReviewReminder" && notification.relatedTransportId) {
+    if (
+      isSafeInternalPath(notification.linkUrl) &&
+      notification.linkUrl.includes("reviewTransportId=")
+    ) {
+      return notification.linkUrl;
+    }
+    return `/my-schedule?reviewTransportId=${encodeURIComponent(notification.relatedTransportId)}`;
+  }
+
+  return isSafeInternalPath(notification.linkUrl) ? notification.linkUrl : null;
 }
 
 const NotificationBell = ({ jwt }: NotificationBellProps) => {
@@ -108,9 +125,9 @@ const NotificationBell = ({ jwt }: NotificationBellProps) => {
   };
 
   const handleItemClick = async (notification: NotificationModel) => {
-    const targetUrl = notification.linkUrl;
+    const targetUrl = getNotificationTargetUrl(notification);
     handleClose();
-    if (isSafeInternalPath(targetUrl)) {
+    if (targetUrl) {
       navigate(targetUrl);
     }
 
@@ -138,6 +155,11 @@ const NotificationBell = ({ jwt }: NotificationBellProps) => {
       setLoadError(res.messages?.filter(Boolean).join(" ") || t("notifications.loadFailed"));
     }
   };
+
+  const pendingReviewNotifications = useMemo(
+    () => items.filter((item) => item.type === "ReviewReminder" && !item.isRead),
+    [items]
+  );
 
   const ariaLabel =
     unreadCount > 0
@@ -209,6 +231,39 @@ const NotificationBell = ({ jwt }: NotificationBellProps) => {
 
         <Divider />
 
+        {!loading && loadError === null && pendingReviewNotifications.length > 0 ? (
+          <Box
+            sx={{
+              px: 2,
+              py: 1,
+              bgcolor: (theme) => alpha(theme.palette.warning.main, 0.12),
+              borderBottom: 1,
+              borderColor: "divider",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 1,
+            }}
+          >
+            <Stack direction="row" spacing={0.75} alignItems="center">
+              <StarIcon fontSize="small" color="warning" />
+              <Typography variant="caption" fontWeight={700}>
+                {t("notifications.pendingReviewsSummary", {
+                  count: pendingReviewNotifications.length,
+                })}
+              </Typography>
+            </Stack>
+            <Button
+              size="small"
+              color="warning"
+              variant="contained"
+              onClick={() => void handleItemClick(pendingReviewNotifications[0])}
+            >
+              {t("reviews.rateRide")}
+            </Button>
+          </Box>
+        ) : null}
+
         <Box sx={{ overflowY: "auto", flexGrow: 1 }}>
           {loading ? (
             <Stack spacing={1} sx={{ p: 2 }}>
@@ -240,57 +295,87 @@ const NotificationBell = ({ jwt }: NotificationBellProps) => {
             </Box>
           ) : (
             <List disablePadding>
-              {items.map((item) => (
-                <ListItemButton
-                  key={item.id}
-                  alignItems="flex-start"
-                  onClick={() => void handleItemClick(item)}
-                  sx={{
-                    px: 2,
-                    py: 1.25,
-                    bgcolor: item.isRead ? "transparent" : "action.hover",
-                    borderBottom: 1,
-                    borderColor: "divider",
-                  }}
-                >
-                  <Box sx={{ pt: 0.75, mr: 1.25, width: 10, flexShrink: 0 }}>
-                    {!item.isRead ? (
-                      <CircleIcon sx={{ fontSize: 8, color: "primary.main", display: "block" }} />
-                    ) : null}
-                  </Box>
-                  <ListItemText
-                    primary={
-                      <Typography variant="body2" fontWeight={item.isRead ? 500 : 700}>
-                        {item.title}
-                      </Typography>
-                    }
-                    secondary={
-                      <>
-                        <Typography
-                          variant="body2"
-                          color="text.secondary"
-                          component="span"
-                          display="block"
-                          sx={{ mt: 0.25 }}
+              {items.map((item) => {
+                const isReviewReminder = item.type === "ReviewReminder";
+                return (
+                  <ListItemButton
+                    key={item.id}
+                    alignItems="flex-start"
+                    onClick={() => void handleItemClick(item)}
+                    sx={{
+                      px: 2,
+                      py: 1.25,
+                      bgcolor: isReviewReminder
+                        ? (theme) => alpha(theme.palette.warning.main, item.isRead ? 0.04 : 0.12)
+                        : item.isRead
+                          ? "transparent"
+                          : "action.hover",
+                      borderLeft: isReviewReminder ? 3 : 0,
+                      borderLeftColor: isReviewReminder ? "warning.main" : undefined,
+                      borderBottom: 1,
+                      borderColor: "divider",
+                    }}
+                  >
+                    <Box sx={{ pt: 0.5, mr: 1.25, width: 16, flexShrink: 0 }}>
+                      {isReviewReminder ? (
+                        <StarIcon sx={{ fontSize: 16, color: "warning.main", display: "block" }} />
+                      ) : !item.isRead ? (
+                        <CircleIcon
+                          sx={{ fontSize: 8, color: "primary.main", display: "block", mt: 0.25 }}
+                        />
+                      ) : null}
+                    </Box>
+                    <ListItemText
+                      primaryTypographyProps={{ component: "div" }}
+                      primary={
+                        <Stack
+                          direction="row"
+                          alignItems="center"
+                          justifyContent="space-between"
+                          spacing={1}
                         >
-                          {item.body}
-                        </Typography>
-                        {item.createdAt ? (
+                          <Typography variant="body2" fontWeight={item.isRead ? 500 : 700}>
+                            {item.title}
+                          </Typography>
+                          {isReviewReminder ? (
+                            <Chip
+                              size="small"
+                              color="warning"
+                              variant="outlined"
+                              label={t("reviews.rateRide")}
+                              sx={{ height: 20, fontSize: "0.7rem", flexShrink: 0 }}
+                            />
+                          ) : null}
+                        </Stack>
+                      }
+                      secondary={
+                        <>
                           <Typography
-                            variant="caption"
+                            variant="body2"
                             color="text.secondary"
                             component="span"
                             display="block"
-                            sx={{ mt: 0.5 }}
+                            sx={{ mt: 0.25 }}
                           >
-                            {ToTextHelper.dateToText(item.createdAt, lang)}
+                            {item.body}
                           </Typography>
-                        ) : null}
-                      </>
-                    }
-                  />
-                </ListItemButton>
-              ))}
+                          {item.createdAt ? (
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              component="span"
+                              display="block"
+                              sx={{ mt: 0.5 }}
+                            >
+                              {ToTextHelper.dateToText(item.createdAt, lang)}
+                            </Typography>
+                          ) : null}
+                        </>
+                      }
+                    />
+                  </ListItemButton>
+                );
+              })}
             </List>
           )}
         </Box>

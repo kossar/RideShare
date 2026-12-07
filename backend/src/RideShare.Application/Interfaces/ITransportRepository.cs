@@ -19,6 +19,20 @@ public sealed record TransportReviewAccessInfo(
     Guid OfferUserId,
     DateTime StartAt);
 
+public sealed record DueRideCompletionInfo(
+    Guid TransportId,
+    Guid PassengerUserId,
+    string? PassengerEmail,
+    string PassengerFullName,
+    bool PassengerIsDeleted,
+    Guid DriverUserId,
+    string? DriverEmail,
+    string DriverFullName,
+    bool DriverIsDeleted,
+    string OriginCity,
+    string DestinationCity,
+    DateTime StartAtUtc);
+
 public interface ITransportRepository
 {
     Task<IReadOnlyList<TransportMatchModel>> GetMatchesForNeedAsync(
@@ -50,6 +64,16 @@ public interface ITransportRepository
         Guid userId,
         int limit,
         bool includePast = false,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<DueRideCompletionInfo>> GetDueForCompletionAsync(
+        DateTime cutoffUtc,
+        int batchSize,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> TryMarkAsCompletedAsync(
+        Guid transportId,
+        DateTime completedAtUtc,
         CancellationToken cancellationToken = default);
 
     Transport Add(Transport transport);

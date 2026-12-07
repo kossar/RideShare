@@ -338,6 +338,68 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         return upcoming;
     }
 
+    public async Task<IReadOnlyList<DueRideCompletionInfo>> GetDueForCompletionAsync(
+        DateTime cutoffUtc,
+        int batchSize,
+        CancellationToken cancellationToken = default)
+    {
+        return await ReadOnlyQueryable
+            .Where(t => t.Status == ETransportStatus.Accepted
+                        && t.TransportNeed != null && !t.TransportNeed.IsDeleted
+                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted
+                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= cutoffUtc)
+            .OrderBy(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
+            .ThenBy(t => t.Id)
+            .Take(batchSize)
+            .Select(t => new DueRideCompletionInfo(
+                t.Id,
+                t.TransportNeed!.UserId,
+                t.TransportNeed.User != null ? t.TransportNeed.User.Email : null,
+                t.TransportNeed.User != null ? (t.TransportNeed.User.FirstName + " " + t.TransportNeed.User.LastName).Trim() : string.Empty,
+                t.TransportNeed.User == null || t.TransportNeed.User.IsDeleted,
+                t.TransportOffer!.UserId,
+                t.TransportOffer.User != null ? t.TransportOffer.User.Email : null,
+                t.TransportOffer.User != null ? (t.TransportOffer.User.FirstName + " " + t.TransportOffer.User.LastName).Trim() : string.Empty,
+                t.TransportOffer.User == null || t.TransportOffer.User.IsDeleted,
+                t.TransportNeed.IsAd
+                    ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.City : string.Empty)
+                    : (t.TransportOffer.StartLocation != null ? t.TransportOffer.StartLocation.City : string.Empty),
+                t.TransportNeed.IsAd
+                    ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.City : string.Empty)
+                    : (t.TransportOffer.DestinationLocation != null ? t.TransportOffer.DestinationLocation.City : string.Empty),
+                t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<bool> TryMarkAsCompletedAsync(
+        Guid transportId,
+        DateTime completedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (DbContext.Database.IsRelational())
+        {
+            var updated = await DbSet
+                .Where(t => t.Id == transportId && !t.IsDeleted && t.Status == ETransportStatus.Accepted)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(t => t.Status, ETransportStatus.Completed)
+                        .SetProperty(t => t.ModifiedAt, completedAtUtc),
+                    cancellationToken);
+            return updated == 1;
+        }
+
+        var entity = await Queryable
+            .FirstOrDefaultAsync(t => t.Id == transportId && t.Status == ETransportStatus.Accepted, cancellationToken);
+        if (entity == null)
+        {
+            return false;
+        }
+
+        entity.Status = ETransportStatus.Completed;
+        await DbContext.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
     private static IQueryable<TransportMatchModel> ProjectMatches(IQueryable<Transport> query, Guid viewerUserId)
     {
         return query.Select(t => new TransportMatchModel
