@@ -134,6 +134,41 @@ public class AccountController : ControllerBase
     }
 
     /// <summary>
+    /// Initiates a password reset flow by emailing a reset link if the account exists.
+    /// Always returns 200 OK to prevent account enumeration.
+    /// </summary>
+    [HttpPost]
+    [AllowAnonymous]
+    [EnableRateLimiting("auth")]
+    [Produces("application/json")]
+    [Consumes("application/json")]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<Message>> ForgotPassword([FromBody] ForgotPasswordRequest dto, CancellationToken cancellationToken)
+    {
+        var result = await _accountService.ForgotPasswordAsync(dto, cancellationToken);
+        return ToActionResult(result);
+    }
+
+    /// <summary>
+    /// Resets a user's password using a valid password reset token and invalidates existing sessions.
+    /// </summary>
+    [HttpPost]
+    [AllowAnonymous]
+    [EnableRateLimiting("auth")]
+    [Produces("application/json")]
+    [Consumes("application/json")]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<Message>> ResetPassword([FromBody] ResetPasswordRequest dto, CancellationToken cancellationToken)
+    {
+        var result = await _accountService.ResetPasswordAsync(dto, cancellationToken);
+        return ToActionResult(result);
+    }
+
+    /// <summary>
     /// Soft-deletes and anonymizes the authenticated user's account.
     /// </summary>
     [HttpDelete]

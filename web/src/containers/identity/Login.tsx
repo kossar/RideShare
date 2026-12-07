@@ -14,6 +14,7 @@ import {
   Divider,
   FormControlLabel,
   FormGroup,
+  Link,
   TextField,
   Typography,
 } from "@mui/material";
@@ -40,7 +41,9 @@ function getSafeRedirectPath(state: unknown): string {
     pathname.startsWith("//") ||
     pathname.includes("\\") ||
     pathname.startsWith("/identity/login") ||
-    pathname.startsWith("/identity/register")
+    pathname.startsWith("/identity/register") ||
+    pathname.startsWith("/identity/forgot-password") ||
+    pathname.startsWith("/identity/reset-password")
   ) {
     return "/";
   }
@@ -140,18 +143,37 @@ const Login = () => {
               helperText={errors.password?.message}
               {...register("password")}
             />
-            <FormGroup>
-              <FormControlLabel
-                control={
-                  <Checkbox
-                    id="stay-loggedIn"
-                    checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
-                  />
-                }
-                label={t("auth.rememberMe")}
-              />
-            </FormGroup>
+            <Box
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: 1,
+                mt: 1,
+              }}
+            >
+              <FormGroup>
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      id="stay-loggedIn"
+                      checked={rememberMe}
+                      onChange={(e) => setRememberMe(e.target.checked)}
+                    />
+                  }
+                  label={t("auth.rememberMe")}
+                />
+              </FormGroup>
+              <Link
+                component={RouterLink}
+                to="/identity/forgot-password"
+                variant="body2"
+                underline="hover"
+              >
+                {t("auth.forgotPasswordLink")}
+              </Link>
+            </Box>
             <Button
               type="submit"
               variant="contained"

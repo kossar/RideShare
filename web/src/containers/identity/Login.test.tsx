@@ -124,4 +124,24 @@ describe("Login return URL redirect & rememberMe persistence", () => {
       password: "WrongPass1!",
     });
   });
+
+  it("links to the forgot password page", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <MemoryRouter initialEntries={["/identity/login"]}>
+        <AppContextProvider
+          value={{ auth: { token: null, firstname: "", lastname: "" }, setState: vi.fn() }}
+        >
+          <Routes>
+            <Route path="/identity/login" element={<Login />} />
+            <Route path="/identity/forgot-password" element={<div>Forgot Password Target</div>} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await user.click(screen.getByRole("link", { name: /Unustasid parooli\?/i }));
+    expect(await screen.findByText("Forgot Password Target")).toBeInTheDocument();
+  });
 });

@@ -16,6 +16,8 @@ export const CLogin = "Account/Login";
 export const CRegister = "Account/Register";
 export const CProfile = "Account/Profile";
 export const CChangePassword = "Account/ChangePassword";
+export const CForgotPassword = "Account/ForgotPassword";
+export const CResetPassword = "Account/ResetPassword";
 
 export const CTransportNeeds = "TransportNeeds";
 export const CTransportOffers = "TransportOffers";

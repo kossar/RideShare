@@ -1,12 +1,22 @@
 import type {
   ChangePasswordRequest,
+  ForgotPasswordRequest,
   JwtResponse,
   LoginRequest,
+  MessageResponse,
   RegisterRequest,
+  ResetPasswordRequest,
   UpdateProfileRequest,
   UserProfileResponse,
 } from "../api/types";
-import { CChangePassword, CLogin, CProfile, CRegister } from "../configuration";
+import {
+  CChangePassword,
+  CForgotPassword,
+  CLogin,
+  CProfile,
+  CRegister,
+  CResetPassword,
+} from "../configuration";
 import { ValidationInitializer } from "../helpers/ValidationInitializer";
 import i18n from "../i18n";
 import { IAuth } from "../types/IAuth";
@@ -61,6 +71,18 @@ export abstract class AccountService {
     jwt: string
   ): Promise<IFetchResponse<JwtResponse>> {
     return BaseService.post<JwtResponse>(payload, CChangePassword, jwt);
+  }
+
+  static async forgotPassword(
+    payload: ForgotPasswordRequest
+  ): Promise<IFetchResponse<MessageResponse>> {
+    return BaseService.post<MessageResponse>(payload, CForgotPassword);
+  }
+
+  static async resetPassword(
+    payload: ResetPasswordRequest
+  ): Promise<IFetchResponse<MessageResponse>> {
+    return BaseService.post<MessageResponse>(payload, CResetPassword);
   }
 
   public static validateRegister(registerInfo: RegisterRequest): IRegisterValidationProps {
