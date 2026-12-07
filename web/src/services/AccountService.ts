@@ -1,6 +1,8 @@
 import type {
+  BlockedUserModel,
   ChangePasswordRequest,
   ConfirmEmailRequest,
+  CreateUserBlockRequest,
   ForgotPasswordRequest,
   JwtResponse,
   LoginRequest,
@@ -11,6 +13,7 @@ import type {
   UserProfileResponse,
 } from "../api/types";
 import {
+  CAccountBlocks,
   CChangePassword,
   CConfirmEmail,
   CForgotPassword,
@@ -26,7 +29,7 @@ import { IAuth } from "../types/IAuth";
 import { IFetchResponse } from "../types/IFetchResponse";
 import { IMessages } from "../types/IMessages";
 import { IRegisterValidationProps } from "../types/IRegisterValidationProps";
-import { BaseService } from "./BaseService";
+import { BaseService, type IPagedResult } from "./BaseService";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -100,6 +103,31 @@ export abstract class AccountService {
     signal?: AbortSignal
   ): Promise<IFetchResponse<MessageResponse>> {
     return BaseService.post<MessageResponse>({}, CResendConfirmationEmail, jwt, signal);
+  }
+
+  static async getBlocks(
+    jwt: string,
+    page = 1,
+    pageSize = 20,
+    signal?: AbortSignal
+  ): Promise<IFetchResponse<IPagedResult<BlockedUserModel>>> {
+    return BaseService.getPaged<BlockedUserModel>(
+      `${CAccountBlocks}?page=${page}&pageSize=${pageSize}`,
+      jwt,
+      signal
+    );
+  }
+
+  static async blockUser(
+    blockedUserId: string,
+    jwt: string
+  ): Promise<IFetchResponse<BlockedUserModel>> {
+    const payload: CreateUserBlockRequest = { blockedUserId };
+    return BaseService.post<BlockedUserModel>(payload, CAccountBlocks, jwt);
+  }
+
+  static async unblockUser(blockedUserId: string, jwt: string): Promise<IFetchResponse<void>> {
+    return BaseService.delete<void>(CAccountBlocks, blockedUserId, jwt);
   }
 
   public static validateRegister(registerInfo: RegisterRequest): IRegisterValidationProps {

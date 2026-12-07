@@ -60,6 +60,7 @@ public class TransportsController : ControllerBase
     [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(Message), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TransportMatchModel>> OfferForNeed(
@@ -80,6 +81,7 @@ public class TransportsController : ControllerBase
     [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(Message), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TransportMatchModel>> RequestForOffer(

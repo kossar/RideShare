@@ -27,6 +27,7 @@ import type {
 import AdDetailView from "../../components/ads/AdDetailView";
 import AdEditForm from "../../components/ads/AdEditForm";
 import Errors from "../../components/Errors";
+import BlockUserDialog from "../../components/moderation/BlockUserDialog";
 import ReportDialog from "../../components/moderation/ReportDialog";
 import { CTransportNeeds, CTransportOffers } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
@@ -65,6 +66,8 @@ const AdDetail = ({ type }: AdDetailProps) => {
   const [deleting, setDeleting] = useState(false);
   const [reportDialogOpen, setReportDialogOpen] = useState(false);
   const [reportSuccess, setReportSuccess] = useState(false);
+  const [blockDialogOpen, setBlockDialogOpen] = useState(false);
+  const [blockSuccess, setBlockSuccess] = useState(false);
   const requestIdRef = useRef(0);
   const loadControllerRef = useRef<AbortController | null>(null);
 
@@ -358,10 +361,13 @@ const AdDetail = ({ type }: AdDetailProps) => {
                 jwt={appState.auth.token}
                 deleting={deleting}
                 reportSuccess={reportSuccess}
+                blockSuccess={blockSuccess}
                 onStartEdit={handleStartEdit}
                 onRequestDelete={() => setDeleteDialogOpen(true)}
                 onOpenReport={() => setReportDialogOpen(true)}
+                onOpenBlock={() => setBlockDialogOpen(true)}
                 onDismissReportSuccess={() => setReportSuccess(false)}
+                onDismissBlockSuccess={() => setBlockSuccess(false)}
                 onMatchesChanged={() => void loadAd({ silent: true })}
               />
             )}
@@ -395,14 +401,26 @@ const AdDetail = ({ type }: AdDetailProps) => {
       </Dialog>
 
       {ad && !ad.isOwner && appState.auth.token ? (
-        <ReportDialog
-          open={reportDialogOpen}
-          targetAdId={ad.id!}
-          targetAdType={type === "need" ? "Need" : "Offer"}
-          jwt={appState.auth.token}
-          onClose={() => setReportDialogOpen(false)}
-          onSubmitted={() => setReportSuccess(true)}
-        />
+        <>
+          <ReportDialog
+            open={reportDialogOpen}
+            targetAdId={ad.id!}
+            targetAdType={type === "need" ? "Need" : "Offer"}
+            jwt={appState.auth.token}
+            onClose={() => setReportDialogOpen(false)}
+            onSubmitted={() => setReportSuccess(true)}
+          />
+          <BlockUserDialog
+            open={blockDialogOpen}
+            targetUserId={ad.userId ?? null}
+            targetUserName={
+              ad.poster ? [ad.poster.firstName, ad.poster.lastName].filter(Boolean).join(" ") : null
+            }
+            jwt={appState.auth.token}
+            onClose={() => setBlockDialogOpen(false)}
+            onBlocked={() => setBlockSuccess(true)}
+          />
+        </>
       ) : null}
     </Container>
   );

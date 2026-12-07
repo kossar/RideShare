@@ -1,4 +1,9 @@
-import { Close as CloseIcon, Refresh as RefreshIcon, Send as SendIcon } from "@mui/icons-material";
+import {
+  BlockOutlined as BlockIcon,
+  Close as CloseIcon,
+  Refresh as RefreshIcon,
+  Send as SendIcon,
+} from "@mui/icons-material";
 import {
   Alert,
   Box,
@@ -20,6 +25,7 @@ import type { ChatMessageModel } from "../../api/types";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { TransportService } from "../../services/TransportService";
+import BlockUserDialog from "../moderation/BlockUserDialog";
 
 const MAX_MESSAGE_LENGTH = 1000;
 const POLL_INTERVAL_MS = 5000;
@@ -27,6 +33,7 @@ const POLL_INTERVAL_MS = 5000;
 export interface RideChatDrawerProps {
   open: boolean;
   transportId: string | null;
+  counterpartUserId?: string | null;
   counterpartName?: string | null;
   subtitle?: string | null;
   readOnly?: boolean;
@@ -38,6 +45,7 @@ export interface RideChatDrawerProps {
 const RideChatDrawer = ({
   open,
   transportId,
+  counterpartUserId,
   counterpartName,
   subtitle,
   readOnly = false,
@@ -54,6 +62,8 @@ const RideChatDrawer = ({
   const [sendError, setSendError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [blockDialogOpen, setBlockDialogOpen] = useState(false);
+  const [userBlocked, setUserBlocked] = useState(false);
 
   const requestIdRef = useRef(0);
   const sessionIdRef = useRef(0);
@@ -91,6 +101,8 @@ const RideChatDrawer = ({
   useEffect(() => {
     sessionIdRef.current += 1;
     setSending(false);
+    setBlockDialogOpen(false);
+    setUserBlocked(false);
     if (!open || !transportId) {
       setMessages([]);
       setLoadError(null);
@@ -155,6 +167,9 @@ const RideChatDrawer = ({
     }
   };
 
+  const resolvedCounterpartId =
+    counterpartUserId || messages.find((m) => !m.isOwnMessage)?.senderId || null;
+
   const headerTitle = counterpartName?.trim()
     ? t("chat.withCounterpart", { name: counterpartName.trim() })
     : t("chat.title");
@@ -185,6 +200,18 @@ const RideChatDrawer = ({
             ) : null}
           </Box>
           <Stack direction="row" spacing={0.5}>
+            {resolvedCounterpartId && !userBlocked ? (
+              <Tooltip title={t("moderation.blockButton")}>
+                <IconButton
+                  size="small"
+                  color="error"
+                  aria-label={t("moderation.blockButton")}
+                  onClick={() => setBlockDialogOpen(true)}
+                >
+                  <BlockIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            ) : null}
             <Tooltip title={t("chat.refresh")}>
               <span>
                 <IconButton
@@ -288,7 +315,11 @@ const RideChatDrawer = ({
       <Divider />
 
       <Box sx={{ p: 2 }}>
-        {readOnly ? (
+        {userBlocked ? (
+          <Alert severity="info" variant="outlined">
+            {t("moderation.blockedChatNotice")}
+          </Alert>
+        ) : readOnly ? (
           <Alert severity="info" variant="outlined">
             {t("chat.readOnlyNotice")}
           </Alert>
@@ -335,6 +366,14 @@ const RideChatDrawer = ({
           </Box>
         )}
       </Box>
+      <BlockUserDialog
+        open={blockDialogOpen}
+        targetUserId={resolvedCounterpartId}
+        targetUserName={counterpartName}
+        jwt={jwt}
+        onClose={() => setBlockDialogOpen(false)}
+        onBlocked={() => setUserBlocked(true)}
+      />
     </Drawer>
   );
 };

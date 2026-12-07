@@ -35,6 +35,16 @@ public class TransportService : ITransportService
             return ServiceResult.BadRequest<TransportMatchModel>("You cannot make an offer on your own ride need.");
         }
 
+        if (await _unitOfWork.UserBlocks.IsBlockedAsync(need.UserId, driverUserId, cancellationToken))
+        {
+            return ServiceResult.Forbidden<TransportMatchModel>("You cannot submit an offer because this user has blocked you.");
+        }
+
+        if (await _unitOfWork.UserBlocks.IsBlockedAsync(driverUserId, need.UserId, cancellationToken))
+        {
+            return ServiceResult.Forbidden<TransportMatchModel>("You cannot submit an offer to a user you have blocked.");
+        }
+
         if (need.StartAt <= DateTime.UtcNow)
         {
             return ServiceResult.Conflict<TransportMatchModel>("Cannot make an offer on a ride need that has already departed.");
@@ -142,6 +152,16 @@ public class TransportService : ITransportService
         if (offer.UserId == passengerUserId)
         {
             return ServiceResult.BadRequest<TransportMatchModel>("You cannot request a seat on your own ride offer.");
+        }
+
+        if (await _unitOfWork.UserBlocks.IsBlockedAsync(offer.UserId, passengerUserId, cancellationToken))
+        {
+            return ServiceResult.Forbidden<TransportMatchModel>("You cannot request a seat because this user has blocked you.");
+        }
+
+        if (await _unitOfWork.UserBlocks.IsBlockedAsync(passengerUserId, offer.UserId, cancellationToken))
+        {
+            return ServiceResult.Forbidden<TransportMatchModel>("You cannot request a seat from a user you have blocked.");
         }
 
         if (offer.StartAt <= DateTime.UtcNow)

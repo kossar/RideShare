@@ -1,6 +1,8 @@
 import type {
   ApiPaths,
+  BlockedUserModel,
   CreateSavedAlertRequest,
+  CreateUserBlockRequest,
   JwtResponse,
   LoginRequest,
   RegisterRequest,
@@ -13,6 +15,8 @@ describe("OpenAPI generated contract types", () => {
     const expectedRoutes: Array<keyof ApiPaths> = [
       "/api/v1/Account/Login",
       "/api/v1/Account/Register",
+      "/api/v1/Account/Blocks",
+      "/api/v1/Account/Blocks/{blockedUserId}",
       "/api/v1/TransportNeeds",
       "/api/v1/TransportOffers",
       "/api/v1/Transports/Latest",
@@ -21,7 +25,7 @@ describe("OpenAPI generated contract types", () => {
       "/api/v1/Alerts",
     ];
 
-    expect(expectedRoutes).toHaveLength(8);
+    expect(expectedRoutes).toHaveLength(10);
   });
 
   it("keeps auth and alert request/response DTOs compatible with generated schema", () => {
@@ -60,6 +64,18 @@ describe("OpenAPI generated contract types", () => {
       firstname: jwt.firstname ?? "",
       lastname: jwt.lastname ?? "",
     };
+
+    const blockReq: CreateUserBlockRequest = {
+      blockedUserId: "user-2",
+    };
+    const blockedUser: BlockedUserModel = {
+      id: "block-1",
+      blockedUserId: "user-2",
+      firstName: "Bob",
+      lastName: "Kivi",
+    };
+    expect(blockReq.blockedUserId).toBe("user-2");
+    expect(blockedUser.firstName).toBe("Bob");
 
     expect(loginPayload.email).toBe("user@example.com");
     expect(registerPayload.firstname).toBe("Test");

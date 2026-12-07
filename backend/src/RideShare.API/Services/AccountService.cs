@@ -396,6 +396,7 @@ internal sealed class AccountService : IAccountService
                 }
 
                 await _unitOfWork.SavedAlerts.SoftDeleteByUserIdAsync(appUser.Id, now, cancellationToken);
+                await _unitOfWork.UserBlocks.SoftDeleteByUserIdAsync(appUser.Id, now, cancellationToken);
                 await _unitOfWork.SaveChangesAsync(cancellationToken);
 
                 return true;

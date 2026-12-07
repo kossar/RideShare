@@ -681,6 +681,43 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.ToTable("TransportOffer");
                 });
 
+            modelBuilder.Entity("RideShare.Domain.Entities.UserBlock", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BlockedUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BlockerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "BlockerId", "BlockedUserId" }, "IX_UserBlocks_Active_Blocker_Blocked")
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = false");
+
+                    b.HasIndex(new[] { "BlockedUserId", "BlockerId", "IsDeleted" }, "IX_UserBlocks_Blocked_Blocker_IsDeleted");
+
+                    b.HasIndex(new[] { "BlockerId", "IsDeleted", "CreatedAt" }, "IX_UserBlocks_Blocker_IsDeleted_CreatedAt");
+
+                    b.ToTable("UserBlocks");
+                });
+
             modelBuilder.Entity("RideShare.Domain.Entities.Vehicle", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1114,6 +1151,25 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Navigation("User");
 
                     b.Navigation("Vehicle");
+                });
+
+            modelBuilder.Entity("RideShare.Domain.Entities.UserBlock", b =>
+                {
+                    b.HasOne("RideShare.Domain.Identity.User", "BlockedUser")
+                        .WithMany()
+                        .HasForeignKey("BlockedUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("RideShare.Domain.Identity.User", "Blocker")
+                        .WithMany()
+                        .HasForeignKey("BlockerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("BlockedUser");
+
+                    b.Navigation("Blocker");
                 });
 
             modelBuilder.Entity("RideShare.Domain.Entities.Vehicle", b =>

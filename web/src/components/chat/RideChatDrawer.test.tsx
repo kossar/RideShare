@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AccountService } from "../../services/AccountService";
 import { TransportService } from "../../services/TransportService";
 import RideChatDrawer from "./RideChatDrawer";
 
@@ -139,5 +140,48 @@ describe("RideChatDrawer", () => {
     await user.type(screen.getByPlaceholderText(/Kirjuta sõnum/i), "Proovisõnum");
     await user.click(screen.getByRole("button", { name: /^Saada$/i }));
     expect(await screen.findByText("Sõnumit ei saa saata")).toBeInTheDocument();
+  });
+
+  it("allows blocking the chat counterpart and disables messaging", async () => {
+    const user = userEvent.setup();
+    vi.mocked(TransportService.getMessages).mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [],
+    });
+    const blockSpy = vi.spyOn(AccountService, "blockUser").mockResolvedValue({
+      ok: true,
+      statusCode: 201,
+      data: {
+        id: "blk-1",
+        blockedUserId: "u-other",
+        firstName: "Kalle",
+        lastName: "Kivi",
+      },
+    });
+
+    render(
+      <RideChatDrawer
+        open
+        transportId="tr-block"
+        counterpartUserId="u-other"
+        counterpartName="Kalle Kivi"
+        jwt="fake-jwt"
+        onClose={vi.fn()}
+      />
+    );
+
+    const blockIconBtn = await screen.findByRole("button", { name: /Blokeeri kasutaja/i });
+    await user.click(blockIconBtn);
+
+    expect(await screen.findByText(/Kalle Kivi blokeerimine takistab/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Blokeeri$/i }));
+
+    await waitFor(() => {
+      expect(blockSpy).toHaveBeenCalledWith("u-other", "fake-jwt");
+    });
+
+    expect(await screen.findByText(/See kasutaja on blokeeritud/i)).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/Kirjuta sõnum/i)).not.toBeInTheDocument();
   });
 });

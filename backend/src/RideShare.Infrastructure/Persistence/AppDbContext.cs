@@ -29,6 +29,7 @@ public class AppDbContext : IdentityDbContext<
     public DbSet<Review> Reviews { get; set; } = default!;
     public DbSet<Report> Reports { get; set; } = default!;
     public DbSet<SavedAlert> SavedAlerts { get; set; } = default!;
+    public DbSet<UserBlock> UserBlocks { get; set; } = default!;
 
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
     {
@@ -272,6 +273,30 @@ public class AppDbContext : IdentityDbContext<
         builder.Entity<SavedAlert>().Property(a => a.MaxPrice).HasPrecision(9, 2);
         builder.Entity<SavedAlert>().HasIndex(a => new { a.UserId, a.IsDeleted, a.CreatedAt });
         builder.Entity<SavedAlert>().HasIndex(a => new { a.IsDeleted, a.IsActive, a.AdType });
+
+        // UserBlock
+        builder.Entity<UserBlock>()
+            .HasOne(b => b.Blocker)
+            .WithMany()
+            .HasForeignKey(b => b.BlockerId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<UserBlock>()
+            .HasOne(b => b.BlockedUser)
+            .WithMany()
+            .HasForeignKey(b => b.BlockedUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<UserBlock>()
+            .HasIndex(b => new { b.BlockerId, b.BlockedUserId }, "IX_UserBlocks_Active_Blocker_Blocked")
+            .IsUnique()
+            .HasFilter("\"IsDeleted\" = false");
+
+        builder.Entity<UserBlock>()
+            .HasIndex(b => new { b.BlockerId, b.IsDeleted, b.CreatedAt }, "IX_UserBlocks_Blocker_IsDeleted_CreatedAt");
+
+        builder.Entity<UserBlock>()
+            .HasIndex(b => new { b.BlockedUserId, b.BlockerId, b.IsDeleted }, "IX_UserBlocks_Blocked_Blocker_IsDeleted");
     }
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>

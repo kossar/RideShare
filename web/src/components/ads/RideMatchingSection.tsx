@@ -27,6 +27,7 @@ import RequestForOfferForm from "./RequestForOfferForm";
 export interface RideMatchingSectionProps {
   type: "need" | "offer";
   adId: string;
+  adOwnerUserId?: string;
   isOwner: boolean;
   defaultCount: number;
   remainingSeats?: number;
@@ -38,6 +39,7 @@ export interface RideMatchingSectionProps {
 const RideMatchingSection = ({
   type,
   adId,
+  adOwnerUserId,
   isOwner,
   defaultCount,
   remainingSeats,
@@ -284,6 +286,7 @@ const RideMatchingSection = ({
           match={activeUserMatch}
           isNeed={isNeed}
           isBusy={busyId === activeUserMatch.id}
+          adOwnerUserId={adOwnerUserId}
           onOpenChat={setChatTarget}
           onRequestCancel={setCancelTargetId}
         />
@@ -339,6 +342,7 @@ const RideMatchingSection = ({
       <RideChatDrawer
         open={Boolean(chatTarget)}
         transportId={chatTarget?.transportId ?? null}
+        counterpartUserId={chatTarget?.counterpartUserId}
         counterpartName={chatTarget?.counterpartName}
         readOnly={chatTarget?.readOnly}
         jwt={jwt}

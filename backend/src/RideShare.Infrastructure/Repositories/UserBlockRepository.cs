@@ -1,0 +1,128 @@
+using Microsoft.EntityFrameworkCore;
+using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Identity;
+using RideShare.Application.Interfaces;
+using RideShare.Domain.Entities;
+using RideShare.Infrastructure.Persistence;
+
+namespace RideShare.Infrastructure.Repositories;
+
+public class UserBlockRepository : BaseRepository<UserBlock>, IUserBlockRepository
+{
+    public UserBlockRepository(AppDbContext dbContext) : base(dbContext)
+    {
+    }
+
+    public async Task<PagedResult<BlockedUserModel>> GetPagedByBlockerAsync(
+        Guid blockerId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var query = ReadOnlyQueryable
+            .Where(b => b.BlockerId == blockerId
+                        && b.BlockedUser != null
+                        && !b.BlockedUser.IsDeleted);
+
+        var totalCount = await query.CountAsync(cancellationToken);
+        var items = await query
+            .OrderByDescending(b => b.CreatedAt)
+            .ThenByDescending(b => b.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(b => new BlockedUserModel
+            {
+                Id = b.Id,
+                BlockedUserId = b.BlockedUserId,
+                FirstName = b.BlockedUser!.FirstName,
+                LastName = b.BlockedUser.LastName,
+                CreatedAt = b.CreatedAt
+            })
+            .ToListAsync(cancellationToken);
+
+        return new PagedResult<BlockedUserModel>
+        {
+            Items = items,
+            Page = page,
+            PageSize = pageSize,
+            TotalCount = totalCount
+        };
+    }
+
+    public Task<BlockedUserModel?> GetDtoByIdAsync(
+        Guid id,
+        Guid blockerId,
+        CancellationToken cancellationToken = default)
+    {
+        return ReadOnlyQueryable
+            .Where(b => b.Id == id && b.BlockerId == blockerId && b.BlockedUser != null)
+            .Select(b => new BlockedUserModel
+            {
+                Id = b.Id,
+                BlockedUserId = b.BlockedUserId,
+                FirstName = b.BlockedUser!.FirstName,
+                LastName = b.BlockedUser.LastName,
+                CreatedAt = b.CreatedAt
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public Task<UserBlock?> GetActiveBlockAsync(
+        Guid blockerId,
+        Guid targetId,
+        CancellationToken cancellationToken = default)
+    {
+        return Queryable
+            .FirstOrDefaultAsync(
+                b => b.BlockerId == blockerId && (b.BlockedUserId == targetId || b.Id == targetId),
+                cancellationToken);
+    }
+
+    public Task<bool> IsBlockedAsync(
+        Guid blockerId,
+        Guid blockedUserId,
+        CancellationToken cancellationToken = default)
+    {
+        return ReadOnlyQueryable
+            .AnyAsync(
+                b => b.BlockerId == blockerId && b.BlockedUserId == blockedUserId,
+                cancellationToken);
+    }
+
+    public Task<bool> ActiveUserExistsAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        return DbContext.Users
+            .AsNoTracking()
+            .AnyAsync(u => !u.IsDeleted && u.Id == userId, cancellationToken);
+    }
+
+    public async Task<int> SoftDeleteByUserIdAsync(
+        Guid userId,
+        DateTime deletedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (DbContext.Database.IsRelational())
+        {
+            return await DbSet
+                .Where(b => !b.IsDeleted && (b.BlockerId == userId || b.BlockedUserId == userId))
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(b => b.IsDeleted, true)
+                        .SetProperty(b => b.DeletedAt, deletedAtUtc)
+                        .SetProperty(b => b.ModifiedAt, deletedAtUtc),
+                    cancellationToken);
+        }
+
+        var blocks = await Queryable
+            .Where(b => b.BlockerId == userId || b.BlockedUserId == userId)
+            .ToListAsync(cancellationToken);
+
+        foreach (var block in blocks)
+        {
+            block.IsDeleted = true;
+            block.DeletedAt = deletedAtUtc;
+        }
+
+        return blocks.Count;
+    }
+}

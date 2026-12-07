@@ -44,6 +44,7 @@ const MySchedule = () => {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [chatTarget, setChatTarget] = useState<{
     transportId: string;
+    counterpartUserId?: string | null;
     counterpartName?: string | null;
     subtitle: string;
     readOnly: boolean;
@@ -301,6 +302,7 @@ const MySchedule = () => {
                                 onClick={() =>
                                   setChatTarget({
                                     transportId: item.id!,
+                                    counterpartUserId: item.counterpartUserId,
                                     counterpartName: item.counterpartName,
                                     subtitle: `${item.originCity} → ${item.destinationCity}`,
                                     readOnly:
@@ -415,6 +417,7 @@ const MySchedule = () => {
                             onClick={() =>
                               setChatTarget({
                                 transportId: item.id!,
+                                counterpartUserId: item.counterpartUserId,
                                 counterpartName: item.counterpartName,
                                 subtitle: `${item.originCity} → ${item.destinationCity}`,
                                 readOnly: item.status === "Denied" || item.status === "Cancelled",
@@ -448,6 +451,7 @@ const MySchedule = () => {
           <RideChatDrawer
             open={Boolean(chatTarget)}
             transportId={chatTarget?.transportId ?? null}
+            counterpartUserId={chatTarget?.counterpartUserId}
             counterpartName={chatTarget?.counterpartName}
             subtitle={chatTarget?.subtitle}
             readOnly={chatTarget?.readOnly}

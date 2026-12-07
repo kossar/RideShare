@@ -75,6 +75,17 @@ public class ChatService : IChatService
             return ServiceResult.Forbidden<ChatMessageModel>("You are not a participant of this ride match.");
         }
 
+        var recipientUserId = actingUserId == access.NeedUserId ? access.OfferUserId : access.NeedUserId;
+        if (await _unitOfWork.UserBlocks.IsBlockedAsync(recipientUserId, actingUserId, cancellationToken))
+        {
+            return ServiceResult.Forbidden<ChatMessageModel>("You cannot send messages because this user has blocked you.");
+        }
+
+        if (await _unitOfWork.UserBlocks.IsBlockedAsync(actingUserId, recipientUserId, cancellationToken))
+        {
+            return ServiceResult.Forbidden<ChatMessageModel>("You cannot send messages to a user you have blocked.");
+        }
+
         if (access.Status == ETransportStatus.Denied || access.Status == ETransportStatus.Cancelled)
         {
             return ServiceResult.Conflict<ChatMessageModel>(
@@ -105,7 +116,6 @@ public class ChatService : IChatService
 
         var dto = await _unitOfWork.ChatMessages.GetDtoByIdAsync(entity.Id, actingUserId, cancellationToken);
 
-        var recipientUserId = actingUserId == access.NeedUserId ? access.OfferUserId : access.NeedUserId;
         var senderLabel = string.IsNullOrWhiteSpace(dto?.SenderName) ? "Ride participant" : dto.SenderName;
         var preview = sanitized.Length <= 120 ? sanitized : $"{sanitized[..117]}...";
         var linkUrl = access.IsNeedAd

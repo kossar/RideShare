@@ -296,4 +296,58 @@ describe("Profile page", () => {
     await user.click(resendBtn);
     expect(await screen.findByText(/Liiga palju päringuid/i)).toBeInTheDocument();
   });
+
+  it("switches to the Blocked users tab and displays blocked users", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(AccountService, "getProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        emailConfirmed: true,
+      },
+    });
+    const getBlocksSpy = vi.spyOn(AccountService, "getBlocks").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [
+          {
+            id: "blk-1",
+            blockedUserId: "user-9",
+            firstName: "Peeter",
+            lastName: "Paju",
+            createdAt: "2026-12-07T09:00:00Z",
+          },
+        ],
+        page: 1,
+        pageSize: 20,
+        totalCount: 1,
+        totalPages: 1,
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <Profile />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByLabelText(/Eesnimi/i);
+    await user.click(screen.getByRole("tab", { name: /Blokeeritud kasutajad/i }));
+
+    await waitFor(() => {
+      expect(getBlocksSpy).toHaveBeenCalledWith("jwt-123", 1, 20, expect.any(AbortSignal));
+    });
+    expect(await screen.findByText("Peeter Paju")).toBeInTheDocument();
+  });
 });
