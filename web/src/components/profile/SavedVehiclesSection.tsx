@@ -25,29 +25,22 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
-import { FormEvent, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
+import { z } from "zod";
 import type { CreateUpdateVehicleModel, VehicleModel } from "../../api/types";
 import { CVehicles } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
 import { BaseService } from "../../services/BaseService";
+import { createVehicleSchema } from "../../validation/schemas";
 import Errors from "../Errors";
 
-interface VehicleDraft {
-  id?: string;
-  make: string;
-  model: string;
-  number: string;
-}
-
-const EMPTY_DRAFT: VehicleDraft = {
-  make: "",
-  model: "",
-  number: "",
-};
+type VehicleFormValues = z.infer<ReturnType<typeof createVehicleSchema>>;
 
 const SavedVehiclesSection = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { auth, serverUnreachable = false, connectivityRetryTick = 0 } = useContext(AppContext);
 
   const [vehicles, setVehicles] = useState<VehicleModel[]>([]);
@@ -57,15 +50,34 @@ const SavedVehiclesSection = () => {
   const [actionErrors, setActionErrors] = useState<string[]>([]);
 
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | undefined>(undefined);
   const [dialogErrors, setDialogErrors] = useState<string[]>([]);
-  const [draft, setDraft] = useState<VehicleDraft>(EMPTY_DRAFT);
-  const [numberError, setNumberError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState<VehicleModel | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const controllerRef = useRef<AbortController | null>(null);
+
+  const schema = useMemo(() => createVehicleSchema(t), [t]);
+  const {
+    register,
+    handleSubmit,
+    reset,
+    trigger,
+    formState: { errors, isSubmitting },
+  } = useForm<VehicleFormValues>({
+    resolver: zodResolver(schema),
+    defaultValues: { make: "", model: "", number: "" },
+  });
+
+  const errorsRef = useRef(errors);
+  errorsRef.current = errors;
+  useEffect(() => {
+    const fields = Object.keys(errorsRef.current) as Array<keyof VehicleFormValues>;
+    if (fields.length > 0) {
+      void trigger(fields);
+    }
+  }, [i18n.language, trigger]);
 
   const loadVehicles = useCallback(async () => {
     if (!auth.token) {
@@ -102,8 +114,8 @@ const SavedVehiclesSection = () => {
   }, [loadVehicles, connectivityRetryTick]);
 
   const openAddDialog = () => {
-    setDraft(EMPTY_DRAFT);
-    setNumberError(null);
+    setEditingId(undefined);
+    reset({ make: "", model: "", number: "" });
     setDialogErrors([]);
     setActionErrors([]);
     setFeedback(null);
@@ -111,44 +123,33 @@ const SavedVehiclesSection = () => {
   };
 
   const openEditDialog = (vehicle: VehicleModel) => {
-    setDraft({
-      id: vehicle.id,
+    setEditingId(vehicle.id);
+    reset({
       make: vehicle.make ?? "",
       model: vehicle.model ?? "",
       number: vehicle.number ?? "",
     });
-    setNumberError(null);
     setDialogErrors([]);
     setActionErrors([]);
     setFeedback(null);
     setDialogOpen(true);
   };
 
-  const handleSave = async (e: FormEvent) => {
-    e.preventDefault();
+  const onSave = async (values: VehicleFormValues) => {
     if (!auth.token) return;
-
-    const trimmedNumber = draft.number.trim();
-    if (!trimmedNumber) {
-      setNumberError(t("validation.vehicleNumberRequired"));
-      return;
-    }
-    setNumberError(null);
-    setSaving(true);
     setDialogErrors([]);
 
     const payload: CreateUpdateVehicleModel = {
-      id: draft.id,
-      make: draft.make.trim() || null,
-      model: draft.model.trim() || null,
-      number: trimmedNumber,
+      id: editingId,
+      make: values.make?.trim() || null,
+      model: values.model?.trim() || null,
+      number: values.number.trim(),
     };
 
-    const res = draft.id
-      ? await BaseService.put(CVehicles, draft.id, payload, auth.token)
+    const res = editingId
+      ? await BaseService.put(CVehicles, editingId, payload, auth.token)
       : await BaseService.post<VehicleModel>(payload, CVehicles, auth.token);
 
-    setSaving(false);
     if (res.ok) {
       setDialogOpen(false);
       setFeedback(t("profile.vehicles.savedSuccess"));
@@ -278,59 +279,57 @@ const SavedVehiclesSection = () => {
 
       <Dialog
         open={dialogOpen}
-        onClose={() => (saving ? undefined : setDialogOpen(false))}
+        onClose={() => (isSubmitting ? undefined : setDialogOpen(false))}
         fullWidth
         maxWidth="xs"
         aria-labelledby="vehicle-dialog-title"
       >
-        <Box component="form" noValidate onSubmit={(e) => void handleSave(e)}>
+        <Box component="form" noValidate onSubmit={handleSubmit(onSave)}>
           <DialogTitle id="vehicle-dialog-title">
-            {draft.id ? t("profile.vehicles.editTitle") : t("profile.vehicles.addTitle")}
+            {editingId ? t("profile.vehicles.editTitle") : t("profile.vehicles.addTitle")}
           </DialogTitle>
           <DialogContent>
             {dialogErrors.length > 0 ? <Errors messages={dialogErrors} /> : null}
             <Stack spacing={2} sx={{ mt: 1 }}>
               <TextField
                 label={t("ads.fields.vehicleMake")}
-                value={draft.make}
-                onChange={(e) => setDraft((prev) => ({ ...prev, make: e.target.value }))}
                 fullWidth
                 size="small"
+                error={Boolean(errors.make)}
+                helperText={errors.make?.message}
                 inputProps={{ maxLength: 128 }}
+                {...register("make")}
               />
               <TextField
                 label={t("ads.fields.vehicleModel")}
-                value={draft.model}
-                onChange={(e) => setDraft((prev) => ({ ...prev, model: e.target.value }))}
                 fullWidth
                 size="small"
+                error={Boolean(errors.model)}
+                helperText={errors.model?.message}
                 inputProps={{ maxLength: 128 }}
+                {...register("model")}
               />
               <TextField
                 required
                 label={t("ads.fields.vehicleNumber")}
-                value={draft.number}
-                onChange={(e) => {
-                  setDraft((prev) => ({ ...prev, number: e.target.value }));
-                  if (numberError) setNumberError(null);
-                }}
-                error={Boolean(numberError)}
-                helperText={numberError ?? undefined}
                 fullWidth
                 size="small"
+                error={Boolean(errors.number)}
+                helperText={errors.number?.message}
                 inputProps={{ maxLength: 32 }}
+                {...register("number")}
               />
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setDialogOpen(false)} disabled={saving}>
+            <Button onClick={() => setDialogOpen(false)} disabled={isSubmitting}>
               {t("common.cancel")}
             </Button>
             <Button
               type="submit"
               variant="contained"
-              disabled={saving}
-              startIcon={saving ? <CircularProgress size={16} color="inherit" /> : null}
+              disabled={isSubmitting}
+              startIcon={isSubmitting ? <CircularProgress size={16} color="inherit" /> : null}
             >
               {t("common.save")}
             </Button>

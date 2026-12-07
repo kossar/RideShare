@@ -25,38 +25,23 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
-import { FormEvent, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
+import { z } from "zod";
 import type { CreateUpdateLocationModel, GeocodeSuggestionModel } from "../../api/types";
 import { CLocations } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
 import { BaseService } from "../../services/BaseService";
+import { createLocationSchema } from "../../validation/schemas";
 import Errors from "../Errors";
 import LocationAutocomplete from "../LocationAutocomplete";
 
-interface LocationDraft {
-  id?: string;
-  country: string;
-  province: string;
-  city: string;
-  address: string;
-  description: string;
-  latitude: number | null;
-  longitude: number | null;
-}
-
-const EMPTY_DRAFT: LocationDraft = {
-  country: "",
-  province: "",
-  city: "",
-  address: "",
-  description: "",
-  latitude: null,
-  longitude: null,
-};
+type LocationFormValues = z.infer<ReturnType<typeof createLocationSchema>>;
 
 const SavedLocationsSection = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { auth, serverUnreachable = false, connectivityRetryTick = 0 } = useContext(AppContext);
 
   const [locations, setLocations] = useState<CreateUpdateLocationModel[]>([]);
@@ -66,15 +51,44 @@ const SavedLocationsSection = () => {
   const [actionErrors, setActionErrors] = useState<string[]>([]);
 
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | undefined>(undefined);
   const [dialogErrors, setDialogErrors] = useState<string[]>([]);
-  const [draft, setDraft] = useState<LocationDraft>(EMPTY_DRAFT);
-  const [fieldErrors, setFieldErrors] = useState<{ city?: string; address?: string }>({});
-  const [saving, setSaving] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState<CreateUpdateLocationModel | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const controllerRef = useRef<AbortController | null>(null);
+
+  const schema = useMemo(() => createLocationSchema(t), [t]);
+  const {
+    register,
+    handleSubmit,
+    reset,
+    setValue,
+    getValues,
+    trigger,
+    formState: { errors, isSubmitting },
+  } = useForm<LocationFormValues>({
+    resolver: zodResolver(schema),
+    defaultValues: {
+      country: t("common.defaultCountry"),
+      province: "",
+      city: "",
+      address: "",
+      description: "",
+      latitude: null,
+      longitude: null,
+    },
+  });
+
+  const errorsRef = useRef(errors);
+  errorsRef.current = errors;
+  useEffect(() => {
+    const fields = Object.keys(errorsRef.current) as Array<keyof LocationFormValues>;
+    if (fields.length > 0) {
+      void trigger(fields);
+    }
+  }, [i18n.language, trigger]);
 
   const loadLocations = useCallback(async () => {
     if (!auth.token) {
@@ -111,8 +125,16 @@ const SavedLocationsSection = () => {
   }, [loadLocations, connectivityRetryTick]);
 
   const openAddDialog = () => {
-    setDraft({ ...EMPTY_DRAFT, country: t("common.defaultCountry") });
-    setFieldErrors({});
+    setEditingId(undefined);
+    reset({
+      country: t("common.defaultCountry"),
+      province: "",
+      city: "",
+      address: "",
+      description: "",
+      latitude: null,
+      longitude: null,
+    });
     setDialogErrors([]);
     setActionErrors([]);
     setFeedback(null);
@@ -120,8 +142,8 @@ const SavedLocationsSection = () => {
   };
 
   const openEditDialog = (location: CreateUpdateLocationModel) => {
-    setDraft({
-      id: location.id ?? undefined,
+    setEditingId(location.id ?? undefined);
+    reset({
       country: location.country?.trim() || t("common.defaultCountry"),
       province: location.province ?? "",
       city: location.city ?? "",
@@ -130,7 +152,6 @@ const SavedLocationsSection = () => {
       latitude: location.latitude ?? null,
       longitude: location.longitude ?? null,
     });
-    setFieldErrors({});
     setDialogErrors([]);
     setActionErrors([]);
     setFeedback(null);
@@ -138,54 +159,39 @@ const SavedLocationsSection = () => {
   };
 
   const handleSelectSuggestion = (suggestion: GeocodeSuggestionModel) => {
-    setDraft((prev) => ({
-      ...prev,
-      country: suggestion.country?.trim() || prev.country || t("common.defaultCountry"),
-      province: suggestion.province ?? "",
-      city: suggestion.city ?? prev.city,
-      address: suggestion.address ?? suggestion.displayName ?? prev.address,
-      latitude: suggestion.latitude ?? null,
-      longitude: suggestion.longitude ?? null,
-    }));
-    setFieldErrors({});
+    setValue(
+      "country",
+      suggestion.country?.trim() || getValues("country") || t("common.defaultCountry"),
+      { shouldValidate: true }
+    );
+    setValue("province", suggestion.province ?? "");
+    setValue("city", suggestion.city ?? getValues("city"), { shouldValidate: true });
+    setValue("address", suggestion.address ?? suggestion.displayName ?? getValues("address"), {
+      shouldValidate: true,
+    });
+    setValue("latitude", suggestion.latitude ?? null);
+    setValue("longitude", suggestion.longitude ?? null);
   };
 
-  const handleSave = async (e: FormEvent) => {
-    e.preventDefault();
+  const onSave = async (values: LocationFormValues) => {
     if (!auth.token) return;
-
-    const nextErrors: { city?: string; address?: string } = {};
-    if (!draft.city.trim()) {
-      nextErrors.city = t("validation.cityRequired");
-    }
-    if (!draft.address.trim()) {
-      nextErrors.address = t("validation.addressRequired");
-    }
-    if (Object.keys(nextErrors).length > 0) {
-      setFieldErrors(nextErrors);
-      return;
-    }
-
-    setFieldErrors({});
-    setSaving(true);
     setDialogErrors([]);
 
     const payload: CreateUpdateLocationModel = {
-      id: draft.id,
-      country: draft.country.trim() || t("common.defaultCountry"),
-      province: draft.province.trim() || null,
-      city: draft.city.trim(),
-      address: draft.address.trim(),
-      description: draft.description.trim() || null,
-      latitude: draft.latitude,
-      longitude: draft.longitude,
+      id: editingId,
+      country: values.country.trim() || t("common.defaultCountry"),
+      province: values.province?.trim() || null,
+      city: values.city.trim(),
+      address: values.address.trim(),
+      description: values.description?.trim() || null,
+      latitude: values.latitude ?? null,
+      longitude: values.longitude ?? null,
     };
 
-    const res = draft.id
-      ? await BaseService.put(CLocations, draft.id, payload, auth.token)
+    const res = editingId
+      ? await BaseService.put(CLocations, editingId, payload, auth.token)
       : await BaseService.post<CreateUpdateLocationModel>(payload, CLocations, auth.token);
 
-    setSaving(false);
     if (res.ok) {
       setDialogOpen(false);
       setFeedback(t("profile.locations.savedSuccess"));
@@ -217,6 +223,9 @@ const SavedLocationsSection = () => {
       );
     }
   };
+
+  const cityField = register("city");
+  const addressField = register("address");
 
   return (
     <Box px={2} py={1}>
@@ -317,95 +326,92 @@ const SavedLocationsSection = () => {
 
       <Dialog
         open={dialogOpen}
-        onClose={() => (saving ? undefined : setDialogOpen(false))}
+        onClose={() => (isSubmitting ? undefined : setDialogOpen(false))}
         fullWidth
         maxWidth="sm"
         aria-labelledby="location-dialog-title"
       >
-        <Box component="form" noValidate onSubmit={(e) => void handleSave(e)}>
+        <Box component="form" noValidate onSubmit={handleSubmit(onSave)}>
           <DialogTitle id="location-dialog-title">
-            {draft.id ? t("profile.locations.editTitle") : t("profile.locations.addTitle")}
+            {editingId ? t("profile.locations.editTitle") : t("profile.locations.addTitle")}
           </DialogTitle>
           <DialogContent>
             {dialogErrors.length > 0 ? <Errors messages={dialogErrors} /> : null}
             <Stack spacing={2} sx={{ mt: 1 }}>
               <LocationAutocomplete onSelectSuggestion={handleSelectSuggestion} />
               <TextField
+                required
                 label={t("ads.fields.country")}
-                value={draft.country}
-                onChange={(e) => setDraft((prev) => ({ ...prev, country: e.target.value }))}
-                helperText={t("wizard.countryHelperText")}
+                InputLabelProps={{ shrink: true }}
+                error={Boolean(errors.country)}
+                helperText={errors.country?.message}
                 fullWidth
                 size="small"
                 inputProps={{ maxLength: 128 }}
+                {...register("country")}
               />
               <TextField
                 label={t("ads.fields.province")}
-                value={draft.province}
-                onChange={(e) => setDraft((prev) => ({ ...prev, province: e.target.value }))}
+                InputLabelProps={{ shrink: true }}
+                error={Boolean(errors.province)}
+                helperText={errors.province?.message}
                 fullWidth
                 size="small"
                 inputProps={{ maxLength: 128 }}
+                {...register("province")}
               />
               <TextField
                 required
                 label={t("ads.fields.city")}
-                value={draft.city}
-                onChange={(e) => {
-                  setDraft((prev) => ({
-                    ...prev,
-                    city: e.target.value,
-                    latitude: null,
-                    longitude: null,
-                  }));
-                  if (fieldErrors.city) setFieldErrors((prev) => ({ ...prev, city: undefined }));
-                }}
-                error={Boolean(fieldErrors.city)}
-                helperText={fieldErrors.city}
+                InputLabelProps={{ shrink: true }}
+                error={Boolean(errors.city)}
+                helperText={errors.city?.message}
                 fullWidth
                 size="small"
                 inputProps={{ maxLength: 128 }}
+                {...cityField}
+                onChange={(e) => {
+                  void cityField.onChange(e);
+                  setValue("latitude", null);
+                  setValue("longitude", null);
+                }}
               />
               <TextField
                 required
                 label={t("ads.fields.address")}
-                value={draft.address}
-                onChange={(e) => {
-                  setDraft((prev) => ({
-                    ...prev,
-                    address: e.target.value,
-                    latitude: null,
-                    longitude: null,
-                  }));
-                  if (fieldErrors.address) {
-                    setFieldErrors((prev) => ({ ...prev, address: undefined }));
-                  }
-                }}
-                error={Boolean(fieldErrors.address)}
-                helperText={fieldErrors.address}
+                InputLabelProps={{ shrink: true }}
+                error={Boolean(errors.address)}
+                helperText={errors.address?.message}
                 fullWidth
                 size="small"
                 inputProps={{ maxLength: 256 }}
+                {...addressField}
+                onChange={(e) => {
+                  void addressField.onChange(e);
+                  setValue("latitude", null);
+                  setValue("longitude", null);
+                }}
               />
               <TextField
                 label={t("ads.fields.description")}
-                value={draft.description}
-                onChange={(e) => setDraft((prev) => ({ ...prev, description: e.target.value }))}
+                error={Boolean(errors.description)}
+                helperText={errors.description?.message}
                 fullWidth
                 size="small"
                 inputProps={{ maxLength: 512 }}
+                {...register("description")}
               />
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setDialogOpen(false)} disabled={saving}>
+            <Button onClick={() => setDialogOpen(false)} disabled={isSubmitting}>
               {t("common.cancel")}
             </Button>
             <Button
               type="submit"
               variant="contained"
-              disabled={saving}
-              startIcon={saving ? <CircularProgress size={16} color="inherit" /> : null}
+              disabled={isSubmitting}
+              startIcon={isSubmitting ? <CircularProgress size={16} color="inherit" /> : null}
             >
               {t("common.save")}
             </Button>

@@ -15,7 +15,7 @@ import { AppContext } from "../../context/AppContext";
 import Welcome from "../../components/home/Welcome";
 import CardContainer from "../../components/card/CardContainer";
 import UpcomingRidesSidebar from "../../components/schedule/UpcomingRidesSidebar";
-import { ITransportAdListItem } from "../../dto/ITransportAdListModel";
+import type { TransportAdListModel } from "../../api/types";
 import { BaseService } from "../../services/BaseService";
 import { CTransportAds } from "../../configuration";
 
@@ -24,7 +24,7 @@ const HomeIndex = () => {
   const theme = useTheme();
   const isDesktop = useMediaQuery(theme.breakpoints.up("lg"));
   const { auth, serverUnreachable = false, connectivityRetryTick = 0 } = useContext(AppContext);
-  const [items, setItems] = useState<ITransportAdListItem[]>([]);
+  const [items, setItems] = useState<TransportAdListModel[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
@@ -34,7 +34,7 @@ const HomeIndex = () => {
     const loadData = async () => {
       setLoading(true);
       setLoadError(null);
-      const result = await BaseService.getAll<ITransportAdListItem>(
+      const result = await BaseService.getAll<TransportAdListModel>(
         `${CTransportAds}${10}`,
         auth.token,
         controller.signal

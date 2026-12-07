@@ -2,7 +2,11 @@ import { Alert, Card, CardContent, Container, Typography } from "@mui/material";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
-import type { CreateUpdateLocationModel, CreateUpdateTransportNeedModel } from "../../api/types";
+import type {
+  CreateUpdateLocationModel,
+  CreateUpdateTransportNeedModel,
+  TransportNeedModel,
+} from "../../api/types";
 import LocationCreateEdit from "../../components/LocationCreateEdit";
 import RecurrenceDatePicker from "../../components/ads/RecurrenceDatePicker";
 import TransportNeedMainCreateEdit from "../../components/TransportNeedMainCreateEdit";
@@ -10,12 +14,11 @@ import AddStepper from "../../components/stepper/AddStepper";
 import TransportNeedCreateEditSummary from "../../components/TransportNeedCreateEditSummary";
 import { CLocations, CTransportNeeds } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
-import { ILocation } from "../../dto/ILocation";
-import { ITransportNeed } from "../../dto/ITransportNeed";
 import { CreateInitialObjects } from "../../helpers/CreateInitialObjects";
 import { ValidationInitializer } from "../../helpers/ValidationInitializer";
-import { locationValidation, transportNeedValidation } from "../../helpers/Validator";
 import { BaseService } from "../../services/BaseService";
+import type { LocationDraft, TransportNeedDraft } from "../../types/adWizardTypes";
+import { locationValidation, transportNeedValidation } from "../../validation/schemas";
 
 const initialTransportNeed = CreateInitialObjects.initTransportNeed();
 
@@ -77,12 +80,12 @@ const TransportNeedCreateEdit = () => {
     };
   }, [appState.auth.token]);
 
-  const editStartLocation = useCallback((location: ILocation): void => {
+  const editStartLocation = useCallback((location: LocationDraft): void => {
     setSelectedStartLocationId("");
     setTransportNeed((prev) => ({ ...prev, startLocation: location }));
   }, []);
 
-  const editDestinationLocation = useCallback((location: ILocation): void => {
+  const editDestinationLocation = useCallback((location: LocationDraft): void => {
     setSelectedDestLocationId("");
     setTransportNeed((prev) => ({ ...prev, destinationLocation: location }));
   }, []);
@@ -131,7 +134,7 @@ const TransportNeedCreateEdit = () => {
     [savedLocations]
   );
 
-  const editTransportNeed = useCallback((newTransportNeed: ITransportNeed): void => {
+  const editTransportNeed = useCallback((newTransportNeed: TransportNeedDraft): void => {
     setTransportNeed(newTransportNeed);
   }, []);
 
@@ -266,7 +269,7 @@ const TransportNeedCreateEdit = () => {
       scheduleName: recurrenceDates.length > 0 && scheduleName.trim() ? scheduleName.trim() : null,
     };
 
-    const transportNeedResult = await BaseService.post<ITransportNeed>(
+    const transportNeedResult = await BaseService.post<TransportNeedModel>(
       payload,
       CTransportNeeds,
       appState.auth.token!

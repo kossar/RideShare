@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppThemeProvider } from "../../context/ThemeContext";
-import { ITransportAdListItem } from "../../dto/ITransportAdListModel";
+import type { TransportAdListModel } from "../../api/types";
 import {
   buildAdListEndpoint,
   parseAdFiltersFromSearchParams,
@@ -29,7 +29,7 @@ describe("RideMapView and corridor filter URL sync", () => {
   });
 
   it("hides empty-coordinates hint when plotted rides or corridor are present", () => {
-    const ride: ITransportAdListItem = {
+    const ride: TransportAdListModel = {
       id: "ride-1",
       startLocationCity: "Paide",
       destinationLocationCity: "Põltsamaa",
@@ -40,8 +40,8 @@ describe("RideMapView and corridor filter URL sync", () => {
       personSeatCount: 2,
       price: 6,
       isTransportNeed: false,
-      startAt: new Date("2026-12-10T10:00:00Z"),
-      createdAt: new Date("2026-12-05T08:00:00Z"),
+      startAt: "2026-12-10T10:00:00Z",
+      createdAt: "2026-12-05T08:00:00Z",
     };
 
     render(

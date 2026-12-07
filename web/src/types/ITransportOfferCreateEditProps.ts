@@ -1,8 +1,8 @@
-import { ITransportOffer } from "../dto/ITransportOffer";
+import type { TransportOfferDraft } from "./adWizardTypes";
 import { ITransportOfferValidationProps } from "./ITransportOfferValidationProps";
 
 export type ITransportOfferCreateEditProps = {
-  transportOffer: ITransportOffer;
+  transportOffer: TransportOfferDraft;
   errors: ITransportOfferValidationProps;
-  setTransportOffer: (transportOffer: ITransportOffer) => void;
+  setTransportOffer: (transportOffer: TransportOfferDraft) => void;
 };

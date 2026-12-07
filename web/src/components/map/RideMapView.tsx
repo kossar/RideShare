@@ -4,7 +4,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { ITransportAdListItem } from "../../dto/ITransportAdListModel";
+import type { TransportAdListModel } from "../../api/types";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 
@@ -16,10 +16,10 @@ export interface CorridorLine {
 }
 
 export interface RideMapViewProps {
-  items: ITransportAdListItem[];
+  items: TransportAdListModel[];
   selectedAdId: string | null;
   onSelectAd: (id: string) => void;
-  onOpenAd?: (item: ITransportAdListItem) => void;
+  onOpenAd?: (item: TransportAdListModel) => void;
   isAuthenticated?: boolean;
   corridor?: CorridorLine | null;
   visible?: boolean;
@@ -171,7 +171,7 @@ const RideMapView = ({
           const titleEl = document.createElement("div");
           titleEl.style.fontWeight = "700";
           titleEl.style.marginBottom = "4px";
-          titleEl.textContent = `${item.startLocationCity} → ${item.destinationLocationCity}`;
+          titleEl.textContent = `${item.startLocationCity ?? ""} → ${item.destinationLocationCity ?? ""}`;
           root.appendChild(titleEl);
 
           const timeEl = document.createElement("div");
@@ -183,7 +183,7 @@ const RideMapView = ({
           const priceEl = document.createElement("div");
           priceEl.style.fontWeight = "600";
           priceEl.style.marginBottom = "6px";
-          priceEl.textContent = `${item.price} €`;
+          priceEl.textContent = `${item.price ?? 0} €`;
           root.appendChild(priceEl);
 
           if (isAuthenticated && onOpenRef.current) {
@@ -210,7 +210,7 @@ const RideMapView = ({
           opacity: isSelected ? 1 : 0.65,
         }).addTo(group);
 
-        line.on("click", () => onSelectRef.current(item.id));
+        line.on("click", () => item.id && onSelectRef.current(item.id));
         line.bindPopup(buildPopupContent);
 
         const startMarker = L.circleMarker(start, {
@@ -220,7 +220,7 @@ const RideMapView = ({
           fillOpacity: 0.9,
           weight: 2,
         }).addTo(group);
-        startMarker.on("click", () => onSelectRef.current(item.id));
+        startMarker.on("click", () => item.id && onSelectRef.current(item.id));
         startMarker.bindPopup(buildPopupContent);
 
         const destMarker = L.circleMarker(dest, {
@@ -230,10 +230,12 @@ const RideMapView = ({
           fillOpacity: 1,
           weight: 3,
         }).addTo(group);
-        destMarker.on("click", () => onSelectRef.current(item.id));
+        destMarker.on("click", () => item.id && onSelectRef.current(item.id));
         destMarker.bindPopup(buildPopupContent);
 
-        adLayersRef.current.set(item.id, { line, startMarker, destMarker });
+        if (item.id) {
+          adLayersRef.current.set(item.id, { line, startMarker, destMarker });
+        }
       }
 
       boundsPoints.push(start, dest);

@@ -1,10 +1,12 @@
-import { ILocation } from "../dto/ILocation";
-import { ITransportNeed } from "../dto/ITransportNeed";
-import { ITransportOffer } from "../dto/ITransportOffer";
-import { IVehicle } from "../dto/IVehicle";
+import type {
+  LocationDraft,
+  TransportNeedDraft,
+  TransportOfferDraft,
+  VehicleDraft,
+} from "../types/adWizardTypes";
 
 export class CreateInitialObjects {
-  static initLocation(): ILocation {
+  static initLocation(): LocationDraft {
     return {
       country: "",
       province: undefined,
@@ -14,7 +16,7 @@ export class CreateInitialObjects {
     };
   }
 
-  static initTransportNeed(): ITransportNeed {
+  static initTransportNeed(): TransportNeedDraft {
     return {
       id: "",
       startLocation: this.initLocation(),
@@ -27,7 +29,7 @@ export class CreateInitialObjects {
     };
   }
 
-  static initTransportOffer(): ITransportOffer {
+  static initTransportOffer(): TransportOfferDraft {
     return {
       id: "",
       startLocation: this.initLocation(),
@@ -41,7 +43,7 @@ export class CreateInitialObjects {
     };
   }
 
-  static initVehicle(): IVehicle {
+  static initVehicle(): VehicleDraft {
     return {
       make: undefined,
       model: undefined,

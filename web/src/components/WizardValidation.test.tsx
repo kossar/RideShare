@@ -6,7 +6,7 @@ import {
   locationValidation,
   transportNeedValidation,
   transportOfferValidation,
-} from "../helpers/Validator";
+} from "../validation/schemas";
 import AddStepper from "./stepper/AddStepper";
 import TransportNeedMainCreateEdit from "./TransportNeedMainCreateEdit";
 import TransportOfferMainCreateEdit from "./TransportOfferMainCreateEdit";
