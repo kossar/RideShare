@@ -1,12 +1,12 @@
 import { List } from "@mui/material";
 import { useTranslation } from "react-i18next";
-import { ITransportNeed } from "../dto/ITransportNeed";
 import { ToTextHelper } from "../helpers/ToTextHelper";
 import { normalizeLanguage } from "../i18n";
+import type { TransportNeedDraft } from "../types/adWizardTypes";
 import SummaryLine from "./SummaryLine";
 
 const TransportNeedCreateEditSummary = (props: {
-  transportNeed: ITransportNeed;
+  transportNeed: TransportNeedDraft;
   recurrenceDates?: string[];
   scheduleName?: string;
 }) => {

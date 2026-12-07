@@ -1,10 +1,10 @@
 import type { CreateUpdateLocationModel } from "../api/types";
-import { ILocation } from "../dto/ILocation";
+import type { LocationDraft } from "./adWizardTypes";
 import { ILocationValidationProps } from "./ILocationValidationProps";
 
 export interface ILocationCreateEditProps {
-  location: ILocation;
-  setLocation: (location: ILocation) => void;
+  location: LocationDraft;
+  setLocation: (location: LocationDraft) => void;
   locationErrors: ILocationValidationProps;
   savedLocations?: CreateUpdateLocationModel[];
   selectedLocationId?: string;

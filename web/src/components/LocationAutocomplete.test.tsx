@@ -2,15 +2,17 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppContextProvider } from "../context/AppContext";
-import { ILocation } from "../dto/ILocation";
 import { CreateInitialObjects } from "../helpers/CreateInitialObjects";
 import { ValidationInitializer } from "../helpers/ValidationInitializer";
 import { BaseService } from "../services/BaseService";
+import type { LocationDraft } from "../types/adWizardTypes";
 import { createLocationSchema } from "../validation/schemas";
 import LocationCreateEdit from "./LocationCreateEdit";
 
 const LocationHarness = () => {
-  const [location, setLocation] = useState<ILocation>(() => CreateInitialObjects.initLocation());
+  const [location, setLocation] = useState<LocationDraft>(() =>
+    CreateInitialObjects.initLocation()
+  );
   return (
     <AppContextProvider
       value={{

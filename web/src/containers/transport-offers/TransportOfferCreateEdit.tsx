@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import type {
   CreateUpdateLocationModel,
   CreateUpdateTransportOfferModel,
+  TransportOfferModel,
   VehicleModel,
 } from "../../api/types";
 import LocationCreateEdit from "../../components/LocationCreateEdit";
@@ -15,17 +16,15 @@ import TransportOfferMainCreateEdit from "../../components/TransportOfferMainCre
 import VehicleCreateEdit from "../../components/VehicleCreateEdit";
 import { CLocations, CTransportOffers, CVehicles } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
-import { ILocation } from "../../dto/ILocation";
-import { ITransportOffer } from "../../dto/ITransportOffer";
-import { IVehicle } from "../../dto/IVehicle";
 import { CreateInitialObjects } from "../../helpers/CreateInitialObjects";
 import { ValidationInitializer } from "../../helpers/ValidationInitializer";
+import { BaseService } from "../../services/BaseService";
+import type { LocationDraft, TransportOfferDraft, VehicleDraft } from "../../types/adWizardTypes";
 import {
   locationValidation,
   transportOfferValidation,
   vehicleValidation,
-} from "../../helpers/Validator";
-import { BaseService } from "../../services/BaseService";
+} from "../../validation/schemas";
 
 const initialTransportOffer = CreateInitialObjects.initTransportOffer();
 
@@ -123,17 +122,17 @@ const TransportOfferCreateEdit = () => {
     };
   }, [appState.auth.token]);
 
-  const editStartLocation = useCallback((location: ILocation): void => {
+  const editStartLocation = useCallback((location: LocationDraft): void => {
     setSelectedStartLocationId("");
     setTransportOffer((prev) => ({ ...prev, startLocation: location }));
   }, []);
 
-  const editDestinationLocation = useCallback((location: ILocation): void => {
+  const editDestinationLocation = useCallback((location: LocationDraft): void => {
     setSelectedDestLocationId("");
     setTransportOffer((prev) => ({ ...prev, destinationLocation: location }));
   }, []);
 
-  const editVehicle = useCallback((vehicle: IVehicle): void => {
+  const editVehicle = useCallback((vehicle: VehicleDraft): void => {
     userEditedVehicleRef.current = true;
     setSelectedVehicleId("");
     setTransportOffer((prev) => ({ ...prev, vehicle }));
@@ -202,7 +201,7 @@ const TransportOfferCreateEdit = () => {
     [savedVehicles]
   );
 
-  const editTransportOffer = useCallback((newTransportOffer: ITransportOffer): void => {
+  const editTransportOffer = useCallback((newTransportOffer: TransportOfferDraft): void => {
     setTransportOffer(newTransportOffer);
   }, []);
 
@@ -364,7 +363,7 @@ const TransportOfferCreateEdit = () => {
       scheduleName: recurrenceDates.length > 0 && scheduleName.trim() ? scheduleName.trim() : null,
     };
 
-    const transportOfferResult = await BaseService.post<ITransportOffer>(
+    const transportOfferResult = await BaseService.post<TransportOfferModel>(
       payload,
       CTransportOffers,
       appState.auth.token!

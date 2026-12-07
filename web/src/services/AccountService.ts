@@ -7,8 +7,6 @@ import type {
   UserProfileResponse,
 } from "../api/types";
 import { CChangePassword, CLogin, CProfile, CRegister } from "../configuration";
-import { ILoginInfo } from "../dto/ILoginInfo";
-import { IRegisterInfo } from "../dto/IRegisterInfo";
 import { ValidationInitializer } from "../helpers/ValidationInitializer";
 import i18n from "../i18n";
 import { IAuth } from "../types/IAuth";
@@ -20,7 +18,7 @@ import { BaseService } from "./BaseService";
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export abstract class AccountService {
-  static async register(registerInfo: IRegisterInfo): Promise<IMessages | IAuth> {
+  static async register(registerInfo: RegisterRequest): Promise<IMessages | IAuth> {
     const payload: RegisterRequest = {
       email: registerInfo.email,
       password: registerInfo.password,
@@ -65,7 +63,7 @@ export abstract class AccountService {
     return BaseService.post<JwtResponse>(payload, CChangePassword, jwt);
   }
 
-  public static validateRegister(registerInfo: IRegisterInfo): IRegisterValidationProps {
+  public static validateRegister(registerInfo: RegisterRequest): IRegisterValidationProps {
     const validation = ValidationInitializer.initialRegisterValidationState();
     const firstName = registerInfo.firstname?.trim() ?? "";
     const lastName = registerInfo.lastname?.trim() ?? "";
@@ -96,7 +94,7 @@ export abstract class AccountService {
    * Returns `true` when the password is INVALID (error state), `false` when valid.
    * Requires at least 8 characters, one uppercase letter, one lowercase letter, and one digit.
    */
-  public static validatePassword(input: string | undefined): boolean {
+  public static validatePassword(input: string | null | undefined): boolean {
     if (!input || input.length < 8) {
       return true;
     }
@@ -106,7 +104,7 @@ export abstract class AccountService {
     return !(hasDigit && hasUpper && hasLower);
   }
 
-  static async login(loginInfo: ILoginInfo): Promise<IMessages | IAuth> {
+  static async login(loginInfo: LoginRequest): Promise<IMessages | IAuth> {
     const payload: LoginRequest = {
       email: loginInfo.email,
       password: loginInfo.password,

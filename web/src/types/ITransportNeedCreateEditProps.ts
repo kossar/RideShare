@@ -1,8 +1,8 @@
-import { ITransportNeed } from "../dto/ITransportNeed";
+import type { TransportNeedDraft } from "./adWizardTypes";
 import { ITransportNeedValidationProps } from "./ITransportNeedValidationProps";
 
 export type ITransportNeedCreateEditProps = {
-  transportNeed: ITransportNeed;
+  transportNeed: TransportNeedDraft;
   errors: ITransportNeedValidationProps;
-  setTransportNeed: (transportNeed: ITransportNeed) => void;
+  setTransportNeed: (transportNeed: TransportNeedDraft) => void;
 };

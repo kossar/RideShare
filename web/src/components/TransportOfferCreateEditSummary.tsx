@@ -2,11 +2,11 @@ import { List } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { ToTextHelper } from "../helpers/ToTextHelper";
 import { normalizeLanguage } from "../i18n";
+import type { TransportOfferDraft } from "../types/adWizardTypes";
 import SummaryLine from "./SummaryLine";
-import { ITransportOffer } from "../dto/ITransportOffer";
 
 const TransportOfferCreateEditSummary = (props: {
-  transportOffer: ITransportOffer;
+  transportOffer: TransportOfferDraft;
   recurrenceDates?: string[];
   scheduleName?: string;
 }) => {

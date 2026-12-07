@@ -8,15 +8,15 @@ import { Box, Button, Card, CardContent, Chip, Divider, Stack, Typography } from
 import { useContext } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
+import type { TransportAdListModel } from "../../api/types";
 import { AppContext } from "../../context/AppContext";
-import { ITransportAdListItem } from "../../dto/ITransportAdListModel";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import RatingBadge from "../reviews/RatingBadge";
 import CardLogin from "./CardLogin";
 
 export type ITransportAdCardProps = {
-  transportAd: ITransportAdListItem;
+  transportAd: TransportAdListModel;
   selected?: boolean;
   onSelect?: () => void;
 };
@@ -25,17 +25,20 @@ const CardContainer = (props: ITransportAdCardProps) => {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
   const appState = useContext(AppContext);
-  const isNeed = props.transportAd.isTransportNeed;
+  const isNeed = Boolean(props.transportAd.isTransportNeed);
+  const seatCount = props.transportAd.personSeatCount ?? 0;
   const accentColor = isNeed ? "primary.main" : "info.main";
   const accentContrast = isNeed ? "primary.contrastText" : "info.contrastText";
 
-  const unit = t("common.seat", { count: props.transportAd.personSeatCount });
+  const unit = t("common.seat", { count: seatCount });
   const adTitle = isNeed
-    ? t("ads.card.needTitle", { count: props.transportAd.personSeatCount, unit })
-    : t("ads.card.offerTitle", { count: props.transportAd.personSeatCount, unit });
+    ? t("ads.card.needTitle", { count: seatCount, unit })
+    : t("ads.card.offerTitle", { count: seatCount, unit });
 
   const createdAtText = t("ads.card.createdAt", {
-    date: ToTextHelper.dateToText(props.transportAd.createdAt, lang),
+    date: props.transportAd.createdAt
+      ? ToTextHelper.dateToText(props.transportAd.createdAt, lang)
+      : "-",
   });
 
   return (
@@ -110,7 +113,9 @@ const CardContainer = (props: ITransportAdCardProps) => {
               <ScheduleRoundedIcon fontSize="small" aria-hidden="true" />
               <Typography variant="body2" color="text.secondary">
                 <strong>{t("ads.card.startAt")}</strong>{" "}
-                {ToTextHelper.dateToText(props.transportAd.startAt, lang)}
+                {props.transportAd.startAt
+                  ? ToTextHelper.dateToText(props.transportAd.startAt, lang)
+                  : "-"}
               </Typography>
             </Stack>
           </Box>
@@ -129,7 +134,7 @@ const CardContainer = (props: ITransportAdCardProps) => {
                 {t("ads.card.price")}
               </Typography>
               <Typography variant="h5" component="p" fontWeight={800} color={accentColor}>
-                {props.transportAd.price} €
+                {props.transportAd.price ?? 0} €
               </Typography>
             </Box>
 

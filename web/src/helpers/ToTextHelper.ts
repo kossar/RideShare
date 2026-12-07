@@ -1,18 +1,17 @@
 import { format } from "date-fns";
 import { enUS } from "date-fns/locale/en-US";
 import { et } from "date-fns/locale/et";
-import { ILocation } from "../dto/ILocation";
-import { IVehicle } from "../dto/IVehicle";
 import i18n, { normalizeLanguage, SupportedLanguage } from "../i18n";
+import type { LocationDraft, VehicleDraft } from "../types/adWizardTypes";
 
 export class ToTextHelper {
-  static locationToText = (location: ILocation): string => {
+  static locationToText = (location: LocationDraft): string => {
     return [location.address, location.city, location.province, location.country]
       .filter((part): part is string => Boolean(part && part.trim()))
       .join(", ");
   };
 
-  static vehicleToText = (vehicle: IVehicle): string => {
+  static vehicleToText = (vehicle: VehicleDraft): string => {
     return [vehicle.number, vehicle.make, vehicle.model]
       .filter((part): part is string => Boolean(part && part.trim()))
       .join(" ");

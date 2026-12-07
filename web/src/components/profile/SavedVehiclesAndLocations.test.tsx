@@ -72,9 +72,14 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
     expect(await screen.findByText("Skoda Octavia")).toBeInTheDocument();
     expect(screen.getByText("123ABC")).toBeInTheDocument();
 
-    // Add a new vehicle: first attempt fails with 409 and shows error INSIDE dialog
+    // Add a new vehicle: empty license plate shows Zod validation error first
     await user.click(screen.getByRole("button", { name: /Lisa sõiduk/i }));
     const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: /^Salvesta$/i }));
+    expect(await within(dialog).findByText(/Registrinumber on kohustuslik/i)).toBeInTheDocument();
+    expect(postSpy).not.toHaveBeenCalled();
+
+    // First API attempt fails with 409 and shows error INSIDE dialog
     await user.type(within(dialog).getByLabelText(/Sõiduki mark/i), "Toyota");
     await user.type(within(dialog).getByLabelText(/Sõiduki mudel/i), "Corolla");
     await user.type(within(dialog).getByLabelText(/Registrinumber/i), "999XYZ");
@@ -168,6 +173,11 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
 
     await user.click(screen.getByRole("button", { name: /Lisa aadress/i }));
     const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: /^Salvesta$/i }));
+    expect(await within(dialog).findByText(/Linn on kohustuslik/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Aadress on kohustuslik/i)).toBeInTheDocument();
+    expect(postSpy).not.toHaveBeenCalled();
+
     await user.type(within(dialog).getByLabelText(/^Linn/i), "Tartu");
     await user.type(within(dialog).getByLabelText(/^Aadress/i), "Raekoja 1");
     await user.click(within(dialog).getByRole("button", { name: /^Salvesta$/i }));

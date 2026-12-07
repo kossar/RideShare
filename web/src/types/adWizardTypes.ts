@@ -1,0 +1,40 @@
+export interface LocationDraft {
+  id?: string;
+  country: string | undefined;
+  province: string | undefined;
+  city: string;
+  address: string;
+  description: string | undefined;
+  latitude?: number | null;
+  longitude?: number | null;
+}
+
+export interface VehicleDraft {
+  id?: string;
+  make: string | undefined;
+  model: string | undefined;
+  number: string;
+}
+
+export interface TransportNeedDraft {
+  id: string;
+  startLocation: LocationDraft;
+  destinationLocation: LocationDraft;
+  personCount: number;
+  price: number | undefined;
+  isAd: boolean;
+  description: string | undefined;
+  startAt: Date | null;
+}
+
+export interface TransportOfferDraft {
+  id: string;
+  startLocation: LocationDraft;
+  destinationLocation: LocationDraft;
+  vehicle: VehicleDraft;
+  availableSeatCount: number;
+  price: number | undefined;
+  isAd: boolean;
+  description: string | undefined;
+  startAt: Date | null;
+}

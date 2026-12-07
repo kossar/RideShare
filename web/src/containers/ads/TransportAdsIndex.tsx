@@ -29,9 +29,9 @@ import AdFilterBar, {
 } from "../../components/ads/AdFilterBar";
 import CardContainer from "../../components/card/CardContainer";
 import type { CorridorLine } from "../../components/map/RideMapView";
+import type { TransportAdListModel } from "../../api/types";
 import { CTransportNeeds, CTransportOffers } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
-import { ITransportAdListItem } from "../../dto/ITransportAdListModel";
 import { BaseService } from "../../services/BaseService";
 
 const RideMapView = lazy(() => import("../../components/map/RideMapView"));
@@ -47,7 +47,7 @@ const TransportAdsIndex = ({ type }: TransportAdsIndexProps) => {
   const navigate = useNavigate();
   const { auth, serverUnreachable = false, connectivityRetryTick = 0 } = useContext(AppContext);
   const [searchParams, setSearchParams] = useSearchParams();
-  const [ads, setAds] = useState<ITransportAdListItem[]>([]);
+  const [ads, setAds] = useState<TransportAdListModel[]>([]);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -92,7 +92,7 @@ const TransportAdsIndex = ({ type }: TransportAdsIndexProps) => {
       setLoading(true);
       setLoadError(null);
       const endpoint = buildAdListEndpoint(apiEndpoint, filters, PAGE_SIZE);
-      const result = await BaseService.getPaged<ITransportAdListItem>(
+      const result = await BaseService.getPaged<TransportAdListModel>(
         endpoint,
         auth.token,
         controller.signal
@@ -199,7 +199,7 @@ const TransportAdsIndex = ({ type }: TransportAdsIndexProps) => {
                   key={ad.id}
                   transportAd={ad}
                   selected={selectedAdId === ad.id}
-                  onSelect={() => setSelectedAdId(ad.id)}
+                  onSelect={() => ad.id && setSelectedAdId(ad.id)}
                 />
               ))}
               {totalPages > 1 && (
