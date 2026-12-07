@@ -19,6 +19,7 @@ const baseOffer: TransportOfferModel = {
     lastName: "Tamm",
     email: "jaan@rideshare.ee",
     phoneNumber: "+372 5551 2345",
+    emailConfirmed: true,
   },
   startLocation: {
     id: "loc-1",
@@ -89,6 +90,7 @@ describe("AdDetail page", () => {
     expect(screen.getByText(/Raekoja 1, Tartu, Estonia/i)).toBeInTheDocument();
     expect(screen.getByText(/Skoda Octavia \(123ABC\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Jaan Tamm/i)).toBeInTheDocument();
+    expect(screen.getByText(/E-mail kinnitatud/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "jaan@rideshare.ee" })).toHaveAttribute(
       "href",
       "mailto:jaan@rideshare.ee"

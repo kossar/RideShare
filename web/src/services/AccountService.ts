@@ -1,5 +1,6 @@
 import type {
   ChangePasswordRequest,
+  ConfirmEmailRequest,
   ForgotPasswordRequest,
   JwtResponse,
   LoginRequest,
@@ -11,10 +12,12 @@ import type {
 } from "../api/types";
 import {
   CChangePassword,
+  CConfirmEmail,
   CForgotPassword,
   CLogin,
   CProfile,
   CRegister,
+  CResendConfirmationEmail,
   CResetPassword,
 } from "../configuration";
 import { ValidationInitializer } from "../helpers/ValidationInitializer";
@@ -83,6 +86,20 @@ export abstract class AccountService {
     payload: ResetPasswordRequest
   ): Promise<IFetchResponse<MessageResponse>> {
     return BaseService.post<MessageResponse>(payload, CResetPassword);
+  }
+
+  static async confirmEmail(
+    payload: ConfirmEmailRequest,
+    signal?: AbortSignal
+  ): Promise<IFetchResponse<MessageResponse>> {
+    return BaseService.post<MessageResponse>(payload, CConfirmEmail, undefined, signal);
+  }
+
+  static async resendConfirmationEmail(
+    jwt: string,
+    signal?: AbortSignal
+  ): Promise<IFetchResponse<MessageResponse>> {
+    return BaseService.post<MessageResponse>({}, CResendConfirmationEmail, jwt, signal);
   }
 
   public static validateRegister(registerInfo: RegisterRequest): IRegisterValidationProps {

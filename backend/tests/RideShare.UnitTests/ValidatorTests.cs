@@ -113,6 +113,12 @@ public class ValidatorTests
         validReset.NewPassword = "NewPassword2!";
         validReset.ConfirmNewPassword = "Mismatch3!";
         resetValidator.Validate(validReset).IsValid.Should().BeFalse();
+
+        var confirmValidator = new ConfirmEmailRequestValidator();
+        confirmValidator.Validate(new ConfirmEmailRequest { Email = "user@rideshare.ee", Token = "token-123" }).IsValid.Should().BeTrue();
+        confirmValidator.Validate(new ConfirmEmailRequest { Email = "", Token = "token-123" }).IsValid.Should().BeFalse();
+        confirmValidator.Validate(new ConfirmEmailRequest { Email = "not-an-email", Token = "token-123" }).IsValid.Should().BeFalse();
+        confirmValidator.Validate(new ConfirmEmailRequest { Email = "user@rideshare.ee", Token = "" }).IsValid.Should().BeFalse();
     }
 
     [Fact]

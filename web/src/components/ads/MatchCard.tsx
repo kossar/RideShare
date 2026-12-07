@@ -4,6 +4,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { TransportMatchModel } from "../../api/types";
 import RatingBadge from "../reviews/RatingBadge";
+import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
 
 export interface ChatTarget {
   transportId: string;
@@ -72,10 +73,13 @@ export const MatchCard = ({
               {submitterName || t("common.user")}
             </Typography>
             {match.submitter ? (
-              <RatingBadge
-                averageRating={match.submitter.averageRating}
-                reviewCount={match.submitter.reviewCount}
-              />
+              <>
+                <RatingBadge
+                  averageRating={match.submitter.averageRating}
+                  reviewCount={match.submitter.reviewCount}
+                />
+                <VerifiedEmailBadge verified={match.submitter.emailConfirmed} />
+              </>
             ) : null}
           </Stack>
           <Chip label={badge.label} color={badge.color} size="small" />

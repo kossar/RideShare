@@ -247,6 +247,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
             StartAt = tn.StartAt,
             CreatedAt = tn.CreatedAt,
             UserCanView = canView,
+            PosterEmailConfirmed = tn.User != null && tn.User.EmailConfirmed,
             PosterReviewCount = tn.User != null && tn.User.ReviewsReceived != null
                 ? tn.User.ReviewsReceived.Count(r => !r.IsDeleted)
                 : 0,
@@ -279,6 +280,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                         LastName = tn.User.LastName,
                         Email = tn.User.Email ?? string.Empty,
                         PhoneNumber = tn.User.PhoneNumber,
+                        EmailConfirmed = tn.User.EmailConfirmed,
                         ReviewCount = tn.User.ReviewsReceived != null
                             ? tn.User.ReviewsReceived.Count(r => !r.IsDeleted)
                             : 0,

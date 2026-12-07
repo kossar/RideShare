@@ -13,6 +13,7 @@ import { AppContext } from "../../context/AppContext";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import RatingBadge from "../reviews/RatingBadge";
+import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
 import CardLogin from "./CardLogin";
 
 export type ITransportAdCardProps = {
@@ -92,6 +93,7 @@ const CardContainer = (props: ITransportAdCardProps) => {
               averageRating={props.transportAd.posterAverageRating}
               reviewCount={props.transportAd.posterReviewCount}
             />
+            <VerifiedEmailBadge verified={props.transportAd.posterEmailConfirmed} />
           </Stack>
           <Typography variant="caption" color="text.secondary">
             {createdAtText}

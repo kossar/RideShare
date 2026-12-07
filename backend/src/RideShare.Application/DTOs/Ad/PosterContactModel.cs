@@ -6,6 +6,7 @@ public class PosterContactModel
     public string LastName { get; set; } = default!;
     public string Email { get; set; } = default!;
     public string? PhoneNumber { get; set; }
+    public bool EmailConfirmed { get; set; }
     public double? AverageRating { get; set; }
     public int ReviewCount { get; set; }
 }

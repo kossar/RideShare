@@ -102,8 +102,9 @@ public partial class PasswordResetTests : IClassFixture<RideShareWebApplicationF
         nonExistingBody.Should().Be(existingBody);
 
         // Only the existing account received a queued reset email
-        recorder.Sent.Should().ContainSingle();
-        var email = recorder.Sent.Single();
+        var resetEmails = recorder.Sent.Where(e => e.Body.Contains("/identity/reset-password?", StringComparison.Ordinal)).ToList();
+        resetEmails.Should().ContainSingle();
+        var email = resetEmails.Single();
         email.ToEmail.Should().Be(existingEmail);
         email.Body.Should().Contain("https://rideshare.test/identity/reset-password?");
     }
@@ -139,8 +140,9 @@ public partial class PasswordResetTests : IClassFixture<RideShareWebApplicationF
         });
         forgotResp.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        recorder.Sent.Should().ContainSingle();
-        var sentEmail = recorder.Sent.Single();
+        var resetEmails = recorder.Sent.Where(e => e.Body.Contains("/identity/reset-password?", StringComparison.Ordinal)).ToList();
+        resetEmails.Should().ContainSingle();
+        var sentEmail = resetEmails.Single();
         var match = ResetUrlRegex().Match(sentEmail.Body);
         match.Success.Should().BeTrue("reset email should contain an absolute reset URL");
         var uri = new Uri(match.Value);

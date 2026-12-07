@@ -118,6 +118,20 @@ export function createResetPasswordSchema(t: TFunction = defaultT) {
 
 export type ResetPasswordFormValues = z.infer<ReturnType<typeof createResetPasswordSchema>>;
 
+export function createConfirmEmailSchema(t: TFunction = defaultT) {
+  return z.object({
+    email: z
+      .string()
+      .trim()
+      .min(1, t("validation.emailRequired"))
+      .email(t("validation.emailInvalid"))
+      .max(128),
+    token: z.string().trim().min(1, t("validation.confirmEmailTokenRequired")).max(1024),
+  });
+}
+
+export type ConfirmEmailFormValues = z.infer<ReturnType<typeof createConfirmEmailSchema>>;
+
 export function createLocationSchema(t: TFunction = defaultT) {
   return z
     .object({

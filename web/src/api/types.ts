@@ -15,6 +15,8 @@ export type ForgotPasswordRequest =
   ApiSchemas["RideShare.Application.DTOs.Identity.ForgotPasswordRequest"];
 export type ResetPasswordRequest =
   ApiSchemas["RideShare.Application.DTOs.Identity.ResetPasswordRequest"];
+export type ConfirmEmailRequest =
+  ApiSchemas["RideShare.Application.DTOs.Identity.ConfirmEmailRequest"];
 export type MessageResponse = ApiSchemas["RideShare.Application.DTOs.Common.Message"];
 
 export type PosterContactModel = ApiSchemas["RideShare.Application.DTOs.Ad.PosterContactModel"];

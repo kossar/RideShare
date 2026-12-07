@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { CProfile, CRegister } from "../configuration";
+import { CConfirmEmail, CProfile, CRegister, CResendConfirmationEmail } from "../configuration";
 import { AccountService } from "./AccountService";
 import { BaseService } from "./BaseService";
 
@@ -122,5 +122,31 @@ describe("AccountService API methods", () => {
       "jwt-token"
     );
     expect(deleteSpy).toHaveBeenCalledWith(CProfile, "jwt-token");
+  });
+
+  it("calls confirmEmail and resendConfirmationEmail endpoints via BaseService", async () => {
+    const postSpy = vi.spyOn(BaseService, "post").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { messages: ["OK"] },
+    });
+
+    await AccountService.confirmEmail({ email: "mari@rideshare.ee", token: "tok-1" });
+    await AccountService.resendConfirmationEmail("jwt-token");
+
+    expect(postSpy).toHaveBeenNthCalledWith(
+      1,
+      { email: "mari@rideshare.ee", token: "tok-1" },
+      CConfirmEmail,
+      undefined,
+      undefined
+    );
+    expect(postSpy).toHaveBeenNthCalledWith(
+      2,
+      {},
+      CResendConfirmationEmail,
+      "jwt-token",
+      undefined
+    );
   });
 });

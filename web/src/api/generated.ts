@@ -465,6 +465,136 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/Account/ConfirmEmail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirms a user's email address using a valid confirmation token. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.ConfirmEmailRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/Account/ResendConfirmationEmail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Re-sends an email verification link to the authenticated user's email address. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/Admin/reports": {
         parameters: {
             query?: never;
@@ -3457,6 +3587,7 @@ export interface components {
             lastName?: string | null;
             email?: string | null;
             phoneNumber?: string | null;
+            emailConfirmed?: boolean;
             /** Format: double */
             averageRating?: number | null;
             /** Format: int32 */
@@ -3487,6 +3618,7 @@ export interface components {
             /** Format: date-time */
             createdAt?: string;
             userCanView?: boolean;
+            posterEmailConfirmed?: boolean;
             /** Format: double */
             posterAverageRating?: number | null;
             /** Format: int32 */
@@ -3589,6 +3721,10 @@ export interface components {
             newPassword?: string | null;
             confirmNewPassword?: string | null;
         };
+        "RideShare.Application.DTOs.Identity.ConfirmEmailRequest": {
+            email?: string | null;
+            token?: string | null;
+        };
         "RideShare.Application.DTOs.Identity.ForgotPasswordRequest": {
             email?: string | null;
         };
@@ -3628,6 +3764,7 @@ export interface components {
             phoneNumber?: string | null;
             /** Format: date-time */
             createdAt?: string;
+            emailConfirmed?: boolean;
             /** Format: double */
             averageRating?: number | null;
             /** Format: int32 */
@@ -3753,6 +3890,7 @@ export interface components {
             averageRating?: number | null;
             /** Format: int32 */
             reviewCount?: number;
+            emailConfirmed?: boolean;
             recentReviews?: components["schemas"]["RideShare.Application.DTOs.Review.ReviewModel"][] | null;
         };
         "RideShare.Application.DTOs.Transport.ChatMessageModel": {

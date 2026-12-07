@@ -43,6 +43,12 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
         int recentLimit,
         CancellationToken cancellationToken = default)
     {
+        var emailConfirmed = await DbContext.Users
+            .AsNoTracking()
+            .Where(u => u.Id == revieweeUserId && !u.IsDeleted)
+            .Select(u => u.EmailConfirmed)
+            .FirstOrDefaultAsync(cancellationToken);
+
         var (avg, count) = await GetRatingStatsForUserAsync(revieweeUserId, cancellationToken);
         if (count == 0)
         {
@@ -50,6 +56,7 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
             {
                 AverageRating = null,
                 ReviewCount = 0,
+                EmailConfirmed = emailConfirmed,
                 RecentReviews = Array.Empty<ReviewModel>()
             };
         }
@@ -78,6 +85,7 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
         {
             AverageRating = avg,
             ReviewCount = count,
+            EmailConfirmed = emailConfirmed,
             RecentReviews = recent
         };
     }

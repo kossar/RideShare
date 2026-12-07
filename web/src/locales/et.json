@@ -96,6 +96,15 @@
     "resetPasswordMissingLinkInfo": "Ava e-kirjas saadetud parooli lähtestamise link või sisesta allpool oma e-mail ja lähtestamise kood.",
     "backToLogin": "Tagasi sisselogimisele",
     "requestNewResetLink": "Telli uus lähtestamise link",
+    "confirmEmailTitle": "Kinnita e-mail",
+    "confirmEmailDescription": "Kinnita oma e-maili aadress usaldusmärgi aktiveerimiseks ja teavituste saamiseks.",
+    "confirmEmailVerifying": "Kinnitan sinu e-maili aadressi...",
+    "confirmEmailSuccess": "Sinu e-maili aadress on kinnitatud.",
+    "confirmEmailFailed": "E-maili kinnitamine ebaõnnestus. Kinnituslink võib olla vigane või aegunud.",
+    "confirmEmailMissingLinkInfo": "Ava e-kirjas saadetud kinnituslink või sisesta allpool oma e-mail ja kinnituskood.",
+    "confirmEmailToken": "Kinnituskood",
+    "confirmEmailSubmit": "Kinnita e-mail",
+    "goToProfile": "Mine profiilile",
     "rateLimited": "Liiga palju päringuid. Palun oota hetk ja proovi uuesti.",
     "noAccountYet": "Kontot veel ei ole?",
     "alreadyHaveAccount": "Konto juba olemas?"
@@ -106,6 +115,12 @@
     "saveFailed": "Profiili salvestamine ebaõnnestus.",
     "deleteFailed": "Konto kustutamine ebaõnnestus.",
     "saveSuccess": "Profiili andmed on salvestatud.",
+    "emailVerifiedBadge": "E-mail kinnitatud",
+    "emailVerifiedAria": "E-maili aadress kinnitatud",
+    "emailUnverifiedBanner": "Sinu e-maili aadress pole veel kinnitatud. Kinnita oma e-mail, et teised kasutajad saaksid sinu profiili usaldada ja saaksid sõiduteavitusi.",
+    "resendVerificationButton": "Saada kinnituskiri uuesti",
+    "resendVerificationSuccess": "Kinnituskiri saadetud! Palun kontrolli oma postkasti.",
+    "resendVerificationFailed": "Kinnituskirja uuesti saatmine ebaõnnestus. Palun proovi uuesti.",
     "deleteSectionTitle": "Konto kustutamine",
     "deleteSectionDescription": "Konto kustutamisel eemaldatakse sinu isikuandmed ja sa ei saa enam sama kontoga sisse logida.",
     "deleteButton": "Kustuta konto",
@@ -448,7 +463,8 @@
     "newPasswordMustDiffer": "Uus parool peab erinema praegusest paroolist",
     "alertCityRequired": "Sisesta vähemalt algus- või sihtkoht",
     "alertDateRange": "Lõppkuupäev peab olema alguskuupäevaga võrdne või hilisem",
-    "resetTokenRequired": "Lähtestamise kood on kohustuslik"
+    "resetTokenRequired": "Lähtestamise kood on kohustuslik",
+    "confirmEmailTokenRequired": "Kinnituskood on kohustuslik"
   },
   "errors": {
     "pageNotFound": "Lehte ei leitud",
