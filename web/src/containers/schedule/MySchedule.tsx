@@ -18,9 +18,10 @@ import {
   TableRow,
   Typography,
 } from "@mui/material";
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { alpha } from "@mui/material/styles";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link as RouterLink } from "react-router-dom";
+import { Link as RouterLink, useSearchParams } from "react-router-dom";
 import type { ScheduleItemModel } from "../../api/types";
 import RideChatDrawer from "../../components/chat/RideChatDrawer";
 import ReviewDialog from "../../components/reviews/ReviewDialog";
@@ -39,6 +40,7 @@ const MySchedule = () => {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
   const { auth, serverUnreachable = false, connectivityRetryTick = 0 } = useContext(AppContext);
+  const [searchParams, setSearchParams] = useSearchParams();
   const [items, setItems] = useState<ScheduleItemModel[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -127,6 +129,32 @@ const MySchedule = () => {
     };
   }, [loadSchedule, connectivityRetryTick]);
 
+  const reviewTransportId = searchParams.get("reviewTransportId");
+
+  useEffect(() => {
+    if (loading || !reviewTransportId) {
+      return;
+    }
+
+    const match = items.find((item) => item.id === reviewTransportId && item.canReview);
+    if (match?.id) {
+      setReviewTarget({
+        transportId: match.id,
+        counterpartName: match.counterpartName,
+        routeLabel: `${match.originCity} → ${match.destinationCity}`,
+      });
+    }
+
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete("reviewTransportId");
+    setSearchParams(nextParams, { replace: true });
+  }, [items, loading, reviewTransportId, searchParams, setSearchParams]);
+
+  const pendingReviews = useMemo(
+    () => items.filter((item) => item.canReview && Boolean(item.id)),
+    [items]
+  );
+
   return (
     <Container maxWidth="lg" sx={{ my: 4 }}>
       <Stack
@@ -156,6 +184,43 @@ const MySchedule = () => {
       {reviewSuccess ? (
         <Alert severity="success" onClose={() => setReviewSuccess(false)} sx={{ mb: 2 }}>
           {t("reviews.submitSuccess")}
+        </Alert>
+      ) : null}
+
+      {!loading && loadError === null && pendingReviews.length > 0 ? (
+        <Alert
+          severity="warning"
+          icon={<StarIcon fontSize="inherit" />}
+          sx={{ mb: 2 }}
+          action={
+            <Button
+              color="warning"
+              variant="contained"
+              size="small"
+              onClick={() => {
+                const first = pendingReviews[0];
+                if (first?.id) {
+                  setReviewTarget({
+                    transportId: first.id,
+                    counterpartName: first.counterpartName,
+                    routeLabel: `${first.originCity} → ${first.destinationCity}`,
+                  });
+                }
+              }}
+            >
+              {t("reviews.rateRide")}
+            </Button>
+          }
+        >
+          <Typography variant="body2" fontWeight={600}>
+            {t("schedule.pendingReviewsBanner", { count: pendingReviews.length })}
+          </Typography>
+          {pendingReviews.length === 1 ? (
+            <Typography variant="caption" color="text.secondary" display="block">
+              {pendingReviews[0].originCity} → {pendingReviews[0].destinationCity}
+              {pendingReviews[0].counterpartName ? ` (${pendingReviews[0].counterpartName})` : ""}
+            </Typography>
+          ) : null}
         </Alert>
       ) : null}
 
@@ -218,7 +283,14 @@ const MySchedule = () => {
                       key={`${item.id}-${item.targetAdType}`}
                       sx={{
                         borderLeft: 4,
-                        borderLeftColor: isPassenger ? "primary.main" : "info.main",
+                        borderLeftColor: item.canReview
+                          ? "warning.main"
+                          : isPassenger
+                            ? "primary.main"
+                            : "info.main",
+                        bgcolor: item.canReview
+                          ? (theme) => alpha(theme.palette.warning.main, 0.08)
+                          : undefined,
                       }}
                     >
                       <TableCell>
@@ -250,7 +322,24 @@ const MySchedule = () => {
                         {item.counterpartName ?? t("schedule.waitingForCounterpart")}
                       </TableCell>
                       <TableCell>
-                        <Chip label={badge.label} color={badge.color} size="small" />
+                        <Stack
+                          direction="row"
+                          spacing={0.75}
+                          alignItems="center"
+                          flexWrap="wrap"
+                          useFlexGap
+                        >
+                          <Chip label={badge.label} color={badge.color} size="small" />
+                          {item.canReview ? (
+                            <Chip
+                              label={t("reviews.pendingBadge")}
+                              color="warning"
+                              size="small"
+                              variant="outlined"
+                              icon={<StarIcon fontSize="small" />}
+                            />
+                          ) : null}
+                        </Stack>
                       </TableCell>
                       <TableCell align="right">
                         <Stack
@@ -262,7 +351,7 @@ const MySchedule = () => {
                         >
                           {item.canReview && item.id ? (
                             <Button
-                              variant="outlined"
+                              variant="contained"
                               color="warning"
                               size="small"
                               startIcon={<StarIcon fontSize="small" />}
@@ -342,7 +431,14 @@ const MySchedule = () => {
                   variant="outlined"
                   sx={{
                     borderLeft: 5,
-                    borderLeftColor: isPassenger ? "primary.main" : "info.main",
+                    borderLeftColor: item.canReview
+                      ? "warning.main"
+                      : isPassenger
+                        ? "primary.main"
+                        : "info.main",
+                    bgcolor: item.canReview
+                      ? (theme) => alpha(theme.palette.warning.main, 0.08)
+                      : undefined,
                   }}
                 >
                   <CardContent>
@@ -360,7 +456,18 @@ const MySchedule = () => {
                           color: isPassenger ? "primary.contrastText" : "info.contrastText",
                         }}
                       />
-                      <Chip label={badge.label} color={badge.color} size="small" />
+                      <Stack direction="row" spacing={0.75} alignItems="center">
+                        {item.canReview ? (
+                          <Chip
+                            label={t("reviews.pendingBadge")}
+                            color="warning"
+                            size="small"
+                            variant="outlined"
+                            icon={<StarIcon fontSize="small" />}
+                          />
+                        ) : null}
+                        <Chip label={badge.label} color={badge.color} size="small" />
+                      </Stack>
                     </Stack>
                     <Typography variant="subtitle1" fontWeight={600}>
                       {item.originCity} &rarr; {item.destinationCity}
@@ -381,7 +488,7 @@ const MySchedule = () => {
                     <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1.5 }}>
                       {item.canReview && item.id ? (
                         <Button
-                          variant="outlined"
+                          variant="contained"
                           color="warning"
                           size="small"
                           startIcon={<StarIcon fontSize="small" />}

@@ -372,7 +372,9 @@
     "waitingForCounterpart": "Waiting for companion",
     "upcomingTitle": "Upcoming rides",
     "noUpcomingRides": "No upcoming rides.",
-    "viewFullSchedule": "View full schedule"
+    "viewFullSchedule": "View full schedule",
+    "pendingReviewsBanner_one": "You have {{count}} completed ride waiting for your review.",
+    "pendingReviewsBanner_other": "You have {{count}} completed rides waiting for your review."
   },
   "myAds": {
     "title": "My listings",
@@ -508,12 +510,15 @@
     "bellUnreadAria": "Notifications ({{count}} unread)",
     "markAllRead": "Mark all read",
     "emptyState": "You have no notifications yet.",
-    "loadFailed": "Failed to load notifications."
+    "loadFailed": "Failed to load notifications.",
+    "pendingReviewsSummary_one": "{{count}} ride waiting for review",
+    "pendingReviewsSummary_other": "{{count}} rides waiting for review"
   },
   "reviews": {
     "badgeAria": "Average rating {{rating}} out of 5 ({{count}} reviews)",
     "noReviewsYet": "No reviews yet",
     "rateRide": "Rate ride",
+    "pendingBadge": "Pending review",
     "reviewed": "Reviewed",
     "dialogTitle": "Rate this ride",
     "ratingLabel": "Rating",

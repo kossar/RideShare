@@ -25,5 +25,12 @@ public interface INotificationRepository
         Guid userId,
         CancellationToken cancellationToken = default);
 
+    Task<HashSet<Guid>> GetNotifiedUserIdsForTransportAsync(
+        Guid transportId,
+        Guid passengerUserId,
+        Guid driverUserId,
+        Domain.Enums.ENotificationType type,
+        CancellationToken cancellationToken = default);
+
     Notification Add(Notification notification);
 }

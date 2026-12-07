@@ -541,6 +541,8 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasFilter("\"IsDeleted\" = false AND \"Status\" IN (10, 20)");
 
+                    b.HasIndex(new[] { "IsDeleted", "Status" }, "IX_Transports_IsDeleted_Status");
+
                     b.HasIndex(new[] { "TransportNeedId", "IsDeleted", "Status" }, "IX_Transports_Need_IsDeleted_Status");
 
                     b.HasIndex(new[] { "TransportOfferId", "IsDeleted", "Status" }, "IX_Transports_Offer_IsDeleted_Status");

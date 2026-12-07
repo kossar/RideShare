@@ -1,0 +1,301 @@
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Notification;
+using RideShare.Application.DTOs.Review;
+using RideShare.Application.DTOs.Transport;
+using RideShare.Application.Interfaces;
+using RideShare.Application.Services;
+using RideShare.Domain.Entities;
+using RideShare.Domain.Enums;
+using Xunit;
+
+namespace RideShare.UnitTests;
+
+public class RideCompletionServiceTests
+{
+    private static readonly DateTime FixedNow = new(2026, 12, 8, 12, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public async Task CompleteDueRidesAsync_TransitionsDueRidesAndNotifiesBothParticipants()
+    {
+        var transportId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+
+        var dueRide = new DueRideCompletionInfo(
+            transportId,
+            passengerId,
+            "passenger@rideshare.ee",
+            "Liis Lepp",
+            false,
+            driverId,
+            "driver@rideshare.ee",
+            "Marten Mägi",
+            false,
+            "Tallinn",
+            "Tartu",
+            FixedNow.AddHours(-7));
+
+        var uow = new StubUnitOfWork();
+        uow.TransportRepo.DueRides.Add(dueRide);
+        var notifier = new RecordingNotificationService();
+        var service = new RideCompletionService(uow, notifier, NullLogger<RideCompletionService>.Instance);
+
+        var count = await service.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100, FixedNow);
+
+        count.Should().Be(1);
+        uow.TransportRepo.LastCutoffUtc.Should().Be(FixedNow.AddHours(-6));
+        uow.TransportRepo.CompletedIds.Should().ContainSingle().Which.Should().Be(transportId);
+        notifier.Batches.Should().ContainSingle();
+
+        var batch = notifier.Batches[0];
+        batch.Type.Should().Be(ENotificationType.ReviewReminder);
+        batch.Recipients.Should().HaveCount(2);
+        batch.Recipients.Select(r => r.RecipientUserId).Should().BeEquivalentTo([passengerId, driverId]);
+        batch.Recipients.Should().OnlyContain(r =>
+            r.LinkUrl == $"/my-schedule?reviewTransportId={transportId}"
+            && r.RelatedTransportId == transportId
+            && r.Title == "Rate your ride: Tallinn → Tartu");
+    }
+
+    [Fact]
+    public async Task CompleteDueRidesAsync_IsIdempotent_WhenTransitionOrNotificationAlreadyOccurred()
+    {
+        var alreadyCompletedId = Guid.NewGuid();
+        var alreadyNotifiedId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+
+        var uow = new StubUnitOfWork();
+        uow.TransportRepo.DueRides.Add(new DueRideCompletionInfo(
+            alreadyCompletedId,
+            passengerId,
+            "p@rideshare.ee",
+            "P",
+            false,
+            driverId,
+            "d@rideshare.ee",
+            "D",
+            false,
+            "Tallinn",
+            "Pärnu",
+            FixedNow.AddHours(-8)));
+        uow.TransportRepo.DueRides.Add(new DueRideCompletionInfo(
+            alreadyNotifiedId,
+            passengerId,
+            "p@rideshare.ee",
+            "P",
+            false,
+            driverId,
+            "d@rideshare.ee",
+            "D",
+            false,
+            "Tartu",
+            "Narva",
+            FixedNow.AddHours(-9)));
+
+        // Simulate concurrent worker already transitioning first ride
+        uow.TransportRepo.RejectTransitionIds.Add(alreadyCompletedId);
+        // Simulate passenger already notified and driver already reviewed on second ride
+        uow.NotificationRepo.NotifiedByTransport[alreadyNotifiedId] = [passengerId];
+        uow.ReviewRepo.ReviewersByTransport[alreadyNotifiedId] = [driverId];
+
+        var notifier = new RecordingNotificationService();
+        var service = new RideCompletionService(uow, notifier, NullLogger<RideCompletionService>.Instance);
+
+        var count = await service.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100, FixedNow);
+
+        count.Should().Be(1);
+        notifier.Batches.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CompleteDueRidesAsync_HandlesCancellationCleanly()
+    {
+        var uow = new StubUnitOfWork();
+        var notifier = new RecordingNotificationService();
+        var service = new RideCompletionService(uow, notifier, NullLogger<RideCompletionService>.Instance);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var act = () => service.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100, FixedNow, cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task CompleteDueRidesAsync_ContinuesBatchWhenNotificationFailsForOneRide()
+    {
+        var failingTransportId = Guid.NewGuid();
+        var succeedingTransportId = Guid.NewGuid();
+        var p1 = Guid.NewGuid();
+        var d1 = Guid.NewGuid();
+        var p2 = Guid.NewGuid();
+        var d2 = Guid.NewGuid();
+
+        var uow = new StubUnitOfWork();
+        uow.TransportRepo.DueRides.Add(new DueRideCompletionInfo(
+            failingTransportId, p1, "p1@test.ee", "P1", false, d1, "d1@test.ee", "D1", false, "A", "B", FixedNow.AddHours(-8)));
+        uow.TransportRepo.DueRides.Add(new DueRideCompletionInfo(
+            succeedingTransportId, p2, "p2@test.ee", "P2", false, d2, "d2@test.ee", "D2", false, "C", "D", FixedNow.AddHours(-7)));
+
+        var notifier = new RecordingNotificationService { FailFirstCall = true };
+        var service = new RideCompletionService(uow, notifier, NullLogger<RideCompletionService>.Instance);
+
+        var count = await service.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100, FixedNow);
+
+        count.Should().Be(2);
+        uow.TransportRepo.CompletedIds.Should().BeEquivalentTo([failingTransportId, succeedingTransportId]);
+        notifier.Batches.Should().ContainSingle();
+        notifier.Batches[0].Recipients.Should().OnlyContain(r => r.RelatedTransportId == succeedingTransportId);
+    }
+
+    private sealed class RecordingNotificationService : INotificationService
+    {
+        public bool FailFirstCall { get; set; }
+        private int _calls;
+        public List<(ENotificationType Type, IReadOnlyList<NotificationRecipientPayload> Recipients)> Batches { get; } = [];
+
+        public Task<NotificationsResponse> GetForUserAsync(Guid userId, int limit = 30, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<ServiceResult<NotificationModel>> MarkAsReadAsync(Guid notificationId, Guid actingUserId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<MarkAllReadResponse> MarkAllAsReadAsync(Guid actingUserId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task NotifyAsync(Guid recipientUserId, ENotificationType type, string title, string body, string? linkUrl = null, Guid? relatedTransportId = null, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task NotifyManyAsync(ENotificationType type, IReadOnlyList<NotificationRecipientPayload> recipients, CancellationToken cancellationToken = default)
+        {
+            _calls++;
+            if (FailFirstCall && _calls == 1)
+            {
+                throw new InvalidOperationException("Simulated transient failure.");
+            }
+
+            Batches.Add((type, recipients));
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class StubUnitOfWork : IUnitOfWork
+    {
+        public StubTransportRepository TransportRepo { get; } = new();
+        public StubNotificationRepository NotificationRepo { get; } = new();
+        public StubReviewRepository ReviewRepo { get; } = new();
+
+        public ILocationRepository Locations => throw new NotSupportedException();
+        public IVehicleRepository Vehicles => throw new NotSupportedException();
+        public ITransportNeedRepository TransportNeeds => throw new NotSupportedException();
+        public ITransportOfferRepository TransportOffers => throw new NotSupportedException();
+        public ITransportRepository Transports => TransportRepo;
+        public IChatMessageRepository ChatMessages => throw new NotSupportedException();
+        public INotificationRepository Notifications => NotificationRepo;
+        public IReviewRepository Reviews => ReviewRepo;
+        public IReportRepository Reports => throw new NotSupportedException();
+        public IFaqRepository Faqs => throw new NotSupportedException();
+        public ISavedAlertRepository SavedAlerts => throw new NotSupportedException();
+        public IUserBlockRepository UserBlocks => throw new NotSupportedException();
+        public Schedule AddSchedule(Schedule schedule) => throw new NotSupportedException();
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) =>
+            action(cancellationToken);
+    }
+
+    private sealed class StubTransportRepository : ITransportRepository
+    {
+        public List<DueRideCompletionInfo> DueRides { get; } = [];
+        public HashSet<Guid> RejectTransitionIds { get; } = [];
+        public List<Guid> CompletedIds { get; } = [];
+        public DateTime? LastCutoffUtc { get; private set; }
+
+        public Task<IReadOnlyList<DueRideCompletionInfo>> GetDueForCompletionAsync(
+            DateTime cutoffUtc,
+            int batchSize,
+            CancellationToken cancellationToken = default)
+        {
+            LastCutoffUtc = cutoffUtc;
+            IReadOnlyList<DueRideCompletionInfo> result = DueRides
+                .Where(r => r.StartAtUtc <= cutoffUtc && !CompletedIds.Contains(r.TransportId))
+                .Take(batchSize)
+                .ToList();
+            return Task.FromResult(result);
+        }
+
+        public Task<bool> TryMarkAsCompletedAsync(
+            Guid transportId,
+            DateTime completedAtUtc,
+            CancellationToken cancellationToken = default)
+        {
+            if (RejectTransitionIds.Contains(transportId) || CompletedIds.Contains(transportId))
+            {
+                return Task.FromResult(false);
+            }
+
+            CompletedIds.Add(transportId);
+            return Task.FromResult(true);
+        }
+
+        public Task<IReadOnlyList<TransportMatchModel>> GetMatchesForNeedAsync(Guid needId, Guid? onlySubmitterUserId, Guid viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TransportMatchModel>> GetMatchesForOfferAsync(Guid offerId, Guid? onlySubmitterUserId, Guid viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportMatchModel?> GetMatchDtoByIdAsync(Guid id, Guid viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Transport?> GetByIdForDecisionAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task LockParentListingForDecisionAsync(Transport transport, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportChatAccessInfo?> GetChatAccessInfoAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportReviewAccessInfo?> GetReviewAccessInfoAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> HasActiveSubmissionForOfferAsync(Guid offerId, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> GetAcceptedSeatCountForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ScheduleItemModel>> GetScheduleAsync(Guid userId, int limit, bool includePast = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Transport Add(Transport transport) => throw new NotSupportedException();
+    }
+
+    private sealed class StubNotificationRepository : INotificationRepository
+    {
+        public Dictionary<Guid, HashSet<Guid>> NotifiedByTransport { get; } = [];
+
+        public Task<HashSet<Guid>> GetNotifiedUserIdsForTransportAsync(
+            Guid transportId,
+            Guid passengerUserId,
+            Guid driverUserId,
+            ENotificationType type,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(
+                NotifiedByTransport.TryGetValue(transportId, out var set)
+                    ? set
+                    : []);
+        }
+
+        public Task<IReadOnlyList<NotificationModel>> GetForUserAsync(Guid userId, int limit, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> GetUnreadCountAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Notification?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> MarkAllAsReadAsync(Guid userId, DateTime readAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<NotificationRecipientInfo?> GetRecipientInfoAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Notification Add(Notification notification) => throw new NotSupportedException();
+    }
+
+    private sealed class StubReviewRepository : IReviewRepository
+    {
+        public Dictionary<Guid, HashSet<Guid>> ReviewersByTransport { get; } = [];
+
+        public Task<HashSet<Guid>> GetReviewerIdsForTransportAsync(Guid transportId, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(
+                ReviewersByTransport.TryGetValue(transportId, out var set)
+                    ? set
+                    : []);
+        }
+
+        public Task<bool> ExistsAsync(Guid reviewerId, Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ReviewModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<UserRatingSummaryModel> GetSummaryForUserAsync(Guid revieweeUserId, int recentLimit, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<(double? AverageRating, int ReviewCount)> GetRatingStatsForUserAsync(Guid revieweeUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Review Add(Review review) => throw new NotSupportedException();
+    }
+}

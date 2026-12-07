@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using RideShare.Application.DTOs.Notification;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
+using RideShare.Domain.Enums;
 using RideShare.Infrastructure.Persistence;
 
 namespace RideShare.Infrastructure.Repositories;
@@ -89,5 +90,23 @@ public class NotificationRepository : BaseRepository<Notification>, INotificatio
                 u.Email,
                 (u.FirstName + " " + u.LastName).Trim()))
             .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<HashSet<Guid>> GetNotifiedUserIdsForTransportAsync(
+        Guid transportId,
+        Guid passengerUserId,
+        Guid driverUserId,
+        ENotificationType type,
+        CancellationToken cancellationToken = default)
+    {
+        var userIds = await ReadOnlyQueryable
+            .Where(n => (n.UserId == passengerUserId || n.UserId == driverUserId)
+                        && n.RelatedTransportId == transportId
+                        && n.Type == type)
+            .Select(n => n.UserId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        return userIds.ToHashSet();
     }
 }

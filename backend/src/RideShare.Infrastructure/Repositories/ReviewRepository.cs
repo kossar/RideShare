@@ -18,6 +18,19 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
             .AnyAsync(r => r.ReviewerId == reviewerId && r.TransportId == transportId, cancellationToken);
     }
 
+    public async Task<HashSet<Guid>> GetReviewerIdsForTransportAsync(
+        Guid transportId,
+        CancellationToken cancellationToken = default)
+    {
+        var reviewerIds = await ReadOnlyQueryable
+            .Where(r => r.TransportId == transportId)
+            .Select(r => r.ReviewerId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        return reviewerIds.ToHashSet();
+    }
+
     public Task<ReviewModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         return ReadOnlyQueryable

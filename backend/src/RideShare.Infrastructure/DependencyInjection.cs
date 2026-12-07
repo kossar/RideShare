@@ -34,6 +34,8 @@ public static class DependencyInjection
         services.AddSingleton<QueuedEmailSender>();
         services.AddSingleton<IEmailSender>(sp => sp.GetRequiredService<QueuedEmailSender>());
         services.AddHostedService<EmailBackgroundService>();
+        services.Configure<RideCompletionOptions>(configuration.GetSection(RideCompletionOptions.SectionName));
+        services.AddHostedService<RideCompletionBackgroundService>();
         services.AddHostedService<FaqSeedingHostedService>();
 
         var nominatimBaseUrl = configuration["Geocoding:BaseUrl"];

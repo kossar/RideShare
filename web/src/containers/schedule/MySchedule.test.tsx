@@ -1,9 +1,11 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { vi } from "vitest";
 import type { ScheduleItemModel } from "../../api/types";
 import UpcomingRidesSidebar from "../../components/schedule/UpcomingRidesSidebar";
 import { AppContextProvider } from "../../context/AppContext";
+import { ReviewService } from "../../services/ReviewService";
 import { TransportService } from "../../services/TransportService";
 import MySchedule from "./MySchedule";
 
@@ -165,5 +167,74 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
 
     expect(await screen.findByText(/Serveri viga/i)).toBeInTheDocument();
     expect(screen.queryByText(/Eelseisvaid sõite pole/i)).not.toBeInTheDocument();
+  });
+
+  it("highlights pending reviews and opens ReviewDialog automatically from reviewTransportId deep link", async () => {
+    vi.spyOn(TransportService, "getSchedule").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [
+        {
+          id: "completed-match-1",
+          targetAdId: "offer-99",
+          targetAdType: "Offer",
+          role: "Passenger",
+          status: "Completed",
+          originCity: "Tallinn",
+          originAddress: "Viru 1",
+          destinationCity: "Pärnu",
+          startAt: "2026-12-01T10:00:00Z",
+          price: 12,
+          seatCount: 1,
+          counterpartName: "Mari Mets",
+          canReview: true,
+          hasReviewed: false,
+        },
+      ],
+    });
+    vi.spyOn(ReviewService, "create").mockResolvedValue({
+      ok: true,
+      statusCode: 201,
+      data: { id: "rev-1", transportId: "completed-match-1", rating: 5 },
+    });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={["/my-schedule?reviewTransportId=completed-match-1"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <MySchedule />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    // Banner and pending badge highlight the unreviewed completed ride
+    expect(
+      await screen.findByText(/Sul on 1 lõpetatud sõit, mis ootab sinu hinnangut/i)
+    ).toBeInTheDocument();
+    expect(screen.getAllByText(/Ootab hinnangut/i)).not.toHaveLength(0);
+
+    // Deep link opens ReviewDialog automatically for the completed ride
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Hinda sõitu")).toBeInTheDocument();
+    expect(within(dialog).getByText("Mari Mets")).toBeInTheDocument();
+
+    // Submit review and verify pending highlight clears
+    await user.click(screen.getByRole("button", { name: /Saada hinnang/i }));
+    await waitFor(() => {
+      expect(ReviewService.create).toHaveBeenCalledWith(
+        { transportId: "completed-match-1", rating: 5, comment: null },
+        "jwt-123"
+      );
+    });
+    expect(await screen.findByText(/Aitäh! Sinu hinnang on salvestatud/i)).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Sul on 1 lõpetatud sõit, mis ootab sinu hinnangut/i)
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByText(/Hinnatud/i)).not.toHaveLength(0);
   });
 });
