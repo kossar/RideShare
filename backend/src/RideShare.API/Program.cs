@@ -15,7 +15,6 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
-using Microsoft.OpenApi.Writers;
 using Npgsql;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
@@ -332,10 +331,7 @@ if (exportOpenApiIndex >= 0)
 
     var swaggerProvider = app.Services.GetRequiredService<ISwaggerProvider>();
     var document = swaggerProvider.GetSwagger("v1");
-    using var stringWriter = new StringWriter(CultureInfo.InvariantCulture) { NewLine = "\n" };
-    var jsonWriter = new OpenApiJsonWriter(stringWriter);
-    document.SerializeAsV3(jsonWriter);
-    stringWriter.Write("\n");
+    var openApiJson = OpenApiExportHelper.SerializeV3(document);
 
     var fullOutputPath = Path.GetFullPath(outputPath);
     var directory = Path.GetDirectoryName(fullOutputPath);
@@ -344,7 +340,7 @@ if (exportOpenApiIndex >= 0)
         Directory.CreateDirectory(directory);
     }
 
-    File.WriteAllText(fullOutputPath, stringWriter.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+    File.WriteAllText(fullOutputPath, openApiJson, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
     return;
 }
 
