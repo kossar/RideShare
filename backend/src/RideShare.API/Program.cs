@@ -21,9 +21,11 @@ using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using RideShare.API.Configuration;
 using RideShare.API.Health;
+using RideShare.API.Hubs;
 using RideShare.API.Middleware;
 using RideShare.API.Services;
 using RideShare.Application;
+using RideShare.Application.Interfaces;
 using RideShare.Application.Services;
 using RideShare.Domain.Identity;
 using RideShare.Infrastructure;
@@ -52,6 +54,8 @@ builder.Host.UseSerilog((context, services, loggerConfig) =>
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddApplication();
 builder.Services.AddScoped<IAccountService, AccountService>();
+builder.Services.AddScoped<IRealtimeNotifier, SignalRRealtimeNotifier>();
+builder.Services.AddSignalR();
 if (builder.Environment.IsDevelopment())
 {
     builder.Services.AddDatabaseDeveloperPageExceptionFilter();
@@ -115,6 +119,17 @@ builder.Services
         };
         options.Events = new JwtBearerEvents
         {
+            OnMessageReceived = context =>
+            {
+                var accessToken = context.Request.Query["access_token"];
+                var path = context.HttpContext.Request.Path;
+                if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs"))
+                {
+                    context.Token = accessToken;
+                }
+
+                return Task.CompletedTask;
+            },
             OnTokenValidated = async context =>
             {
                 var userId = context.Principal?.GetUserId();
@@ -279,7 +294,8 @@ builder.Services.AddCors(options =>
         {
             policy.WithOrigins(allowedOrigins)
                 .AllowAnyHeader()
-                .AllowAnyMethod();
+                .AllowAnyMethod()
+                .AllowCredentials();
         }
     });
 });
@@ -439,6 +455,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapHub<RidesHub>("/hubs/rides");
 app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });

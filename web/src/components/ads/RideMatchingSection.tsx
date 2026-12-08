@@ -16,6 +16,7 @@ import { useTranslation } from "react-i18next";
 import type { TransportMatchModel, VehicleModel } from "../../api/types";
 import { CVehicles } from "../../configuration";
 import { BaseService } from "../../services/BaseService";
+import { RealtimeService } from "../../services/RealtimeService";
 import { TransportService } from "../../services/TransportService";
 import type { OfferFormValues, RequestFormValues } from "../../validation/schemas";
 import RideChatDrawer from "../chat/RideChatDrawer";
@@ -64,6 +65,10 @@ const RideMatchingSection = ({
   const [cancelTargetId, setCancelTargetId] = useState<string | null>(null);
   const [chatTarget, setChatTarget] = useState<ChatTarget | null>(null);
   const requestIdRef = useRef(0);
+  const chatTargetRef = useRef(chatTarget);
+  chatTargetRef.current = chatTarget;
+  const onMatchesChangedRef = useRef(onMatchesChanged);
+  onMatchesChangedRef.current = onMatchesChanged;
 
   const handleChatRead = useCallback((transportId: string) => {
     setMatches((prev) =>
@@ -71,24 +76,32 @@ const RideMatchingSection = ({
     );
   }, []);
 
-  const loadMatches = useCallback(async () => {
-    const reqId = ++requestIdRef.current;
-    setLoading(true);
-    setLoadError(null);
+  const loadMatches = useCallback(
+    async (options?: { silent?: boolean }) => {
+      const reqId = ++requestIdRef.current;
+      if (!options?.silent) {
+        setLoading(true);
+        setLoadError(null);
+      }
 
-    const res = isNeed
-      ? await TransportService.getForNeed(adId, jwt)
-      : await TransportService.getForOffer(adId, jwt);
+      const res = isNeed
+        ? await TransportService.getForNeed(adId, jwt)
+        : await TransportService.getForOffer(adId, jwt);
 
-    if (reqId !== requestIdRef.current) return;
+      if (reqId !== requestIdRef.current) return;
 
-    if (res.ok && res.data) {
-      setMatches(res.data);
-    } else {
-      setLoadError(res.messages?.filter(Boolean).join(" ") || "");
-    }
-    setLoading(false);
-  }, [adId, isNeed, jwt]);
+      if (res.ok && res.data) {
+        setMatches(res.data);
+        setLoadError(null);
+      } else if (!options?.silent) {
+        setLoadError(res.messages?.filter(Boolean).join(" ") || "");
+      }
+      if (!options?.silent) {
+        setLoading(false);
+      }
+    },
+    [adId, isNeed, jwt]
+  );
 
   useEffect(() => {
     setShowSubmitForm(false);
@@ -98,6 +111,56 @@ const RideMatchingSection = ({
     setActionMessage(null);
     void loadMatches();
   }, [loadMatches]);
+
+  useEffect(() => {
+    if (!adId || !jwt) {
+      return;
+    }
+
+    const unsubMatchStatus = RealtimeService.subscribeMatchStatusChanged(jwt, (event) => {
+      const isForThisAd = isNeed ? event.transportNeedId === adId : event.transportOfferId === adId;
+      if (!isForThisAd) {
+        return;
+      }
+
+      if (
+        chatTargetRef.current?.transportId === event.transportId &&
+        (event.status === "Denied" || event.status === "Cancelled")
+      ) {
+        setChatTarget((prev) => (prev ? { ...prev, readOnly: true } : prev));
+      }
+
+      void loadMatches({ silent: true });
+      onMatchesChangedRef.current?.();
+    });
+
+    const unsubNotifs = RealtimeService.subscribeNotifications(jwt, (notification) => {
+      if (notification.type !== "ChatMessageReceived" || !notification.relatedTransportId) {
+        return;
+      }
+      const targetTransportId = notification.relatedTransportId;
+      if (chatTargetRef.current?.transportId === targetTransportId) {
+        return;
+      }
+      setMatches((prev) =>
+        prev.map((m) =>
+          m.id === targetTransportId
+            ? { ...m, unreadMessageCount: (m.unreadMessageCount ?? 0) + 1 }
+            : m
+        )
+      );
+    });
+
+    const unsubReconnect = RealtimeService.onReconnected(() => {
+      void loadMatches({ silent: true });
+    });
+
+    return () => {
+      unsubMatchStatus();
+      unsubNotifs();
+      unsubReconnect();
+    };
+  }, [adId, isNeed, jwt, loadMatches]);
 
   useEffect(() => {
     if (!isNeed || isOwner || !jwt) {

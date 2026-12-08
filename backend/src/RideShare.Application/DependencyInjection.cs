@@ -1,5 +1,7 @@
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using RideShare.Application.Interfaces;
 using RideShare.Application.Services;
 
 namespace RideShare.Application;
@@ -9,6 +11,8 @@ public static class DependencyInjection
     public static IServiceCollection AddApplication(this IServiceCollection services)
     {
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
+
+        services.TryAddScoped<IRealtimeNotifier, NullRealtimeNotifier>();
 
         services.AddScoped<ILocationService, LocationService>();
         services.AddScoped<IVehicleService, VehicleService>();

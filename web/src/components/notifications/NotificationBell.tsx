@@ -29,6 +29,7 @@ import type { NotificationModel } from "../../api/types";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { NotificationService } from "../../services/NotificationService";
+import { RealtimeService } from "../../services/RealtimeService";
 
 const POLL_INTERVAL_MS = 30_000;
 
@@ -60,13 +61,19 @@ const NotificationBell = ({ jwt }: NotificationBellProps) => {
   const navigate = useNavigate();
 
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
-  const [items, setItems] = useState<NotificationModel[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [notificationState, setNotificationState] = useState<{
+    items: NotificationModel[];
+    unreadCount: number;
+  }>({ items: [], unreadCount: 0 });
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
+  const [realtimeConnected, setRealtimeConnected] = useState(
+    () => RealtimeService.getStatus() === "connected"
+  );
   const requestIdRef = useRef(0);
 
+  const { items, unreadCount } = notificationState;
   const open = Boolean(anchorEl);
 
   const fetchNotifications = useCallback(
@@ -82,8 +89,10 @@ const NotificationBell = ({ jwt }: NotificationBellProps) => {
       if (reqId !== requestIdRef.current) return;
 
       if (res.ok && res.data) {
-        setItems(res.data.items ?? []);
-        setUnreadCount(res.data.unreadCount ?? 0);
+        setNotificationState({
+          items: res.data.items ?? [],
+          unreadCount: res.data.unreadCount ?? 0,
+        });
         setLoadError(null);
       } else if (!silent) {
         setLoadError(res.messages?.filter(Boolean).join(" ") || "");
@@ -96,12 +105,43 @@ const NotificationBell = ({ jwt }: NotificationBellProps) => {
 
   useEffect(() => {
     if (!jwt) {
-      setItems([]);
-      setUnreadCount(0);
+      setNotificationState({ items: [], unreadCount: 0 });
+      setRealtimeConnected(false);
       return;
     }
 
     void fetchNotifications(true);
+
+    const unsubStatus = RealtimeService.onStatusChange((status) => {
+      setRealtimeConnected(status === "connected");
+    });
+    const unsubNotifications = RealtimeService.subscribeNotifications(jwt, (notification) => {
+      setNotificationState((prev) => {
+        if (notification.id && prev.items.some((item) => item.id === notification.id)) {
+          return prev;
+        }
+        return {
+          items: [notification, ...prev.items].slice(0, 30),
+          unreadCount: notification.isRead ? prev.unreadCount : prev.unreadCount + 1,
+        };
+      });
+    });
+    const unsubReconnect = RealtimeService.onReconnected(() => {
+      void fetchNotifications(true);
+    });
+
+    return () => {
+      requestIdRef.current += 1;
+      unsubStatus();
+      unsubNotifications();
+      unsubReconnect();
+    };
+  }, [fetchNotifications, jwt]);
+
+  useEffect(() => {
+    if (!jwt || realtimeConnected) {
+      return;
+    }
 
     const intervalId = window.setInterval(() => {
       if (document.visibilityState !== "hidden") {
@@ -110,10 +150,9 @@ const NotificationBell = ({ jwt }: NotificationBellProps) => {
     }, POLL_INTERVAL_MS);
 
     return () => {
-      requestIdRef.current += 1;
       window.clearInterval(intervalId);
     };
-  }, [fetchNotifications, jwt]);
+  }, [fetchNotifications, jwt, realtimeConnected]);
 
   const handleOpen = (event: MouseEvent<HTMLElement>) => {
     setAnchorEl(event.currentTarget);
@@ -133,12 +172,16 @@ const NotificationBell = ({ jwt }: NotificationBellProps) => {
 
     if (!notification.isRead && notification.id) {
       const id = notification.id;
-      setItems((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
-      setUnreadCount((prev) => Math.max(0, prev - 1));
+      setNotificationState((prev) => ({
+        items: prev.items.map((n) => (n.id === id ? { ...n, isRead: true } : n)),
+        unreadCount: Math.max(0, prev.unreadCount - 1),
+      }));
       const res = await NotificationService.markAsRead(id, jwt);
       if (!res.ok) {
-        setItems((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: false } : n)));
-        setUnreadCount((prev) => prev + 1);
+        setNotificationState((prev) => ({
+          items: prev.items.map((n) => (n.id === id ? { ...n, isRead: false } : n)),
+          unreadCount: prev.unreadCount + 1,
+        }));
       }
     }
   };
@@ -149,8 +192,10 @@ const NotificationBell = ({ jwt }: NotificationBellProps) => {
     const res = await NotificationService.markAllAsRead(jwt);
     setMarkingAll(false);
     if (res.ok) {
-      setItems((prev) => prev.map((n) => ({ ...n, isRead: true })));
-      setUnreadCount(0);
+      setNotificationState((prev) => ({
+        items: prev.items.map((n) => ({ ...n, isRead: true })),
+        unreadCount: 0,
+      }));
     } else {
       setLoadError(res.messages?.filter(Boolean).join(" ") || t("notifications.loadFailed"));
     }

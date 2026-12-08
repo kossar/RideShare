@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using RideShare.Application.DTOs.Transport;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Enums;
 
@@ -16,15 +17,18 @@ public class RideCompletionService : IRideCompletionService
     private readonly IUnitOfWork _unitOfWork;
     private readonly INotificationService _notificationService;
     private readonly ILogger<RideCompletionService> _logger;
+    private readonly IRealtimeNotifier _realtimeNotifier;
 
     public RideCompletionService(
         IUnitOfWork unitOfWork,
         INotificationService notificationService,
-        ILogger<RideCompletionService> logger)
+        ILogger<RideCompletionService> logger,
+        IRealtimeNotifier? realtimeNotifier = null)
     {
         _unitOfWork = unitOfWork;
         _notificationService = notificationService;
         _logger = logger;
+        _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
     }
 
     public async Task<int> CompleteDueRidesAsync(
@@ -71,6 +75,16 @@ public class RideCompletionService : IRideCompletionService
 
                 transitionedInBatch++;
                 totalCompleted++;
+
+                await _realtimeNotifier.NotifyMatchStatusChangedAsync(
+                    [ride.PassengerUserId, ride.DriverUserId],
+                    new MatchStatusChangedEvent(
+                        ride.TransportId,
+                        ride.TransportNeedId,
+                        ride.TransportOfferId,
+                        ETransportStatus.Completed.ToString(),
+                        nowUtc),
+                    cancellationToken);
 
                 if (ride.PassengerUserId == ride.DriverUserId)
                 {

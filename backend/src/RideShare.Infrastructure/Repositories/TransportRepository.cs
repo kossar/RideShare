@@ -367,7 +367,9 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 t.TransportNeed.IsAd
                     ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.City : string.Empty)
                     : (t.TransportOffer.DestinationLocation != null ? t.TransportOffer.DestinationLocation.City : string.Empty),
-                t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt))
+                t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt,
+                t.TransportNeedId,
+                t.TransportOfferId))
             .ToListAsync(cancellationToken);
     }
 

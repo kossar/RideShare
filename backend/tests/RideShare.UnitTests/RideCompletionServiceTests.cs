@@ -151,6 +151,66 @@ public class RideCompletionServiceTests
         notifier.Batches[0].Recipients.Should().OnlyContain(r => r.RelatedTransportId == succeedingTransportId);
     }
 
+    [Fact]
+    public async Task CompleteDueRidesAsync_BroadcastsMatchStatusChangedToBothParticipants()
+    {
+        var transportId = Guid.NewGuid();
+        var needId = Guid.NewGuid();
+        var offerId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+
+        var dueRide = new DueRideCompletionInfo(
+            transportId,
+            passengerId,
+            "passenger@rideshare.ee",
+            "Liis Lepp",
+            false,
+            driverId,
+            "driver@rideshare.ee",
+            "Marten Mägi",
+            false,
+            "Tallinn",
+            "Tartu",
+            FixedNow.AddHours(-7),
+            needId,
+            offerId);
+
+        var uow = new StubUnitOfWork();
+        uow.TransportRepo.DueRides.Add(dueRide);
+        var notifier = new RecordingNotificationService();
+        var realtime = new RecordingRealtimeNotifier();
+        var service = new RideCompletionService(uow, notifier, NullLogger<RideCompletionService>.Instance, realtime);
+
+        var count = await service.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100, FixedNow);
+
+        count.Should().Be(1);
+        realtime.StatusEvents.Should().ContainSingle();
+        var entry = realtime.StatusEvents[0];
+        entry.Participants.Should().BeEquivalentTo([passengerId, driverId]);
+        entry.Event.TransportId.Should().Be(transportId);
+        entry.Event.TransportNeedId.Should().Be(needId);
+        entry.Event.TransportOfferId.Should().Be(offerId);
+        entry.Event.Status.Should().Be("Completed");
+    }
+
+    private sealed class RecordingRealtimeNotifier : IRealtimeNotifier
+    {
+        public List<(IReadOnlyCollection<Guid> Participants, MatchStatusChangedEvent Event)> StatusEvents { get; } = [];
+
+        public Task NotifyChatMessageReceivedAsync(Guid transportId, ChatMessageModel message, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task NotifyNotificationCreatedAsync(Guid recipientUserId, NotificationModel notification, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task NotifyMatchStatusChangedAsync(IReadOnlyCollection<Guid> participantUserIds, MatchStatusChangedEvent matchStatusChanged, CancellationToken cancellationToken = default)
+        {
+            StatusEvents.Add((participantUserIds, matchStatusChanged));
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed class RecordingNotificationService : INotificationService
     {
         public bool FailFirstCall { get; set; }

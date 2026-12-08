@@ -19,11 +19,13 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
-import { FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ChatMessageModel } from "../../api/types";
+import { getUserIdFromToken } from "../../helpers/authStorage";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
+import { RealtimeService } from "../../services/RealtimeService";
 import { TransportService } from "../../services/TransportService";
 import BlockUserDialog from "../moderation/BlockUserDialog";
 
@@ -64,6 +66,14 @@ const RideChatDrawer = ({
   const [sending, setSending] = useState(false);
   const [blockDialogOpen, setBlockDialogOpen] = useState(false);
   const [userBlocked, setUserBlocked] = useState(false);
+  const [liveReadOnly, setLiveReadOnly] = useState(false);
+  const [realtimeConnected, setRealtimeConnected] = useState(
+    () => RealtimeService.getStatus() === "connected"
+  );
+  const [rideJoined, setRideJoined] = useState(false);
+
+  const currentUserId = useMemo(() => getUserIdFromToken(jwt), [jwt]);
+  const effectiveReadOnly = readOnly || liveReadOnly;
 
   const requestIdRef = useRef(0);
   const sessionIdRef = useRef(0);
@@ -103,6 +113,8 @@ const RideChatDrawer = ({
     setSending(false);
     setBlockDialogOpen(false);
     setUserBlocked(false);
+    setLiveReadOnly(false);
+    setRideJoined(false);
     if (!open || !transportId) {
       setMessages([]);
       setLoadError(null);
@@ -113,6 +125,60 @@ const RideChatDrawer = ({
 
     void fetchMessages(false);
 
+    if (!jwt) {
+      return () => {
+        sessionIdRef.current += 1;
+        requestIdRef.current += 1;
+      };
+    }
+
+    const unsubStatus = RealtimeService.onStatusChange((status) => {
+      setRealtimeConnected(status === "connected");
+    });
+    const unsubChat = RealtimeService.subscribeRideChat(
+      jwt,
+      transportId,
+      (incoming) => {
+        const isOwn = currentUserId
+          ? incoming.senderId === currentUserId
+          : Boolean(incoming.isOwnMessage);
+        setMessages((prev) =>
+          prev.some((m) => m.id === incoming.id)
+            ? prev
+            : [...prev, { ...incoming, isOwnMessage: isOwn }]
+        );
+      },
+      setRideJoined
+    );
+    const unsubMatchStatus = RealtimeService.subscribeMatchStatusChanged(jwt, (event) => {
+      if (
+        event.transportId === transportId &&
+        (event.status === "Denied" || event.status === "Cancelled")
+      ) {
+        setLiveReadOnly(true);
+      }
+    });
+    const unsubReconnect = RealtimeService.onReconnected(() => {
+      void fetchMessages(true);
+    });
+
+    return () => {
+      sessionIdRef.current += 1;
+      requestIdRef.current += 1;
+      unsubStatus();
+      unsubChat();
+      unsubMatchStatus();
+      unsubReconnect();
+    };
+  }, [currentUserId, fetchMessages, jwt, open, transportId]);
+
+  const isRealtimeLive = realtimeConnected && rideJoined;
+
+  useEffect(() => {
+    if (!open || !transportId || !jwt || isRealtimeLive) {
+      return;
+    }
+
     const intervalId = window.setInterval(() => {
       if (document.visibilityState !== "hidden") {
         void fetchMessages(true);
@@ -120,11 +186,9 @@ const RideChatDrawer = ({
     }, POLL_INTERVAL_MS);
 
     return () => {
-      sessionIdRef.current += 1;
-      requestIdRef.current += 1;
       window.clearInterval(intervalId);
     };
-  }, [fetchMessages, open, transportId]);
+  }, [fetchMessages, isRealtimeLive, jwt, open, transportId]);
 
   useEffect(() => {
     if (open && messages.length > 0 && typeof bottomRef.current?.scrollIntoView === "function") {
@@ -133,7 +197,7 @@ const RideChatDrawer = ({
   }, [messages.length, open]);
 
   const submitMessage = async () => {
-    if (!transportId || !jwt || readOnly || sending) return;
+    if (!transportId || !jwt || effectiveReadOnly || sending) return;
     const trimmed = draft.trim();
     if (!trimmed || trimmed.length > MAX_MESSAGE_LENGTH) return;
 
@@ -319,7 +383,7 @@ const RideChatDrawer = ({
           <Alert severity="info" variant="outlined">
             {t("moderation.blockedChatNotice")}
           </Alert>
-        ) : readOnly ? (
+        ) : effectiveReadOnly ? (
           <Alert severity="info" variant="outlined">
             {t("chat.readOnlyNotice")}
           </Alert>

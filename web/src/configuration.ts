@@ -8,7 +8,15 @@ export function resolveApiBaseUrl(rawUrl?: string): string {
   return trimmed.endsWith("/") ? trimmed : `${trimmed}/`;
 }
 
+export function resolveRealtimeHubUrl(apiBaseUrl = ApiBaseUrl): string {
+  const normalized = resolveApiBaseUrl(apiBaseUrl);
+  const baseRoot = normalized.replace(/\/api\/?$/i, "/");
+  const prefix = baseRoot.endsWith("/") ? baseRoot : `${baseRoot}/`;
+  return `${prefix}hubs/rides`;
+}
+
 export const ApiBaseUrl = resolveApiBaseUrl(import.meta.env.VITE_API_BASE_URL);
+export const RealtimeHubUrl = resolveRealtimeHubUrl(ApiBaseUrl);
 
 export const CVersion = "v1/";
 export const CApiBaseUrl = ApiBaseUrl + CVersion;
