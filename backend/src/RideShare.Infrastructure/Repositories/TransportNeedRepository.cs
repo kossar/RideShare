@@ -7,6 +7,7 @@ using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
+using RideShare.Domain.Enums;
 using RideShare.Infrastructure.Persistence;
 
 namespace RideShare.Infrastructure.Repositories;
@@ -93,6 +94,8 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                 var minSeats = filter.MinSeats.Value;
                 query = query.Where(tn => tn.PersonCount >= minSeats);
             }
+
+            query = TransportAdQueryHelper.ApplyPreferenceFilters(query, filter);
         }
 
         var ordered = (filter?.SortBy?.Trim().ToLowerInvariant()) switch
@@ -253,7 +256,19 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                 : 0,
             PosterAverageRating = tn.User != null && tn.User.ReviewsReceived != null
                 ? tn.User.ReviewsReceived.Where(r => !r.IsDeleted).Average(r => (double?)r.Rating)
-                : null
+                : null,
+            LuggageSize = tn.LuggageSize == null
+                ? null
+                : tn.LuggageSize == ELuggageSize.None
+                    ? nameof(ELuggageSize.None)
+                    : tn.LuggageSize == ELuggageSize.Small
+                        ? nameof(ELuggageSize.Small)
+                        : tn.LuggageSize == ELuggageSize.Medium
+                            ? nameof(ELuggageSize.Medium)
+                            : nameof(ELuggageSize.Large),
+            PetsAllowed = tn.PetsAllowed,
+            SmokingAllowed = tn.SmokingAllowed,
+            FlexiblePickup = tn.FlexiblePickup
         };
 
     public Task<TransportNeedModel?> GetDtoByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default)
@@ -293,6 +308,18 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                 IsAd = tn.IsAd,
                 Description = tn.Description,
                 StartAt = tn.StartAt,
+                LuggageSize = tn.LuggageSize == null
+                    ? null
+                    : tn.LuggageSize == ELuggageSize.None
+                        ? nameof(ELuggageSize.None)
+                        : tn.LuggageSize == ELuggageSize.Small
+                            ? nameof(ELuggageSize.Small)
+                            : tn.LuggageSize == ELuggageSize.Medium
+                                ? nameof(ELuggageSize.Medium)
+                                : nameof(ELuggageSize.Large),
+                PetsAllowed = tn.PetsAllowed,
+                SmokingAllowed = tn.SmokingAllowed,
+                FlexiblePickup = tn.FlexiblePickup,
                 StartLocation = tn.StartLocation == null
                     ? null!
                     : new CreateUpdateLocationModel

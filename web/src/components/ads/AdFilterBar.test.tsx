@@ -31,6 +31,10 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
       destLat: "",
       destLng: "",
       maxDetourKm: "",
+      luggageSize: "",
+      petsAllowed: "",
+      smokingAllowed: "",
+      flexiblePickup: "",
       sortBy: "priceAsc",
       page: 2,
     });
@@ -43,6 +47,21 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
     expect(endpoint).toContain("maxPrice=15");
     expect(endpoint).toContain("minSeats=2");
     expect(endpoint).toContain("sortBy=priceAsc");
+
+    const prefParams = new URLSearchParams(
+      "luggageSize=medium&petsAllowed=true&smokingAllowed=false&flexiblePickup=true"
+    );
+    const parsedPrefs = parseAdFiltersFromSearchParams(prefParams);
+    expect(parsedPrefs.luggageSize).toBe("Medium");
+    expect(parsedPrefs.petsAllowed).toBe("true");
+    expect(parsedPrefs.smokingAllowed).toBe("false");
+    expect(parsedPrefs.flexiblePickup).toBe("true");
+
+    const prefEndpoint = buildAdListEndpoint(CTransportOffers, parsedPrefs, 10);
+    expect(prefEndpoint).toContain("luggageSize=Medium");
+    expect(prefEndpoint).toContain("petsAllowed=true");
+    expect(prefEndpoint).toContain("smokingAllowed=false");
+    expect(prefEndpoint).toContain("flexiblePickup=true");
   });
 
   it("initializes from URL params, submits new filters, and resets cleanly", async () => {

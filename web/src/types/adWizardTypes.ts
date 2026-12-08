@@ -25,6 +25,10 @@ export interface TransportNeedDraft {
   isAd: boolean;
   description: string | undefined;
   startAt: Date | null;
+  luggageSize?: string | null;
+  petsAllowed?: boolean | null;
+  smokingAllowed?: boolean | null;
+  flexiblePickup?: boolean | null;
 }
 
 export interface TransportOfferDraft {
@@ -37,4 +41,8 @@ export interface TransportOfferDraft {
   isAd: boolean;
   description: string | undefined;
   startAt: Date | null;
+  luggageSize?: string | null;
+  petsAllowed?: boolean | null;
+  smokingAllowed?: boolean | null;
+  flexiblePickup?: boolean | null;
 }

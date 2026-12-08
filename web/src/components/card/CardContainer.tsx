@@ -14,6 +14,7 @@ import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import RatingBadge from "../reviews/RatingBadge";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
+import RidePreferenceChips, { hasRidePreferences } from "../ads/RidePreferenceChips";
 import CardLogin from "./CardLogin";
 
 export type ITransportAdCardProps = {
@@ -126,6 +127,12 @@ const CardContainer = (props: ITransportAdCardProps) => {
                   : "-"}
               </Typography>
             </Stack>
+
+            {hasRidePreferences(props.transportAd) ? (
+              <Box sx={{ mt: 1 }}>
+                <RidePreferenceChips preferences={props.transportAd} size="small" />
+              </Box>
+            ) : null}
           </Box>
 
           <Divider flexItem orientation="vertical" sx={{ display: { xs: "none", sm: "block" } }} />

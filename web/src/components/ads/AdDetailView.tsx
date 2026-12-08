@@ -11,6 +11,7 @@ import { normalizeLanguage } from "../../i18n";
 import RatingBadge from "../reviews/RatingBadge";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
 import RideMatchingSection from "./RideMatchingSection";
+import RidePreferenceChips, { hasRidePreferences } from "./RidePreferenceChips";
 
 function formatLocationLine(loc?: CreateUpdateLocationModel): string {
   if (!loc) return "-";
@@ -134,6 +135,15 @@ const AdDetailView = ({
                 t("common.vehicle")}
               {offerVehicle.number ? ` (${offerVehicle.number})` : ""}
             </Typography>
+          </Grid>
+        ) : null}
+
+        {hasRidePreferences(ad) ? (
+          <Grid item xs={12}>
+            <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.75 }}>
+              {t("ads.preferences.detailTitle")}
+            </Typography>
+            <RidePreferenceChips preferences={ad} size="medium" />
           </Grid>
         ) : null}
       </Grid>

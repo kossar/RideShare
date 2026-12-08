@@ -1,9 +1,10 @@
 using RideShare.Domain.Common;
+using RideShare.Domain.Enums;
 using RideShare.Domain.Identity;
 
 namespace RideShare.Domain.Entities;
 
-public class TransportOffer : DomainEntity
+public class TransportOffer : DomainEntity, IRidePreferences
 {
     public Guid UserId { get; set; }
     public User? User { get; set; }
@@ -20,6 +21,10 @@ public class TransportOffer : DomainEntity
     public bool IsAd { get; set; }
     public string? Description { get; set; }
     public DateTime StartAt { get; set; }
+    public ELuggageSize? LuggageSize { get; set; }
+    public bool? PetsAllowed { get; set; }
+    public bool? SmokingAllowed { get; set; }
+    public bool? FlexiblePickup { get; set; }
 
     public ICollection<Transport>? Transports { get; set; }
 }

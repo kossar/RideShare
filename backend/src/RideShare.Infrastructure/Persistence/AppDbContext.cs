@@ -128,6 +128,16 @@ public class AppDbContext : IdentityDbContext<
         builder.Entity<TransportNeed>().Property(n => n.Price).HasPrecision(9, 2);
         builder.Entity<TransportNeed>().Property(n => n.Description).HasMaxLength(512);
         builder.Entity<TransportNeed>().HasIndex(n => new { n.IsDeleted, n.IsAd, n.StartAt, n.CreatedAt });
+        builder.Entity<TransportNeed>().HasIndex(n => new
+        {
+            n.IsDeleted,
+            n.IsAd,
+            n.LuggageSize,
+            n.PetsAllowed,
+            n.SmokingAllowed,
+            n.FlexiblePickup,
+            n.StartAt
+        });
         builder.Entity<TransportNeed>().HasIndex(n => new { n.UserId, n.IsDeleted });
 
         // TransportOffer
@@ -154,6 +164,16 @@ public class AppDbContext : IdentityDbContext<
         builder.Entity<TransportOffer>().Property(o => o.Price).HasPrecision(9, 2);
         builder.Entity<TransportOffer>().Property(o => o.Description).HasMaxLength(512);
         builder.Entity<TransportOffer>().HasIndex(o => new { o.IsDeleted, o.IsAd, o.StartAt, o.CreatedAt });
+        builder.Entity<TransportOffer>().HasIndex(o => new
+        {
+            o.IsDeleted,
+            o.IsAd,
+            o.LuggageSize,
+            o.PetsAllowed,
+            o.SmokingAllowed,
+            o.FlexiblePickup,
+            o.StartAt
+        });
         builder.Entity<TransportOffer>().HasIndex(o => new { o.UserId, o.IsDeleted });
 
         // Schedule

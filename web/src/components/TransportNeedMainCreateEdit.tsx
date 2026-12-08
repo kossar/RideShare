@@ -7,6 +7,7 @@ import { et } from "date-fns/locale/et";
 import { useTranslation } from "react-i18next";
 import { normalizeLanguage } from "../i18n";
 import { ITransportNeedCreateEditProps } from "../types/ITransportNeedCreateEditProps";
+import RidePreferencesFields from "./ads/RidePreferencesFields";
 
 const TransportNeedMainCreateEdit = (props: ITransportNeedCreateEditProps) => {
   const { t, i18n } = useTranslation();
@@ -84,6 +85,23 @@ const TransportNeedMainCreateEdit = (props: ITransportNeedCreateEditProps) => {
           }}
         />
       </LocalizationProvider>
+      <RidePreferencesFields
+        value={{
+          luggageSize: props.transportNeed.luggageSize ?? null,
+          petsAllowed: props.transportNeed.petsAllowed ?? null,
+          smokingAllowed: props.transportNeed.smokingAllowed ?? null,
+          flexiblePickup: props.transportNeed.flexiblePickup ?? null,
+        }}
+        onChange={(next) =>
+          props.setTransportNeed({
+            ...props.transportNeed,
+            luggageSize: next.luggageSize ?? null,
+            petsAllowed: next.petsAllowed ?? null,
+            smokingAllowed: next.smokingAllowed ?? null,
+            flexiblePickup: next.flexiblePickup ?? null,
+          })
+        }
+      />
     </Box>
   );
 };

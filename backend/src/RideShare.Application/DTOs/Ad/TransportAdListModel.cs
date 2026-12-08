@@ -19,4 +19,8 @@ public class TransportAdListModel
     public bool PosterEmailConfirmed { get; set; }
     public double? PosterAverageRating { get; set; }
     public int PosterReviewCount { get; set; }
+    public string? LuggageSize { get; set; }
+    public bool? PetsAllowed { get; set; }
+    public bool? SmokingAllowed { get; set; }
+    public bool? FlexiblePickup { get; set; }
 }

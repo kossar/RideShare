@@ -255,7 +255,9 @@
       "alertSaved": "Route alert saved! You will be notified when a matching ride is posted.",
       "alertManageLink": "Manage alerts",
       "alertRequiresCity": "Enter an origin or destination city first to save a route alert.",
-      "alertSaveFailed": "Failed to save route alert."
+      "alertSaveFailed": "Failed to save route alert.",
+      "preferencesTitle": "Ride preferences",
+      "anyOption": "Any"
     },
     "map": {
       "ariaLabel": "Rides map",
@@ -317,6 +319,25 @@
       "vehicleModelShort": "Model",
       "vehicleNumber": "License plate",
       "vehicleNumberShort": "License plate"
+    },
+    "preferences": {
+      "sectionTitle": "Ride preferences (optional)",
+      "detailTitle": "Ride preferences",
+      "luggageLabel": "Luggage",
+      "luggageNone": "No luggage",
+      "luggageSmall": "Small luggage",
+      "luggageMedium": "Medium luggage",
+      "luggageLarge": "Large luggage",
+      "luggageChip": "Luggage: {{size}}",
+      "petsLabel": "Pets",
+      "petsAllowed": "Pets allowed",
+      "petsNotAllowed": "No pets",
+      "smokingLabel": "Smoking",
+      "smokingNotAllowed": "Non-smoking",
+      "smokingAllowed": "Smoking allowed",
+      "pickupLabel": "Pickup",
+      "flexiblePickup": "Flexible pickup",
+      "fixedPickup": "Fixed pickup"
     }
   },
   "matching": {

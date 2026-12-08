@@ -18,6 +18,11 @@ public class AdFilterParams
     public double? DestLng { get; set; }
     public double? MaxDetourKm { get; set; }
 
+    public string? LuggageSize { get; set; }
+    public bool? PetsAllowed { get; set; }
+    public bool? SmokingAllowed { get; set; }
+    public bool? FlexiblePickup { get; set; }
+
     public bool HasCorridorSearch() =>
         OriginLat.HasValue && OriginLng.HasValue && DestLat.HasValue && DestLng.HasValue;
 

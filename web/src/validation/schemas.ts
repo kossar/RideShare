@@ -258,6 +258,10 @@ export function createEditAdSchema(isNeed: boolean, t: TFunction = defaultT) {
       .min(0, t("validation.priceNonNegative")),
     startAt: z.string().min(1, t("validation.startAtRequired")),
     description: z.string().trim().max(512).optional(),
+    luggageSize: z.enum(["None", "Small", "Medium", "Large"]).nullable().optional(),
+    petsAllowed: z.boolean().nullable().optional(),
+    smokingAllowed: z.boolean().nullable().optional(),
+    flexiblePickup: z.boolean().nullable().optional(),
     vehicleMake: z.string().trim().max(128).optional(),
     vehicleModel: z.string().trim().max(128).optional(),
     vehicleNumber: isNeed

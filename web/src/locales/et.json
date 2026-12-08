@@ -255,7 +255,9 @@
       "alertSaved": "Marsruudi teavitus salvestatud! Saad teavituse, kui sobiv sõit lisatakse.",
       "alertManageLink": "Halda teavitusi",
       "alertRequiresCity": "Sisesta teavituse salvestamiseks vähemalt algus- või sihtkoht.",
-      "alertSaveFailed": "Teavituse salvestamine ebaõnnestus."
+      "alertSaveFailed": "Teavituse salvestamine ebaõnnestus.",
+      "preferencesTitle": "Sõidu eelistused",
+      "anyOption": "Kõik"
     },
     "map": {
       "ariaLabel": "Sõitude kaart",
@@ -317,6 +319,25 @@
       "vehicleModelShort": "Mudel",
       "vehicleNumber": "Registrinumber",
       "vehicleNumberShort": "Reg number"
+    },
+    "preferences": {
+      "sectionTitle": "Sõidu eelistused (valikuline)",
+      "detailTitle": "Sõidu eelistused",
+      "luggageLabel": "Pagas",
+      "luggageNone": "Pagasita",
+      "luggageSmall": "Väike pagas",
+      "luggageMedium": "Keskmine pagas",
+      "luggageLarge": "Suur pagas",
+      "luggageChip": "Pagas: {{size}}",
+      "petsLabel": "Lemmikloomad",
+      "petsAllowed": "Lemmikloomad lubatud",
+      "petsNotAllowed": "Lemmikloomadeta",
+      "smokingLabel": "Suitsetamine",
+      "smokingNotAllowed": "Suitsuvaba",
+      "smokingAllowed": "Suitsetamine lubatud",
+      "pickupLabel": "Pealevõtmine",
+      "flexiblePickup": "Paindlik pealevõtmine",
+      "fixedPickup": "Kindel pealevõtmine"
     }
   },
   "matching": {

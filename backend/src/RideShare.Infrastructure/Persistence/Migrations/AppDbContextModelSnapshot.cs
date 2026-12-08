@@ -573,11 +573,17 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("DestinationLocationId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool?>("FlexiblePickup")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("IsAd")
                         .HasColumnType("boolean");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
+
+                    b.Property<int?>("LuggageSize")
+                        .HasColumnType("integer");
 
                     b.Property<DateTime?>("ModifiedAt")
                         .HasColumnType("timestamp with time zone");
@@ -585,12 +591,18 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Property<int>("PersonCount")
                         .HasColumnType("integer");
 
+                    b.Property<bool?>("PetsAllowed")
+                        .HasColumnType("boolean");
+
                     b.Property<decimal>("Price")
                         .HasPrecision(9, 2)
                         .HasColumnType("numeric(9,2)");
 
                     b.Property<Guid?>("ScheduleId")
                         .HasColumnType("uuid");
+
+                    b.Property<bool?>("SmokingAllowed")
+                        .HasColumnType("boolean");
 
                     b.Property<DateTime>("StartAt")
                         .HasColumnType("timestamp with time zone");
@@ -612,6 +624,8 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.HasIndex("UserId", "IsDeleted");
 
                     b.HasIndex("IsDeleted", "IsAd", "StartAt", "CreatedAt");
+
+                    b.HasIndex("IsDeleted", "IsAd", "LuggageSize", "PetsAllowed", "SmokingAllowed", "FlexiblePickup", "StartAt");
 
                     b.ToTable("TransportNeed");
                 });
@@ -638,14 +652,23 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("DestinationLocationId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool?>("FlexiblePickup")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("IsAd")
                         .HasColumnType("boolean");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
+                    b.Property<int?>("LuggageSize")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime?>("ModifiedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool?>("PetsAllowed")
+                        .HasColumnType("boolean");
 
                     b.Property<decimal>("Price")
                         .HasPrecision(9, 2)
@@ -653,6 +676,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid?>("ScheduleId")
                         .HasColumnType("uuid");
+
+                    b.Property<bool?>("SmokingAllowed")
+                        .HasColumnType("boolean");
 
                     b.Property<DateTime>("StartAt")
                         .HasColumnType("timestamp with time zone");
@@ -679,6 +705,8 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.HasIndex("UserId", "IsDeleted");
 
                     b.HasIndex("IsDeleted", "IsAd", "StartAt", "CreatedAt");
+
+                    b.HasIndex("IsDeleted", "IsAd", "LuggageSize", "PetsAllowed", "SmokingAllowed", "FlexiblePickup", "StartAt");
 
                     b.ToTable("TransportOffer");
                 });

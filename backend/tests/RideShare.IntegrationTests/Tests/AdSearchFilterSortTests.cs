@@ -145,13 +145,77 @@ public class AdSearchFilterSortTests : IClassFixture<RideShareWebApplicationFact
         maxPriceDateResult.Items[0].Price.Should().Be(10m);
     }
 
+    [Fact]
+    public async Task Ads_FilterByRidePreferences_WorksForOffersAndNeeds()
+    {
+        using var client = CreateClient();
+        var token = await RegisterAsync(client, $"filter-prefs-{Guid.NewGuid():N}@rideshare.ee");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        var originCity = $"Tallinn-{tag}";
+        var destCity = $"Tartu-{tag}";
+        var startAt = DateTime.UtcNow.AddDays(3);
+
+        // Offer 1: Large, PetsAllowed=true, SmokingAllowed=false, FlexiblePickup=true
+        await CreateOfferAsync(client, originCity, destCity, 12m, 3, startAt, "Large", true, false, true);
+        // Offer 2: Small, PetsAllowed=false, SmokingAllowed=false, FlexiblePickup=false
+        await CreateOfferAsync(client, originCity, destCity, 10m, 2, startAt.AddHours(2), "Small", false, false, false);
+        // Offer 3: no preferences (legacy null)
+        await CreateOfferAsync(client, originCity, destCity, 9m, 1, startAt.AddHours(4));
+
+        // No preference filter returns all 3 offers (including null preferences)
+        var allOffers = await (await client.GetAsync(
+            $"api/v1/TransportOffers?originCity={originCity}"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        allOffers!.TotalCount.Should().Be(3);
+
+        // Filter by luggageSize + petsAllowed + smokingAllowed + flexiblePickup
+        var filteredOffers = await (await client.GetAsync(
+            $"api/v1/TransportOffers?originCity={originCity}&luggageSize=Large&petsAllowed=true&smokingAllowed=false&flexiblePickup=true"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        filteredOffers!.TotalCount.Should().Be(1);
+        filteredOffers.Items[0].Price.Should().Be(12m);
+        filteredOffers.Items[0].LuggageSize.Should().Be("Large");
+        filteredOffers.Items[0].PetsAllowed.Should().BeTrue();
+        filteredOffers.Items[0].SmokingAllowed.Should().BeFalse();
+        filteredOffers.Items[0].FlexiblePickup.Should().BeTrue();
+
+        // Filter non-smoking returns both Offer 1 and Offer 2, excluding null Offer 3
+        var nonSmokingOffers = await (await client.GetAsync(
+            $"api/v1/TransportOffers?originCity={originCity}&smokingAllowed=false"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        nonSmokingOffers!.TotalCount.Should().Be(2);
+
+        // Need with preferences vs without preferences
+        await CreateNeedAsync(client, originCity, destCity, 11m, 1, startAt, "Medium", true, false, true);
+        await CreateNeedAsync(client, originCity, destCity, 8m, 1, startAt.AddHours(1));
+
+        var filteredNeeds = await (await client.GetAsync(
+            $"api/v1/TransportNeeds?originCity={originCity}&luggageSize=Medium&petsAllowed=true"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        filteredNeeds!.TotalCount.Should().Be(1);
+        filteredNeeds.Items[0].LuggageSize.Should().Be("Medium");
+        filteredNeeds.Items[0].PetsAllowed.Should().BeTrue();
+        filteredNeeds.Items[0].SmokingAllowed.Should().BeFalse();
+        filteredNeeds.Items[0].FlexiblePickup.Should().BeTrue();
+
+        // Invalid luggageSize filter returns 400 BadRequest
+        (await client.GetAsync($"api/v1/TransportOffers?originCity={originCity}&luggageSize=Invalid"))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     private static async Task CreateOfferAsync(
         HttpClient client,
         string originCity,
         string destCity,
         decimal price,
         int seats,
-        DateTime startAt)
+        DateTime startAt,
+        string? luggageSize = null,
+        bool? petsAllowed = null,
+        bool? smokingAllowed = null,
+        bool? flexiblePickup = null)
     {
         var resp = await client.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
         {
@@ -161,7 +225,11 @@ public class AdSearchFilterSortTests : IClassFixture<RideShareWebApplicationFact
             AvailableSeatCount = seats,
             Price = price,
             IsAd = true,
-            StartAt = startAt
+            StartAt = startAt,
+            LuggageSize = luggageSize,
+            PetsAllowed = petsAllowed,
+            SmokingAllowed = smokingAllowed,
+            FlexiblePickup = flexiblePickup
         });
         resp.StatusCode.Should().Be(HttpStatusCode.Created);
     }
@@ -172,7 +240,11 @@ public class AdSearchFilterSortTests : IClassFixture<RideShareWebApplicationFact
         string destCity,
         decimal price,
         int persons,
-        DateTime startAt)
+        DateTime startAt,
+        string? luggageSize = null,
+        bool? petsAllowed = null,
+        bool? smokingAllowed = null,
+        bool? flexiblePickup = null)
     {
         var resp = await client.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
         {
@@ -181,7 +253,11 @@ public class AdSearchFilterSortTests : IClassFixture<RideShareWebApplicationFact
             PersonCount = persons,
             Price = price,
             IsAd = true,
-            StartAt = startAt
+            StartAt = startAt,
+            LuggageSize = luggageSize,
+            PetsAllowed = petsAllowed,
+            SmokingAllowed = smokingAllowed,
+            FlexiblePickup = flexiblePickup
         });
         resp.StatusCode.Should().Be(HttpStatusCode.Created);
     }

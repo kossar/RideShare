@@ -179,4 +179,78 @@ public class AdDetailAndOfferUpdateTests : IClassFixture<RideShareWebApplication
         otherAfter!.StartLocation!.City.Should().Be("Narva");
         otherAfter.Vehicle!.Number.Should().Be("999ZZZ");
     }
+
+    [Fact]
+    public async Task RidePreferences_CreateReadUpdate_WorksAndRemainsBackwardCompatible()
+    {
+        using var client = CreateClient();
+        var token = await RegisterAsync(client, $"prefs-{Guid.NewGuid():N}@rideshare.ee", "+372 5111 0000", "Piret", "Puu");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        // Offer created without preferences has null preference fields (backward compatibility)
+        var legacyOfferResp = await client.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111AAA" },
+            AvailableSeatCount = 3,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        });
+        legacyOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var legacyOffer = await legacyOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+        legacyOffer!.LuggageSize.Should().BeNull();
+        legacyOffer.PetsAllowed.Should().BeNull();
+        legacyOffer.SmokingAllowed.Should().BeNull();
+        legacyOffer.FlexiblePickup.Should().BeNull();
+
+        // Update offer to add preferences
+        legacyOffer.LuggageSize = "Large";
+        legacyOffer.PetsAllowed = false;
+        legacyOffer.SmokingAllowed = false;
+        legacyOffer.FlexiblePickup = true;
+        var updateOfferResp = await client.PutAsJsonAsync($"api/v1/TransportOffers/{legacyOffer.Id}", legacyOffer);
+        updateOfferResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var updatedOffer = await (await client.GetAsync($"api/v1/TransportOffers/{legacyOffer.Id}"))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        updatedOffer!.LuggageSize.Should().Be("Large");
+        updatedOffer.PetsAllowed.Should().BeFalse();
+        updatedOffer.SmokingAllowed.Should().BeFalse();
+        updatedOffer.FlexiblePickup.Should().BeTrue();
+
+        // Need created with preferences returns them on detail and can be updated
+        var needResp = await client.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 1" },
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(4),
+            LuggageSize = "Small",
+            PetsAllowed = true,
+            SmokingAllowed = false,
+            FlexiblePickup = false
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var createdNeed = await needResp.Content.ReadFromJsonAsync<TransportNeedModel>();
+        createdNeed!.LuggageSize.Should().Be("Small");
+        createdNeed.PetsAllowed.Should().BeTrue();
+        createdNeed.SmokingAllowed.Should().BeFalse();
+        createdNeed.FlexiblePickup.Should().BeFalse();
+
+        createdNeed.LuggageSize = "Medium";
+        createdNeed.FlexiblePickup = true;
+        var updateNeedResp = await client.PutAsJsonAsync($"api/v1/TransportNeeds/{createdNeed.Id}", createdNeed);
+        updateNeedResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var updatedNeed = await (await client.GetAsync($"api/v1/TransportNeeds/{createdNeed.Id}"))
+            .Content.ReadFromJsonAsync<TransportNeedModel>();
+        updatedNeed!.LuggageSize.Should().Be("Medium");
+        updatedNeed.PetsAllowed.Should().BeTrue();
+        updatedNeed.SmokingAllowed.Should().BeFalse();
+        updatedNeed.FlexiblePickup.Should().BeTrue();
+    }
 }
