@@ -1,4 +1,10 @@
-import type { MarkAllReadResponse, NotificationModel, NotificationsResponse } from "../api/types";
+import type {
+  MarkAllReadResponse,
+  NotificationModel,
+  NotificationPreferencesResponse,
+  NotificationsResponse,
+  UpdateNotificationPreferencesRequest,
+} from "../api/types";
 import { CNotifications } from "../configuration";
 import { IFetchResponse } from "../types/IFetchResponse";
 import { BaseService } from "./BaseService";
@@ -14,5 +20,29 @@ export abstract class NotificationService {
 
   static async markAllAsRead(jwt: string): Promise<IFetchResponse<MarkAllReadResponse>> {
     return BaseService.post<MarkAllReadResponse>({}, `${CNotifications}/read-all`, jwt);
+  }
+
+  static async getPreferences(
+    jwt: string,
+    signal?: AbortSignal
+  ): Promise<IFetchResponse<NotificationPreferencesResponse>> {
+    return BaseService.getResource<NotificationPreferencesResponse>(
+      `${CNotifications}/preferences`,
+      jwt,
+      signal
+    );
+  }
+
+  static async updatePreferences(
+    payload: UpdateNotificationPreferencesRequest,
+    jwt: string,
+    signal?: AbortSignal
+  ): Promise<IFetchResponse<NotificationPreferencesResponse>> {
+    return BaseService.putResource<NotificationPreferencesResponse>(
+      `${CNotifications}/preferences`,
+      payload,
+      jwt,
+      signal
+    );
   }
 }

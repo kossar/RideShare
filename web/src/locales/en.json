@@ -232,6 +232,30 @@
       "blockedOn": "Blocked on {{date}}",
       "unblockDialogTitle": "Unblock user",
       "unblockDialogDescription": "Allow {{name}} to send you ride offers, seat requests, and chat messages again?"
+    },
+    "notifications": {
+      "title": "Notifications",
+      "subtitle": "Choose which ride and account events send you email, push, or in-app alerts.",
+      "loadFailed": "Failed to load notification preferences.",
+      "saveFailed": "Failed to save notification preferences.",
+      "saveSuccess": "Notification preferences have been saved.",
+      "saveButton": "Save preferences",
+      "empty": "No notification preferences available.",
+      "columnType": "Notification type",
+      "channelEmail": "Email",
+      "channelPush": "Push",
+      "channelInApp": "In-app",
+      "channelSwitchAria": "{{channel}} notifications for {{type}}",
+      "types": {
+        "OfferReceived": "Ride offers received",
+        "RequestReceived": "Seat requests received",
+        "MatchAccepted": "Booking confirmed",
+        "MatchDeclined": "Booking declined",
+        "MatchCancelled": "Booking cancelled",
+        "ChatMessageReceived": "Chat messages",
+        "AlertMatched": "Saved route alerts",
+        "ReviewReminder": "Review reminders"
+      }
     }
   },
   "ads": {

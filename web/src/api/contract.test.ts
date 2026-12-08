@@ -7,10 +7,14 @@ import type {
   JwtResponse,
   LoginRequest,
   LogoutRequest,
+  NotificationPreferencesResponse,
   RefreshTokenRequest,
+  RegisterDeviceRequest,
   RegisterRequest,
   SavedAlertModel,
   SessionModel,
+  UpdateNotificationPreferencesRequest,
+  UserDeviceModel,
 } from "./types";
 import type { IAuth } from "../types/IAuth";
 
@@ -32,9 +36,12 @@ describe("OpenAPI generated contract types", () => {
       "/api/v1/Locations",
       "/api/v1/Vehicles",
       "/api/v1/Alerts",
+      "/api/v1/Notifications/preferences",
+      "/api/v1/Devices",
+      "/api/v1/Devices/{id}",
     ];
 
-    expect(expectedRoutes).toHaveLength(15);
+    expect(expectedRoutes).toHaveLength(18);
   });
 
   it("keeps auth and alert request/response DTOs compatible with generated schema", () => {
@@ -124,5 +131,42 @@ describe("OpenAPI generated contract types", () => {
     expect(loginPayload.email).toBe("user@example.com");
     expect(registerPayload.firstname).toBe("Test");
     expect(auth.token).toBe("jwt-token");
+
+    const prefsResponse: NotificationPreferencesResponse = {
+      preferences: [
+        {
+          type: "OfferReceived",
+          emailEnabled: true,
+          pushEnabled: false,
+          inAppEnabled: true,
+        },
+      ],
+    };
+    const updatePrefsRequest: UpdateNotificationPreferencesRequest = {
+      preferences: [
+        {
+          type: "OfferReceived",
+          emailEnabled: true,
+          pushEnabled: false,
+          inAppEnabled: true,
+        },
+      ],
+    };
+    const registerDeviceRequest: RegisterDeviceRequest = {
+      platform: "iOS",
+      pushToken: "apns-token-123",
+      deviceName: "iPhone 15",
+    };
+    const userDeviceModel: UserDeviceModel = {
+      id: "device-1",
+      platform: "iOS",
+      deviceName: "iPhone 15",
+      lastSeenAt: "2026-12-08T23:00:00Z",
+      createdAt: "2026-12-08T23:00:00Z",
+    };
+    expect(prefsResponse.preferences?.[0]?.type).toBe("OfferReceived");
+    expect(updatePrefsRequest.preferences?.[0]?.pushEnabled).toBe(false);
+    expect(registerDeviceRequest.platform).toBe("iOS");
+    expect(userDeviceModel.platform).toBe("iOS");
   });
 });

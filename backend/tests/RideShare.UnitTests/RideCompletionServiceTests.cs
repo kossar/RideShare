@@ -226,6 +226,12 @@ public class RideCompletionServiceTests
         public Task<MarkAllReadResponse> MarkAllAsReadAsync(Guid actingUserId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
+        public Task<NotificationPreferencesResponse> GetPreferencesAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<NotificationPreferencesResponse> UpdatePreferencesAsync(Guid userId, UpdateNotificationPreferencesRequest request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public Task NotifyAsync(Guid recipientUserId, ENotificationType type, string title, string body, string? linkUrl = null, Guid? relatedTransportId = null, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
@@ -255,6 +261,8 @@ public class RideCompletionServiceTests
         public ITransportRepository Transports => TransportRepo;
         public IChatMessageRepository ChatMessages => throw new NotSupportedException();
         public INotificationRepository Notifications => NotificationRepo;
+        public INotificationPreferenceRepository NotificationPreferences => throw new NotSupportedException();
+        public IUserDeviceRepository UserDevices => throw new NotSupportedException();
         public IReviewRepository Reviews => ReviewRepo;
         public IReportRepository Reports => throw new NotSupportedException();
         public IFaqRepository Faqs => throw new NotSupportedException();

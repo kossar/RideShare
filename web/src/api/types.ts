@@ -68,6 +68,17 @@ export type NotificationsResponse =
   ApiSchemas["RideShare.Application.DTOs.Notification.NotificationsResponse"];
 export type MarkAllReadResponse =
   ApiSchemas["RideShare.Application.DTOs.Notification.MarkAllReadResponse"];
+export type NotificationPreferenceModel =
+  ApiSchemas["RideShare.Application.DTOs.Notification.NotificationPreferenceModel"];
+export type NotificationPreferencesResponse =
+  ApiSchemas["RideShare.Application.DTOs.Notification.NotificationPreferencesResponse"];
+export type NotificationPreferenceItemRequest =
+  ApiSchemas["RideShare.Application.DTOs.Notification.NotificationPreferenceItemRequest"];
+export type UpdateNotificationPreferencesRequest =
+  ApiSchemas["RideShare.Application.DTOs.Notification.UpdateNotificationPreferencesRequest"];
+export type UserDeviceModel = ApiSchemas["RideShare.Application.DTOs.Device.UserDeviceModel"];
+export type RegisterDeviceRequest =
+  ApiSchemas["RideShare.Application.DTOs.Device.RegisterDeviceRequest"];
 
 export type SavedAlertModel = ApiSchemas["RideShare.Application.DTOs.Alert.SavedAlertModel"];
 export type CreateSavedAlertRequest =

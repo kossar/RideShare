@@ -11,6 +11,8 @@ public interface IUnitOfWork
     ITransportRepository Transports { get; }
     IChatMessageRepository ChatMessages { get; }
     INotificationRepository Notifications { get; }
+    INotificationPreferenceRepository NotificationPreferences { get; }
+    IUserDeviceRepository UserDevices { get; }
     IReviewRepository Reviews { get; }
     IReportRepository Reports { get; }
     IFaqRepository Faqs { get; }

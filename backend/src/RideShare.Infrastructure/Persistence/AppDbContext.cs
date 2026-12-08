@@ -31,6 +31,8 @@ public class AppDbContext : IdentityDbContext<
     public DbSet<SavedAlert> SavedAlerts { get; set; } = default!;
     public DbSet<UserBlock> UserBlocks { get; set; } = default!;
     public DbSet<RefreshToken> RefreshTokens { get; set; } = default!;
+    public DbSet<UserNotificationPreference> UserNotificationPreferences { get; set; } = default!;
+    public DbSet<UserDevice> UserDevices { get; set; } = default!;
 
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
     {
@@ -342,6 +344,36 @@ public class AppDbContext : IdentityDbContext<
 
         builder.Entity<RefreshToken>()
             .HasIndex(t => new { t.FamilyId, t.UserId, t.RevokedAt }, "IX_RefreshTokens_Family_User_Revoked");
+
+        // UserNotificationPreference
+        builder.Entity<UserNotificationPreference>()
+            .HasOne(p => p.User)
+            .WithMany(u => u.NotificationPreferences)
+            .HasForeignKey(p => p.UserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<UserNotificationPreference>()
+            .HasIndex(p => new { p.UserId, p.NotificationType }, "IX_UserNotificationPreferences_Active_User_Type")
+            .IsUnique()
+            .HasFilter("\"IsDeleted\" = false");
+
+        // UserDevice
+        builder.Entity<UserDevice>()
+            .HasOne(d => d.User)
+            .WithMany(u => u.Devices)
+            .HasForeignKey(d => d.UserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<UserDevice>().Property(d => d.PushToken).HasMaxLength(512).IsRequired();
+        builder.Entity<UserDevice>().Property(d => d.DeviceName).HasMaxLength(256);
+
+        builder.Entity<UserDevice>()
+            .HasIndex(d => d.PushToken, "IX_UserDevices_Active_PushToken")
+            .IsUnique()
+            .HasFilter("\"IsDeleted\" = false");
+
+        builder.Entity<UserDevice>()
+            .HasIndex(d => new { d.UserId, d.IsDeleted, d.LastSeenAt }, "IX_UserDevices_User_IsDeleted_LastSeenAt");
     }
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>

@@ -34,6 +34,7 @@ public static class DependencyInjection
 
         services.AddSingleton<QueuedEmailSender>();
         services.AddSingleton<IEmailSender>(sp => sp.GetRequiredService<QueuedEmailSender>());
+        services.AddSingleton<IPushNotificationSender, LoggingPushNotificationSender>();
         services.AddHostedService<EmailBackgroundService>();
         services.Configure<RideCompletionOptions>(configuration.GetSection(RideCompletionOptions.SectionName));
         services.AddHostedService<RideCompletionBackgroundService>();
