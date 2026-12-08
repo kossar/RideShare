@@ -9,6 +9,7 @@ import {
   Divider,
   FormControlLabel,
   FormGroup,
+  Link,
   TextField,
   Typography,
 } from "@mui/material";
@@ -16,7 +17,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import Errors from "../../components/Errors";
 import { AppContext } from "../../context/AppContext";
 import { ValidationInitializer } from "../../helpers/ValidationInitializer";
@@ -164,6 +165,15 @@ const Register = () => {
               />
             </FormGroup>
             {displayBackEndErrors ? <Errors messages={errorMessages.messages} /> : null}
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
+              <Trans
+                i18nKey="auth.registerLegalAgreement"
+                components={{
+                  terms: <Link component={RouterLink} to="/terms" underline="hover" />,
+                  privacy: <Link component={RouterLink} to="/privacy" underline="hover" />,
+                }}
+              />
+            </Typography>
             <Button
               variant="contained"
               type="submit"

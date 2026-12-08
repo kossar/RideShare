@@ -20,6 +20,8 @@ export type ConfirmEmailRequest =
 export type BlockedUserModel = ApiSchemas["RideShare.Application.DTOs.Identity.BlockedUserModel"];
 export type CreateUserBlockRequest =
   ApiSchemas["RideShare.Application.DTOs.Identity.CreateUserBlockRequest"];
+export type AccountDataExportModel =
+  ApiSchemas["RideShare.Application.DTOs.Identity.AccountDataExportModel"];
 export type MessageResponse = ApiSchemas["RideShare.Application.DTOs.Common.Message"];
 
 export type PosterContactModel = ApiSchemas["RideShare.Application.DTOs.Ad.PosterContactModel"];

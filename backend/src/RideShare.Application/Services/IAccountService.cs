@@ -40,5 +40,6 @@ public interface IAccountService
     Task<AccountResult<Message>> ResetPasswordAsync(ResetPasswordRequest dto, CancellationToken cancellationToken = default);
     Task<AccountResult<Message>> ConfirmEmailAsync(ConfirmEmailRequest dto, CancellationToken cancellationToken = default);
     Task<AccountResult<Message>> ResendConfirmationEmailAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task<AccountResult<AccountDataExportModel>> ExportDataAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<AccountResult<bool>> DeleteProfileAsync(Guid userId, CancellationToken cancellationToken = default);
 }

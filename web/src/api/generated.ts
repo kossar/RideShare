@@ -595,6 +595,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/Account/ExportData": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Exports the authenticated user's personal data (profile, vehicles, locations, ads, bookings, reviews, notifications). */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.AccountDataExportModel"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/Account/Blocks": {
         parameters: {
             query?: never;
@@ -3919,6 +3982,17 @@ export interface components {
             /** Format: date-time */
             modifiedAt?: string | null;
         };
+        "RideShare.Application.DTOs.Identity.AccountDataExportModel": {
+            /** Format: date-time */
+            exportedAt?: string;
+            profile?: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedProfileModel"];
+            vehicles?: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedVehicleModel"][] | null;
+            locations?: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedLocationModel"][] | null;
+            ads?: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedAdsModel"];
+            bookings?: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedBookingModel"][] | null;
+            reviews?: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedReviewModel"][] | null;
+            notifications?: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedNotificationModel"][] | null;
+        };
         "RideShare.Application.DTOs.Identity.BlockedUserModel": {
             /** Format: uuid */
             id?: string;
@@ -3941,6 +4015,148 @@ export interface components {
         "RideShare.Application.DTOs.Identity.CreateUserBlockRequest": {
             /** Format: uuid */
             blockedUserId?: string;
+        };
+        "RideShare.Application.DTOs.Identity.ExportedAdsModel": {
+            offers?: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedTransportOfferModel"][] | null;
+            needs?: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedTransportNeedModel"][] | null;
+        };
+        "RideShare.Application.DTOs.Identity.ExportedBookingModel": {
+            /** Format: uuid */
+            id?: string;
+            role?: string | null;
+            status?: string | null;
+            targetAdType?: string | null;
+            /** Format: uuid */
+            targetAdId?: string;
+            submittedByYou?: boolean;
+            originCity?: string | null;
+            destinationCity?: string | null;
+            /** Format: date-time */
+            startAt?: string;
+            /** Format: double */
+            price?: number;
+            /** Format: int32 */
+            seatCount?: number;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            modifiedAt?: string | null;
+        };
+        "RideShare.Application.DTOs.Identity.ExportedLocationModel": {
+            /** Format: uuid */
+            id?: string;
+            country?: string | null;
+            province?: string | null;
+            city?: string | null;
+            address?: string | null;
+            description?: string | null;
+            /** Format: double */
+            latitude?: number | null;
+            /** Format: double */
+            longitude?: number | null;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            modifiedAt?: string | null;
+        };
+        "RideShare.Application.DTOs.Identity.ExportedNotificationModel": {
+            /** Format: uuid */
+            id?: string;
+            type?: string | null;
+            title?: string | null;
+            body?: string | null;
+            linkUrl?: string | null;
+            /** Format: uuid */
+            relatedTransportId?: string | null;
+            isRead?: boolean;
+            /** Format: date-time */
+            readAt?: string | null;
+            /** Format: date-time */
+            createdAt?: string;
+        };
+        "RideShare.Application.DTOs.Identity.ExportedProfileModel": {
+            /** Format: uuid */
+            id?: string;
+            firstName?: string | null;
+            lastName?: string | null;
+            email?: string | null;
+            phoneNumber?: string | null;
+            emailConfirmed?: boolean;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            modifiedAt?: string | null;
+        };
+        "RideShare.Application.DTOs.Identity.ExportedReviewModel": {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            transportId?: string;
+            direction?: string | null;
+            /** Format: int32 */
+            rating?: number;
+            comment?: string | null;
+            /** Format: date-time */
+            createdAt?: string;
+        };
+        "RideShare.Application.DTOs.Identity.ExportedTransportNeedModel": {
+            /** Format: uuid */
+            id?: string;
+            originCity?: string | null;
+            originAddress?: string | null;
+            destinationCity?: string | null;
+            destinationAddress?: string | null;
+            /** Format: int32 */
+            personCount?: number;
+            /** Format: double */
+            price?: number;
+            description?: string | null;
+            /** Format: date-time */
+            startAt?: string;
+            luggageSize?: string | null;
+            petsAllowed?: boolean | null;
+            smokingAllowed?: boolean | null;
+            flexiblePickup?: boolean | null;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            modifiedAt?: string | null;
+        };
+        "RideShare.Application.DTOs.Identity.ExportedTransportOfferModel": {
+            /** Format: uuid */
+            id?: string;
+            originCity?: string | null;
+            originAddress?: string | null;
+            destinationCity?: string | null;
+            destinationAddress?: string | null;
+            /** Format: uuid */
+            vehicleId?: string;
+            /** Format: int32 */
+            availableSeatCount?: number;
+            /** Format: double */
+            price?: number;
+            description?: string | null;
+            /** Format: date-time */
+            startAt?: string;
+            luggageSize?: string | null;
+            petsAllowed?: boolean | null;
+            smokingAllowed?: boolean | null;
+            flexiblePickup?: boolean | null;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            modifiedAt?: string | null;
+        };
+        "RideShare.Application.DTOs.Identity.ExportedVehicleModel": {
+            /** Format: uuid */
+            id?: string;
+            make?: string | null;
+            model?: string | null;
+            number?: string | null;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            modifiedAt?: string | null;
         };
         "RideShare.Application.DTOs.Identity.ForgotPasswordRequest": {
             email?: string | null;

@@ -1,6 +1,7 @@
 import { vi } from "vitest";
 import {
   CAccountBlocks,
+  CAccountExportData,
   CConfirmEmail,
   CProfile,
   CRegister,
@@ -183,5 +184,28 @@ describe("AccountService API methods", () => {
     );
     expect(postSpy).toHaveBeenCalledWith({ blockedUserId: "usr-2" }, CAccountBlocks, "jwt-token");
     expect(deleteSpy).toHaveBeenCalledWith(CAccountBlocks, "usr-2", "jwt-token");
+  });
+
+  it("calls exportData endpoint via BaseService", async () => {
+    const getSpy = vi.spyOn(BaseService, "getResource").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        exportedAt: "2026-12-08T00:00:00Z",
+        profile: { email: "mari@rideshare.ee" },
+        vehicles: [],
+        locations: [],
+        ads: { offers: [], needs: [] },
+        bookings: [],
+        reviews: [],
+        notifications: [],
+      },
+    });
+
+    const result = await AccountService.exportData("jwt-token");
+
+    expect(getSpy).toHaveBeenCalledWith(CAccountExportData, "jwt-token", undefined);
+    expect(result.ok).toBe(true);
+    expect(result.data?.profile?.email).toBe("mari@rideshare.ee");
   });
 });

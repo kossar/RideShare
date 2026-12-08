@@ -213,6 +213,30 @@ public class AccountController : ControllerBase
     }
 
     /// <summary>
+    /// Exports the authenticated user's personal data (profile, vehicles, locations, ads, bookings, reviews, notifications).
+    /// </summary>
+    [HttpGet]
+    [ActionName("ExportData")]
+    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+    [EnableRateLimiting("auth")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(AccountDataExportModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<AccountDataExportModel>> ExportData(CancellationToken cancellationToken)
+    {
+        var userId = User.GetUserId();
+        if (userId == null)
+        {
+            return Unauthorized();
+        }
+
+        var result = await _accountService.ExportDataAsync(userId.Value, cancellationToken);
+        return ToActionResult(result);
+    }
+
+    /// <summary>
     /// Soft-deletes and anonymizes the authenticated user's account.
     /// </summary>
     [HttpDelete]

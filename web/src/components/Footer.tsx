@@ -1,5 +1,6 @@
-import { Box, Container, Stack, Typography } from "@mui/material";
+import { Box, Container, Link, Stack, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
+import { Link as RouterLink } from "react-router-dom";
 
 export default function Footer() {
   const { t } = useTranslation();
@@ -20,11 +21,31 @@ export default function Footer() {
           direction={{ xs: "column", sm: "row" }}
           justifyContent="space-between"
           alignItems="center"
-          spacing={1}
+          spacing={1.5}
         >
           <Typography variant="body2" color="text.secondary">
             {t("common.brand")} &reg; {new Date().getFullYear()}
           </Typography>
+          <Stack direction="row" spacing={2} alignItems="center">
+            <Link
+              component={RouterLink}
+              to="/privacy"
+              variant="body2"
+              color="text.secondary"
+              underline="hover"
+            >
+              {t("legal.privacyLink")}
+            </Link>
+            <Link
+              component={RouterLink}
+              to="/terms"
+              variant="body2"
+              color="text.secondary"
+              underline="hover"
+            >
+              {t("legal.termsLink")}
+            </Link>
+          </Stack>
           <Typography variant="body2" color="text.secondary">
             rideshare@info.ee
           </Typography>

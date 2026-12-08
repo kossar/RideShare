@@ -200,6 +200,26 @@ test.describe("RideShare browser click-through smoke suite", () => {
     await page.locator("header").getByRole("link", { name: "Registreeru" }).click();
     await expect(page.getByRole("heading", { name: "Registreeru" })).toBeVisible();
     await expect(page.getByLabel(/Eesnimi/i)).toBeVisible();
+    await expect(page.getByRole("link", { name: /kasutustingimustega/i })).toHaveAttribute(
+      "href",
+      "/terms"
+    );
+    await expect(page.getByRole("link", { name: /privaatsuspoliitikaga/i })).toHaveAttribute(
+      "href",
+      "/privacy"
+    );
+
+    // Legal pages via Footer in ET & EN
+    await page.locator("footer").getByRole("link", { name: "Privaatsuspoliitika" }).click();
+    await expect(page.getByRole("heading", { name: "Privaatsuspoliitika" })).toBeVisible();
+    await page.locator("footer").getByRole("link", { name: "Kasutustingimused" }).click();
+    await expect(page.getByRole("heading", { name: "Kasutustingimused" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Lülitu inglise keelele" }).click();
+    await expect(page.getByRole("heading", { name: "Terms of Use" })).toBeVisible();
+    await page.locator("footer").getByRole("link", { name: "Privacy Policy" }).click();
+    await expect(page.getByRole("heading", { name: "Privacy Policy" })).toBeVisible();
+    await page.getByRole("button", { name: "Switch to Estonian" }).click();
 
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
     expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);

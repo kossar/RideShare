@@ -17,6 +17,7 @@ public static class DependencyInjection
 
         services.AddSingleton<NominatimGeocodingCache>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
+        services.AddScoped<IAccountDataExportRepository, AccountDataExportRepository>();
 
         services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
         var emailProvider = configuration[$"{EmailOptions.SectionName}:Provider"];

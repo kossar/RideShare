@@ -1,4 +1,5 @@
 import type {
+  AccountDataExportModel,
   BlockedUserModel,
   ChangePasswordRequest,
   ConfirmEmailRequest,
@@ -14,6 +15,7 @@ import type {
 } from "../api/types";
 import {
   CAccountBlocks,
+  CAccountExportData,
   CChangePassword,
   CConfirmEmail,
   CForgotPassword,
@@ -128,6 +130,13 @@ export abstract class AccountService {
 
   static async unblockUser(blockedUserId: string, jwt: string): Promise<IFetchResponse<void>> {
     return BaseService.delete<void>(CAccountBlocks, blockedUserId, jwt);
+  }
+
+  static async exportData(
+    jwt: string,
+    signal?: AbortSignal
+  ): Promise<IFetchResponse<AccountDataExportModel>> {
+    return BaseService.getResource<AccountDataExportModel>(CAccountExportData, jwt, signal);
   }
 
   public static validateRegister(registerInfo: RegisterRequest): IRegisterValidationProps {
