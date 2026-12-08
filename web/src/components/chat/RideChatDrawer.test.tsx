@@ -1,9 +1,87 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChatMessageModel } from "../../api/types";
 import { AccountService } from "../../services/AccountService";
+import type {
+  MatchStatusChangedEvent,
+  RealtimeConnectionStatus,
+} from "../../services/RealtimeService";
 import { TransportService } from "../../services/TransportService";
 import RideChatDrawer from "./RideChatDrawer";
+
+const mockRealtime = vi.hoisted(() => {
+  let status: RealtimeConnectionStatus = "disconnected";
+  const statusListeners = new Set<(s: RealtimeConnectionStatus) => void>();
+  const reconnectListeners = new Set<() => void>();
+  const chatListeners = new Set<(msg: ChatMessageModel) => void>();
+  const joinListeners = new Set<(joined: boolean) => void>();
+  const matchStatusListeners = new Set<(e: MatchStatusChangedEvent) => void>();
+
+  return {
+    setStatus: (next: RealtimeConnectionStatus) => {
+      status = next;
+      for (const l of statusListeners) l(next);
+    },
+    setJoined: (joined: boolean) => {
+      for (const l of joinListeners) l(joined);
+    },
+    emitChatMessage: (msg: ChatMessageModel) => {
+      for (const l of chatListeners) l(msg);
+    },
+    emitMatchStatus: (e: MatchStatusChangedEvent) => {
+      for (const l of matchStatusListeners) l(e);
+    },
+    reset: () => {
+      status = "disconnected";
+      statusListeners.clear();
+      reconnectListeners.clear();
+      chatListeners.clear();
+      joinListeners.clear();
+      matchStatusListeners.clear();
+    },
+    service: {
+      getStatus: () => status,
+      onStatusChange: vi.fn((cb: (s: RealtimeConnectionStatus) => void) => {
+        statusListeners.add(cb);
+        cb(status);
+        return () => statusListeners.delete(cb);
+      }),
+      onReconnected: vi.fn((cb: () => void) => {
+        reconnectListeners.add(cb);
+        return () => reconnectListeners.delete(cb);
+      }),
+      subscribeRideChat: vi.fn(
+        (
+          _jwt: string,
+          _transportId: string,
+          onMsg: (msg: ChatMessageModel) => void,
+          onJoin?: (joined: boolean) => void
+        ) => {
+          chatListeners.add(onMsg);
+          if (onJoin) {
+            joinListeners.add(onJoin);
+            onJoin(status === "connected");
+          }
+          return () => {
+            chatListeners.delete(onMsg);
+            if (onJoin) joinListeners.delete(onJoin);
+          };
+        }
+      ),
+      subscribeMatchStatusChanged: vi.fn(
+        (_jwt: string, cb: (e: MatchStatusChangedEvent) => void) => {
+          matchStatusListeners.add(cb);
+          return () => matchStatusListeners.delete(cb);
+        }
+      ),
+    },
+  };
+});
+
+vi.mock("../../services/RealtimeService", () => ({
+  RealtimeService: mockRealtime.service,
+}));
 
 vi.mock("../../services/TransportService", () => ({
   TransportService: {
@@ -14,7 +92,9 @@ vi.mock("../../services/TransportService", () => ({
 
 describe("RideChatDrawer", () => {
   beforeEach(() => {
+    vi.useRealTimers();
     vi.clearAllMocks();
+    mockRealtime.reset();
   });
 
   it("loads messages, safely renders HTML as plain text, marks read, and sends a reply", async () => {
@@ -183,5 +263,105 @@ describe("RideChatDrawer", () => {
 
     expect(await screen.findByText(/See kasutaja on blokeeritud/i)).toBeInTheDocument();
     expect(screen.queryByPlaceholderText(/Kirjuta sõnum/i)).not.toBeInTheDocument();
+  });
+
+  it("receives live ChatMessageReceived without polling when connected and enforces read-only on MatchStatusChanged", async () => {
+    vi.useFakeTimers();
+    mockRealtime.setStatus("connected");
+    vi.mocked(TransportService.getMessages).mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [],
+    });
+
+    const payload = window.btoa(
+      JSON.stringify({
+        "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier": "u-me",
+      })
+    );
+    const jwt = `hdr.${payload}.sig`;
+
+    render(
+      <RideChatDrawer
+        open
+        transportId="tr-live"
+        counterpartName="Kalle Kivi"
+        jwt={jwt}
+        onClose={vi.fn()}
+      />
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(TransportService.getMessages).toHaveBeenCalledTimes(1);
+
+    // Advance past multiple poll intervals: zero polling requests should occur while live
+    await act(async () => {
+      vi.advanceTimersByTime(15_000);
+      await Promise.resolve();
+    });
+    expect(TransportService.getMessages).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      mockRealtime.emitChatMessage({
+        id: "msg-live-1",
+        transportId: "tr-live",
+        senderId: "u-other",
+        senderName: "Kalle Kivi",
+        content: "Reaalajas sõnum!",
+        createdAt: "2026-12-08T10:05:00Z",
+        readAt: null,
+        isOwnMessage: false,
+      });
+    });
+
+    expect(screen.getByText("Reaalajas sõnum!")).toBeInTheDocument();
+
+    act(() => {
+      mockRealtime.emitMatchStatus({
+        transportId: "tr-live",
+        transportNeedId: "need-1",
+        transportOfferId: "offer-1",
+        status: "Cancelled",
+        occurredAtUtc: "2026-12-08T10:06:00Z",
+      });
+    });
+
+    expect(screen.getByText(/sobivus on suletud/i)).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/Kirjuta sõnum/i)).not.toBeInTheDocument();
+  });
+
+  it("falls back to polling when SignalR connection is unavailable", async () => {
+    vi.useFakeTimers();
+    mockRealtime.setStatus("disconnected");
+    vi.mocked(TransportService.getMessages).mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [],
+    });
+
+    render(
+      <RideChatDrawer
+        open
+        transportId="tr-fallback"
+        counterpartName="Kalle Kivi"
+        jwt="fake-jwt"
+        onClose={vi.fn()}
+      />
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(TransportService.getMessages).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      fireEvent(document, new Event("visibilitychange"));
+      vi.advanceTimersByTime(5_100);
+      await Promise.resolve();
+    });
+
+    expect(TransportService.getMessages).toHaveBeenCalledTimes(2);
   });
 });

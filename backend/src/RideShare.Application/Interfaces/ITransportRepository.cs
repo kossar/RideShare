@@ -31,7 +31,9 @@ public sealed record DueRideCompletionInfo(
     bool DriverIsDeleted,
     string OriginCity,
     string DestinationCity,
-    DateTime StartAtUtc);
+    DateTime StartAtUtc,
+    Guid TransportNeedId = default,
+    Guid TransportOfferId = default);
 
 public interface ITransportRepository
 {

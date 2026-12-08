@@ -1,9 +1,54 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { NotificationModel } from "../../api/types";
 import { NotificationService } from "../../services/NotificationService";
+import type { RealtimeConnectionStatus } from "../../services/RealtimeService";
 import NotificationBell from "./NotificationBell";
+
+const mockRealtime = vi.hoisted(() => {
+  let status: RealtimeConnectionStatus = "disconnected";
+  const statusListeners = new Set<(s: RealtimeConnectionStatus) => void>();
+  const reconnectListeners = new Set<() => void>();
+  const notificationListeners = new Set<(n: NotificationModel) => void>();
+
+  return {
+    setStatus: (next: RealtimeConnectionStatus) => {
+      status = next;
+      for (const l of statusListeners) l(next);
+    },
+    emitNotification: (n: NotificationModel) => {
+      for (const l of notificationListeners) l(n);
+    },
+    reset: () => {
+      status = "disconnected";
+      statusListeners.clear();
+      reconnectListeners.clear();
+      notificationListeners.clear();
+    },
+    service: {
+      getStatus: () => status,
+      onStatusChange: vi.fn((cb: (s: RealtimeConnectionStatus) => void) => {
+        statusListeners.add(cb);
+        cb(status);
+        return () => statusListeners.delete(cb);
+      }),
+      onReconnected: vi.fn((cb: () => void) => {
+        reconnectListeners.add(cb);
+        return () => reconnectListeners.delete(cb);
+      }),
+      subscribeNotifications: vi.fn((_jwt: string, cb: (n: NotificationModel) => void) => {
+        notificationListeners.add(cb);
+        return () => notificationListeners.delete(cb);
+      }),
+    },
+  };
+});
+
+vi.mock("../../services/RealtimeService", () => ({
+  RealtimeService: mockRealtime.service,
+}));
 
 vi.mock("../../services/NotificationService", () => ({
   NotificationService: {
@@ -15,7 +60,9 @@ vi.mock("../../services/NotificationService", () => ({
 
 describe("NotificationBell", () => {
   beforeEach(() => {
+    vi.useRealTimers();
     vi.clearAllMocks();
+    mockRealtime.reset();
   });
 
   it("displays unread badge, marks single notification read on click, and navigates to link", async () => {
@@ -207,5 +254,75 @@ describe("NotificationBell", () => {
       expect(NotificationService.markAsRead).toHaveBeenCalledWith("n-review-1", "fake-jwt");
     });
     expect(await screen.findByText("Schedule Review Target")).toBeInTheDocument();
+  });
+
+  it("updates badge in real time on NotificationCreated without polling when connected", async () => {
+    vi.useFakeTimers();
+    mockRealtime.setStatus("connected");
+    vi.mocked(NotificationService.getAll).mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { unreadCount: 0, items: [] },
+    });
+
+    render(
+      <MemoryRouter>
+        <NotificationBell jwt="fake-jwt" />
+      </MemoryRouter>
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(NotificationService.getAll).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      vi.advanceTimersByTime(65_000);
+      await Promise.resolve();
+    });
+    expect(NotificationService.getAll).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      mockRealtime.emitNotification({
+        id: "n-live-1",
+        type: "ChatMessageReceived",
+        title: "New message from Marten",
+        body: "Kohtume kell 8",
+        linkUrl: "/transportneeds/need-99",
+        relatedTransportId: "tr-99",
+        isRead: false,
+        readAt: null,
+        createdAt: "2026-12-08T11:00:00Z",
+      });
+    });
+
+    expect(screen.getByRole("button", { name: /Teavitused \(1 lugemata\)/i })).toBeInTheDocument();
+  });
+
+  it("falls back to 30s polling when SignalR connection is unavailable", async () => {
+    vi.useFakeTimers();
+    mockRealtime.setStatus("disconnected");
+    vi.mocked(NotificationService.getAll).mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { unreadCount: 0, items: [] },
+    });
+
+    render(
+      <MemoryRouter>
+        <NotificationBell jwt="fake-jwt" />
+      </MemoryRouter>
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(NotificationService.getAll).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      vi.advanceTimersByTime(30_100);
+      await Promise.resolve();
+    });
+    expect(NotificationService.getAll).toHaveBeenCalledTimes(2);
   });
 });

@@ -1,9 +1,56 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { vi } from "vitest";
-import type { TransportMatchModel } from "../../api/types";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { NotificationModel, TransportMatchModel } from "../../api/types";
+import type { MatchStatusChangedEvent } from "../../services/RealtimeService";
 import { TransportService } from "../../services/TransportService";
 import RideMatchingSection from "./RideMatchingSection";
+
+const mockRealtime = vi.hoisted(() => {
+  const matchListeners = new Set<(e: MatchStatusChangedEvent) => void>();
+  const notifListeners = new Set<(n: NotificationModel) => void>();
+  const reconnectListeners = new Set<() => void>();
+
+  return {
+    emitMatchStatus: (e: MatchStatusChangedEvent) => {
+      for (const l of matchListeners) l(e);
+    },
+    emitNotification: (n: NotificationModel) => {
+      for (const l of notifListeners) l(n);
+    },
+    reset: () => {
+      matchListeners.clear();
+      notifListeners.clear();
+      reconnectListeners.clear();
+    },
+    service: {
+      getStatus: () => "connected" as const,
+      onStatusChange: vi.fn((cb: (s: "connected") => void) => {
+        cb("connected");
+        return () => {};
+      }),
+      onReconnected: vi.fn((cb: () => void) => {
+        reconnectListeners.add(cb);
+        return () => reconnectListeners.delete(cb);
+      }),
+      subscribeMatchStatusChanged: vi.fn(
+        (_jwt: string, cb: (e: MatchStatusChangedEvent) => void) => {
+          matchListeners.add(cb);
+          return () => matchListeners.delete(cb);
+        }
+      ),
+      subscribeNotifications: vi.fn((_jwt: string, cb: (n: NotificationModel) => void) => {
+        notifListeners.add(cb);
+        return () => notifListeners.delete(cb);
+      }),
+      subscribeRideChat: vi.fn(() => () => {}),
+    },
+  };
+});
+
+vi.mock("../../services/RealtimeService", () => ({
+  RealtimeService: mockRealtime.service,
+}));
 
 const submittedMatch: TransportMatchModel = {
   id: "match-1",
@@ -26,6 +73,10 @@ const submittedMatch: TransportMatchModel = {
 };
 
 describe("RideMatchingSection", () => {
+  beforeEach(() => {
+    mockRealtime.reset();
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -245,5 +296,56 @@ describe("RideMatchingSection", () => {
 
     expect(await screen.findByText(/Maksimaalselt 1 kohta/i)).toBeInTheDocument();
     expect(onMatchesChanged).not.toHaveBeenCalled();
+  });
+
+  it("refreshes matches on MatchStatusChanged and updates unread badge on NotificationCreated", async () => {
+    const onMatchesChanged = vi.fn();
+    vi.spyOn(TransportService, "getForOffer")
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: [submittedMatch] })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: [{ ...submittedMatch, status: "Accepted", canCancel: true }],
+      });
+
+    render(
+      <RideMatchingSection
+        type="offer"
+        adId="offer-1"
+        isOwner={false}
+        defaultCount={3}
+        defaultPrice={15}
+        jwt="jwt-passenger"
+        onMatchesChanged={onMatchesChanged}
+      />
+    );
+
+    expect(await screen.findByText(/Ootel/i)).toBeInTheDocument();
+
+    act(() => {
+      mockRealtime.emitNotification({
+        id: "n-chat-1",
+        type: "ChatMessageReceived",
+        title: "New message",
+        body: "Tere!",
+        relatedTransportId: "match-1",
+        isRead: false,
+      });
+    });
+
+    expect(await screen.findByLabelText(/Vestlus \(1 lugemata sõnumit\)/i)).toBeInTheDocument();
+
+    act(() => {
+      mockRealtime.emitMatchStatus({
+        transportId: "match-1",
+        transportNeedId: "need-1",
+        transportOfferId: "offer-1",
+        status: "Accepted",
+        occurredAtUtc: "2026-12-08T12:00:00Z",
+      });
+    });
+
+    expect(await screen.findByText(/Kinnitatud/i)).toBeInTheDocument();
+    expect(onMatchesChanged).toHaveBeenCalledTimes(1);
   });
 });

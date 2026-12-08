@@ -11,11 +11,16 @@ public class TransportService : ITransportService
 {
     private readonly IUnitOfWork _unitOfWork;
     private readonly INotificationService _notificationService;
+    private readonly IRealtimeNotifier _realtimeNotifier;
 
-    public TransportService(IUnitOfWork unitOfWork, INotificationService notificationService)
+    public TransportService(
+        IUnitOfWork unitOfWork,
+        INotificationService notificationService,
+        IRealtimeNotifier? realtimeNotifier = null)
     {
         _unitOfWork = unitOfWork;
         _notificationService = notificationService;
+        _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
     }
 
     public async Task<ServiceResult<TransportMatchModel>> OfferForNeedAsync(
@@ -133,6 +138,15 @@ public class TransportService : ITransportService
             transport.Id,
             cancellationToken);
 
+        await BroadcastMatchStatusChangedAsync(
+            transport.Id,
+            need.Id,
+            counterOffer.Id,
+            ETransportStatus.Submitted,
+            need.UserId,
+            driverUserId,
+            cancellationToken);
+
         var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(transport.Id, driverUserId, cancellationToken);
         return ServiceResult.Ok(dto!);
     }
@@ -219,6 +233,15 @@ public class TransportService : ITransportService
             transport.Id,
             cancellationToken);
 
+        await BroadcastMatchStatusChangedAsync(
+            transport.Id,
+            counterNeed.Id,
+            offer.Id,
+            ETransportStatus.Submitted,
+            passengerUserId,
+            offer.UserId,
+            cancellationToken);
+
         var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(transport.Id, passengerUserId, cancellationToken);
         return ServiceResult.Ok(dto!);
     }
@@ -231,6 +254,10 @@ public class TransportService : ITransportService
         Guid? notifyRecipientId = null;
         string? notifyLink = null;
         Guid acceptedTransportId = Guid.Empty;
+        Guid acceptedNeedId = Guid.Empty;
+        Guid acceptedOfferId = Guid.Empty;
+        Guid needOwnerUserId = Guid.Empty;
+        Guid offerOwnerUserId = Guid.Empty;
 
         ServiceResult<TransportMatchModel>? decisionResult;
         try
@@ -294,6 +321,10 @@ public class TransportService : ITransportService
                 notifyRecipientId = transport.UserId;
                 notifyLink = ResolveTargetAdLink(transport);
                 acceptedTransportId = transport.Id;
+                acceptedNeedId = transport.TransportNeedId;
+                acceptedOfferId = transport.TransportOfferId;
+                needOwnerUserId = transport.TransportNeed.UserId;
+                offerOwnerUserId = transport.TransportOffer.UserId;
                 return null;
             }, cancellationToken);
         }
@@ -314,6 +345,15 @@ public class TransportService : ITransportService
             "Your ride request or offer was accepted.",
             notifyLink!,
             acceptedTransportId,
+            cancellationToken);
+
+        await BroadcastMatchStatusChangedAsync(
+            acceptedTransportId,
+            acceptedNeedId,
+            acceptedOfferId,
+            ETransportStatus.Accepted,
+            needOwnerUserId,
+            offerOwnerUserId,
             cancellationToken);
 
         var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(acceptedTransportId, actingUserId, cancellationToken);
@@ -358,6 +398,15 @@ public class TransportService : ITransportService
             transport.Id,
             cancellationToken);
 
+        await BroadcastMatchStatusChangedAsync(
+            transport.Id,
+            transport.TransportNeedId,
+            transport.TransportOfferId,
+            ETransportStatus.Denied,
+            transport.TransportNeed.UserId,
+            transport.TransportOffer.UserId,
+            cancellationToken);
+
         var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(transport.Id, actingUserId, cancellationToken);
         return ServiceResult.Ok(dto!);
     }
@@ -399,6 +448,15 @@ public class TransportService : ITransportService
             "A matched ride was cancelled by the other participant.",
             ResolveTargetAdLink(transport),
             transport.Id,
+            cancellationToken);
+
+        await BroadcastMatchStatusChangedAsync(
+            transport.Id,
+            transport.TransportNeedId,
+            transport.TransportOfferId,
+            ETransportStatus.Cancelled,
+            transport.TransportNeed.UserId,
+            transport.TransportOffer.UserId,
             cancellationToken);
 
         var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(transport.Id, actingUserId, cancellationToken);
@@ -445,6 +503,26 @@ public class TransportService : ITransportService
     {
         var clampedLimit = limit <= 0 ? 50 : Math.Min(limit, 100);
         return _unitOfWork.Transports.GetScheduleAsync(userId, clampedLimit, includePast, cancellationToken);
+    }
+
+    private Task BroadcastMatchStatusChangedAsync(
+        Guid transportId,
+        Guid transportNeedId,
+        Guid transportOfferId,
+        ETransportStatus status,
+        Guid passengerUserId,
+        Guid driverUserId,
+        CancellationToken cancellationToken)
+    {
+        return _realtimeNotifier.NotifyMatchStatusChangedAsync(
+            [passengerUserId, driverUserId],
+            new MatchStatusChangedEvent(
+                transportId,
+                transportNeedId,
+                transportOfferId,
+                status.ToString(),
+                DateTime.UtcNow),
+            cancellationToken);
     }
 
     private static Guid ResolveDeciderUserId(Transport transport)

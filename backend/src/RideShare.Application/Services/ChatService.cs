@@ -14,11 +14,16 @@ public class ChatService : IChatService
     private const int MaxLimit = 100;
     private readonly IUnitOfWork _unitOfWork;
     private readonly INotificationService _notificationService;
+    private readonly IRealtimeNotifier _realtimeNotifier;
 
-    public ChatService(IUnitOfWork unitOfWork, INotificationService notificationService)
+    public ChatService(
+        IUnitOfWork unitOfWork,
+        INotificationService notificationService,
+        IRealtimeNotifier? realtimeNotifier = null)
     {
         _unitOfWork = unitOfWork;
         _notificationService = notificationService;
+        _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
     }
 
     public async Task<ServiceResult<IReadOnlyList<ChatMessageModel>>> GetMessagesAsync(
@@ -116,7 +121,20 @@ public class ChatService : IChatService
 
         var dto = await _unitOfWork.ChatMessages.GetDtoByIdAsync(entity.Id, actingUserId, cancellationToken);
 
-        var senderLabel = string.IsNullOrWhiteSpace(dto?.SenderName) ? "Ride participant" : dto.SenderName;
+        var broadcastDto = new ChatMessageModel
+        {
+            Id = dto!.Id,
+            TransportId = dto.TransportId,
+            SenderId = dto.SenderId,
+            SenderName = dto.SenderName,
+            Content = dto.Content,
+            CreatedAt = dto.CreatedAt,
+            ReadAt = dto.ReadAt,
+            IsOwnMessage = false
+        };
+        await _realtimeNotifier.NotifyChatMessageReceivedAsync(access.Id, broadcastDto, cancellationToken);
+
+        var senderLabel = string.IsNullOrWhiteSpace(dto.SenderName) ? "Ride participant" : dto.SenderName;
         var preview = sanitized.Length <= 120 ? sanitized : $"{sanitized[..117]}...";
         var linkUrl = access.IsNeedAd
             ? $"/transportneeds/{access.TargetAdId}"

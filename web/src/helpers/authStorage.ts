@@ -69,24 +69,38 @@ export function clearAuthState(): void {
 }
 
 const ROLE_CLAIM_URI = "http://schemas.microsoft.com/ws/2008/06/identity/claims/role";
+const NAME_IDENTIFIER_CLAIM_URI =
+  "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier";
 
-export function isAdminToken(token: string | null | undefined): boolean {
-  if (!token) return false;
+function parseJwtPayload(token: string | null | undefined): Record<string, unknown> | null {
+  if (!token) return null;
   try {
     const parts = token.split(".");
-    if (parts.length < 2) return false;
+    if (parts.length < 2) return null;
     const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
     const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
-    const payload = JSON.parse(window.atob(padded)) as Record<string, unknown>;
-    const rawRole = payload[ROLE_CLAIM_URI] ?? payload.role ?? payload.roles;
-    if (typeof rawRole === "string") {
-      return rawRole === "Admin";
-    }
-    if (Array.isArray(rawRole)) {
-      return rawRole.includes("Admin");
-    }
-    return false;
+    return JSON.parse(window.atob(padded)) as Record<string, unknown>;
   } catch {
-    return false;
+    return null;
   }
+}
+
+export function getUserIdFromToken(token: string | null | undefined): string | null {
+  const payload = parseJwtPayload(token);
+  if (!payload) return null;
+  const rawId = payload[NAME_IDENTIFIER_CLAIM_URI] ?? payload.nameid ?? payload.sub;
+  return typeof rawId === "string" && rawId.length > 0 ? rawId : null;
+}
+
+export function isAdminToken(token: string | null | undefined): boolean {
+  const payload = parseJwtPayload(token);
+  if (!payload) return false;
+  const rawRole = payload[ROLE_CLAIM_URI] ?? payload.role ?? payload.roles;
+  if (typeof rawRole === "string") {
+    return rawRole === "Admin";
+  }
+  if (Array.isArray(rawRole)) {
+    return rawRole.includes("Admin");
+  }
+  return false;
 }

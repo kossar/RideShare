@@ -15,15 +15,18 @@ public class NotificationService : INotificationService
     private readonly IUnitOfWork _unitOfWork;
     private readonly IEmailSender _emailSender;
     private readonly ILogger<NotificationService> _logger;
+    private readonly IRealtimeNotifier _realtimeNotifier;
 
     public NotificationService(
         IUnitOfWork unitOfWork,
         IEmailSender emailSender,
-        ILogger<NotificationService> logger)
+        ILogger<NotificationService> logger,
+        IRealtimeNotifier? realtimeNotifier = null)
     {
         _unitOfWork = unitOfWork;
         _emailSender = emailSender;
         _logger = logger;
+        _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
     }
 
     public async Task<NotificationsResponse> GetForUserAsync(
@@ -64,18 +67,7 @@ public class NotificationService : INotificationService
             await _unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
-        return ServiceResult.Ok(new NotificationModel
-        {
-            Id = notification.Id,
-            Type = notification.Type.ToString(),
-            Title = notification.Title,
-            Body = notification.Body,
-            LinkUrl = notification.LinkUrl,
-            RelatedTransportId = notification.RelatedTransportId,
-            IsRead = notification.ReadAt != null,
-            ReadAt = notification.ReadAt,
-            CreatedAt = notification.CreatedAt
-        });
+        return ServiceResult.Ok(ToModel(notification));
     }
 
     public async Task<MarkAllReadResponse> MarkAllAsReadAsync(
@@ -121,6 +113,11 @@ public class NotificationService : INotificationService
         _unitOfWork.Notifications.Add(entity);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
+        await _realtimeNotifier.NotifyNotificationCreatedAsync(
+            recipientUserId,
+            ToModel(entity),
+            cancellationToken);
+
         await SendEmailSafelyAsync(
             type,
             recipientUserId,
@@ -148,6 +145,7 @@ public class NotificationService : INotificationService
             return;
         }
 
+        var createdNotifications = new List<Notification>(recipients.Count);
         var emailPayloads = new List<(Guid UserId, EmailMessage Message)>(recipients.Count);
         foreach (var recipient in recipients)
         {
@@ -157,7 +155,7 @@ public class NotificationService : INotificationService
                 ? null
                 : Truncate(recipient.LinkUrl.Trim(), 256);
 
-            _unitOfWork.Notifications.Add(new Notification
+            var entity = new Notification
             {
                 UserId = recipient.RecipientUserId,
                 Type = type,
@@ -165,7 +163,9 @@ public class NotificationService : INotificationService
                 Body = safeBody,
                 LinkUrl = safeLink,
                 RelatedTransportId = recipient.RelatedTransportId
-            });
+            };
+            _unitOfWork.Notifications.Add(entity);
+            createdNotifications.Add(entity);
 
             if (!string.IsNullOrWhiteSpace(recipient.RecipientEmail))
             {
@@ -180,6 +180,14 @@ public class NotificationService : INotificationService
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        foreach (var created in createdNotifications)
+        {
+            await _realtimeNotifier.NotifyNotificationCreatedAsync(
+                created.UserId,
+                ToModel(created),
+                cancellationToken);
+        }
 
         foreach (var (userId, message) in emailPayloads)
         {
@@ -214,6 +222,19 @@ public class NotificationService : INotificationService
                 recipientUserId);
         }
     }
+
+    private static NotificationModel ToModel(Notification notification) => new()
+    {
+        Id = notification.Id,
+        Type = notification.Type.ToString(),
+        Title = notification.Title,
+        Body = notification.Body,
+        LinkUrl = notification.LinkUrl,
+        RelatedTransportId = notification.RelatedTransportId,
+        IsRead = notification.ReadAt != null,
+        ReadAt = notification.ReadAt,
+        CreatedAt = notification.CreatedAt
+    };
 
     private static string Truncate(string value, int maxLength) =>
         value.Length <= maxLength ? value : value[..maxLength];

@@ -1,4 +1,10 @@
-import { clearAuthState, EMPTY_AUTH, loadAuthState, saveAuthState } from "./authStorage";
+import {
+  clearAuthState,
+  EMPTY_AUTH,
+  getUserIdFromToken,
+  loadAuthState,
+  saveAuthState,
+} from "./authStorage";
 
 describe("authStorage", () => {
   beforeEach(() => {
@@ -57,5 +63,16 @@ describe("authStorage", () => {
 
     clearAuthState();
     expect(loadAuthState()).toEqual(EMPTY_AUTH);
+  });
+
+  it("extracts user id from JWT claims and handles malformed tokens", () => {
+    const payload = window.btoa(
+      JSON.stringify({
+        "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier": "user-123",
+      })
+    );
+    expect(getUserIdFromToken(`hdr.${payload}.sig`)).toBe("user-123");
+    expect(getUserIdFromToken("not-a-jwt")).toBeNull();
+    expect(getUserIdFromToken(null)).toBeNull();
   });
 });
