@@ -26,6 +26,10 @@ export class CreateInitialObjects {
       personCount: 0,
       price: undefined,
       isAd: true,
+      luggageSize: null,
+      petsAllowed: null,
+      smokingAllowed: null,
+      flexiblePickup: null,
     };
   }
 
@@ -40,6 +44,10 @@ export class CreateInitialObjects {
       availableSeatCount: 0,
       price: undefined,
       isAd: true,
+      luggageSize: null,
+      petsAllowed: null,
+      smokingAllowed: null,
+      flexiblePickup: null,
     };
   }
 

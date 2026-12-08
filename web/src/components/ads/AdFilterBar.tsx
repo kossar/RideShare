@@ -38,11 +38,16 @@ export interface AdFilterState {
   destLat?: string;
   destLng?: string;
   maxDetourKm?: string;
+  luggageSize?: string;
+  petsAllowed?: string;
+  smokingAllowed?: string;
+  flexiblePickup?: string;
   sortBy: AdSortOption;
   page: number;
 }
 
 const VALID_SORTS: readonly AdSortOption[] = ["newest", "startAtAsc", "priceAsc", "priceDesc"];
+const VALID_LUGGAGE_SIZES = ["None", "Small", "Medium", "Large"] as const;
 
 export const EMPTY_AD_FILTERS: AdFilterState = {
   originCity: "",
@@ -56,6 +61,10 @@ export const EMPTY_AD_FILTERS: AdFilterState = {
   destLat: "",
   destLng: "",
   maxDetourKm: "",
+  luggageSize: "",
+  petsAllowed: "",
+  smokingAllowed: "",
+  flexiblePickup: "",
   sortBy: "newest",
   page: 1,
 };
@@ -77,8 +86,25 @@ export function hasActiveAdFilters(filters: AdFilterState): boolean {
     filters.toDate ||
     filters.maxPrice ||
     filters.minSeats ||
+    filters.luggageSize ||
+    filters.petsAllowed ||
+    filters.smokingAllowed ||
+    filters.flexiblePickup ||
     hasCorridorFilters(filters)
   );
+}
+
+function parseBoolParam(raw: string | null): string {
+  if (!raw) return "";
+  const normalized = raw.trim().toLowerCase();
+  return normalized === "true" || normalized === "false" ? normalized : "";
+}
+
+function parseLuggageParam(raw: string | null): string {
+  if (!raw) return "";
+  const normalized = raw.trim().toLowerCase();
+  const matched = VALID_LUGGAGE_SIZES.find((v) => v.toLowerCase() === normalized);
+  return matched ?? "";
 }
 
 export function parseAdFiltersFromSearchParams(params: URLSearchParams): AdFilterState {
@@ -101,19 +127,26 @@ export function parseAdFiltersFromSearchParams(params: URLSearchParams): AdFilte
     destLat: params.get("destLat") ?? "",
     destLng: params.get("destLng") ?? "",
     maxDetourKm: params.get("maxDetourKm") ?? "",
+    luggageSize: parseLuggageParam(params.get("luggageSize")),
+    petsAllowed: parseBoolParam(params.get("petsAllowed")),
+    smokingAllowed: parseBoolParam(params.get("smokingAllowed")),
+    flexiblePickup: parseBoolParam(params.get("flexiblePickup")),
     sortBy,
     page,
   };
 }
 
-export function toAdSearchParams(filters: AdFilterState): URLSearchParams {
-  const params = new URLSearchParams();
+function appendCommonFilterParams(params: URLSearchParams, filters: AdFilterState): void {
   if (filters.originCity.trim()) params.set("originCity", filters.originCity.trim());
   if (filters.destinationCity.trim()) params.set("destinationCity", filters.destinationCity.trim());
   if (filters.fromDate.trim()) params.set("fromDate", filters.fromDate.trim());
   if (filters.toDate.trim()) params.set("toDate", filters.toDate.trim());
   if (filters.maxPrice.trim()) params.set("maxPrice", filters.maxPrice.trim());
   if (filters.minSeats.trim()) params.set("minSeats", filters.minSeats.trim());
+  if (filters.luggageSize?.trim()) params.set("luggageSize", filters.luggageSize.trim());
+  if (filters.petsAllowed?.trim()) params.set("petsAllowed", filters.petsAllowed.trim());
+  if (filters.smokingAllowed?.trim()) params.set("smokingAllowed", filters.smokingAllowed.trim());
+  if (filters.flexiblePickup?.trim()) params.set("flexiblePickup", filters.flexiblePickup.trim());
   if (hasCorridorFilters(filters)) {
     params.set("originLat", filters.originLat!.trim());
     params.set("originLng", filters.originLng!.trim());
@@ -122,6 +155,11 @@ export function toAdSearchParams(filters: AdFilterState): URLSearchParams {
     if (filters.maxDetourKm?.trim()) params.set("maxDetourKm", filters.maxDetourKm.trim());
   }
   if (filters.sortBy && filters.sortBy !== "newest") params.set("sortBy", filters.sortBy);
+}
+
+export function toAdSearchParams(filters: AdFilterState): URLSearchParams {
+  const params = new URLSearchParams();
+  appendCommonFilterParams(params, filters);
   if (filters.page > 1) params.set("page", String(filters.page));
   return params;
 }
@@ -134,20 +172,7 @@ export function buildAdListEndpoint(
   const params = new URLSearchParams();
   params.set("page", String(filters.page));
   params.set("pageSize", String(pageSize));
-  if (filters.originCity.trim()) params.set("originCity", filters.originCity.trim());
-  if (filters.destinationCity.trim()) params.set("destinationCity", filters.destinationCity.trim());
-  if (filters.fromDate.trim()) params.set("fromDate", filters.fromDate.trim());
-  if (filters.toDate.trim()) params.set("toDate", filters.toDate.trim());
-  if (filters.maxPrice.trim()) params.set("maxPrice", filters.maxPrice.trim());
-  if (filters.minSeats.trim()) params.set("minSeats", filters.minSeats.trim());
-  if (hasCorridorFilters(filters)) {
-    params.set("originLat", filters.originLat!.trim());
-    params.set("originLng", filters.originLng!.trim());
-    params.set("destLat", filters.destLat!.trim());
-    params.set("destLng", filters.destLng!.trim());
-    if (filters.maxDetourKm?.trim()) params.set("maxDetourKm", filters.maxDetourKm.trim());
-  }
-  if (filters.sortBy && filters.sortBy !== "newest") params.set("sortBy", filters.sortBy);
+  appendCommonFilterParams(params, filters);
   return `${baseEndpoint}?${params.toString()}`;
 }
 
@@ -379,6 +404,102 @@ const AdFilterBar = ({
                     value={draft.minSeats}
                     onChange={(e) => setDraft((prev) => ({ ...prev, minSeats: e.target.value }))}
                   />
+                </Grid>
+              </Grid>
+
+              <Divider sx={{ my: 2 }} />
+
+              <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1.5 }}>
+                {t("ads.filter.preferencesTitle")}
+              </Typography>
+              <Grid container spacing={2}>
+                <Grid item xs={12} sm={6} md={3}>
+                  <FormControl size="small" fullWidth>
+                    <InputLabel id="filter-luggage-label">
+                      {t("ads.preferences.luggageLabel")}
+                    </InputLabel>
+                    <Select
+                      labelId="filter-luggage-label"
+                      id="filter-luggage-select"
+                      label={t("ads.preferences.luggageLabel")}
+                      value={draft.luggageSize ?? ""}
+                      onChange={(e) =>
+                        setDraft((prev) => ({ ...prev, luggageSize: e.target.value }))
+                      }
+                    >
+                      <MenuItem value="">
+                        <em>{t("ads.filter.anyOption")}</em>
+                      </MenuItem>
+                      <MenuItem value="None">{t("ads.preferences.luggageNone")}</MenuItem>
+                      <MenuItem value="Small">{t("ads.preferences.luggageSmall")}</MenuItem>
+                      <MenuItem value="Medium">{t("ads.preferences.luggageMedium")}</MenuItem>
+                      <MenuItem value="Large">{t("ads.preferences.luggageLarge")}</MenuItem>
+                    </Select>
+                  </FormControl>
+                </Grid>
+                <Grid item xs={12} sm={6} md={3}>
+                  <FormControl size="small" fullWidth>
+                    <InputLabel id="filter-pets-label">{t("ads.preferences.petsLabel")}</InputLabel>
+                    <Select
+                      labelId="filter-pets-label"
+                      id="filter-pets-select"
+                      label={t("ads.preferences.petsLabel")}
+                      value={draft.petsAllowed ?? ""}
+                      onChange={(e) =>
+                        setDraft((prev) => ({ ...prev, petsAllowed: e.target.value }))
+                      }
+                    >
+                      <MenuItem value="">
+                        <em>{t("ads.filter.anyOption")}</em>
+                      </MenuItem>
+                      <MenuItem value="true">{t("ads.preferences.petsAllowed")}</MenuItem>
+                      <MenuItem value="false">{t("ads.preferences.petsNotAllowed")}</MenuItem>
+                    </Select>
+                  </FormControl>
+                </Grid>
+                <Grid item xs={12} sm={6} md={3}>
+                  <FormControl size="small" fullWidth>
+                    <InputLabel id="filter-smoking-label">
+                      {t("ads.preferences.smokingLabel")}
+                    </InputLabel>
+                    <Select
+                      labelId="filter-smoking-label"
+                      id="filter-smoking-select"
+                      label={t("ads.preferences.smokingLabel")}
+                      value={draft.smokingAllowed ?? ""}
+                      onChange={(e) =>
+                        setDraft((prev) => ({ ...prev, smokingAllowed: e.target.value }))
+                      }
+                    >
+                      <MenuItem value="">
+                        <em>{t("ads.filter.anyOption")}</em>
+                      </MenuItem>
+                      <MenuItem value="false">{t("ads.preferences.smokingNotAllowed")}</MenuItem>
+                      <MenuItem value="true">{t("ads.preferences.smokingAllowed")}</MenuItem>
+                    </Select>
+                  </FormControl>
+                </Grid>
+                <Grid item xs={12} sm={6} md={3}>
+                  <FormControl size="small" fullWidth>
+                    <InputLabel id="filter-pickup-label">
+                      {t("ads.preferences.pickupLabel")}
+                    </InputLabel>
+                    <Select
+                      labelId="filter-pickup-label"
+                      id="filter-pickup-select"
+                      label={t("ads.preferences.pickupLabel")}
+                      value={draft.flexiblePickup ?? ""}
+                      onChange={(e) =>
+                        setDraft((prev) => ({ ...prev, flexiblePickup: e.target.value }))
+                      }
+                    >
+                      <MenuItem value="">
+                        <em>{t("ads.filter.anyOption")}</em>
+                      </MenuItem>
+                      <MenuItem value="true">{t("ads.preferences.flexiblePickup")}</MenuItem>
+                      <MenuItem value="false">{t("ads.preferences.fixedPickup")}</MenuItem>
+                    </Select>
+                  </FormControl>
                 </Grid>
               </Grid>
 

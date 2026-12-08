@@ -1,5 +1,6 @@
 using FluentValidation;
 using RideShare.Application.DTOs.TransportOffer;
+using RideShare.Application.Helpers;
 
 namespace RideShare.Application.Validators;
 
@@ -57,6 +58,11 @@ public class CreateUpdateTransportOfferModelValidator : AbstractValidator<Create
         RuleFor(x => x.ScheduleName)
             .MaximumLength(128)
             .When(x => x.ScheduleName != null);
+
+        RuleFor(x => x.LuggageSize)
+            .Must(RidePreferenceHelper.IsValidLuggageSize)
+            .WithMessage("LuggageSize must be one of: None, Small, Medium, Large.")
+            .When(x => !string.IsNullOrWhiteSpace(x.LuggageSize));
     }
 }
 

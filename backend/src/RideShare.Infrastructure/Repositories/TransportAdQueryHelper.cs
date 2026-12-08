@@ -1,6 +1,7 @@
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.Helpers;
+using RideShare.Domain.Common;
 
 namespace RideShare.Infrastructure.Repositories;
 
@@ -78,5 +79,34 @@ internal static class TransportAdQueryHelper
             PageSize = pageSize,
             TotalCount = totalCount
         };
+    }
+
+    public static IQueryable<T> ApplyPreferenceFilters<T>(IQueryable<T> query, AdFilterParams filter)
+        where T : class, IRidePreferences
+    {
+        if (RidePreferenceHelper.TryParseLuggageSize(filter.LuggageSize, out var luggageSize))
+        {
+            query = query.Where(x => x.LuggageSize == luggageSize);
+        }
+
+        if (filter.PetsAllowed.HasValue)
+        {
+            var petsAllowed = filter.PetsAllowed.Value;
+            query = query.Where(x => x.PetsAllowed == petsAllowed);
+        }
+
+        if (filter.SmokingAllowed.HasValue)
+        {
+            var smokingAllowed = filter.SmokingAllowed.Value;
+            query = query.Where(x => x.SmokingAllowed == smokingAllowed);
+        }
+
+        if (filter.FlexiblePickup.HasValue)
+        {
+            var flexiblePickup = filter.FlexiblePickup.Value;
+            query = query.Where(x => x.FlexiblePickup == flexiblePickup);
+        }
+
+        return query;
     }
 }

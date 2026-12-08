@@ -5,6 +5,7 @@ import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import type { TransportNeedModel, TransportOfferModel } from "../../api/types";
 import { createEditAdSchema, type EditAdFormValues } from "../../validation/schemas";
+import RidePreferencesFields from "./RidePreferencesFields";
 
 function toDateTimeLocalValue(iso?: string): string {
   if (!iso) return "";
@@ -35,6 +36,10 @@ function buildEditDefaults(
     price: ad.price ?? 0,
     startAt: toDateTimeLocalValue(ad.startAt),
     description: ad.description ?? "",
+    luggageSize: (ad.luggageSize as EditAdFormValues["luggageSize"]) ?? null,
+    petsAllowed: ad.petsAllowed ?? null,
+    smokingAllowed: ad.smokingAllowed ?? null,
+    flexiblePickup: ad.flexiblePickup ?? null,
     vehicleMake: offerData?.vehicle?.make ?? "",
     vehicleModel: offerData?.vehicle?.model ?? "",
     vehicleNumber: offerData?.vehicle?.number ?? "",
@@ -57,11 +62,18 @@ const AdEditForm = ({ ad, isNeed, onSave, onCancel }: AdEditFormProps) => {
     handleSubmit,
     reset,
     trigger,
+    watch,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<EditAdFormValues>({
     resolver: zodResolver(schema),
     defaultValues: buildEditDefaults(ad, isNeed),
   });
+
+  const luggageSize = watch("luggageSize");
+  const petsAllowed = watch("petsAllowed");
+  const smokingAllowed = watch("smokingAllowed");
+  const flexiblePickup = watch("flexiblePickup");
 
   useEffect(() => {
     reset(buildEditDefaults(ad, isNeed));
@@ -227,6 +239,27 @@ const AdEditForm = ({ ad, isNeed, onSave, onCancel }: AdEditFormProps) => {
             error={Boolean(errors.description)}
             helperText={errors.description?.message}
             {...register("description")}
+          />
+        </Grid>
+
+        <Grid item xs={12}>
+          <RidePreferencesFields
+            value={{
+              luggageSize: luggageSize ?? null,
+              petsAllowed: petsAllowed ?? null,
+              smokingAllowed: smokingAllowed ?? null,
+              flexiblePickup: flexiblePickup ?? null,
+            }}
+            onChange={(next) => {
+              setValue(
+                "luggageSize",
+                (next.luggageSize as EditAdFormValues["luggageSize"]) ?? null,
+                { shouldDirty: true }
+              );
+              setValue("petsAllowed", next.petsAllowed ?? null, { shouldDirty: true });
+              setValue("smokingAllowed", next.smokingAllowed ?? null, { shouldDirty: true });
+              setValue("flexiblePickup", next.flexiblePickup ?? null, { shouldDirty: true });
+            }}
           />
         </Grid>
 

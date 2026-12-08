@@ -359,6 +359,10 @@ const TransportOfferCreateEdit = () => {
       isAd: transportOffer.isAd,
       description: transportOffer.description || null,
       startAt: transportOffer.startAt.toISOString(),
+      luggageSize: transportOffer.luggageSize ?? null,
+      petsAllowed: transportOffer.petsAllowed ?? null,
+      smokingAllowed: transportOffer.smokingAllowed ?? null,
+      flexiblePickup: transportOffer.flexiblePickup ?? null,
       recurrenceDates: recurrenceDates.length > 0 ? recurrenceDates : null,
       scheduleName: recurrenceDates.length > 0 && scheduleName.trim() ? scheduleName.trim() : null,
     };

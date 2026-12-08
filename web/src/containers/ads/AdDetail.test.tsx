@@ -369,4 +369,67 @@ describe("AdDetail page", () => {
     });
     expect(await screen.findByText(/Kasutaja on blokeeritud/i)).toBeInTheDocument();
   });
+
+  it("displays and edits structured ride preferences on AdDetail", async () => {
+    const user = userEvent.setup();
+    const offerWithPrefs: TransportOfferModel = {
+      ...baseOffer,
+      isOwner: true,
+      luggageSize: "Medium",
+      petsAllowed: true,
+      smokingAllowed: false,
+      flexiblePickup: true,
+    };
+
+    vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: offerWithPrefs,
+    });
+    const putSpy = vi.spyOn(BaseService, "put").mockResolvedValue({
+      ok: true,
+      statusCode: 204,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-owner", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/Sõidu eelistused/i)).toBeInTheDocument();
+    expect(screen.getByText(/Keskmine pagas/i)).toBeInTheDocument();
+    expect(screen.getByText(/Lemmikloomad lubatud/i)).toBeInTheDocument();
+    expect(screen.getByText(/Suitsuvaba/i)).toBeInTheDocument();
+    expect(screen.getByText(/Paindlik pealevõtmine/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Muuda$/i }));
+    await user.click(screen.getByRole("button", { name: /Suur pagas/i }));
+    await user.click(screen.getByRole("button", { name: /Lemmikloomadeta/i }));
+    await user.click(screen.getByRole("button", { name: /^Salvesta$/i }));
+
+    await waitFor(() => {
+      expect(putSpy).toHaveBeenCalledWith(
+        CTransportOffers,
+        "offer-123",
+        expect.objectContaining({
+          id: "offer-123",
+          luggageSize: "Large",
+          petsAllowed: false,
+          smokingAllowed: false,
+          flexiblePickup: true,
+        }),
+        "jwt-owner"
+      );
+    });
+  });
 });

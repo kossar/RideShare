@@ -116,7 +116,11 @@ public class TransportOfferService : ITransportOfferService
                 Price = model.Price,
                 IsAd = model.IsAd,
                 Description = model.Description,
-                StartAt = occurrenceStart
+                StartAt = occurrenceStart,
+                LuggageSize = RidePreferenceHelper.ParseNullableLuggageSize(model.LuggageSize),
+                PetsAllowed = model.PetsAllowed,
+                SmokingAllowed = model.SmokingAllowed,
+                FlexiblePickup = model.FlexiblePickup
             };
 
             var added = _unitOfWork.TransportOffers.Add(entity);
@@ -171,6 +175,10 @@ public class TransportOfferService : ITransportOfferService
         existing.Price = model.Price;
         existing.Description = model.Description;
         existing.StartAt = AdFilterParams.ToUtc(model.StartAt);
+        existing.LuggageSize = RidePreferenceHelper.ParseNullableLuggageSize(model.LuggageSize);
+        existing.PetsAllowed = model.PetsAllowed;
+        existing.SmokingAllowed = model.SmokingAllowed;
+        existing.FlexiblePickup = model.FlexiblePickup;
 
         if (model.StartLocation != null && HasLocationChanged(existing.StartLocation, model.StartLocation))
         {

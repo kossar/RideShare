@@ -16,6 +16,10 @@ public class CreateUpdateTransportOfferModel
     public bool IsAd { get; set; }
     public string? Description { get; set; }
     public DateTime StartAt { get; set; }
+    public string? LuggageSize { get; set; }
+    public bool? PetsAllowed { get; set; }
+    public bool? SmokingAllowed { get; set; }
+    public bool? FlexiblePickup { get; set; }
     public List<DateTime>? RecurrenceDates { get; set; }
     public string? ScheduleName { get; set; }
 }

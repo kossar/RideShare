@@ -183,6 +183,10 @@ const AdDetail = ({ type }: AdDetailProps) => {
           isAd: ad.isAd ?? true,
           description: values.description?.trim() || null,
           startAt: parsedDate.toISOString(),
+          luggageSize: values.luggageSize ?? null,
+          petsAllowed: values.petsAllowed ?? null,
+          smokingAllowed: values.smokingAllowed ?? null,
+          flexiblePickup: values.flexiblePickup ?? null,
         } as TransportNeedModel)
       : ({
           id: ad.id,
@@ -200,6 +204,10 @@ const AdDetail = ({ type }: AdDetailProps) => {
           isAd: ad.isAd ?? true,
           description: values.description?.trim() || null,
           startAt: parsedDate.toISOString(),
+          luggageSize: values.luggageSize ?? null,
+          petsAllowed: values.petsAllowed ?? null,
+          smokingAllowed: values.smokingAllowed ?? null,
+          flexiblePickup: values.flexiblePickup ?? null,
         } as TransportOfferModel);
 
     const result = await BaseService.put(endpoint, id, payload, token);

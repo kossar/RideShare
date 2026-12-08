@@ -2,6 +2,7 @@ using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
+using RideShare.Application.Helpers;
 using RideShare.Domain.Entities;
 
 namespace RideShare.Application.Mappings;
@@ -82,7 +83,11 @@ public static class DomainMappings
         IsAd = entity.IsAd,
         Description = entity.Description,
         StartAt = entity.StartAt,
-        CreatedAt = entity.CreatedAt
+        CreatedAt = entity.CreatedAt,
+        LuggageSize = entity.LuggageSize?.ToString(),
+        PetsAllowed = entity.PetsAllowed,
+        SmokingAllowed = entity.SmokingAllowed,
+        FlexiblePickup = entity.FlexiblePickup
     };
 
     public static TransportNeed ToEntity(this CreateUpdateTransportNeedModel dto, Guid userId) => new()
@@ -96,7 +101,11 @@ public static class DomainMappings
         Price = dto.Price,
         IsAd = dto.IsAd,
         Description = dto.Description,
-        StartAt = dto.StartAt
+        StartAt = dto.StartAt,
+        LuggageSize = RidePreferenceHelper.ParseNullableLuggageSize(dto.LuggageSize),
+        PetsAllowed = dto.PetsAllowed,
+        SmokingAllowed = dto.SmokingAllowed,
+        FlexiblePickup = dto.FlexiblePickup
     };
 
     public static TransportNeed ToEntity(this TransportNeedModel dto, Guid userId) => new()
@@ -109,7 +118,11 @@ public static class DomainMappings
         Price = dto.Price,
         IsAd = dto.IsAd,
         Description = dto.Description,
-        StartAt = dto.StartAt
+        StartAt = dto.StartAt,
+        LuggageSize = RidePreferenceHelper.ParseNullableLuggageSize(dto.LuggageSize),
+        PetsAllowed = dto.PetsAllowed,
+        SmokingAllowed = dto.SmokingAllowed,
+        FlexiblePickup = dto.FlexiblePickup
     };
 
     public static TransportOfferModel ToDto(this TransportOffer entity) => new()
@@ -129,7 +142,11 @@ public static class DomainMappings
         IsAd = entity.IsAd,
         Description = entity.Description,
         StartAt = entity.StartAt,
-        CreatedAt = entity.CreatedAt
+        CreatedAt = entity.CreatedAt,
+        LuggageSize = entity.LuggageSize?.ToString(),
+        PetsAllowed = entity.PetsAllowed,
+        SmokingAllowed = entity.SmokingAllowed,
+        FlexiblePickup = entity.FlexiblePickup
     };
 
     public static TransportOffer ToEntity(this CreateUpdateTransportOfferModel dto, Guid userId) => new()
@@ -145,7 +162,11 @@ public static class DomainMappings
         Price = dto.Price,
         IsAd = dto.IsAd,
         Description = dto.Description,
-        StartAt = dto.StartAt
+        StartAt = dto.StartAt,
+        LuggageSize = RidePreferenceHelper.ParseNullableLuggageSize(dto.LuggageSize),
+        PetsAllowed = dto.PetsAllowed,
+        SmokingAllowed = dto.SmokingAllowed,
+        FlexiblePickup = dto.FlexiblePickup
     };
 
     public static TransportOffer ToEntity(this TransportOfferModel dto, Guid userId) => new()
@@ -159,6 +180,10 @@ public static class DomainMappings
         Price = dto.Price,
         IsAd = dto.IsAd,
         Description = dto.Description,
-        StartAt = dto.StartAt
+        StartAt = dto.StartAt,
+        LuggageSize = RidePreferenceHelper.ParseNullableLuggageSize(dto.LuggageSize),
+        PetsAllowed = dto.PetsAllowed,
+        SmokingAllowed = dto.SmokingAllowed,
+        FlexiblePickup = dto.FlexiblePickup
     };
 }

@@ -120,4 +120,57 @@ describe("Wizard Step 3 validation display & AddStepper double-submit guard", ()
     resolveSubmit();
     await waitFor(() => expect(finishButton).not.toBeDisabled());
   });
+
+  it("allows toggling ride preferences in TransportNeedMainCreateEdit and TransportOfferMainCreateEdit", async () => {
+    const user = userEvent.setup();
+    const setNeed = vi.fn();
+    const need = CreateInitialObjects.initTransportNeed();
+
+    render(
+      <TransportNeedMainCreateEdit
+        transportNeed={need}
+        setTransportNeed={setNeed}
+        errors={{
+          personCountError: false,
+          personCountErrorText: "",
+          startAtError: false,
+          startAtErrorText: "",
+          anyError: false,
+        }}
+      />
+    );
+
+    await user.click(screen.getByRole("button", { name: /Suur pagas/i }));
+    expect(setNeed).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        luggageSize: "Large",
+        petsAllowed: null,
+        smokingAllowed: null,
+        flexiblePickup: null,
+      })
+    );
+
+    const setOffer = vi.fn();
+    const offer = CreateInitialObjects.initTransportOffer();
+    render(
+      <TransportOfferMainCreateEdit
+        transportOffer={offer}
+        setTransportOffer={setOffer}
+        errors={{
+          availableSeatCountError: false,
+          availableSeatCountErrorText: "",
+          startAtError: false,
+          startAtErrorText: "",
+          anyError: false,
+        }}
+      />
+    );
+
+    await user.click(screen.getAllByRole("button", { name: /Suitsuvaba/i })[1]);
+    expect(setOffer).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        smokingAllowed: false,
+      })
+    );
+  });
 });

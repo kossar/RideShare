@@ -265,6 +265,10 @@ const TransportNeedCreateEdit = () => {
       isAd: transportNeed.isAd,
       description: transportNeed.description || null,
       startAt: transportNeed.startAt.toISOString(),
+      luggageSize: transportNeed.luggageSize ?? null,
+      petsAllowed: transportNeed.petsAllowed ?? null,
+      smokingAllowed: transportNeed.smokingAllowed ?? null,
+      flexiblePickup: transportNeed.flexiblePickup ?? null,
       recurrenceDates: recurrenceDates.length > 0 ? recurrenceDates : null,
       scheduleName: recurrenceDates.length > 0 && scheduleName.trim() ? scheduleName.trim() : null,
     };

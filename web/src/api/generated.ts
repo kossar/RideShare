@@ -2225,6 +2225,10 @@ export interface paths {
                     DestLat?: number;
                     DestLng?: number;
                     MaxDetourKm?: number;
+                    LuggageSize?: string;
+                    PetsAllowed?: boolean;
+                    SmokingAllowed?: boolean;
+                    FlexiblePickup?: boolean;
                 };
                 header?: never;
                 path?: never;
@@ -2513,6 +2517,10 @@ export interface paths {
                     DestLat?: number;
                     DestLng?: number;
                     MaxDetourKm?: number;
+                    LuggageSize?: string;
+                    PetsAllowed?: boolean;
+                    SmokingAllowed?: boolean;
+                    FlexiblePickup?: boolean;
                 };
                 header?: never;
                 path?: never;
@@ -3803,6 +3811,10 @@ export interface components {
             posterAverageRating?: number | null;
             /** Format: int32 */
             posterReviewCount?: number;
+            luggageSize?: string | null;
+            petsAllowed?: boolean | null;
+            smokingAllowed?: boolean | null;
+            flexiblePickup?: boolean | null;
         };
         "RideShare.Application.DTOs.Alert.CreateSavedAlertRequest": {
             adType?: string | null;
@@ -4199,6 +4211,10 @@ export interface components {
             description?: string | null;
             /** Format: date-time */
             startAt?: string;
+            luggageSize?: string | null;
+            petsAllowed?: boolean | null;
+            smokingAllowed?: boolean | null;
+            flexiblePickup?: boolean | null;
             recurrenceDates?: string[] | null;
             scheduleName?: string | null;
         };
@@ -4217,6 +4233,10 @@ export interface components {
             description?: string | null;
             /** Format: date-time */
             startAt?: string;
+            luggageSize?: string | null;
+            petsAllowed?: boolean | null;
+            smokingAllowed?: boolean | null;
+            flexiblePickup?: boolean | null;
             recurrenceDates?: string[] | null;
             scheduleName?: string | null;
             /** Format: uuid */
@@ -4248,6 +4268,10 @@ export interface components {
             description?: string | null;
             /** Format: date-time */
             startAt?: string;
+            luggageSize?: string | null;
+            petsAllowed?: boolean | null;
+            smokingAllowed?: boolean | null;
+            flexiblePickup?: boolean | null;
             recurrenceDates?: string[] | null;
             scheduleName?: string | null;
         };
@@ -4269,6 +4293,10 @@ export interface components {
             description?: string | null;
             /** Format: date-time */
             startAt?: string;
+            luggageSize?: string | null;
+            petsAllowed?: boolean | null;
+            smokingAllowed?: boolean | null;
+            flexiblePickup?: boolean | null;
             recurrenceDates?: string[] | null;
             scheduleName?: string | null;
             /** Format: uuid */

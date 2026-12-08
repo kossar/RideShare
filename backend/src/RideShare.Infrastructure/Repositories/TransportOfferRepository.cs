@@ -103,6 +103,8 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                             .Sum(t => t.TransportNeed!.PersonCount)
                         : 0) >= minSeats);
             }
+
+            query = TransportAdQueryHelper.ApplyPreferenceFilters(query, filter);
         }
 
         var ordered = (filter?.SortBy?.Trim().ToLowerInvariant()) switch
@@ -273,7 +275,19 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                 : 0,
             PosterAverageRating = to.User != null && to.User.ReviewsReceived != null
                 ? to.User.ReviewsReceived.Where(r => !r.IsDeleted).Average(r => (double?)r.Rating)
-                : null
+                : null,
+            LuggageSize = to.LuggageSize == null
+                ? null
+                : to.LuggageSize == ELuggageSize.None
+                    ? nameof(ELuggageSize.None)
+                    : to.LuggageSize == ELuggageSize.Small
+                        ? nameof(ELuggageSize.Small)
+                        : to.LuggageSize == ELuggageSize.Medium
+                            ? nameof(ELuggageSize.Medium)
+                            : nameof(ELuggageSize.Large),
+            PetsAllowed = to.PetsAllowed,
+            SmokingAllowed = to.SmokingAllowed,
+            FlexiblePickup = to.FlexiblePickup
         };
 
     public Task<TransportOfferModel?> GetDtoByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default)
@@ -324,6 +338,18 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                 IsAd = to.IsAd,
                 Description = to.Description,
                 StartAt = to.StartAt,
+                LuggageSize = to.LuggageSize == null
+                    ? null
+                    : to.LuggageSize == ELuggageSize.None
+                        ? nameof(ELuggageSize.None)
+                        : to.LuggageSize == ELuggageSize.Small
+                            ? nameof(ELuggageSize.Small)
+                            : to.LuggageSize == ELuggageSize.Medium
+                                ? nameof(ELuggageSize.Medium)
+                                : nameof(ELuggageSize.Large),
+                PetsAllowed = to.PetsAllowed,
+                SmokingAllowed = to.SmokingAllowed,
+                FlexiblePickup = to.FlexiblePickup,
                 StartLocation = to.StartLocation == null
                     ? null!
                     : new CreateUpdateLocationModel

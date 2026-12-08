@@ -1,8 +1,9 @@
-import { List } from "@mui/material";
+import { Box, List, ListItem, ListItemText } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { ToTextHelper } from "../helpers/ToTextHelper";
 import { normalizeLanguage } from "../i18n";
 import type { TransportNeedDraft } from "../types/adWizardTypes";
+import RidePreferenceChips, { hasRidePreferences } from "./ads/RidePreferenceChips";
 import SummaryLine from "./SummaryLine";
 
 const TransportNeedCreateEditSummary = (props: {
@@ -51,6 +52,18 @@ const TransportNeedCreateEditSummary = (props: {
         mainText={props.transportNeed.price?.toString()}
       />
       <SummaryLine itemName={t("ads.fields.comment")} mainText={props.transportNeed.description} />
+      {hasRidePreferences(props.transportNeed) ? (
+        <ListItem>
+          <ListItemText
+            primary={t("ads.preferences.detailTitle")}
+            secondary={
+              <Box component="span" sx={{ display: "inline-block", mt: 0.75 }}>
+                <RidePreferenceChips preferences={props.transportNeed} size="small" />
+              </Box>
+            }
+          />
+        </ListItem>
+      ) : null}
     </List>
   );
 };

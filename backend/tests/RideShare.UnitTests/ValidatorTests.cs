@@ -7,6 +7,7 @@ using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Application.Validators;
+using RideShare.Domain.Enums;
 using Xunit;
 
 namespace RideShare.UnitTests;
@@ -168,6 +169,11 @@ public class ValidatorTests
             FromDate = DateTime.UtcNow.AddDays(5),
             ToDate = DateTime.UtcNow.AddDays(2)
         }).IsValid.Should().BeFalse();
+
+        validator.Validate(new AdFilterParams { LuggageSize = "Medium" }).IsValid.Should().BeTrue();
+        validator.Validate(new AdFilterParams { LuggageSize = "small" }).IsValid.Should().BeTrue();
+        validator.Validate(new AdFilterParams { LuggageSize = "ExtraLarge" }).IsValid.Should().BeFalse();
+        validator.Validate(new AdFilterParams { LuggageSize = "1" }).IsValid.Should().BeFalse();
     }
 
     [Fact]
@@ -257,6 +263,16 @@ public class ValidatorTests
         valid.Price = 10m;
         valid.StartLocation = null!;
         validator.Validate(valid).IsValid.Should().BeFalse();
+
+        valid.StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "A" };
+        valid.LuggageSize = nameof(ELuggageSize.Large);
+        validator.Validate(valid).IsValid.Should().BeTrue();
+
+        valid.LuggageSize = "InvalidSize";
+        validator.Validate(valid).IsValid.Should().BeFalse();
+
+        valid.LuggageSize = "2";
+        validator.Validate(valid).IsValid.Should().BeFalse();
     }
 
     [Fact]
@@ -280,6 +296,13 @@ public class ValidatorTests
 
         valid.AvailableSeatCount = 3;
         valid.Vehicle = null!;
+        validator.Validate(valid).IsValid.Should().BeFalse();
+
+        valid.Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "XC60", Number = "777AAA" };
+        valid.LuggageSize = nameof(ELuggageSize.Small);
+        validator.Validate(valid).IsValid.Should().BeTrue();
+
+        valid.LuggageSize = "Oversized";
         validator.Validate(valid).IsValid.Should().BeFalse();
     }
 }

@@ -1,5 +1,6 @@
 using FluentValidation;
 using RideShare.Application.DTOs.Ad;
+using RideShare.Application.Helpers;
 
 namespace RideShare.Application.Validators;
 
@@ -63,5 +64,10 @@ public class AdFilterParamsValidator : AbstractValidator<AdFilterParams>
                 return count is 0 or 4;
             })
             .WithMessage("OriginLat, OriginLng, DestLat, and DestLng must all be provided together.");
+
+        RuleFor(x => x.LuggageSize)
+            .Must(RidePreferenceHelper.IsValidLuggageSize)
+            .WithMessage("LuggageSize must be one of: None, Small, Medium, Large.")
+            .When(x => !string.IsNullOrWhiteSpace(x.LuggageSize));
     }
 }
