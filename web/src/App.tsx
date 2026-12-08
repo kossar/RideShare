@@ -1,5 +1,5 @@
 import { Box, CircularProgress } from "@mui/material";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Route, Routes } from "react-router-dom";
 import { AppContextProvider } from "./context/AppContext";
@@ -10,6 +10,7 @@ import Footer from "./components/Footer";
 import ProtectedRoute from "./components/ProtectedRoute";
 import ServerStatusBanner from "./components/ServerStatusBanner";
 import { EMPTY_AUTH, loadAuthState, saveAuthState } from "./helpers/authStorage";
+import { AccountService } from "./services/AccountService";
 import { BaseService } from "./services/BaseService";
 
 const HomeIndex = lazy(() => import("./containers/home/HomeIndex"));
@@ -41,27 +42,50 @@ const AdminDashboard = lazy(() => import("./containers/admin/AdminDashboard"));
 function App() {
   const { t } = useTranslation();
   const [auth, setAuth] = useState<IAuth>(() => loadAuthState());
+  const authRef = useRef(auth);
+  authRef.current = auth;
   const [serverUnreachable, setServerUnreachable] = useState(false);
   const [connectivityRetryTick, setConnectivityRetryTick] = useState(0);
 
   const setState = useCallback((nextAuth: IAuth, rememberMe?: boolean): void => {
+    authRef.current = nextAuth;
     setAuth(nextAuth);
     saveAuthState(nextAuth, rememberMe);
   }, []);
 
   useEffect(() => {
     BaseService.setUnauthorizedHandler(() => {
+      authRef.current = EMPTY_AUTH;
       setAuth(EMPTY_AUTH);
       saveAuthState(EMPTY_AUTH);
+    });
+    BaseService.setTokenRefreshHandler(async () => {
+      const currentAuth = authRef.current;
+      if (!currentAuth.refreshToken) {
+        return null;
+      }
+      const result = await AccountService.refreshToken(currentAuth.refreshToken);
+      if (result.ok && result.data?.token) {
+        const nextAuth: IAuth = {
+          token: result.data.token,
+          refreshToken: result.data.refreshToken ?? currentAuth.refreshToken,
+          firstname: result.data.firstname ?? currentAuth.firstname,
+          lastname: result.data.lastname ?? currentAuth.lastname,
+        };
+        setState(nextAuth);
+        return result.data.token;
+      }
+      return null;
     });
     BaseService.setConnectivityHandler((unreachable) => {
       setServerUnreachable(unreachable);
     });
     return () => {
       BaseService.setUnauthorizedHandler(undefined);
+      BaseService.setTokenRefreshHandler(undefined);
       BaseService.setConnectivityHandler(undefined);
     };
-  }, []);
+  }, [setState]);
 
   const appState = useMemo(
     () => ({ auth, setState, serverUnreachable, connectivityRetryTick }),

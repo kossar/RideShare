@@ -1,4 +1,4 @@
-import Axios, { AxiosError, AxiosRequestConfig, AxiosResponse } from "axios";
+import Axios, { AxiosError, AxiosHeaders, AxiosRequestConfig, AxiosResponse } from "axios";
 import { CApiBaseUrl } from "../configuration";
 import i18n from "../i18n";
 import { IFetchResponse } from "../types/IFetchResponse";
@@ -20,6 +20,8 @@ export interface IPagedResult<T> {
 
 export abstract class BaseService {
   private static onUnauthorized?: () => void;
+  private static onTokenRefresh?: () => Promise<string | null>;
+  private static refreshPromise: Promise<string | null> | null = null;
   private static onConnectivityChange?: (unreachable: boolean) => void;
 
   protected static axios = (() => {
@@ -35,7 +37,7 @@ export abstract class BaseService {
         BaseService.onConnectivityChange?.(false);
         return response;
       },
-      (error: AxiosError) => {
+      async (error: AxiosError) => {
         if (!Axios.isCancel(error) && error?.code !== "ERR_CANCELED") {
           const status = error.response?.status;
           if (!error.response || (typeof status === "number" && status >= 500)) {
@@ -43,7 +45,37 @@ export abstract class BaseService {
           } else {
             BaseService.onConnectivityChange?.(false);
           }
-          const hadAuthHeader = Boolean(error.config?.headers?.Authorization);
+
+          const originalConfig = error.config as
+            (AxiosRequestConfig & { _retry?: boolean }) | undefined;
+          const hadAuthHeader = Boolean(BaseService.getAuthorizationHeader(originalConfig));
+          const requestUrl = originalConfig?.url ?? "";
+          const isAuthEndpoint =
+            requestUrl.includes("Account/Refresh") ||
+            requestUrl.includes("Account/Login") ||
+            requestUrl.includes("Account/Register") ||
+            requestUrl.includes("Account/Logout");
+
+          if (
+            status === 401 &&
+            hadAuthHeader &&
+            originalConfig &&
+            !originalConfig._retry &&
+            !isAuthEndpoint &&
+            BaseService.onTokenRefresh
+          ) {
+            originalConfig._retry = true;
+            const newToken = await BaseService.runSingleFlightRefresh();
+            if (newToken) {
+              const headers = AxiosHeaders.from(originalConfig.headers as AxiosHeaders);
+              headers.set("Authorization", `Bearer ${newToken}`);
+              originalConfig.headers = headers;
+              return BaseService.axios.request(originalConfig);
+            }
+            BaseService.onUnauthorized?.();
+            return Promise.reject(error);
+          }
+
           if (status === 401 && hadAuthHeader) {
             BaseService.onUnauthorized?.();
           }
@@ -55,8 +87,42 @@ export abstract class BaseService {
     return instance;
   })();
 
+  private static getAuthorizationHeader(config?: AxiosRequestConfig): unknown {
+    const headers = config?.headers;
+    if (!headers) {
+      return undefined;
+    }
+    if (typeof (headers as AxiosHeaders).get === "function") {
+      return (headers as AxiosHeaders).get("Authorization");
+    }
+    return (headers as Record<string, unknown>).Authorization;
+  }
+
+  private static async runSingleFlightRefresh(): Promise<string | null> {
+    if (!this.onTokenRefresh) {
+      return null;
+    }
+    if (!this.refreshPromise) {
+      this.refreshPromise = (async () => {
+        try {
+          return await this.onTokenRefresh!();
+        } catch {
+          return null;
+        } finally {
+          this.refreshPromise = null;
+        }
+      })();
+    }
+    return this.refreshPromise;
+  }
+
   static setUnauthorizedHandler(handler?: () => void): void {
     this.onUnauthorized = handler;
+  }
+
+  static setTokenRefreshHandler(handler?: () => Promise<string | null>): void {
+    this.onTokenRefresh = handler;
+    this.refreshPromise = null;
   }
 
   static setConnectivityHandler(handler?: (unreachable: boolean) => void): void {

@@ -16,6 +16,7 @@ public interface IUnitOfWork
     IFaqRepository Faqs { get; }
     ISavedAlertRepository SavedAlerts { get; }
     IUserBlockRepository UserBlocks { get; }
+    IRefreshTokenRepository RefreshTokens { get; }
 
     Schedule AddSchedule(Schedule schedule);
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);

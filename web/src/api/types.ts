@@ -6,6 +6,10 @@ export type ApiSchemas = components["schemas"];
 export type LoginRequest = ApiSchemas["RideShare.Application.DTOs.Identity.Login"];
 export type RegisterRequest = ApiSchemas["RideShare.Application.DTOs.Identity.Register"];
 export type JwtResponse = ApiSchemas["RideShare.Application.DTOs.Identity.JwtResponse"];
+export type RefreshTokenRequest =
+  ApiSchemas["RideShare.Application.DTOs.Identity.RefreshTokenRequest"];
+export type LogoutRequest = ApiSchemas["RideShare.Application.DTOs.Identity.LogoutRequest"];
+export type SessionModel = ApiSchemas["RideShare.Application.DTOs.Identity.SessionModel"];
 export type UserProfileResponse = ApiSchemas["RideShare.Application.DTOs.Identity.UserProfile"];
 export type UpdateProfileRequest =
   ApiSchemas["RideShare.Application.DTOs.Identity.UpdateProfileRequest"];

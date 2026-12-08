@@ -30,6 +30,7 @@ public class AppDbContext : IdentityDbContext<
     public DbSet<Report> Reports { get; set; } = default!;
     public DbSet<SavedAlert> SavedAlerts { get; set; } = default!;
     public DbSet<UserBlock> UserBlocks { get; set; } = default!;
+    public DbSet<RefreshToken> RefreshTokens { get; set; } = default!;
 
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
     {
@@ -320,6 +321,27 @@ public class AppDbContext : IdentityDbContext<
 
         builder.Entity<UserBlock>()
             .HasIndex(b => new { b.BlockedUserId, b.BlockerId, b.IsDeleted }, "IX_UserBlocks_Blocked_Blocker_IsDeleted");
+
+        // RefreshToken
+        builder.Entity<RefreshToken>()
+            .HasOne(t => t.User)
+            .WithMany(u => u.RefreshTokens)
+            .HasForeignKey(t => t.UserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<RefreshToken>().Property(t => t.TokenHash).HasMaxLength(64).IsRequired();
+        builder.Entity<RefreshToken>().Property(t => t.ReplacedByTokenHash).HasMaxLength(64);
+        builder.Entity<RefreshToken>().Property(t => t.DeviceName).HasMaxLength(256);
+
+        builder.Entity<RefreshToken>()
+            .HasIndex(t => t.TokenHash, "IX_RefreshTokens_TokenHash")
+            .IsUnique();
+
+        builder.Entity<RefreshToken>()
+            .HasIndex(t => new { t.UserId, t.IsDeleted, t.RevokedAt, t.ExpiresAt, t.CreatedAt }, "IX_RefreshTokens_User_Active");
+
+        builder.Entity<RefreshToken>()
+            .HasIndex(t => new { t.FamilyId, t.UserId, t.RevokedAt }, "IX_RefreshTokens_Family_User_Revoked");
     }
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>

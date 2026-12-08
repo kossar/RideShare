@@ -26,6 +26,7 @@ import { useForm } from "react-hook-form";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import Errors from "../../components/Errors";
+import ActiveSessionsSection from "../../components/profile/ActiveSessionsSection";
 import BlockedUsersSection from "../../components/profile/BlockedUsersSection";
 import ChangePasswordSection from "../../components/profile/ChangePasswordSection";
 import SavedAlertsSection from "../../components/profile/SavedAlertsSection";
@@ -459,6 +460,10 @@ const Profile = () => {
               <Divider sx={{ my: 3 }} />
 
               <ChangePasswordSection />
+
+              <Divider sx={{ my: 3 }} />
+
+              <ActiveSessionsSection />
 
               <Divider sx={{ my: 3 }} />
 

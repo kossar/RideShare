@@ -200,6 +200,7 @@ public class RideCompletionServiceTests
         public IFaqRepository Faqs => throw new NotSupportedException();
         public ISavedAlertRepository SavedAlerts => throw new NotSupportedException();
         public IUserBlockRepository UserBlocks => throw new NotSupportedException();
+        public IRefreshTokenRepository RefreshTokens => throw new NotSupportedException();
         public Schedule AddSchedule(Schedule schedule) => throw new NotSupportedException();
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
         public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) =>

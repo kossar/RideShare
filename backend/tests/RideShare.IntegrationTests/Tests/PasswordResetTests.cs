@@ -126,7 +126,8 @@ public partial class PasswordResetTests : IClassFixture<RideShareWebApplicationF
             Lastname = "User"
         });
         regResp.StatusCode.Should().Be(HttpStatusCode.OK);
-        var initialJwt = (await regResp.Content.ReadFromJsonAsync<JwtResponse>())!.Token;
+        var initialAuth = (await regResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+        var initialJwt = initialAuth.Token;
 
         // Initial JWT works before password reset
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", initialJwt);
@@ -165,6 +166,13 @@ public partial class PasswordResetTests : IClassFixture<RideShareWebApplicationF
 
         // Old JWT is immediately invalidated due to rotated SecurityStamp
         (await client.GetAsync("api/v1/Account/Profile")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // Old refresh token is also revoked on password reset
+        var oldRefreshResp = await anonClient.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = initialAuth.RefreshToken
+        });
+        oldRefreshResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 
         // Old password no longer works
         var oldLoginResp = await anonClient.PostAsJsonAsync("api/v1/Account/Login", new Login

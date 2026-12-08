@@ -31,7 +31,8 @@ public class RideShareWebApplicationFactory : WebApplicationFactory<Program>
 
         builder.UseSetting("JWT:Key", "IntegrationTestSigningKey_NotForProductionUse_32Bytes!");
         builder.UseSetting("JWT:Issuer", "rideshare.ee");
-        builder.UseSetting("JWT:ExpireDays", "7");
+        builder.UseSetting("JWT:AccessTokenExpireMinutes", "15");
+        builder.UseSetting("JWT:RefreshTokenExpireDays", "90");
         builder.UseSetting("Cors:AllowedOrigins:0", "http://localhost:3000");
         builder.UseSetting("RateLimiting:Enabled", "false");
 

@@ -304,6 +304,61 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.ToTable("QuestionAnswer");
                 });
 
+            modelBuilder.Entity("RideShare.Domain.Entities.RefreshToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DeviceName")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ReplacedByTokenHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "FamilyId", "UserId", "RevokedAt" }, "IX_RefreshTokens_Family_User_Revoked");
+
+                    b.HasIndex(new[] { "TokenHash" }, "IX_RefreshTokens_TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex(new[] { "UserId", "IsDeleted", "RevokedAt", "ExpiresAt", "CreatedAt" }, "IX_RefreshTokens_User_Active");
+
+                    b.ToTable("RefreshTokens");
+                });
+
             modelBuilder.Entity("RideShare.Domain.Entities.Report", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1024,6 +1079,17 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("RideShare.Domain.Entities.RefreshToken", b =>
+                {
+                    b.HasOne("RideShare.Domain.Identity.User", "User")
+                        .WithMany("RefreshTokens")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("RideShare.Domain.Entities.Report", b =>
                 {
                     b.HasOne("RideShare.Domain.Identity.User", "Reporter")
@@ -1282,6 +1348,8 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Navigation("Locations");
 
                     b.Navigation("QuestionAnswers");
+
+                    b.Navigation("RefreshTokens");
 
                     b.Navigation("ReviewsReceived");
 

@@ -32,5 +32,9 @@ public class RegisterValidator : AbstractValidator<Register>
             .NotEmpty()
             .Equal(x => x.Password)
             .WithMessage("Passwords do not match.");
+
+        RuleFor(x => x.DeviceName)
+            .MaximumLength(256)
+            .When(x => !string.IsNullOrWhiteSpace(x.DeviceName));
     }
 }

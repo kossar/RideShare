@@ -7,20 +7,26 @@ import type {
   ForgotPasswordRequest,
   JwtResponse,
   LoginRequest,
+  LogoutRequest,
   MessageResponse,
+  RefreshTokenRequest,
   RegisterRequest,
   ResetPasswordRequest,
+  SessionModel,
   UpdateProfileRequest,
   UserProfileResponse,
 } from "../api/types";
 import {
   CAccountBlocks,
   CAccountExportData,
+  CAccountSessions,
   CChangePassword,
   CConfirmEmail,
   CForgotPassword,
   CLogin,
+  CLogout,
   CProfile,
+  CRefresh,
   CRegister,
   CResendConfirmationEmail,
   CResetPassword,
@@ -49,11 +55,49 @@ export abstract class AccountService {
     if (response.ok && response.data) {
       return {
         token: response.data.token ?? "",
+        ...(response.data.refreshToken ? { refreshToken: response.data.refreshToken } : {}),
         firstname: response.data.firstname ?? "",
         lastname: response.data.lastname ?? "",
       };
     }
     return { messages: response.messages ?? [i18n.t("auth.registerFailed")] };
+  }
+
+  static async refreshToken(
+    refreshToken: string,
+    signal?: AbortSignal
+  ): Promise<IFetchResponse<JwtResponse>> {
+    const payload: RefreshTokenRequest = { refreshToken };
+    return BaseService.post<JwtResponse>(payload, CRefresh, undefined, signal);
+  }
+
+  static async logout(
+    refreshToken?: string | null,
+    jwt?: string | null
+  ): Promise<IFetchResponse<void>> {
+    const payload: LogoutRequest = { refreshToken: refreshToken ?? null };
+    return BaseService.post<void>(payload, CLogout, jwt ?? undefined);
+  }
+
+  static async getSessions(
+    jwt: string,
+    page = 1,
+    pageSize = 20,
+    signal?: AbortSignal
+  ): Promise<IFetchResponse<IPagedResult<SessionModel>>> {
+    return BaseService.getPaged<SessionModel>(
+      `${CAccountSessions}?page=${page}&pageSize=${pageSize}`,
+      jwt,
+      signal
+    );
+  }
+
+  static async revokeSession(sessionId: string, jwt: string): Promise<IFetchResponse<void>> {
+    return BaseService.delete<void>(CAccountSessions, sessionId, jwt);
+  }
+
+  static async revokeOtherSessions(jwt: string): Promise<IFetchResponse<void>> {
+    return BaseService.deleteResource<void>(CAccountSessions, jwt);
   }
 
   static async getProfile(
@@ -189,6 +233,7 @@ export abstract class AccountService {
     if (response.ok && response.data) {
       return {
         token: response.data.token ?? "",
+        ...(response.data.refreshToken ? { refreshToken: response.data.refreshToken } : {}),
         firstname: response.data.firstname ?? "",
         lastname: response.data.lastname ?? "",
       };

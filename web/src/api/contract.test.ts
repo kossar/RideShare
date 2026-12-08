@@ -6,8 +6,11 @@ import type {
   CreateUserBlockRequest,
   JwtResponse,
   LoginRequest,
+  LogoutRequest,
+  RefreshTokenRequest,
   RegisterRequest,
   SavedAlertModel,
+  SessionModel,
 } from "./types";
 import type { IAuth } from "../types/IAuth";
 
@@ -16,6 +19,10 @@ describe("OpenAPI generated contract types", () => {
     const expectedRoutes: Array<keyof ApiPaths> = [
       "/api/v1/Account/Login",
       "/api/v1/Account/Register",
+      "/api/v1/Account/Refresh",
+      "/api/v1/Account/Logout",
+      "/api/v1/Account/Sessions",
+      "/api/v1/Account/Sessions/{id}",
       "/api/v1/Account/ExportData",
       "/api/v1/Account/Blocks",
       "/api/v1/Account/Blocks/{blockedUserId}",
@@ -27,7 +34,7 @@ describe("OpenAPI generated contract types", () => {
       "/api/v1/Alerts",
     ];
 
-    expect(expectedRoutes).toHaveLength(11);
+    expect(expectedRoutes).toHaveLength(15);
   });
 
   it("keeps auth and alert request/response DTOs compatible with generated schema", () => {
@@ -58,9 +65,28 @@ describe("OpenAPI generated contract types", () => {
     };
     const jwt: JwtResponse = {
       token: "jwt-token",
+      refreshToken: "refresh-token",
+      expiresAt: "2026-12-08T00:15:00Z",
       firstname: "Test",
       lastname: "User",
     };
+    const refreshReq: RefreshTokenRequest = {
+      refreshToken: "refresh-token",
+      deviceName: "Chrome on Windows",
+    };
+    const logoutReq: LogoutRequest = {
+      refreshToken: "refresh-token",
+    };
+    const sessionModel: SessionModel = {
+      id: "session-1",
+      deviceName: "Chrome on Windows",
+      createdAt: "2026-12-08T00:00:00Z",
+      expiresAt: "2027-03-08T00:00:00Z",
+      isCurrent: true,
+    };
+    expect(refreshReq.refreshToken).toBe("refresh-token");
+    expect(logoutReq.refreshToken).toBe("refresh-token");
+    expect(sessionModel.isCurrent).toBe(true);
     const auth: IAuth = {
       token: jwt.token ?? "",
       firstname: jwt.firstname ?? "",

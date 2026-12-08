@@ -10,6 +10,14 @@ import { IAuth } from "../../types/IAuth";
 import Profile from "./Profile";
 
 describe("Profile page", () => {
+  beforeEach(() => {
+    vi.spyOn(AccountService, "getSessions").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 20, totalCount: 0, totalPages: 0 },
+    });
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -449,5 +457,97 @@ describe("Profile page", () => {
         writable: true,
       });
     }
+  });
+
+  it("renders active sessions section and allows logging out other devices", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(AccountService, "getProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        emailConfirmed: true,
+      },
+    });
+    vi.spyOn(AccountService, "getSessions")
+      .mockReset()
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          items: [
+            {
+              id: "sess-1",
+              deviceName: "Chrome on Windows",
+              createdAt: "2026-12-08T01:00:00Z",
+              expiresAt: "2027-03-08T01:00:00Z",
+              isCurrent: true,
+            },
+            {
+              id: "sess-2",
+              deviceName: "RideShare iOS",
+              createdAt: "2026-12-07T01:00:00Z",
+              expiresAt: "2027-03-07T01:00:00Z",
+              isCurrent: false,
+            },
+          ],
+          page: 1,
+          pageSize: 20,
+          totalCount: 2,
+          totalPages: 1,
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          items: [
+            {
+              id: "sess-1",
+              deviceName: "Chrome on Windows",
+              createdAt: "2026-12-08T01:00:00Z",
+              expiresAt: "2027-03-08T01:00:00Z",
+              isCurrent: true,
+            },
+          ],
+          page: 1,
+          pageSize: 20,
+          totalCount: 1,
+          totalPages: 1,
+        },
+      });
+    const revokeOthersSpy = vi.spyOn(AccountService, "revokeOtherSessions").mockResolvedValue({
+      ok: true,
+      statusCode: 204,
+    });
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <Profile />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("Chrome on Windows")).toBeInTheDocument();
+    expect(screen.getByText("RideShare iOS")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Logi teistest seadmetest välja/i }));
+    const confirmBtns = await screen.findAllByRole("button", {
+      name: /Logi teistest seadmetest välja/i,
+    });
+    await user.click(confirmBtns[confirmBtns.length - 1]);
+
+    await waitFor(() => {
+      expect(revokeOthersSpy).toHaveBeenCalledWith("jwt-123");
+    });
+    expect(await screen.findByText(/Kõik teised seadmed on välja logitud/i)).toBeInTheDocument();
   });
 });
