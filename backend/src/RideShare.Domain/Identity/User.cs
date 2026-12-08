@@ -23,4 +23,5 @@ public class User : IdentityUser<Guid>
     public ICollection<QuestionAnswer>? QuestionAnswers { get; set; }
     public ICollection<Review>? ReviewsReceived { get; set; }
     public ICollection<SavedAlert>? SavedAlerts { get; set; }
+    public ICollection<RefreshToken>? RefreshTokens { get; set; }
 }

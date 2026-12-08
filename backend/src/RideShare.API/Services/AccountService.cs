@@ -1,9 +1,14 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.WebUtilities;
 using RideShare.API.Configuration;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.Interfaces;
 using RideShare.Application.Services;
+using RideShare.Domain.Entities;
 using RideShare.Domain.Identity;
 
 namespace RideShare.API.Services;
@@ -39,7 +44,10 @@ internal sealed class AccountService : IAccountService
         _accountDataExportRepository = accountDataExportRepository;
     }
 
-    public async Task<AccountResult<JwtResponse>> LoginAsync(Login dto, CancellationToken cancellationToken = default)
+    public async Task<AccountResult<JwtResponse>> LoginAsync(
+        Login dto,
+        string? userAgent = null,
+        CancellationToken cancellationToken = default)
     {
         var appUser = await _userManager.FindByEmailAsync(dto.Email);
         if (appUser == null || appUser.IsDeleted)
@@ -57,7 +65,8 @@ internal sealed class AccountService : IAccountService
 
         if (result.Succeeded)
         {
-            var response = await GenerateJwtResponseAsync(appUser);
+            var deviceName = ResolveDeviceName(dto.DeviceName, userAgent);
+            var response = await CreateSessionAndJwtResponseAsync(appUser, deviceName, cancellationToken);
             _logger.LogInformation("WebApi login succeeded for user {UserId}", appUser.Id);
             return AccountResult.Ok(response);
         }
@@ -66,7 +75,10 @@ internal sealed class AccountService : IAccountService
         return AccountResult.Unauthorized<JwtResponse>("Invalid email or password.");
     }
 
-    public async Task<AccountResult<JwtResponse>> RegisterAsync(Register dto, CancellationToken cancellationToken = default)
+    public async Task<AccountResult<JwtResponse>> RegisterAsync(
+        Register dto,
+        string? userAgent = null,
+        CancellationToken cancellationToken = default)
     {
         var trimmedEmail = dto.Email.Trim();
         var existingUser = await _userManager.FindByEmailAsync(trimmedEmail);
@@ -94,9 +106,195 @@ internal sealed class AccountService : IAccountService
 
         _logger.LogInformation("User {UserId} created a new account", appUser.Id);
         await SendVerificationEmailAsync(appUser, cancellationToken);
-        var response = await GenerateJwtResponseAsync(appUser);
+        var deviceName = ResolveDeviceName(dto.DeviceName, userAgent);
+        var response = await CreateSessionAndJwtResponseAsync(appUser, deviceName, cancellationToken);
         _logger.LogInformation("WebApi login after registration for user {UserId}", appUser.Id);
         return AccountResult.Ok(response);
+    }
+
+    public async Task<AccountResult<JwtResponse>> RefreshAsync(
+        RefreshTokenRequest dto,
+        string? userAgent = null,
+        CancellationToken cancellationToken = default)
+    {
+        const string invalidTokenMessage = "Invalid or expired refresh token.";
+        var rawToken = dto.RefreshToken.Trim();
+        if (string.IsNullOrEmpty(rawToken))
+        {
+            return AccountResult.Unauthorized<JwtResponse>(invalidTokenMessage);
+        }
+
+        var tokenHash = HashRefreshToken(rawToken);
+        var now = DateTime.UtcNow;
+
+        var rotationResult = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var existing = await _unitOfWork.RefreshTokens.GetByTokenHashAsync(tokenHash, ct);
+            if (existing == null)
+            {
+                return (Status: RefreshRotationStatus.Invalid, User: (User?)null, FamilyId: Guid.Empty, NewRawToken: (string?)null, ExistingDevice: (string?)null);
+            }
+
+            if (existing.RevokedAt != null || !string.IsNullOrEmpty(existing.ReplacedByTokenHash))
+            {
+                await _unitOfWork.RefreshTokens.RevokeFamilyAsync(existing.FamilyId, existing.UserId, now, ct);
+                await _unitOfWork.SaveChangesAsync(ct);
+                return (Status: RefreshRotationStatus.ReuseDetected, User: (User?)null, FamilyId: existing.FamilyId, NewRawToken: (string?)null, ExistingDevice: (string?)null);
+            }
+
+            if (existing.ExpiresAt <= now)
+            {
+                return (Status: RefreshRotationStatus.Expired, User: (User?)null, FamilyId: existing.FamilyId, NewRawToken: (string?)null, ExistingDevice: (string?)null);
+            }
+
+            var user = await _userManager.FindByIdAsync(existing.UserId.ToString());
+            if (user == null || user.IsDeleted || await _userManager.IsLockedOutAsync(user))
+            {
+                await _unitOfWork.RefreshTokens.RevokeFamilyAsync(existing.FamilyId, existing.UserId, now, ct);
+                await _unitOfWork.SaveChangesAsync(ct);
+                return (Status: RefreshRotationStatus.UserInactive, User: (User?)null, FamilyId: existing.FamilyId, NewRawToken: (string?)null, ExistingDevice: (string?)null);
+            }
+
+            var newRawToken = GenerateRefreshToken();
+            var newTokenHash = HashRefreshToken(newRawToken);
+            var marked = await _unitOfWork.RefreshTokens.TryMarkRotatedAsync(existing.Id, now, newTokenHash, ct);
+            if (!marked)
+            {
+                await _unitOfWork.RefreshTokens.RevokeFamilyAsync(existing.FamilyId, existing.UserId, now, ct);
+                await _unitOfWork.SaveChangesAsync(ct);
+                return (Status: RefreshRotationStatus.ReuseDetected, User: (User?)null, FamilyId: existing.FamilyId, NewRawToken: (string?)null, ExistingDevice: (string?)null);
+            }
+
+            var deviceName = !string.IsNullOrWhiteSpace(dto.DeviceName)
+                ? ResolveDeviceName(dto.DeviceName, userAgent)
+                : (!string.IsNullOrWhiteSpace(existing.DeviceName) ? existing.DeviceName : ResolveDeviceName(null, userAgent));
+
+            _unitOfWork.RefreshTokens.Add(new RefreshToken
+            {
+                Id = Guid.NewGuid(),
+                UserId = user.Id,
+                FamilyId = existing.FamilyId,
+                TokenHash = newTokenHash,
+                DeviceName = deviceName,
+                ExpiresAt = now.AddDays(GetRefreshTokenExpireDays())
+            });
+
+            await _unitOfWork.SaveChangesAsync(ct);
+            return (Status: RefreshRotationStatus.Succeeded, User: (User?)user, FamilyId: existing.FamilyId, NewRawToken: (string?)newRawToken, ExistingDevice: deviceName);
+        }, cancellationToken);
+
+        if (rotationResult.Status != RefreshRotationStatus.Succeeded || rotationResult.User == null || rotationResult.NewRawToken == null)
+        {
+            if (rotationResult.Status == RefreshRotationStatus.ReuseDetected)
+            {
+                _logger.LogWarning(
+                    "Refresh token reuse detected for token family {FamilyId}; revoked entire session family",
+                    rotationResult.FamilyId);
+            }
+
+            return AccountResult.Unauthorized<JwtResponse>(invalidTokenMessage);
+        }
+
+        var response = await BuildJwtResponseAsync(rotationResult.User, rotationResult.FamilyId, rotationResult.NewRawToken);
+        return AccountResult.Ok(response);
+    }
+
+    public async Task<AccountResult<bool>> LogoutAsync(
+        LogoutRequest? dto,
+        Guid? authenticatedUserId,
+        Guid? authenticatedSessionId,
+        CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        var rawToken = dto?.RefreshToken?.Trim();
+
+        if (!string.IsNullOrEmpty(rawToken))
+        {
+            var tokenHash = HashRefreshToken(rawToken);
+            var existing = await _unitOfWork.RefreshTokens.GetByTokenHashAsync(tokenHash, cancellationToken);
+            if (existing != null && (!authenticatedUserId.HasValue || existing.UserId == authenticatedUserId.Value))
+            {
+                await _unitOfWork.RefreshTokens.RevokeFamilyAsync(existing.FamilyId, existing.UserId, now, cancellationToken);
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+
+            return AccountResult.Ok(true);
+        }
+
+        if (authenticatedUserId.HasValue)
+        {
+            if (authenticatedSessionId.HasValue)
+            {
+                await _unitOfWork.RefreshTokens.RevokeFamilyAsync(authenticatedSessionId.Value, authenticatedUserId.Value, now, cancellationToken);
+            }
+            else
+            {
+                await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(authenticatedUserId.Value, now, cancellationToken);
+            }
+
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            return AccountResult.Ok(true);
+        }
+
+        return AccountResult.Unauthorized<bool>("Authentication or refresh token is required.");
+    }
+
+    public async Task<AccountResult<PagedResult<SessionModel>>> GetSessionsAsync(
+        Guid userId,
+        Guid? currentSessionId,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var sessions = await _unitOfWork.RefreshTokens.GetActiveSessionsAsync(
+            userId,
+            currentSessionId,
+            DateTime.UtcNow,
+            page,
+            pageSize,
+            cancellationToken);
+
+        return AccountResult.Ok(sessions);
+    }
+
+    public async Task<AccountResult<bool>> RevokeSessionAsync(
+        Guid userId,
+        Guid sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        var session = await _unitOfWork.RefreshTokens.GetActiveSessionByIdOrFamilyAsync(
+            sessionId,
+            userId,
+            now,
+            cancellationToken);
+        if (session == null)
+        {
+            return AccountResult.NotFound<bool>("Session not found.");
+        }
+
+        await _unitOfWork.RefreshTokens.RevokeFamilyAsync(session.FamilyId, userId, now, cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        return AccountResult.Ok(true);
+    }
+
+    public async Task<AccountResult<bool>> RevokeOtherSessionsAsync(
+        Guid userId,
+        Guid? currentSessionId,
+        CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        if (currentSessionId.HasValue)
+        {
+            await _unitOfWork.RefreshTokens.RevokeOtherFamiliesAsync(userId, currentSessionId.Value, now, cancellationToken);
+        }
+        else
+        {
+            await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(userId, now, cancellationToken);
+        }
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        return AccountResult.Ok(true);
     }
 
     public async Task<AccountResult<UserProfile>> GetProfileAsync(Guid userId, CancellationToken cancellationToken = default)
@@ -187,6 +385,7 @@ internal sealed class AccountService : IAccountService
     public async Task<AccountResult<JwtResponse>> ChangePasswordAsync(
         Guid userId,
         ChangePasswordRequest dto,
+        string? userAgent = null,
         CancellationToken cancellationToken = default)
     {
         var appUser = await _userManager.FindByIdAsync(userId.ToString());
@@ -202,14 +401,19 @@ internal sealed class AccountService : IAccountService
             return AccountResult.BadRequest<JwtResponse>(result.Errors.Select(e => e.Description));
         }
 
-        appUser.ModifiedAt = DateTime.UtcNow;
+        var now = DateTime.UtcNow;
+        appUser.ModifiedAt = now;
         var updateResult = await _userManager.UpdateAsync(appUser);
         if (!updateResult.Succeeded)
         {
             _logger.LogWarning("Failed to update ModifiedAt after password change for user {UserId}", appUser.Id);
         }
 
-        var response = await GenerateJwtResponseAsync(appUser);
+        await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(appUser.Id, now, cancellationToken);
+        var response = await CreateSessionAndJwtResponseAsync(
+            appUser,
+            ResolveDeviceName(null, userAgent),
+            cancellationToken);
         _logger.LogInformation("Password changed successfully for user {UserId}", appUser.Id);
         return AccountResult.Ok(response);
     }
@@ -331,12 +535,16 @@ internal sealed class AccountService : IAccountService
             return AccountResult.BadRequest<Message>(result.Errors.Select(e => e.Description));
         }
 
-        appUser.ModifiedAt = DateTime.UtcNow;
+        var now = DateTime.UtcNow;
+        appUser.ModifiedAt = now;
         var updateResult = await _userManager.UpdateAsync(appUser);
         if (!updateResult.Succeeded)
         {
             _logger.LogWarning("Failed to update ModifiedAt after password reset for user {UserId}", appUser.Id);
         }
+
+        await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(appUser.Id, now, cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         _logger.LogInformation("Password reset succeeded for user {UserId}", appUser.Id);
         return AccountResult.Ok(new Message("Your password has been reset successfully."));
@@ -414,6 +622,7 @@ internal sealed class AccountService : IAccountService
 
                 await _unitOfWork.SavedAlerts.SoftDeleteByUserIdAsync(appUser.Id, now, cancellationToken);
                 await _unitOfWork.UserBlocks.SoftDeleteByUserIdAsync(appUser.Id, now, cancellationToken);
+                await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(appUser.Id, now, cancellationToken);
                 await _unitOfWork.SaveChangesAsync(cancellationToken);
 
                 return true;
@@ -433,23 +642,139 @@ internal sealed class AccountService : IAccountService
         return AccountResult.Ok(true);
     }
 
-    private async Task<JwtResponse> GenerateJwtResponseAsync(User appUser)
+    private async Task<JwtResponse> CreateSessionAndJwtResponseAsync(
+        User appUser,
+        string deviceName,
+        CancellationToken cancellationToken)
+    {
+        var familyId = Guid.NewGuid();
+        var rawRefreshToken = GenerateRefreshToken();
+        var tokenHash = HashRefreshToken(rawRefreshToken);
+        var now = DateTime.UtcNow;
+
+        _unitOfWork.RefreshTokens.Add(new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = appUser.Id,
+            FamilyId = familyId,
+            TokenHash = tokenHash,
+            DeviceName = deviceName,
+            ExpiresAt = now.AddDays(GetRefreshTokenExpireDays())
+        });
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        return await BuildJwtResponseAsync(appUser, familyId, rawRefreshToken);
+    }
+
+    private async Task<JwtResponse> BuildJwtResponseAsync(User appUser, Guid familyId, string rawRefreshToken)
     {
         var claimsPrincipal = await _signInManager.CreateUserPrincipalAsync(appUser);
+        var claims = claimsPrincipal.Claims
+            .Where(c => c.Type != IdentityExtensions.SessionIdClaimType)
+            .Append(new Claim(IdentityExtensions.SessionIdClaimType, familyId.ToString()));
+
+        var expiresAt = DateTime.UtcNow.AddMinutes(GetAccessTokenExpireMinutes());
         var jwt = IdentityExtensions.GenerateJwt(
-            claimsPrincipal.Claims,
+            claims,
             _configuration["JWT:Key"]!,
             _configuration["JWT:Issuer"]!,
             _configuration["JWT:Issuer"]!,
-            DateTime.UtcNow.AddDays(_configuration.GetValue("JWT:ExpireDays", 7))
+            expiresAt
         );
 
         return new JwtResponse
         {
             Token = jwt,
+            RefreshToken = rawRefreshToken,
+            ExpiresAt = expiresAt,
             Firstname = appUser.FirstName,
             Lastname = appUser.LastName
         };
+    }
+
+    private double GetAccessTokenExpireMinutes()
+    {
+        var minutes = _configuration.GetValue<double?>("JWT:AccessTokenExpireMinutes");
+        if (minutes.HasValue && minutes.Value > 0)
+        {
+            return minutes.Value;
+        }
+
+        var legacyDays = _configuration.GetValue<double?>("JWT:ExpireDays");
+        if (legacyDays.HasValue && legacyDays.Value > 0)
+        {
+            return legacyDays.Value * 24 * 60;
+        }
+
+        return 15;
+    }
+
+    private double GetRefreshTokenExpireDays()
+    {
+        var days = _configuration.GetValue<double?>("JWT:RefreshTokenExpireDays");
+        return days.HasValue && days.Value > 0 ? days.Value : 90;
+    }
+
+    private static string GenerateRefreshToken()
+    {
+        var bytes = RandomNumberGenerator.GetBytes(64);
+        return WebEncoders.Base64UrlEncode(bytes);
+    }
+
+    private static string HashRefreshToken(string rawToken)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(rawToken));
+        return Convert.ToHexString(bytes).ToLowerInvariant();
+    }
+
+    private static string ResolveDeviceName(string? explicitDeviceName, string? userAgent)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitDeviceName))
+        {
+            var trimmed = explicitDeviceName.Trim();
+            return trimmed.Length <= 256 ? trimmed : trimmed[..256];
+        }
+
+        if (string.IsNullOrWhiteSpace(userAgent))
+        {
+            return "Unknown device";
+        }
+
+        var ua = userAgent.Trim();
+        var browser = ua.Contains("Edg/", StringComparison.OrdinalIgnoreCase) ? "Edge"
+            : ua.Contains("Chrome/", StringComparison.OrdinalIgnoreCase) && !ua.Contains("Chromium", StringComparison.OrdinalIgnoreCase) ? "Chrome"
+            : ua.Contains("Firefox/", StringComparison.OrdinalIgnoreCase) ? "Firefox"
+            : ua.Contains("Safari/", StringComparison.OrdinalIgnoreCase) && !ua.Contains("Chrome/", StringComparison.OrdinalIgnoreCase) ? "Safari"
+            : null;
+
+        var os = ua.Contains("iPhone", StringComparison.OrdinalIgnoreCase) ? "iPhone"
+            : ua.Contains("iPad", StringComparison.OrdinalIgnoreCase) ? "iPad"
+            : ua.Contains("Android", StringComparison.OrdinalIgnoreCase) ? "Android"
+            : ua.Contains("Windows", StringComparison.OrdinalIgnoreCase) ? "Windows"
+            : ua.Contains("Mac OS X", StringComparison.OrdinalIgnoreCase) || ua.Contains("Macintosh", StringComparison.OrdinalIgnoreCase) ? "macOS"
+            : ua.Contains("Linux", StringComparison.OrdinalIgnoreCase) ? "Linux"
+            : null;
+
+        if (browser != null && os != null)
+        {
+            return $"{browser} on {os}";
+        }
+
+        if (browser != null)
+        {
+            return browser;
+        }
+
+        return ua.Length <= 120 ? ua : ua[..120];
+    }
+
+    private enum RefreshRotationStatus
+    {
+        Succeeded,
+        Invalid,
+        Expired,
+        ReuseDetected,
+        UserInactive
     }
 
     private static UserProfile MapToUserProfile(User user, double? averageRating, int reviewCount) => new()

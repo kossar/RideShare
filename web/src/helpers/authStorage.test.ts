@@ -43,4 +43,19 @@ describe("authStorage", () => {
     window.localStorage.setItem("rideshare_auth", "{not-valid-json");
     expect(loadAuthState()).toEqual(EMPTY_AUTH);
   });
+
+  it("persists and restores refreshToken when provided", () => {
+    const auth = {
+      token: "jwt-123",
+      refreshToken: "rt-secret-456",
+      firstname: "Ott",
+      lastname: "Kossar",
+    };
+
+    saveAuthState(auth, true);
+    expect(loadAuthState()).toEqual(auth);
+
+    clearAuthState();
+    expect(loadAuthState()).toEqual(EMPTY_AUTH);
+  });
 });

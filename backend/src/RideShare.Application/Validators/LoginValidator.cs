@@ -13,5 +13,9 @@ public class LoginValidator : AbstractValidator<Login>
 
         RuleFor(x => x.Password)
             .NotEmpty();
+
+        RuleFor(x => x.DeviceName)
+            .MaximumLength(256)
+            .When(x => !string.IsNullOrWhiteSpace(x.DeviceName));
     }
 }

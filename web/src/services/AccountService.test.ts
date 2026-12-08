@@ -2,8 +2,11 @@ import { vi } from "vitest";
 import {
   CAccountBlocks,
   CAccountExportData,
+  CAccountSessions,
   CConfirmEmail,
+  CLogout,
   CProfile,
+  CRefresh,
   CRegister,
   CResendConfirmationEmail,
 } from "../configuration";
@@ -207,5 +210,70 @@ describe("AccountService API methods", () => {
     expect(getSpy).toHaveBeenCalledWith(CAccountExportData, "jwt-token", undefined);
     expect(result.ok).toBe(true);
     expect(result.data?.profile?.email).toBe("mari@rideshare.ee");
+  });
+
+  it("calls refreshToken, logout, getSessions, revokeSession, and revokeOtherSessions via BaseService", async () => {
+    const postSpy = vi
+      .spyOn(BaseService, "post")
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: { token: "jwt-2", refreshToken: "rt-2", firstname: "Mari", lastname: "Tamm" },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 204,
+      });
+    const getPagedSpy = vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [
+          {
+            id: "sess-1",
+            deviceName: "Chrome on Windows",
+            createdAt: "2026-12-08T00:00:00Z",
+            expiresAt: "2027-03-08T00:00:00Z",
+            isCurrent: true,
+          },
+        ],
+        page: 1,
+        pageSize: 20,
+        totalCount: 1,
+        totalPages: 1,
+      },
+    });
+    const deleteSpy = vi.spyOn(BaseService, "delete").mockResolvedValue({
+      ok: true,
+      statusCode: 204,
+    });
+    const deleteResourceSpy = vi.spyOn(BaseService, "deleteResource").mockResolvedValue({
+      ok: true,
+      statusCode: 204,
+    });
+
+    const refreshRes = await AccountService.refreshToken("rt-1");
+    await AccountService.logout("rt-2", "jwt-2");
+    const sessionsRes = await AccountService.getSessions("jwt-2", 1, 20);
+    await AccountService.revokeSession("sess-1", "jwt-2");
+    await AccountService.revokeOtherSessions("jwt-2");
+
+    expect(refreshRes.data?.refreshToken).toBe("rt-2");
+    expect(sessionsRes.data?.items).toHaveLength(1);
+    expect(postSpy).toHaveBeenNthCalledWith(
+      1,
+      { refreshToken: "rt-1" },
+      CRefresh,
+      undefined,
+      undefined
+    );
+    expect(postSpy).toHaveBeenNthCalledWith(2, { refreshToken: "rt-2" }, CLogout, "jwt-2");
+    expect(getPagedSpy).toHaveBeenCalledWith(
+      `${CAccountSessions}?page=1&pageSize=20`,
+      "jwt-2",
+      undefined
+    );
+    expect(deleteSpy).toHaveBeenCalledWith(CAccountSessions, "sess-1", "jwt-2");
+    expect(deleteResourceSpy).toHaveBeenCalledWith(CAccountSessions, "jwt-2");
   });
 });

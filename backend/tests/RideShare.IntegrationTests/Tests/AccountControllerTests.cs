@@ -372,11 +372,12 @@ public class AccountControllerTests : IClassFixture<RideShareWebApplicationFacto
 
         loginResponse.EnsureSuccessStatusCode();
         Assert.NotNull(loginResponseData?.Token);
+        Assert.False(string.IsNullOrWhiteSpace(loginResponseData?.RefreshToken));
         Assert.Equal(registerDto.Firstname, loginResponseData?.Firstname);
         Assert.Equal(registerDto.Lastname, loginResponseData?.Lastname);
 
         var token = new JwtSecurityTokenHandler().ReadJwtToken(loginResponseData!.Token);
-        var expectedUtcExpiry = DateTime.UtcNow.AddDays(7);
+        var expectedUtcExpiry = DateTime.UtcNow.AddMinutes(15);
         Assert.InRange(token.ValidTo, expectedUtcExpiry.AddMinutes(-2), expectedUtcExpiry.AddMinutes(2));
     }
 

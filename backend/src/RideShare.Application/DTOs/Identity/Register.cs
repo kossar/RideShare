@@ -8,4 +8,5 @@ public class Register
     public string Firstname { get; set; } = default!;
     public string Lastname { get; set; } = default!;
     public string? PhoneNumber { get; set; }
+    public string? DeviceName { get; set; }
 }

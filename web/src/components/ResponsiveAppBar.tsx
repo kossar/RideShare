@@ -32,8 +32,9 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { AppContext } from "../context/AppContext";
 import { useThemeMode } from "../context/ThemeContext";
-import { isAdminToken } from "../helpers/authStorage";
+import { EMPTY_AUTH, isAdminToken } from "../helpers/authStorage";
 import { normalizeLanguage, setAppLanguage, SupportedLanguage } from "../i18n";
+import { AccountService } from "../services/AccountService";
 import NotificationBell from "./notifications/NotificationBell";
 
 const ResponsiveAppBar = () => {
@@ -88,8 +89,12 @@ const ResponsiveAppBar = () => {
   };
 
   const handleLogOut = () => {
-    appState.setState({ firstname: "", lastname: "", token: null });
+    const { refreshToken, token } = appState.auth;
+    appState.setState(EMPTY_AUTH);
     navigate("/");
+    if (refreshToken || token) {
+      void AccountService.logout(refreshToken, token);
+    }
   };
 
   const navLinkSx = {

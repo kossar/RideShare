@@ -60,8 +60,10 @@ const ChangePasswordSection = () => {
     );
 
     if (result.ok && result.data?.token) {
+      const nextRefreshToken = result.data.refreshToken ?? appState.auth.refreshToken;
       appState.setState({
         token: result.data.token,
+        ...(nextRefreshToken ? { refreshToken: nextRefreshToken } : {}),
         firstname: result.data.firstname ?? appState.auth.firstname,
         lastname: result.data.lastname ?? appState.auth.lastname,
       });

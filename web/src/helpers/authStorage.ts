@@ -21,6 +21,9 @@ export function loadAuthState(): IAuth {
     if (typeof parsed.token === "string" && parsed.token.length > 0) {
       return {
         token: parsed.token,
+        ...(typeof parsed.refreshToken === "string" && parsed.refreshToken.length > 0
+          ? { refreshToken: parsed.refreshToken }
+          : {}),
         firstname: typeof parsed.firstname === "string" ? parsed.firstname : "",
         lastname: typeof parsed.lastname === "string" ? parsed.lastname : "",
       };

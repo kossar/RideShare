@@ -44,7 +44,8 @@ public class AccountController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<JwtResponse>> Login([FromBody] Login dto, CancellationToken cancellationToken)
     {
-        var result = await _accountService.LoginAsync(dto, cancellationToken);
+        var userAgent = Request.Headers.UserAgent.ToString();
+        var result = await _accountService.LoginAsync(dto, userAgent, cancellationToken);
         return ToActionResult(result);
     }
 
@@ -60,8 +61,120 @@ public class AccountController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<JwtResponse>> Register([FromBody] Register dto, CancellationToken cancellationToken)
     {
-        var result = await _accountService.RegisterAsync(dto, cancellationToken);
+        var userAgent = Request.Headers.UserAgent.ToString();
+        var result = await _accountService.RegisterAsync(dto, userAgent, cancellationToken);
         return ToActionResult(result);
+    }
+
+    /// <summary>
+    /// Rotates a refresh token and issues a new short-lived JWT access token and refresh token.
+    /// </summary>
+    [HttpPost]
+    [AllowAnonymous]
+    [EnableRateLimiting("auth")]
+    [Produces("application/json")]
+    [Consumes("application/json")]
+    [ProducesResponseType(typeof(JwtResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<JwtResponse>> Refresh([FromBody] RefreshTokenRequest dto, CancellationToken cancellationToken)
+    {
+        var userAgent = Request.Headers.UserAgent.ToString();
+        var result = await _accountService.RefreshAsync(dto, userAgent, cancellationToken);
+        return ToActionResult(result);
+    }
+
+    /// <summary>
+    /// Revokes the provided refresh token family (or the current authenticated session).
+    /// </summary>
+    [HttpPost]
+    [AllowAnonymous]
+    [Produces("application/json")]
+    [Consumes("application/json")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> Logout([FromBody] LogoutRequest? dto, CancellationToken cancellationToken)
+    {
+        var result = await _accountService.LogoutAsync(dto, User.GetUserId(), User.GetSessionId(), cancellationToken);
+        return result.Outcome switch
+        {
+            AccountOutcome.Success => NoContent(),
+            AccountOutcome.Unauthorized => Unauthorized(new Message { Messages = result.Errors }),
+            _ => BadRequest(new Message { Messages = result.Errors })
+        };
+    }
+
+    /// <summary>
+    /// Gets a paginated list of active login sessions for the authenticated user.
+    /// </summary>
+    [HttpGet]
+    [ActionName("Sessions")]
+    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(PagedResult<SessionModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<PagedResult<SessionModel>>> GetSessions(
+        [FromQuery] int page = PaginationParams.DefaultPage,
+        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var userId = User.GetUserId();
+        if (userId == null)
+        {
+            return Unauthorized();
+        }
+
+        var result = await _accountService.GetSessionsAsync(userId.Value, User.GetSessionId(), page, pageSize, cancellationToken);
+        return ToActionResult(result);
+    }
+
+    /// <summary>
+    /// Revokes a specific active session belonging to the authenticated user.
+    /// </summary>
+    [HttpDelete("{id:guid}")]
+    [ActionName("Sessions")]
+    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+    [Produces("application/json")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> RevokeSession(Guid id, CancellationToken cancellationToken)
+    {
+        var userId = User.GetUserId();
+        if (userId == null)
+        {
+            return Unauthorized();
+        }
+
+        var result = await _accountService.RevokeSessionAsync(userId.Value, id, cancellationToken);
+        return result.Outcome switch
+        {
+            AccountOutcome.Success => NoContent(),
+            AccountOutcome.NotFound => NotFound(new Message { Messages = result.Errors }),
+            _ => BadRequest(new Message { Messages = result.Errors })
+        };
+    }
+
+    /// <summary>
+    /// Revokes all active sessions for the authenticated user except the current session.
+    /// </summary>
+    [HttpDelete]
+    [ActionName("Sessions")]
+    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+    [Produces("application/json")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> RevokeOtherSessions(CancellationToken cancellationToken)
+    {
+        var userId = User.GetUserId();
+        if (userId == null)
+        {
+            return Unauthorized();
+        }
+
+        await _accountService.RevokeOtherSessionsAsync(userId.Value, User.GetSessionId(), cancellationToken);
+        return NoContent();
     }
 
     /// <summary>
@@ -132,7 +245,8 @@ public class AccountController : ControllerBase
             return Unauthorized();
         }
 
-        var result = await _accountService.ChangePasswordAsync(userId.Value, dto, cancellationToken);
+        var userAgent = Request.Headers.UserAgent.ToString();
+        var result = await _accountService.ChangePasswordAsync(userId.Value, dto, userAgent, cancellationToken);
         return ToActionResult(result);
     }
 

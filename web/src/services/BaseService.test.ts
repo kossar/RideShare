@@ -6,6 +6,7 @@ import { BaseService } from "./BaseService";
 describe("BaseService error handling", () => {
   afterEach(async () => {
     BaseService.setConnectivityHandler(undefined);
+    BaseService.setTokenRefreshHandler(undefined);
     BaseService.setUnauthorizedHandler(undefined);
     await setAppLanguage("et");
   });
@@ -280,5 +281,114 @@ describe("BaseService error handling", () => {
 
     putSpy.mockRestore();
     deleteSpy.mockRestore();
+  });
+
+  it("silently refreshes expired token on 401 using single-flight queue and replays concurrent requests", async () => {
+    const axiosInstance = (
+      BaseService as unknown as { axios: { defaults: { adapter?: AxiosAdapter } } }
+    ).axios;
+    const originalAdapter = axiosInstance.defaults.adapter;
+
+    let releaseRefresh!: (token: string | null) => void;
+    const refreshHandler = vi.fn(
+      () =>
+        new Promise<string | null>((resolve) => {
+          releaseRefresh = resolve;
+        })
+    );
+    const unauthorizedHandler = vi.fn();
+    BaseService.setTokenRefreshHandler(refreshHandler);
+    BaseService.setUnauthorizedHandler(unauthorizedHandler);
+
+    axiosInstance.defaults.adapter = async (config) => {
+      const auth =
+        typeof config.headers?.get === "function"
+          ? config.headers.get("Authorization")
+          : (config.headers as Record<string, unknown> | undefined)?.Authorization;
+
+      if (auth === "Bearer expired-jwt") {
+        throw new AxiosError("Unauthorized", "ERR_BAD_REQUEST", config, undefined, {
+          status: 401,
+          statusText: "Unauthorized",
+          headers: new AxiosHeaders(),
+          config,
+          data: {},
+        });
+      }
+
+      return {
+        data: { ok: true, url: config.url },
+        status: 200,
+        statusText: "OK",
+        headers: new AxiosHeaders(),
+        config,
+      };
+    };
+
+    try {
+      const p1 = BaseService.getResource<{ ok: boolean; url: string }>(
+        "Account/Profile",
+        "expired-jwt"
+      );
+      const p2 = BaseService.getResource<{ ok: boolean; url: string }>(
+        "Account/Sessions",
+        "expired-jwt"
+      );
+      const p3 = BaseService.getAll("TransportOffers", "expired-jwt");
+
+      await vi.waitFor(() => {
+        expect(refreshHandler).toHaveBeenCalledTimes(1);
+      });
+
+      releaseRefresh("fresh-jwt");
+
+      const [r1, r2, r3] = await Promise.all([p1, p2, p3]);
+      expect(r1.ok).toBe(true);
+      expect(r2.ok).toBe(true);
+      expect(r3.ok).toBe(true);
+      expect(refreshHandler).toHaveBeenCalledTimes(1);
+      expect(unauthorizedHandler).not.toHaveBeenCalled();
+    } finally {
+      axiosInstance.defaults.adapter = originalAdapter;
+    }
+  });
+
+  it("calls unauthorized handler once when silent refresh fails and does not loop on repeated 401", async () => {
+    const axiosInstance = (
+      BaseService as unknown as { axios: { defaults: { adapter?: AxiosAdapter } } }
+    ).axios;
+    const originalAdapter = axiosInstance.defaults.adapter;
+
+    const refreshHandler = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce("still-bad");
+    const unauthorizedHandler = vi.fn();
+    BaseService.setTokenRefreshHandler(refreshHandler);
+    BaseService.setUnauthorizedHandler(unauthorizedHandler);
+
+    axiosInstance.defaults.adapter = async (config) => {
+      throw new AxiosError("Unauthorized", "ERR_BAD_REQUEST", config, undefined, {
+        status: 401,
+        statusText: "Unauthorized",
+        headers: new AxiosHeaders(),
+        config,
+        data: {},
+      });
+    };
+
+    try {
+      const failedRefreshRes = await BaseService.getResource("Account/Profile", "expired-jwt");
+      expect(failedRefreshRes.ok).toBe(false);
+      expect(failedRefreshRes.statusCode).toBe(401);
+      expect(refreshHandler).toHaveBeenCalledTimes(1);
+      expect(unauthorizedHandler).toHaveBeenCalledTimes(1);
+
+      // Even if refresh returns a token that still gets 401, retry happens only once
+      const repeated401Res = await BaseService.getResource("Account/Profile", "expired-jwt");
+      expect(repeated401Res.ok).toBe(false);
+      expect(repeated401Res.statusCode).toBe(401);
+      expect(refreshHandler).toHaveBeenCalledTimes(2);
+      expect(unauthorizedHandler).toHaveBeenCalledTimes(2);
+    } finally {
+      axiosInstance.defaults.adapter = originalAdapter;
+    }
   });
 });
