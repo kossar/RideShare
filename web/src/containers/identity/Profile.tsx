@@ -1,3 +1,4 @@
+import { Download as DownloadIcon } from "@mui/icons-material";
 import {
   Alert,
   Box,
@@ -70,6 +71,9 @@ const Profile = () => {
   const [resendingVerification, setResendingVerification] = useState(false);
   const [resendSuccess, setResendSuccess] = useState(false);
   const [resendErrors, setResendErrors] = useState<string[]>([]);
+  const [exporting, setExporting] = useState(false);
+  const [exportSuccess, setExportSuccess] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [ratingSummary, setRatingSummary] = useState<{
     averageRating?: number | null;
     reviewCount?: number;
@@ -216,6 +220,45 @@ const Profile = () => {
         ? result.messages
         : [t("profile.resendVerificationFailed")]
     );
+  };
+
+  const handleExportData = async () => {
+    const token = appState.auth.token;
+    if (!token) {
+      return;
+    }
+
+    setExporting(true);
+    setExportSuccess(false);
+    setExportError(null);
+
+    const result = await AccountService.exportData(token);
+    setExporting(false);
+
+    if (!result.ok || !result.data) {
+      if (result.statusCode === 429) {
+        setExportError(result.messages?.filter(Boolean).join(" ") || t("auth.rateLimited"));
+        return;
+      }
+      setExportError(result.messages?.filter(Boolean).join(" ") || t("profile.exportFailed"));
+      return;
+    }
+
+    const json = JSON.stringify(result.data, null, 2);
+    const blob = new Blob([json], { type: "application/json" });
+    if (typeof URL.createObjectURL === "function") {
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = "rideshare-data-export.json";
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      if (typeof URL.revokeObjectURL === "function") {
+        URL.revokeObjectURL(objectUrl);
+      }
+    }
+    setExportSuccess(true);
   };
 
   const handleConfirmDelete = async () => {
@@ -416,6 +459,37 @@ const Profile = () => {
               <Divider sx={{ my: 3 }} />
 
               <ChangePasswordSection />
+
+              <Divider sx={{ my: 3 }} />
+
+              <Box>
+                <Typography variant="h6" gutterBottom>
+                  {t("profile.exportSectionTitle")}
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                  {t("profile.exportSectionDescription")}
+                </Typography>
+                {exportError ? (
+                  <Alert severity="error" sx={{ mb: 2 }}>
+                    {exportError}
+                  </Alert>
+                ) : null}
+                {exportSuccess ? (
+                  <Alert severity="success" sx={{ mb: 2 }}>
+                    {t("profile.exportSuccess")}
+                  </Alert>
+                ) : null}
+                <Button
+                  variant="outlined"
+                  onClick={() => void handleExportData()}
+                  disabled={exporting}
+                  startIcon={
+                    exporting ? <CircularProgress size={16} color="inherit" /> : <DownloadIcon />
+                  }
+                >
+                  {t("profile.exportButton")}
+                </Button>
+              </Box>
 
               <Divider sx={{ my: 3 }} />
 

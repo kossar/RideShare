@@ -107,7 +107,8 @@
     "goToProfile": "Mine profiilile",
     "rateLimited": "Liiga palju päringuid. Palun oota hetk ja proovi uuesti.",
     "noAccountYet": "Kontot veel ei ole?",
-    "alreadyHaveAccount": "Konto juba olemas?"
+    "alreadyHaveAccount": "Konto juba olemas?",
+    "registerLegalAgreement": "Registreerumisel nõustud meie <terms>kasutustingimustega</terms> ja <privacy>privaatsuspoliitikaga</privacy>."
   },
   "profile": {
     "title": "Minu profiil",
@@ -126,6 +127,11 @@
     "deleteButton": "Kustuta konto",
     "deleteDialogTitle": "Kinnita konto kustutamine",
     "deleteDialogDescription": "Kas oled kindel, et soovid oma konto jäädavalt kustutada? Sinu isikuandmed anonümiseeritakse ja sind logitakse välja.",
+    "exportSectionTitle": "Sinu isikuandmed",
+    "exportSectionDescription": "Laadi alla JSON-koopia oma profiilist, salvestatud sõidukitest ja aadressidest, kuulutustest, broneeringutest, hinnangutest ja teavitustest.",
+    "exportButton": "Laadi minu andmed alla",
+    "exportSuccess": "Sinu andmete eksport on alla laaditud.",
+    "exportFailed": "Andmete allalaadimine ebaõnnestus. Palun proovi uuesti.",
     "password": {
       "title": "Muuda parooli",
       "currentPassword": "Praegune parool",
@@ -604,5 +610,42 @@
     "faqEmpty": "KKK kirjeid pole veel.",
     "actionSuccess": "Tegevus õnnestus.",
     "actionFailed": "Tegevus ebaõnnestus."
+  },
+  "legal": {
+    "privacyLink": "Privaatsuspoliitika",
+    "termsLink": "Kasutustingimused",
+    "privacyTitle": "Privaatsuspoliitika",
+    "termsTitle": "Kasutustingimused",
+    "lastUpdated": "Viimati uuendatud: detsember 2026",
+    "privacyIntro": "Käesolev privaatsuspoliitika selgitab, kuidas Tahan Küüti kogub, kasutab, säilitab ja kaitseb sinu isikuandmeid meie sõidujagamise platvormi kasutamisel.",
+    "privacy": {
+      "controllerTitle": "1. Vastutav töötleja ja kontakt",
+      "controllerBody": "Platvorm Tahan Küüti töötleb isikuandmeid kooskõlas Euroopa Liidu isikuandmete kaitse üldmäärusega (GDPR). Privaatsusküsimuste või taotluste korral võta meiega ühendust aadressil rideshare@info.ee.",
+      "dataCollectedTitle": "2. Kogutavad isikuandmed",
+      "dataCollectedBody": "Kogume andmeid, mille esitad konto loomisel ja platvormi kasutamisel: ees- ja perekonnanimi, e-posti aadress, telefoninumber, salvestatud sõidukid ja aadressid, sõidusoovid ja -pakkumised, broneeringud, sõiduvestluse sõnumid, hinnangud, marsruuditeavitused ja rakendusesisesed teavitused.",
+      "purposeTitle": "3. Andmete kasutamise eesmärk",
+      "purposeBody": "Sinu andmeid kasutatakse üksnes sõidujagamise teenuse pakkumiseks: juhtide ja reisijate kokkuviimiseks, sõitude koordineerimiseks, teavituste saatmiseks, usalduse ja turvalisuse tagamiseks ning konto kaitsmiseks.",
+      "sharingTitle": "4. Andmete jagamine ja nähtavus",
+      "sharingBody": "Me ei müü sinu isikuandmeid kolmandatele osapooltele. Kuulutuste kontaktandmed on nähtavad ainult sisseloginud kasutajatele ja seotud sõiduosalistele sõidu kokkuleppimiseks. Blokeeritud kasutajad ei saa sinuga ühendust võtta.",
+      "rightsTitle": "5. Sinu õigused (juurdepääs, ülekantavus, kustutamine)",
+      "rightsBody": "Saad oma profiiliandmeid igal ajal vaadata ja muuta, laadida alla masinloetava JSON-koopia oma andmetest profiililehel nupu \"Laadi minu andmed alla\" abil ning kustutada ja anonümiseerida oma konto profiili seadetes.",
+      "retentionTitle": "6. Turvalisus ja säilitamine",
+      "retentionBody": "Paroole hoitakse tugeva krüptograafilise räsina ning neid ei lisata kunagi andmeeksporti ega jagata kolmandate osapooltega. Konto andmeid säilitatakse seni, kuni konto on aktiivne, ning kustutamisel need anonümiseeritakse."
+    },
+    "termsIntro": "Tere tulemast platvormile Tahan Küüti. Platvormi kasutamisega nõustud järgima käesolevaid kasutustingimusi.",
+    "terms": {
+      "platformRoleTitle": "1. Platvormi roll",
+      "platformRoleBody": "Tahan Küüti on sõidujagamise vahendusplatvorm, mis aitab sarnase marsruudiga juhtidel ja reisijatel üksteist leida ning ühissõite kokku leppida. Tahan Küüti ei ole transpordiettevõte ega osuta takso- või kommertsveoteenust.",
+      "accountsTitle": "2. Konto ja andmete õigsus",
+      "accountsBody": "Kasutaja kohustub esitama tõesed registreerimis- ja kontaktandmed, hoidma oma sisselogimisandmed konfidentsiaalsena ning kinnitama oma e-posti aadressi. Kasutaja vastutab kõigi oma konto alt tehtud toimingute eest.",
+      "conductTitle": "3. Lubatud kasutus ja turvalisus",
+      "conductBody": "Kasutajad peavad suhtlema lugupidavalt, esitama täpsed sõiduandmed ning järgima kehtivaid liiklus- ja muid seadusi. Ahistamine, pettused, rämpspost ja pahatahtlik käitumine on keelatud ning võivad kaasa tuua sisu eemaldamise või konto blokeerimise.",
+      "listingsTitle": "4. Kuulutused ja kulude jagamine",
+      "listingsBody": "Juht ja reisija lepivad pealevõtmise koha, aja ja kulude jagamise tingimused kokku otse platvormi kaudu. Mõlemad osapooled vastutavad kinnitatud kokkuleppe täitmise või õigeaegse tühistamise eest.",
+      "liabilityTitle": "5. Teenuse kättesaadavus ja vastutus",
+      "liabilityBody": "Püüame tagada platvormi töökindluse ja turvalisuse, kuid ei garanteeri katkematut kättesaadavust ega üksikute kasutajate käitumist. Seadusega lubatud ulatuses ei vastuta Tahan Küüti kasutajatevahelistest sõitudest tulenevate kaudsete kahjude eest.",
+      "contactTitle": "6. Tingimuste muutmine ja kontakt",
+      "contactBody": "Võime neid kasutustingimusi platvormi arenedes uuendada. Platvormi edasine kasutamine pärast muudatusi tähendab uuendatud tingimustega nõustumist. Küsimuste korral kirjuta aadressil rideshare@info.ee."
+    }
   }
 }

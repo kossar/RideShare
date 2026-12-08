@@ -107,7 +107,8 @@
     "goToProfile": "Go to my profile",
     "rateLimited": "Too many requests. Please wait a moment and try again.",
     "noAccountYet": "Don't have an account yet?",
-    "alreadyHaveAccount": "Already have an account?"
+    "alreadyHaveAccount": "Already have an account?",
+    "registerLegalAgreement": "By registering, you agree to our <terms>Terms of Use</terms> and <privacy>Privacy Policy</privacy>."
   },
   "profile": {
     "title": "My profile",
@@ -126,6 +127,11 @@
     "deleteButton": "Delete account",
     "deleteDialogTitle": "Confirm account deletion",
     "deleteDialogDescription": "Are you sure you want to permanently delete your account? Your personal data will be anonymized and you will be logged out.",
+    "exportSectionTitle": "Your personal data",
+    "exportSectionDescription": "Download a JSON copy of your profile, saved vehicles and locations, ride listings, bookings, reviews, and notifications.",
+    "exportButton": "Download my data",
+    "exportSuccess": "Your data export has been downloaded.",
+    "exportFailed": "Failed to download your data. Please try again.",
     "password": {
       "title": "Change password",
       "currentPassword": "Current password",
@@ -604,5 +610,42 @@
     "faqEmpty": "No FAQ entries yet.",
     "actionSuccess": "Action completed.",
     "actionFailed": "Action failed."
+  },
+  "legal": {
+    "privacyLink": "Privacy Policy",
+    "termsLink": "Terms of Use",
+    "privacyTitle": "Privacy Policy",
+    "termsTitle": "Terms of Use",
+    "lastUpdated": "Last updated: December 2026",
+    "privacyIntro": "This Privacy Policy explains how Tahan Küüti collects, uses, stores, and protects your personal data when you use our ride-sharing platform.",
+    "privacy": {
+      "controllerTitle": "1. Data Controller and Contact",
+      "controllerBody": "The Tahan Küüti platform processes personal data in accordance with the European Union General Data Protection Regulation (GDPR). For privacy questions or requests, contact us at rideshare@info.ee.",
+      "dataCollectedTitle": "2. Personal Data We Collect",
+      "dataCollectedBody": "We collect the information you provide when creating and using your account: first name, last name, email address, phone number, saved vehicles and addresses, ride requests and offers, bookings, ride chat messages, reviews, route alerts, and in-app notifications.",
+      "purposeTitle": "3. How We Use Your Data",
+      "purposeBody": "Your data is used strictly to operate the ride-sharing service: matching drivers and passengers, enabling trip coordination, sending ride and account notifications, maintaining trust and safety through reviews and moderation, and securing your account.",
+      "sharingTitle": "4. Data Sharing and Visibility",
+      "sharingBody": "We do not sell your personal data. Contact details on ride listings are visible only to authenticated users and matched ride participants to coordinate trips. Blocked users cannot contact you.",
+      "rightsTitle": "5. Your Rights (Access, Portability, Erasure)",
+      "rightsBody": "You can review and update your profile at any time, export a machine-readable JSON copy of your personal data using the \"Download my data\" button in your profile, or permanently delete and anonymize your account in your profile settings.",
+      "retentionTitle": "6. Security and Retention",
+      "retentionBody": "Passwords are stored using strong cryptographic hashing and are never included in exports or shared with third parties. Account data is retained while your account is active and anonymized upon account deletion."
+    },
+    "termsIntro": "Welcome to Tahan Küüti. By accessing or using the platform, you agree to comply with these Terms of Use.",
+    "terms": {
+      "platformRoleTitle": "1. Platform Role",
+      "platformRoleBody": "Tahan Küüti is an online ride-sharing marketplace that helps drivers and passengers with matching routes find each other and coordinate shared rides. Tahan Küüti is not a transport carrier and does not provide taxi or commercial passenger transport services.",
+      "accountsTitle": "2. Accounts and Accurate Information",
+      "accountsBody": "You must provide accurate registration and contact details, keep your login credentials confidential, and verify your email address when prompted. You are responsible for all activity carried out under your account.",
+      "conductTitle": "3. Acceptable Use and Safety",
+      "conductBody": "Users must treat one another respectfully, provide accurate ride details, and comply with applicable traffic and local laws. Harassment, fraudulent listings, spam, and abusive behavior are prohibited and may result in content removal or account suspension.",
+      "listingsTitle": "4. Ride Listings and Cost Sharing",
+      "listingsBody": "Drivers and passengers agree on pickup details, timing, and cost-sharing amounts directly through the platform. Both parties are responsible for honoring confirmed bookings or cancelling promptly if plans change.",
+      "liabilityTitle": "5. Availability and Liability",
+      "liabilityBody": "We strive to keep the platform reliable and secure, but we do not guarantee uninterrupted availability or the conduct of individual users. To the extent permitted by law, Tahan Küüti is not liable for indirect damages arising from shared rides arranged between users.",
+      "contactTitle": "6. Changes and Contact",
+      "contactBody": "We may update these Terms of Use as the platform evolves. Continued use of the platform after updates constitutes acceptance. For questions or reports, contact rideshare@info.ee."
+    }
   }
 }

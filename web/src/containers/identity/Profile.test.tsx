@@ -350,4 +350,104 @@ describe("Profile page", () => {
     });
     expect(await screen.findByText("Peeter Paju")).toBeInTheDocument();
   });
+
+  it("downloads account data JSON export and handles rate-limit errors", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(AccountService, "getProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        emailConfirmed: true,
+      },
+    });
+
+    const exportPayload = {
+      exportedAt: "2026-12-08T00:00:00Z",
+      profile: {
+        id: "user-1",
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+      },
+      vehicles: [],
+      locations: [],
+      ads: { offers: [], needs: [] },
+      bookings: [],
+      reviews: [],
+      notifications: [],
+    };
+    const exportSpy = vi
+      .spyOn(AccountService, "exportData")
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: exportPayload,
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        statusCode: 429,
+        messages: [],
+      });
+
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    const createObjectUrlSpy = vi.fn().mockReturnValue("blob:mock-export-url");
+    const revokeObjectUrlSpy = vi.fn();
+    Object.defineProperty(URL, "createObjectURL", {
+      value: createObjectUrlSpy,
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      value: revokeObjectUrlSpy,
+      configurable: true,
+      writable: true,
+    });
+    const anchorClickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
+
+    try {
+      render(
+        <MemoryRouter>
+          <AppContextProvider
+            value={{
+              auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
+              setState: vi.fn(),
+            }}
+          >
+            <Profile />
+          </AppContextProvider>
+        </MemoryRouter>
+      );
+
+      const exportBtn = await screen.findByRole("button", { name: /Laadi minu andmed alla/i });
+      await user.click(exportBtn);
+
+      await waitFor(() => {
+        expect(exportSpy).toHaveBeenCalledWith("jwt-123");
+      });
+      expect(createObjectUrlSpy).toHaveBeenCalledTimes(1);
+      expect(anchorClickSpy).toHaveBeenCalledTimes(1);
+      expect(revokeObjectUrlSpy).toHaveBeenCalledWith("blob:mock-export-url");
+      expect(await screen.findByText(/Sinu andmete eksport on alla laaditud/i)).toBeInTheDocument();
+
+      await user.click(exportBtn);
+      expect(await screen.findByText(/Liiga palju päringuid/i)).toBeInTheDocument();
+    } finally {
+      Object.defineProperty(URL, "createObjectURL", {
+        value: originalCreateObjectURL,
+        configurable: true,
+        writable: true,
+      });
+      Object.defineProperty(URL, "revokeObjectURL", {
+        value: originalRevokeObjectURL,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
 });

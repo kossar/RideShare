@@ -1,4 +1,5 @@
 import type {
+  AccountDataExportModel,
   ApiPaths,
   BlockedUserModel,
   CreateSavedAlertRequest,
@@ -15,6 +16,7 @@ describe("OpenAPI generated contract types", () => {
     const expectedRoutes: Array<keyof ApiPaths> = [
       "/api/v1/Account/Login",
       "/api/v1/Account/Register",
+      "/api/v1/Account/ExportData",
       "/api/v1/Account/Blocks",
       "/api/v1/Account/Blocks/{blockedUserId}",
       "/api/v1/TransportNeeds",
@@ -25,7 +27,7 @@ describe("OpenAPI generated contract types", () => {
       "/api/v1/Alerts",
     ];
 
-    expect(expectedRoutes).toHaveLength(10);
+    expect(expectedRoutes).toHaveLength(11);
   });
 
   it("keeps auth and alert request/response DTOs compatible with generated schema", () => {
@@ -74,6 +76,22 @@ describe("OpenAPI generated contract types", () => {
       firstName: "Bob",
       lastName: "Kivi",
     };
+    const exportModel: AccountDataExportModel = {
+      exportedAt: "2026-12-08T00:00:00Z",
+      profile: {
+        id: "user-1",
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+      },
+      vehicles: [],
+      locations: [],
+      ads: { offers: [], needs: [] },
+      bookings: [],
+      reviews: [],
+      notifications: [],
+    };
+    expect(exportModel.profile?.email).toBe("mari@rideshare.ee");
     expect(blockReq.blockedUserId).toBe("user-2");
     expect(blockedUser.firstName).toBe("Bob");
 

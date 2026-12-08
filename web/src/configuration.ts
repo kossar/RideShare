@@ -21,6 +21,7 @@ export const CResetPassword = "Account/ResetPassword";
 export const CConfirmEmail = "Account/ConfirmEmail";
 export const CResendConfirmationEmail = "Account/ResendConfirmationEmail";
 export const CAccountBlocks = "Account/Blocks";
+export const CAccountExportData = "Account/ExportData";
 
 export const CTransportNeeds = "TransportNeeds";
 export const CTransportOffers = "TransportOffers";

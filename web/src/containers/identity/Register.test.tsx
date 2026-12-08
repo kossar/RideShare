@@ -86,4 +86,27 @@ describe("Register page", () => {
 
     expect(await screen.findByText("Email already taken")).toBeInTheDocument();
   });
+
+  it("links to Privacy Policy and Terms of Use pages", () => {
+    render(
+      <MemoryRouter initialEntries={["/identity/register"]}>
+        <AppContextProvider
+          value={{ auth: { token: null, firstname: "", lastname: "" }, setState: vi.fn() }}
+        >
+          <Routes>
+            <Route path="/identity/register" element={<Register />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(screen.getByRole("link", { name: /privaatsuspoliitikaga/i })).toHaveAttribute(
+      "href",
+      "/privacy"
+    );
+    expect(screen.getByRole("link", { name: /kasutustingimustega/i })).toHaveAttribute(
+      "href",
+      "/terms"
+    );
+  });
 });

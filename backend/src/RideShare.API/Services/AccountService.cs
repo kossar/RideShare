@@ -17,6 +17,7 @@ internal sealed class AccountService : IAccountService
     private readonly IReviewService _reviewService;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IEmailSender _emailSender;
+    private readonly IAccountDataExportRepository _accountDataExportRepository;
 
     public AccountService(
         SignInManager<User> signInManager,
@@ -25,7 +26,8 @@ internal sealed class AccountService : IAccountService
         IConfiguration configuration,
         IReviewService reviewService,
         IUnitOfWork unitOfWork,
-        IEmailSender emailSender)
+        IEmailSender emailSender,
+        IAccountDataExportRepository accountDataExportRepository)
     {
         _signInManager = signInManager;
         _userManager = userManager;
@@ -34,6 +36,7 @@ internal sealed class AccountService : IAccountService
         _reviewService = reviewService;
         _unitOfWork = unitOfWork;
         _emailSender = emailSender;
+        _accountDataExportRepository = accountDataExportRepository;
     }
 
     public async Task<AccountResult<JwtResponse>> LoginAsync(Login dto, CancellationToken cancellationToken = default)
@@ -337,6 +340,20 @@ internal sealed class AccountService : IAccountService
 
         _logger.LogInformation("Password reset succeeded for user {UserId}", appUser.Id);
         return AccountResult.Ok(new Message("Your password has been reset successfully."));
+    }
+
+    public async Task<AccountResult<AccountDataExportModel>> ExportDataAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var export = await _accountDataExportRepository.GetUserDataExportAsync(userId, cancellationToken);
+        if (export == null)
+        {
+            return AccountResult.NotFound<AccountDataExportModel>("User profile not found.");
+        }
+
+        _logger.LogInformation("User {UserId} exported their account data", userId);
+        return AccountResult.Ok(export);
     }
 
     public async Task<AccountResult<bool>> DeleteProfileAsync(Guid userId, CancellationToken cancellationToken = default)

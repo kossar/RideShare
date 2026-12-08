@@ -33,6 +33,8 @@ const TransportNeedCreateEdit = lazy(
 const AdDetail = lazy(() => import("./containers/ads/AdDetail"));
 const MyAds = lazy(() => import("./containers/ads/MyAds"));
 const FaqIndex = lazy(() => import("./containers/faq/FaqIndex"));
+const PrivacyPolicy = lazy(() => import("./containers/legal/PrivacyPolicy"));
+const TermsOfUse = lazy(() => import("./containers/legal/TermsOfUse"));
 const MySchedule = lazy(() => import("./containers/schedule/MySchedule"));
 const AdminDashboard = lazy(() => import("./containers/admin/AdminDashboard"));
 
@@ -88,6 +90,8 @@ function App() {
             <Routes>
               <Route path="/" element={<HomeIndex />} />
               <Route path="/faq" element={<FaqIndex />} />
+              <Route path="/privacy" element={<PrivacyPolicy />} />
+              <Route path="/terms" element={<TermsOfUse />} />
               <Route path="/identity/login" element={<Login />} />
               <Route path="/identity/register" element={<Register />} />
               <Route path="/identity/forgot-password" element={<ForgotPassword />} />
