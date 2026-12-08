@@ -6,6 +6,7 @@ import { vi } from "vitest";
 import { AppContextProvider } from "../../context/AppContext";
 import { EMPTY_AUTH } from "../../helpers/authStorage";
 import { AccountService } from "../../services/AccountService";
+import { NotificationService } from "../../services/NotificationService";
 import { IAuth } from "../../types/IAuth";
 import Profile from "./Profile";
 
@@ -15,6 +16,20 @@ describe("Profile page", () => {
       ok: true,
       statusCode: 200,
       data: { items: [], page: 1, pageSize: 20, totalCount: 0, totalPages: 0 },
+    });
+    vi.spyOn(NotificationService, "getPreferences").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        preferences: [
+          {
+            type: "OfferReceived",
+            emailEnabled: true,
+            pushEnabled: true,
+            inAppEnabled: true,
+          },
+        ],
+      },
     });
   });
 
@@ -549,5 +564,69 @@ describe("Profile page", () => {
       expect(revokeOthersSpy).toHaveBeenCalledWith("jwt-123");
     });
     expect(await screen.findByText(/Kõik teised seadmed on välja logitud/i)).toBeInTheDocument();
+  });
+
+  it("renders notification preferences section and saves toggled preferences", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(AccountService, "getProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        emailConfirmed: true,
+      },
+    });
+    const updatePrefsSpy = vi.spyOn(NotificationService, "updatePreferences").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        preferences: [
+          {
+            type: "OfferReceived",
+            emailEnabled: false,
+            pushEnabled: true,
+            inAppEnabled: true,
+          },
+        ],
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <Profile />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const emailSwitch = await screen.findByRole("switch", {
+      name: /E-mail teavitused: Saabunud sõidupakkumised/i,
+    });
+    await user.click(emailSwitch);
+    await user.click(screen.getByRole("button", { name: /Salvesta eelistused/i }));
+
+    await waitFor(() => {
+      expect(updatePrefsSpy).toHaveBeenCalledWith(
+        {
+          preferences: [
+            {
+              type: "OfferReceived",
+              emailEnabled: false,
+              pushEnabled: true,
+              inAppEnabled: true,
+            },
+          ],
+        },
+        "jwt-123"
+      );
+    });
+    expect(await screen.findByText(/Teavituste eelistused on salvestatud/i)).toBeInTheDocument();
   });
 });

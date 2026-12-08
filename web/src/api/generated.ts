@@ -1664,6 +1664,206 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/Devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gets a paginated list of push devices registered to the authenticated user. */
+        get: {
+            parameters: {
+                query?: {
+                    page?: number;
+                    pageSize?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Device.UserDeviceModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Registers or refreshes a push notification device token for the authenticated user. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Device.RegisterDeviceRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Device.UserDeviceModel"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        /** Unregisters a push device by push token for the authenticated user. */
+        delete: {
+            parameters: {
+                query?: {
+                    pushToken?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/Devices/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Unregisters a push device by ID owned by the authenticated user. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Common.Message"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/Faq": {
         parameters: {
             query?: never;
@@ -2308,6 +2508,93 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/Notifications/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gets the authenticated user's notification channel preferences. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Notification.NotificationPreferencesResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        /** Updates the authenticated user's notification channel preferences. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Notification.UpdateNotificationPreferencesRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RideShare.Application.DTOs.Notification.NotificationPreferencesResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4178,6 +4465,17 @@ export interface components {
             /** Format: int32 */
             readonly totalPages?: number;
         };
+        "RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Device.UserDeviceModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+            items?: components["schemas"]["RideShare.Application.DTOs.Device.UserDeviceModel"][] | null;
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            pageSize?: number;
+            /** Format: int32 */
+            totalCount?: number;
+            /** Format: int32 */
+            readonly totalPages?: number;
+        };
         "RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Identity.BlockedUserModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
             items?: components["schemas"]["RideShare.Application.DTOs.Identity.BlockedUserModel"][] | null;
             /** Format: int32 */
@@ -4221,6 +4519,21 @@ export interface components {
             totalCount?: number;
             /** Format: int32 */
             readonly totalPages?: number;
+        };
+        "RideShare.Application.DTOs.Device.RegisterDeviceRequest": {
+            platform?: string | null;
+            pushToken?: string | null;
+            deviceName?: string | null;
+        };
+        "RideShare.Application.DTOs.Device.UserDeviceModel": {
+            /** Format: uuid */
+            id?: string;
+            platform?: string | null;
+            deviceName?: string | null;
+            /** Format: date-time */
+            lastSeenAt?: string;
+            /** Format: date-time */
+            createdAt?: string;
         };
         "RideShare.Application.DTOs.Faq.CreateUpdateFaqRequest": {
             question?: string | null;
@@ -4566,10 +4879,28 @@ export interface components {
             /** Format: date-time */
             createdAt?: string;
         };
+        "RideShare.Application.DTOs.Notification.NotificationPreferenceItemRequest": {
+            type?: string | null;
+            emailEnabled?: boolean;
+            pushEnabled?: boolean;
+            inAppEnabled?: boolean;
+        };
+        "RideShare.Application.DTOs.Notification.NotificationPreferenceModel": {
+            type?: string | null;
+            emailEnabled?: boolean;
+            pushEnabled?: boolean;
+            inAppEnabled?: boolean;
+        };
+        "RideShare.Application.DTOs.Notification.NotificationPreferencesResponse": {
+            preferences?: components["schemas"]["RideShare.Application.DTOs.Notification.NotificationPreferenceModel"][] | null;
+        };
         "RideShare.Application.DTOs.Notification.NotificationsResponse": {
             items?: components["schemas"]["RideShare.Application.DTOs.Notification.NotificationModel"][] | null;
             /** Format: int32 */
             unreadCount?: number;
+        };
+        "RideShare.Application.DTOs.Notification.UpdateNotificationPreferencesRequest": {
+            preferences?: components["schemas"]["RideShare.Application.DTOs.Notification.NotificationPreferenceItemRequest"][] | null;
         };
         "RideShare.Application.DTOs.Review.CreateReviewRequest": {
             /** Format: uuid */

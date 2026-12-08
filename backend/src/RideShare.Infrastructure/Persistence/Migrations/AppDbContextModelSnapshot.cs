@@ -803,6 +803,95 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.ToTable("UserBlocks");
                 });
 
+            modelBuilder.Entity("RideShare.Domain.Entities.UserDevice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DeviceName")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LastSeenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Platform")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PushToken")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "PushToken" }, "IX_UserDevices_Active_PushToken")
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = false");
+
+                    b.HasIndex(new[] { "UserId", "IsDeleted", "LastSeenAt" }, "IX_UserDevices_User_IsDeleted_LastSeenAt");
+
+                    b.ToTable("UserDevices");
+                });
+
+            modelBuilder.Entity("RideShare.Domain.Entities.UserNotificationPreference", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("EmailEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("InAppEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("NotificationType")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("PushEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "UserId", "NotificationType" }, "IX_UserNotificationPreferences_Active_User_Type")
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = false");
+
+                    b.ToTable("UserNotificationPreferences");
+                });
+
             modelBuilder.Entity("RideShare.Domain.Entities.Vehicle", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1268,6 +1357,28 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Navigation("Blocker");
                 });
 
+            modelBuilder.Entity("RideShare.Domain.Entities.UserDevice", b =>
+                {
+                    b.HasOne("RideShare.Domain.Identity.User", "User")
+                        .WithMany("Devices")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("RideShare.Domain.Entities.UserNotificationPreference", b =>
+                {
+                    b.HasOne("RideShare.Domain.Identity.User", "User")
+                        .WithMany("NotificationPreferences")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("RideShare.Domain.Entities.Vehicle", b =>
                 {
                     b.HasOne("RideShare.Domain.Identity.User", "User")
@@ -1345,7 +1456,11 @@ namespace RideShare.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("RideShare.Domain.Identity.User", b =>
                 {
+                    b.Navigation("Devices");
+
                     b.Navigation("Locations");
+
+                    b.Navigation("NotificationPreferences");
 
                     b.Navigation("QuestionAnswers");
 

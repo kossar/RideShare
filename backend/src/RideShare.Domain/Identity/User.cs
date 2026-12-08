@@ -24,4 +24,6 @@ public class User : IdentityUser<Guid>
     public ICollection<Review>? ReviewsReceived { get; set; }
     public ICollection<SavedAlert>? SavedAlerts { get; set; }
     public ICollection<RefreshToken>? RefreshTokens { get; set; }
+    public ICollection<UserNotificationPreference>? NotificationPreferences { get; set; }
+    public ICollection<UserDevice>? Devices { get; set; }
 }

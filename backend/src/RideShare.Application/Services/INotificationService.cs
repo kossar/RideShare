@@ -30,6 +30,15 @@ public interface INotificationService
         Guid actingUserId,
         CancellationToken cancellationToken = default);
 
+    Task<NotificationPreferencesResponse> GetPreferencesAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
+    Task<NotificationPreferencesResponse> UpdatePreferencesAsync(
+        Guid userId,
+        UpdateNotificationPreferencesRequest request,
+        CancellationToken cancellationToken = default);
+
     Task NotifyAsync(
         Guid recipientUserId,
         ENotificationType type,

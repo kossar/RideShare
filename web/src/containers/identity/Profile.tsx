@@ -29,6 +29,7 @@ import Errors from "../../components/Errors";
 import ActiveSessionsSection from "../../components/profile/ActiveSessionsSection";
 import BlockedUsersSection from "../../components/profile/BlockedUsersSection";
 import ChangePasswordSection from "../../components/profile/ChangePasswordSection";
+import NotificationPreferencesSection from "../../components/profile/NotificationPreferencesSection";
 import SavedAlertsSection from "../../components/profile/SavedAlertsSection";
 import SavedLocationsSection from "../../components/profile/SavedLocationsSection";
 import SavedVehiclesSection from "../../components/profile/SavedVehiclesSection";
@@ -464,6 +465,10 @@ const Profile = () => {
               <Divider sx={{ my: 3 }} />
 
               <ActiveSessionsSection />
+
+              <Divider sx={{ my: 3 }} />
+
+              <NotificationPreferencesSection />
 
               <Divider sx={{ my: 3 }} />
 

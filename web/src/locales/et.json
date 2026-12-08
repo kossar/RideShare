@@ -232,6 +232,30 @@
       "blockedOn": "Blokeeritud: {{date}}",
       "unblockDialogTitle": "Eemalda blokeering",
       "unblockDialogDescription": "Kas lubada kasutajal {{name}} sulle taas sõidupakkumisi, kohasoove ja vestlussõnumeid saata?"
+    },
+    "notifications": {
+      "title": "Teavitused",
+      "subtitle": "Vali, millised sõidu- ja kontosündmused saadavad sulle e-kirja, tõuketeavituse või rakendusesisese teavituse.",
+      "loadFailed": "Teavituste eelistuste laadimine ebaõnnestus.",
+      "saveFailed": "Teavituste eelistuste salvestamine ebaõnnestus.",
+      "saveSuccess": "Teavituste eelistused on salvestatud.",
+      "saveButton": "Salvesta eelistused",
+      "empty": "Teavituste eelistused puuduvad.",
+      "columnType": "Teavituse tüüp",
+      "channelEmail": "E-mail",
+      "channelPush": "Tõuketeavitus",
+      "channelInApp": "Rakenduses",
+      "channelSwitchAria": "{{channel}} teavitused: {{type}}",
+      "types": {
+        "OfferReceived": "Saabunud sõidupakkumised",
+        "RequestReceived": "Saabunud kohasoovid",
+        "MatchAccepted": "Kinnitatud broneeringud",
+        "MatchDeclined": "Tagasilükatud broneeringud",
+        "MatchCancelled": "Tühistatud broneeringud",
+        "ChatMessageReceived": "Vestlussõnumid",
+        "AlertMatched": "Salvestatud marsruudi teavitused",
+        "ReviewReminder": "Hinnangu meeldetuletused"
+      }
     }
   },
   "ads": {

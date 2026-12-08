@@ -80,4 +80,38 @@ public class NotificationsController : ControllerBase
         var result = await _notificationService.MarkAllAsReadAsync(User.GetUserId()!.Value, cancellationToken);
         return Ok(result);
     }
+
+    /// <summary>
+    /// Gets the authenticated user's notification channel preferences.
+    /// </summary>
+    [HttpGet("preferences")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(NotificationPreferencesResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<NotificationPreferencesResponse>> GetPreferences(
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _notificationService.GetPreferencesAsync(User.GetUserId()!.Value, cancellationToken);
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// Updates the authenticated user's notification channel preferences.
+    /// </summary>
+    [HttpPut("preferences")]
+    [Consumes("application/json")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(NotificationPreferencesResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<NotificationPreferencesResponse>> UpdatePreferences(
+        [FromBody] UpdateNotificationPreferencesRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _notificationService.UpdatePreferencesAsync(
+            User.GetUserId()!.Value,
+            request,
+            cancellationToken);
+        return Ok(result);
+    }
 }

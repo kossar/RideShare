@@ -13,6 +13,7 @@ public static class DependencyInjection
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
 
         services.TryAddScoped<IRealtimeNotifier, NullRealtimeNotifier>();
+        services.TryAddScoped<IPushNotificationSender, NullPushNotificationSender>();
 
         services.AddScoped<ILocationService, LocationService>();
         services.AddScoped<IVehicleService, VehicleService>();
@@ -23,6 +24,7 @@ public static class DependencyInjection
         services.AddScoped<IRideCompletionService, RideCompletionService>();
         services.AddScoped<IChatService, ChatService>();
         services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<IDeviceService, DeviceService>();
         services.AddScoped<ISavedAlertService, SavedAlertService>();
         services.AddScoped<IReviewService, ReviewService>();
         services.AddScoped<IModerationService, ModerationService>();
