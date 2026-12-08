@@ -38,6 +38,8 @@ public interface IUserDeviceRepository
 
     UserDevice Add(UserDevice device);
 
+    void Detach(UserDevice device);
+
     Task<int> SoftDeleteByUserIdAsync(
         Guid userId,
         DateTime deletedAtUtc,

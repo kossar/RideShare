@@ -67,6 +67,7 @@ public class DeviceService : IDeviceService
         }
         catch (UniqueConstraintViolationException)
         {
+            _unitOfWork.UserDevices.Detach(device);
             var concurrent = await _unitOfWork.UserDevices.GetActiveByPushTokenAsync(normalizedToken, cancellationToken);
             if (concurrent == null)
             {

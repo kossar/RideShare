@@ -13,6 +13,8 @@ public class UserDeviceRepository : BaseRepository<UserDevice>, IUserDeviceRepos
     {
     }
 
+    public void Detach(UserDevice device) => DbContext.Entry(device).State = EntityState.Detached;
+
     public async Task<PagedResult<UserDeviceModel>> GetPagedForUserAsync(
         Guid userId,
         int page,

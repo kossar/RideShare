@@ -5,8 +5,11 @@ using System.Net.Http.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging.Abstractions;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Alert;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Device;
@@ -18,6 +21,11 @@ using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Application.Interfaces;
+using RideShare.Application.Services;
+using RideShare.Domain.Entities;
+using RideShare.Domain.Enums;
+using RideShare.Infrastructure.Persistence;
+using RideShare.Infrastructure.Repositories;
 using RideShare.IntegrationTests.Factories;
 using Xunit;
 
@@ -362,5 +370,103 @@ public class NotificationPreferencesAndDevicesTests : IClassFixture<RideShareWeb
             .Where(p => p.PushToken == passengerPushToken)
             .ToList();
         passengerPushes.Select(p => p.NotificationType).Should().BeEquivalentTo(["OfferReceived", "AlertMatched"]);
+    }
+
+    [Fact]
+    public async Task RegisterDevice_RecoversWithRealEfCoreChangeTracker_WhenUniqueConstraintViolationOccurs()
+    {
+        var (factory, _, _) = CreateFactoryWithRecorders();
+        using var _f = factory;
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var email = $"race-{Guid.NewGuid():N}@rideshare.ee";
+        var tokenJwt = await RegisterAsync(client, email, "+372 5400 0099", "Mari", "Mets");
+        tokenJwt.Should().NotBeNullOrEmpty();
+
+        var pushToken = $"fcm-race-{Guid.NewGuid():N}";
+        Guid userId;
+        Guid existingDeviceId;
+
+        using (var setupScope = factory.Services.CreateScope())
+        {
+            var setupDb = setupScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            userId = await setupDb.Users
+                .Where(u => u.Email == email)
+                .Select(u => u.Id)
+                .SingleAsync();
+        }
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var innerUow = new UnitOfWork(db);
+        var racingUow = new RacingFirstSaveUnitOfWork(innerUow, () =>
+        {
+            // Commit a concurrent device using a separate DbContext scope to simulate another request winning the race
+            using var winnerScope = factory.Services.CreateScope();
+            var winnerDb = winnerScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var winner = new UserDevice
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                Platform = EDevicePlatform.iOS,
+                PushToken = pushToken,
+                DeviceName = "Winner Device",
+                LastSeenAt = DateTime.UtcNow.AddSeconds(-5)
+            };
+            winnerDb.UserDevices.Add(winner);
+            winnerDb.SaveChanges();
+            existingDeviceId = winner.Id;
+        });
+
+        existingDeviceId = Guid.Empty;
+        var service = new DeviceService(racingUow, NullLogger<DeviceService>.Instance);
+
+        var registered = await service.RegisterAsync(userId, new RegisterDeviceRequest
+        {
+            Platform = "iOS",
+            PushToken = pushToken,
+            DeviceName = "Retried Device"
+        });
+
+        registered.Id.Should().Be(existingDeviceId);
+        registered.DeviceName.Should().Be("Retried Device");
+        db.ChangeTracker.Entries<UserDevice>().Should().ContainSingle(e => e.Entity.Id == existingDeviceId);
+        (await db.UserDevices.CountAsync(d => !d.IsDeleted && d.PushToken == pushToken)).Should().Be(1);
+    }
+
+    private sealed class RacingFirstSaveUnitOfWork(IUnitOfWork inner, Action onFirstSave) : IUnitOfWork
+    {
+        private bool _simulatedRace;
+
+        public ILocationRepository Locations => inner.Locations;
+        public IVehicleRepository Vehicles => inner.Vehicles;
+        public ITransportNeedRepository TransportNeeds => inner.TransportNeeds;
+        public ITransportOfferRepository TransportOffers => inner.TransportOffers;
+        public ITransportRepository Transports => inner.Transports;
+        public IChatMessageRepository ChatMessages => inner.ChatMessages;
+        public INotificationRepository Notifications => inner.Notifications;
+        public INotificationPreferenceRepository NotificationPreferences => inner.NotificationPreferences;
+        public IUserDeviceRepository UserDevices => inner.UserDevices;
+        public IReviewRepository Reviews => inner.Reviews;
+        public IReportRepository Reports => inner.Reports;
+        public IFaqRepository Faqs => inner.Faqs;
+        public ISavedAlertRepository SavedAlerts => inner.SavedAlerts;
+        public IUserBlockRepository UserBlocks => inner.UserBlocks;
+        public IRefreshTokenRepository RefreshTokens => inner.RefreshTokens;
+        public Schedule AddSchedule(Schedule schedule) => inner.AddSchedule(schedule);
+
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            if (!_simulatedRace)
+            {
+                _simulatedRace = true;
+                onFirstSave();
+                throw new UniqueConstraintViolationException("IX_UserDevices_Active_PushToken", new InvalidOperationException("Simulated unique violation."));
+            }
+
+            return inner.SaveChangesAsync(cancellationToken);
+        }
+
+        public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) =>
+            inner.ExecuteInTransactionAsync(action, cancellationToken);
     }
 }
