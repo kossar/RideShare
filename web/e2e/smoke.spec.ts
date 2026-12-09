@@ -1,7 +1,5 @@
 import { expect, Page, test } from "@playwright/test";
-
-const TRANSPARENT_PNG_BASE64 =
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+import { attachErrorTrackers, mockExternalAssets } from "./helpers";
 
 const MOCK_NEEDS = [
   {
@@ -48,17 +46,7 @@ const MOCK_FAQS = [
 ];
 
 async function mockApiAndTiles(page: Page) {
-  await page.route("https://fonts.{googleapis,gstatic}.com/**", async (route) => {
-    await route.fulfill({ status: 200, contentType: "text/css", body: "" });
-  });
-
-  await page.route("https://*.tile.openstreetmap.org/**", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "image/png",
-      body: Buffer.from(TRANSPARENT_PNG_BASE64, "base64"),
-    });
-  });
+  await mockExternalAssets(page);
 
   await page.route("**/api/v1/**", async (route) => {
     const url = route.request().url();

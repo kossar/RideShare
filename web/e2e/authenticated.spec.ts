@@ -1,0 +1,715 @@
+import { expect, Page, test } from "@playwright/test";
+import { attachErrorTrackers, createMockJwt, mockExternalAssets } from "./helpers";
+
+interface MockVehicle {
+  id: string;
+  make: string | null;
+  model: string | null;
+  number: string;
+}
+
+interface MockLocation {
+  id: string;
+  country: string;
+  province?: string | null;
+  city: string;
+  address: string;
+  description?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+}
+
+interface MockNeed {
+  id: string;
+  userId: string;
+  isOwner: boolean;
+  startLocation: MockLocation;
+  destinationLocation: MockLocation;
+  personCount: number;
+  price: number;
+  isAd: boolean;
+  description?: string | null;
+  startAt: string;
+  createdAt: string;
+  poster?: {
+    firstName: string;
+    lastName: string;
+    email: string;
+    phoneNumber?: string | null;
+    emailConfirmed: boolean;
+    averageRating?: number | null;
+    reviewCount: number;
+  };
+}
+
+interface MockMatch {
+  id: string;
+  transportNeedId?: string | null;
+  transportOfferId?: string | null;
+  submitterUserId: string;
+  status: string;
+  availableSeatCount?: number | null;
+  personCount?: number | null;
+  price: number;
+  description?: string | null;
+  canDecide: boolean;
+  canCancel: boolean;
+  unreadMessageCount: number;
+  vehicle?: MockVehicle | null;
+  submitter: {
+    firstName: string;
+    lastName: string;
+    email: string;
+    phoneNumber?: string | null;
+    emailConfirmed: boolean;
+    averageRating?: number | null;
+    reviewCount: number;
+  };
+}
+
+const CURRENT_USER_ID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+const OTHER_USER_ID = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+const MOCK_JWT = createMockJwt({
+  sub: CURRENT_USER_ID,
+  email: "mari@rideshare.ee",
+});
+
+function createInitialState() {
+  const activeNeedId = "11111111-1111-1111-1111-111111111111";
+  const otherNeedId = "22222222-2222-2222-2222-222222222222";
+  const expiredNeedId = "33333333-3333-3333-3333-333333333333";
+
+  const needs: MockNeed[] = [
+    {
+      id: activeNeedId,
+      userId: CURRENT_USER_ID,
+      isOwner: true,
+      startLocation: {
+        id: "loc-1",
+        country: "Eesti",
+        city: "Tallinn",
+        address: "Viru väljak 4",
+        latitude: 59.437,
+        longitude: 24.7536,
+      },
+      destinationLocation: {
+        id: "loc-2",
+        country: "Eesti",
+        city: "Pärnu",
+        address: "Rüütli 14",
+        latitude: 58.3859,
+        longitude: 24.4971,
+      },
+      personCount: 1,
+      price: 12,
+      isAd: true,
+      description: "Hommikune sõit",
+      startAt: "2027-05-15T08:30:00Z",
+      createdAt: "2026-12-01T10:00:00Z",
+      poster: {
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        phoneNumber: "+372 5550 1111",
+        emailConfirmed: true,
+        averageRating: 4.9,
+        reviewCount: 4,
+      },
+    },
+    {
+      id: otherNeedId,
+      userId: OTHER_USER_ID,
+      isOwner: false,
+      startLocation: {
+        id: "loc-3",
+        country: "Eesti",
+        city: "Tartu",
+        address: "Raekoja plats 1",
+        latitude: 58.378,
+        longitude: 26.729,
+      },
+      destinationLocation: {
+        id: "loc-4",
+        country: "Eesti",
+        city: "Viljandi",
+        address: "Lossi 5",
+        latitude: 58.3639,
+        longitude: 25.59,
+      },
+      personCount: 2,
+      price: 9,
+      isAd: true,
+      description: "Kaasa kaks kotti",
+      startAt: "2027-06-01T12:00:00Z",
+      createdAt: "2026-12-02T10:00:00Z",
+      poster: {
+        firstName: "Ott",
+        lastName: "Kask",
+        email: "ott@rideshare.ee",
+        phoneNumber: "+372 5550 2222",
+        emailConfirmed: true,
+        averageRating: 4.7,
+        reviewCount: 2,
+      },
+    },
+    {
+      id: expiredNeedId,
+      userId: CURRENT_USER_ID,
+      isOwner: true,
+      startLocation: {
+        id: "loc-5",
+        country: "Eesti",
+        city: "Rakvere",
+        address: "Keskväljak 2",
+        latitude: 59.3464,
+        longitude: 26.3558,
+      },
+      destinationLocation: {
+        id: "loc-6",
+        country: "Eesti",
+        city: "Narva",
+        address: "Peetri plats 3",
+        latitude: 59.3772,
+        longitude: 28.1903,
+      },
+      personCount: 1,
+      price: 8,
+      isAd: true,
+      description: "Aegunud kuulutus",
+      startAt: "2025-01-10T09:00:00Z",
+      createdAt: "2025-01-01T09:00:00Z",
+      poster: {
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        phoneNumber: "+372 5550 1111",
+        emailConfirmed: true,
+        averageRating: 4.9,
+        reviewCount: 4,
+      },
+    },
+  ];
+
+  const matchesByNeed: Record<string, MockMatch[]> = {
+    [activeNeedId]: [
+      {
+        id: "44444444-4444-4444-4444-444444444444",
+        transportNeedId: activeNeedId,
+        submitterUserId: OTHER_USER_ID,
+        status: "Submitted",
+        availableSeatCount: 3,
+        price: 12,
+        description: "Sõidan sama teed.",
+        canDecide: true,
+        canCancel: false,
+        unreadMessageCount: 0,
+        vehicle: {
+          id: "veh-other",
+          make: "Škoda",
+          model: "Octavia",
+          number: "555ABC",
+        },
+        submitter: {
+          firstName: "Ott",
+          lastName: "Kask",
+          email: "ott@rideshare.ee",
+          phoneNumber: "+372 5550 2222",
+          emailConfirmed: true,
+          averageRating: 4.7,
+          reviewCount: 2,
+        },
+      },
+    ],
+    [otherNeedId]: [],
+  };
+
+  const vehicles: MockVehicle[] = [];
+  let nextIdCounter = 100;
+
+  return {
+    activeNeedId,
+    otherNeedId,
+    expiredNeedId,
+    needs,
+    matchesByNeed,
+    vehicles,
+    nextId: (prefix: string) => `${prefix}-${++nextIdCounter}`,
+  };
+}
+
+function toListModel(need: MockNeed) {
+  return {
+    id: need.id,
+    startLocationCity: need.startLocation.city,
+    destinationLocationCity: need.destinationLocation.city,
+    startLatitude: need.startLocation.latitude ?? null,
+    startLongitude: need.startLocation.longitude ?? null,
+    destinationLatitude: need.destinationLocation.latitude ?? null,
+    destinationLongitude: need.destinationLocation.longitude ?? null,
+    personSeatCount: need.personCount,
+    price: need.price,
+    isTransportNeed: true,
+    startAt: need.startAt,
+    createdAt: need.createdAt,
+    userCanView: true,
+  };
+}
+
+async function setupAuthenticatedMockApi(page: Page) {
+  await mockExternalAssets(page);
+  const state = createInitialState();
+
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.replace(/^.*\/api\/v1/, "");
+    const method = request.method().toUpperCase();
+
+    const json = (status: number, body: unknown) =>
+      route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(body),
+      });
+
+    if (path === "/Account/Login" && method === "POST") {
+      return json(200, {
+        token: MOCK_JWT,
+        refreshToken: "mock-refresh-token",
+        firstname: "Mari",
+        lastname: "Tamm",
+      });
+    }
+
+    if (path === "/Account/Profile" && method === "GET") {
+      return json(200, {
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        phoneNumber: "+372 5550 1111",
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        averageRating: 4.9,
+        reviewCount: 4,
+      });
+    }
+
+    if (path === "/Account/Sessions" && method === "GET") {
+      return json(200, { items: [], page: 1, pageSize: 20, totalCount: 0, totalPages: 1 });
+    }
+
+    if (path === "/Notifications" && method === "GET") {
+      return json(200, { items: [], unreadCount: 0 });
+    }
+
+    if (path === "/Notifications/Preferences" && method === "GET") {
+      return json(200, { preferences: [] });
+    }
+
+    if (path === "/Locations" && method === "GET") {
+      return json(200, { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 1 });
+    }
+
+    if (path === "/Transports/Latest" && method === "GET") {
+      const active = state.needs.filter((n) => new Date(n.startAt).getTime() > Date.now());
+      return json(200, active.map(toListModel));
+    }
+
+    if (path === "/TransportNeeds/mine" && method === "GET") {
+      const status = url.searchParams.get("status") ?? "active";
+      const now = Date.now();
+      const mine = state.needs.filter((n) => {
+        if (!n.isOwner) return false;
+        const ts = new Date(n.startAt).getTime();
+        return status === "past" ? ts <= now : ts > now;
+      });
+      return json(200, {
+        items: mine.map(toListModel),
+        page: 1,
+        pageSize: 50,
+        totalCount: mine.length,
+        totalPages: 1,
+      });
+    }
+
+    if (path === "/TransportOffers/mine" && method === "GET") {
+      return json(200, { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 1 });
+    }
+
+    if (path === "/TransportNeeds" && method === "GET") {
+      const active = state.needs.filter((n) => new Date(n.startAt).getTime() > Date.now());
+      return json(200, {
+        items: active.map(toListModel),
+        page: 1,
+        pageSize: 10,
+        totalCount: active.length,
+        totalPages: 1,
+      });
+    }
+
+    if (path === "/TransportNeeds" && method === "POST") {
+      const body = request.postDataJSON() as Record<string, unknown>;
+      const startLoc = body.startLocation as MockLocation;
+      const destLoc = body.destinationLocation as MockLocation;
+      const created: MockNeed = {
+        id: state.nextId("need"),
+        userId: CURRENT_USER_ID,
+        isOwner: true,
+        startLocation: {
+          id: state.nextId("loc"),
+          country: startLoc.country || "Eesti",
+          city: startLoc.city,
+          address: startLoc.address,
+          latitude: 59.437,
+          longitude: 24.7536,
+        },
+        destinationLocation: {
+          id: state.nextId("loc"),
+          country: destLoc.country || "Eesti",
+          city: destLoc.city,
+          address: destLoc.address,
+          latitude: 58.378,
+          longitude: 26.729,
+        },
+        personCount: Number(body.personCount ?? 1),
+        price: Number(body.price ?? 0),
+        isAd: true,
+        description: (body.description as string | null) ?? null,
+        startAt: String(body.startAt),
+        createdAt: new Date().toISOString(),
+        poster: {
+          firstName: "Mari",
+          lastName: "Tamm",
+          email: "mari@rideshare.ee",
+          phoneNumber: "+372 5550 1111",
+          emailConfirmed: true,
+          averageRating: 4.9,
+          reviewCount: 4,
+        },
+      };
+      state.needs.unshift(created);
+      state.matchesByNeed[created.id] = [];
+      return json(201, created);
+    }
+
+    const needMatch = path.match(/^\/TransportNeeds\/([^/]+)$/);
+    if (needMatch) {
+      const id = needMatch[1];
+      const existing = state.needs.find((n) => n.id === id);
+      if (!existing) {
+        return json(404, { title: "Not Found" });
+      }
+      if (method === "GET") {
+        return json(200, existing);
+      }
+      if (method === "PUT") {
+        const body = request.postDataJSON() as Record<string, unknown>;
+        existing.startAt = String(body.startAt);
+        existing.price = Number(body.price ?? existing.price);
+        existing.personCount = Number(body.personCount ?? existing.personCount);
+        existing.description = (body.description as string | null) ?? existing.description;
+        return json(200, existing);
+      }
+    }
+
+    const getMatchesForNeed = path.match(/^\/Transports\/for-need\/([^/]+)$/);
+    if (getMatchesForNeed && method === "GET") {
+      const needId = getMatchesForNeed[1];
+      return json(200, state.matchesByNeed[needId] ?? []);
+    }
+
+    const offerForNeed = path.match(/^\/Transports\/offer-for-need\/([^/]+)$/);
+    if (offerForNeed && method === "POST") {
+      const needId = offerForNeed[1];
+      const body = request.postDataJSON() as {
+        vehicle?: { make?: string | null; model?: string | null; number: string };
+        availableSeatCount: number;
+        price: number;
+        description?: string | null;
+      };
+      const created: MockMatch = {
+        id: state.nextId("match"),
+        transportNeedId: needId,
+        submitterUserId: CURRENT_USER_ID,
+        status: "Submitted",
+        availableSeatCount: body.availableSeatCount,
+        price: body.price,
+        description: body.description ?? null,
+        canDecide: false,
+        canCancel: true,
+        unreadMessageCount: 0,
+        vehicle: body.vehicle
+          ? {
+              id: state.nextId("veh"),
+              make: body.vehicle.make ?? null,
+              model: body.vehicle.model ?? null,
+              number: body.vehicle.number,
+            }
+          : null,
+        submitter: {
+          firstName: "Mari",
+          lastName: "Tamm",
+          email: "mari@rideshare.ee",
+          phoneNumber: "+372 5550 1111",
+          emailConfirmed: true,
+          averageRating: 4.9,
+          reviewCount: 4,
+        },
+      };
+      state.matchesByNeed[needId] = [...(state.matchesByNeed[needId] ?? []), created];
+      return json(201, created);
+    }
+
+    const acceptMatch = path.match(/^\/Transports\/([^/]+)\/accept$/);
+    if (acceptMatch && method === "POST") {
+      const matchId = acceptMatch[1];
+      for (const list of Object.values(state.matchesByNeed)) {
+        const found = list.find((m) => m.id === matchId);
+        if (found) {
+          found.status = "Accepted";
+          found.canDecide = false;
+          found.canCancel = true;
+          return json(200, found);
+        }
+      }
+      return json(404, { title: "Match not found" });
+    }
+
+    if (path === "/Vehicles" && method === "GET") {
+      return json(200, {
+        items: state.vehicles,
+        page: 1,
+        pageSize: 50,
+        totalCount: state.vehicles.length,
+        totalPages: 1,
+      });
+    }
+
+    if (path === "/Vehicles" && method === "POST") {
+      const body = request.postDataJSON() as {
+        make?: string | null;
+        model?: string | null;
+        number: string;
+      };
+      const created: MockVehicle = {
+        id: state.nextId("veh"),
+        make: body.make ?? null,
+        model: body.model ?? null,
+        number: body.number,
+      };
+      state.vehicles.push(created);
+      return json(201, created);
+    }
+
+    const vehicleMatch = path.match(/^\/Vehicles\/([^/]+)$/);
+    if (vehicleMatch) {
+      const vehId = vehicleMatch[1];
+      const idx = state.vehicles.findIndex((v) => v.id === vehId);
+      if (idx === -1) {
+        return json(404, { title: "Vehicle not found" });
+      }
+      if (method === "PUT") {
+        const body = request.postDataJSON() as {
+          make?: string | null;
+          model?: string | null;
+          number: string;
+        };
+        state.vehicles[idx] = {
+          ...state.vehicles[idx],
+          make: body.make ?? null,
+          model: body.model ?? null,
+          number: body.number,
+        };
+        return json(200, state.vehicles[idx]);
+      }
+      if (method === "DELETE") {
+        state.vehicles.splice(idx, 1);
+        return json(200, {});
+      }
+    }
+
+    return json(200, []);
+  });
+
+  return state;
+}
+
+async function seedAuthInBrowser(page: Page) {
+  await page.addInitScript(
+    ({ token }) => {
+      window.localStorage.setItem(
+        "rideshare_auth",
+        JSON.stringify({
+          token,
+          refreshToken: "mock-refresh-token",
+          firstname: "Mari",
+          lastname: "Tamm",
+        })
+      );
+    },
+    { token: MOCK_JWT }
+  );
+}
+
+test.describe("Authenticated RideShare user journeys", () => {
+  test("login persists auth session and displays authenticated navigation", async ({ page }) => {
+    const { pageErrors, consoleErrors } = attachErrorTrackers(page);
+    await setupAuthenticatedMockApi(page);
+
+    await page.goto("/identity/login");
+    await page.locator("#login-email").fill("mari@rideshare.ee");
+    await page.locator("#login-password").fill("Password1!");
+    await page.getByRole("button", { name: "Logi sisse" }).click();
+
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole("button", { name: "Kasutaja menüü" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Kasutaja menüü" })).toContainText("Mari");
+    await expect(page.getByRole("link", { name: "Minu plaan" })).toBeVisible();
+
+    const storedAuth = await page.evaluate(() => window.localStorage.getItem("rideshare_auth"));
+    expect(storedAuth).toContain(MOCK_JWT);
+
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
+    expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);
+  });
+
+  test("create ride need through multi-step wizard and see it in listings", async ({ page }) => {
+    const { pageErrors, consoleErrors } = attachErrorTrackers(page);
+    await setupAuthenticatedMockApi(page);
+    await seedAuthInBrowser(page);
+
+    await page.goto("/transportneeds/create");
+
+    // Step 1: Start location
+    await page.locator("#city").fill("Kuressaare");
+    await page.locator("#address").fill("Lossi 1");
+    await page.getByRole("button", { name: "Järgmine" }).click();
+
+    // Step 2: Destination location
+    await page.locator("#city").fill("Haapsalu");
+    await page.locator("#address").fill("Posti 10");
+    await page.getByRole("button", { name: "Järgmine" }).click();
+
+    // Step 3: Ride details + DateTimePicker + preferences
+    await page.locator("#person-count").fill("2");
+    await page.locator("#price").fill("14");
+    await page.locator("#comment").fill("Mugav reis");
+
+    const dateInput = page.getByLabel(/Algusaeg/i);
+    await dateInput.click();
+    await dateInput.pressSequentially("200520271030");
+
+    await page.getByRole("button", { name: "Väike pagas" }).click();
+    await page.getByRole("button", { name: "Järgmine" }).click();
+
+    // Step 4: Review & submit
+    await expect(page.getByText(/Kuressaare/)).toBeVisible();
+    await expect(page.getByText(/Haapsalu/)).toBeVisible();
+    await page.getByRole("button", { name: "Lõpeta ja salvesta" }).click();
+
+    await expect(page).toHaveURL(/\/transportneeds$/);
+    await expect(page.getByText("Kuressaare")).toBeVisible();
+    await expect(page.getByText("Haapsalu")).toBeVisible();
+
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
+    expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);
+  });
+
+  test("submit ride offer as non-owner and accept submitted offer as ad owner", async ({
+    page,
+  }) => {
+    const { pageErrors, consoleErrors } = attachErrorTrackers(page);
+    const state = await setupAuthenticatedMockApi(page);
+    await seedAuthInBrowser(page);
+
+    // Non-owner submits an offer on another user's ride need
+    await page.goto(`/transportneeds/${state.otherNeedId}`);
+    await expect(page.getByRole("heading", { name: /Sõidusoov/i })).toBeVisible();
+    await page.getByRole("button", { name: "Tee pakkumine" }).click();
+
+    await page.getByLabel(/Sõiduki mark/i).fill("Toyota");
+    await page.getByLabel(/Sõiduki mudel/i).fill("Corolla");
+    await page.getByLabel(/Registrinumber/i).fill("321XYZ");
+    await page.getByRole("button", { name: "Saada pakkumine" }).click();
+
+    await expect(page.getByText("Pakkumine on esitatud.")).toBeVisible();
+    await expect(page.getByText("Sinu tehtud pakkumine")).toBeVisible();
+    await expect(page.getByText("Ootel")).toBeVisible();
+
+    // Owner accepts a submitted offer on their own ride need
+    await page.goto(`/transportneeds/${state.activeNeedId}`);
+    await expect(page.getByText("Ott Kask")).toBeVisible();
+    await page.getByRole("button", { name: "Kinnita" }).click();
+
+    await expect(page.getByText("Broneering on kinnitatud.")).toBeVisible();
+    await expect(page.getByText("Kinnitatud", { exact: true })).toBeVisible();
+
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
+    expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);
+  });
+
+  test("reschedule expired ad from My Ads past tab to active", async ({ page }) => {
+    const { pageErrors, consoleErrors } = attachErrorTrackers(page);
+    const state = await setupAuthenticatedMockApi(page);
+    await seedAuthInBrowser(page);
+
+    await page.goto("/my-ads");
+    await page.getByRole("tab", { name: "Ajalugu / Aegunud" }).click();
+    await expect(page.getByText("Rakvere → Narva")).toBeVisible();
+
+    await page.getByRole("link", { name: "Muuda aega / Avalda uuesti" }).click();
+    await expect(page).toHaveURL(new RegExp(`/transportneeds/${state.expiredNeedId}\\?edit=1$`));
+    await expect(page.getByText(/See kuulutus on aegunud/i)).toBeVisible();
+
+    await page.getByLabel(/Algusaeg/i).fill("2027-07-20T14:30");
+    await page.getByRole("button", { name: "Salvesta" }).click();
+
+    await expect(page.getByText("Kuulutus on uuendatud.")).toBeVisible();
+    await expect(page.getByText(/See kuulutus on aegunud/i)).toHaveCount(0);
+
+    await page.goto("/my-ads");
+    await expect(page.getByText("Rakvere → Narva")).toBeVisible();
+
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
+    expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);
+  });
+
+  test("profile saved vehicles CRUD creates, edits, and deletes a vehicle", async ({ page }) => {
+    const { pageErrors, consoleErrors } = attachErrorTrackers(page);
+    await setupAuthenticatedMockApi(page);
+    await seedAuthInBrowser(page);
+
+    await page.goto("/account/profile?tab=vehicles");
+    await expect(page.getByRole("heading", { name: "Minu sõidukid" })).toBeVisible();
+    await expect(page.getByText("Sul ei ole veel ühtegi salvestatud sõidukit.")).toBeVisible();
+
+    // Create vehicle
+    await page.getByRole("button", { name: "Lisa sõiduk" }).click();
+    await page.getByLabel(/Sõiduki mark/i).fill("Volvo");
+    await page.getByLabel(/Sõiduki mudel/i).fill("V60");
+    await page.getByLabel(/Registrinumber/i).fill("123ABC");
+    await page.getByRole("button", { name: "Salvesta" }).click();
+
+    await expect(page.getByText("Sõiduk on salvestatud.")).toBeVisible();
+    await expect(page.getByText("Volvo V60")).toBeVisible();
+    await expect(page.getByText("123ABC")).toBeVisible();
+
+    // Edit vehicle
+    await page.getByRole("button", { name: "Muuda Volvo V60" }).click();
+    await page.getByLabel(/Registrinumber/i).fill("999XYZ");
+    await page.getByRole("button", { name: "Salvesta" }).click();
+
+    await expect(page.getByText("Sõiduk on salvestatud.")).toBeVisible();
+    await expect(page.getByText("999XYZ")).toBeVisible();
+
+    // Delete vehicle
+    await page.getByRole("button", { name: "Kustuta Volvo V60" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Kustuta" }).click();
+
+    await expect(page.getByText("Sõiduk on kustutatud.")).toBeVisible();
+    await expect(page.getByText("Sul ei ole veel ühtegi salvestatud sõidukit.")).toBeVisible();
+
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
+    expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);
+  });
+});

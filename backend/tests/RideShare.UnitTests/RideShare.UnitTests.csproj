@@ -20,6 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\RideShare.API\RideShare.API.csproj" />
     <ProjectReference Include="..\..\src\RideShare.Application\RideShare.Application.csproj" />
     <ProjectReference Include="..\..\src\RideShare.Domain\RideShare.Domain.csproj" />
   </ItemGroup>
