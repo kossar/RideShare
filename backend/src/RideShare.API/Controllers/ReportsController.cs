@@ -36,20 +36,16 @@ public class ReportsController : ControllerBase
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(ReportModel), StatusCodes.Status201Created)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ReportModel>> CreateReport(
         [FromBody] CreateReportRequest request,
         CancellationToken cancellationToken = default)
     {
         var result = await _moderationService.CreateReportAsync(request, User.GetUserId()!.Value, cancellationToken);
-        return result.Outcome switch
-        {
-            ServiceOutcome.Success => StatusCode(StatusCodes.Status201Created, result.Data),
-            ServiceOutcome.BadRequest => BadRequest(new Message(result.ErrorMessage ?? "Bad request.")),
-            ServiceOutcome.NotFound => NotFound(new Message(result.ErrorMessage ?? "Not found.")),
-            _ => StatusCode(StatusCodes.Status500InternalServerError, new Message("Unexpected error."))
-        };
+        return result.Outcome == ServiceOutcome.Success
+            ? StatusCode(StatusCodes.Status201Created, result.Data)
+            : this.ToProblemActionResult(result);
     }
 }

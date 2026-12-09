@@ -58,11 +58,11 @@ public class TransportsController : ControllerBase
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status201Created)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TransportMatchModel>> OfferForNeed(
         Guid needId,
         [FromBody] OfferForNeedRequest request,
@@ -79,11 +79,11 @@ public class TransportsController : ControllerBase
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status201Created)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TransportMatchModel>> RequestForOffer(
         Guid offerId,
         [FromBody] RequestForOfferRequest request,
@@ -99,10 +99,10 @@ public class TransportsController : ControllerBase
     [HttpPost("{id:guid}/accept")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TransportMatchModel>> Accept(Guid id, CancellationToken cancellationToken = default)
     {
         var result = await _transportService.AcceptAsync(id, User.GetUserId()!.Value, cancellationToken);
@@ -115,10 +115,10 @@ public class TransportsController : ControllerBase
     [HttpPost("{id:guid}/decline")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TransportMatchModel>> Decline(Guid id, CancellationToken cancellationToken = default)
     {
         var result = await _transportService.DeclineAsync(id, User.GetUserId()!.Value, cancellationToken);
@@ -131,10 +131,10 @@ public class TransportsController : ControllerBase
     [HttpPost("{id:guid}/cancel")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TransportMatchModel>> Cancel(Guid id, CancellationToken cancellationToken = default)
     {
         var result = await _transportService.CancelAsync(id, User.GetUserId()!.Value, cancellationToken);
@@ -147,8 +147,8 @@ public class TransportsController : ControllerBase
     [HttpGet("for-need/{needId:guid}")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(IReadOnlyList<TransportMatchModel>), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<IReadOnlyList<TransportMatchModel>>> GetForNeed(
         Guid needId,
         CancellationToken cancellationToken = default)
@@ -163,7 +163,7 @@ public class TransportsController : ControllerBase
     [HttpGet("schedule")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(IReadOnlyList<ScheduleItemModel>), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<IReadOnlyList<ScheduleItemModel>>> GetSchedule(
         [FromQuery] int limit = 50,
         [FromQuery] bool includePast = false,
@@ -179,8 +179,8 @@ public class TransportsController : ControllerBase
     [HttpGet("for-offer/{offerId:guid}")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(IReadOnlyList<TransportMatchModel>), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<IReadOnlyList<TransportMatchModel>>> GetForOffer(
         Guid offerId,
         CancellationToken cancellationToken = default)
@@ -195,9 +195,9 @@ public class TransportsController : ControllerBase
     [HttpGet("{id:guid}/messages")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(IReadOnlyList<ChatMessageModel>), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<IReadOnlyList<ChatMessageModel>>> GetMessages(
         Guid id,
         [FromQuery] int limit = 100,
@@ -214,11 +214,11 @@ public class TransportsController : ControllerBase
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(ChatMessageModel), StatusCodes.Status201Created)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ChatMessageModel>> SendMessage(
         Guid id,
         [FromBody] SendChatMessageRequest request,
@@ -231,19 +231,10 @@ public class TransportsController : ControllerBase
     private ActionResult<T> ToCreatedOrError<T>(ServiceResult<T> result) =>
         result.Outcome == ServiceOutcome.Success
             ? StatusCode(StatusCodes.Status201Created, result.Data)
-            : ToError(result);
+            : this.ToProblemActionResult(result);
 
     private ActionResult<T> ToOkOrError<T>(ServiceResult<T> result) =>
         result.Outcome == ServiceOutcome.Success
             ? Ok(result.Data)
-            : ToError(result);
-
-    private ActionResult<T> ToError<T>(ServiceResult<T> result) => result.Outcome switch
-    {
-        ServiceOutcome.BadRequest => BadRequest(new Message(result.ErrorMessage ?? "Bad request.")),
-        ServiceOutcome.Forbidden => StatusCode(StatusCodes.Status403Forbidden, new Message(result.ErrorMessage ?? "Forbidden.")),
-        ServiceOutcome.NotFound => NotFound(new Message(result.ErrorMessage ?? "Not found.")),
-        ServiceOutcome.Conflict => Conflict(new Message(result.ErrorMessage ?? "Conflict.")),
-        _ => StatusCode(StatusCodes.Status500InternalServerError, new Message("Unexpected error."))
-    };
+            : this.ToProblemActionResult(result);
 }

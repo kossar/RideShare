@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using RideShare.API.Configuration;
-using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Faq;
 using RideShare.Application.Services;
 
@@ -50,9 +49,9 @@ public class FaqController : ControllerBase
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(FaqItemModel), StatusCodes.Status201Created)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<FaqItemModel>> CreateFaq(
         [FromBody] CreateUpdateFaqRequest request,
         CancellationToken cancellationToken = default)
@@ -69,10 +68,10 @@ public class FaqController : ControllerBase
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(FaqItemModel), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<FaqItemModel>> UpdateFaq(
         Guid id,
         [FromBody] CreateUpdateFaqRequest request,
@@ -81,7 +80,7 @@ public class FaqController : ControllerBase
         var updated = await _faqService.UpdateAsync(id, request, cancellationToken);
         if (updated == null)
         {
-            return NotFound(new Message("FAQ entry not found."));
+            return this.ProblemResponse(StatusCodes.Status404NotFound, "FAQ entry not found.");
         }
 
         return Ok(updated);
@@ -93,15 +92,15 @@ public class FaqController : ControllerBase
     [HttpDelete("{id:guid}")]
     [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme, Roles = "Admin")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteFaq(Guid id, CancellationToken cancellationToken = default)
     {
         var deleted = await _faqService.DeleteAsync(id, cancellationToken);
         if (!deleted)
         {
-            return NotFound(new Message("FAQ entry not found."));
+            return this.ProblemResponse(StatusCodes.Status404NotFound, "FAQ entry not found.");
         }
 
         return NoContent();

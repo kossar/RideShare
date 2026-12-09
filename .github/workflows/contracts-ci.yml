@@ -10,6 +10,7 @@ on:
       - "web/package-lock.json"
       - "contracts/**"
       - "scripts/generate-contracts.*"
+      - "scripts/check-openapi-contract.mjs"
       - ".github/workflows/contracts-ci.yml"
   pull_request:
     branches: [master]
@@ -20,6 +21,7 @@ on:
       - "web/package-lock.json"
       - "contracts/**"
       - "scripts/generate-contracts.*"
+      - "scripts/check-openapi-contract.mjs"
       - ".github/workflows/contracts-ci.yml"
   workflow_dispatch:
 
@@ -60,4 +62,13 @@ jobs:
           if ! git diff --exit-code -- contracts/openapi.json web/src/api/generated.ts; then
             echo "::error::OpenAPI contract or generated TypeScript types are out of date. Run ./scripts/generate-contracts.ps1 (Windows) or ./scripts/generate-contracts.sh (Linux/macOS) and commit the updated files."
             exit 1
+          fi
+
+      - name: Check OpenAPI contract invariants and non-breaking regressions
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git fetch origin "${{ github.base_ref }}" --depth=1
+            node ./scripts/check-openapi-contract.mjs --base-ref "origin/${{ github.base_ref }}"
+          else
+            node ./scripts/check-openapi-contract.mjs
           fi

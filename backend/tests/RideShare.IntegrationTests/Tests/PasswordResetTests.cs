@@ -5,6 +5,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using FluentAssertions;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
@@ -231,7 +232,8 @@ public partial class PasswordResetTests : IClassFixture<RideShareWebApplicationF
             ConfirmNewPassword = "NewPassword2!"
         });
         invalidTokenResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        var invalidTokenBody = await invalidTokenResp.Content.ReadFromJsonAsync<Message>();
+        invalidTokenResp.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
+        var invalidTokenBody = await invalidTokenResp.Content.ReadFromJsonAsync<ProblemDetails>();
 
         // Unknown email -> 400 with same generic error message
         var unknownUserResp = await client.PostAsJsonAsync("api/v1/Account/ResetPassword", new ResetPasswordRequest
@@ -242,8 +244,9 @@ public partial class PasswordResetTests : IClassFixture<RideShareWebApplicationF
             ConfirmNewPassword = "NewPassword2!"
         });
         unknownUserResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        var unknownUserBody = await unknownUserResp.Content.ReadFromJsonAsync<Message>();
-        unknownUserBody!.Messages.Should().BeEquivalentTo(invalidTokenBody!.Messages);
+        unknownUserResp.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
+        var unknownUserBody = await unknownUserResp.Content.ReadFromJsonAsync<ProblemDetails>();
+        unknownUserBody!.Title.Should().Be(invalidTokenBody!.Title);
 
         // Mismatched confirmation -> 400 validation failure
         var mismatchResp = await client.PostAsJsonAsync("api/v1/Account/ResetPassword", new ResetPasswordRequest

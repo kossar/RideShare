@@ -34,7 +34,7 @@ public class DevicesController : ControllerBase
     [HttpGet]
     [Produces("application/json")]
     [ProducesResponseType(typeof(PagedResult<UserDeviceModel>), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<PagedResult<UserDeviceModel>>> GetDevices(
         [FromQuery] int page = PaginationParams.DefaultPage,
         [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
@@ -52,7 +52,7 @@ public class DevicesController : ControllerBase
     [Produces("application/json")]
     [ProducesResponseType(typeof(UserDeviceModel), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<UserDeviceModel>> RegisterDevice(
         [FromBody] RegisterDeviceRequest request,
         CancellationToken cancellationToken = default)
@@ -67,25 +67,22 @@ public class DevicesController : ControllerBase
     [HttpDelete]
     [Produces("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> UnregisterDeviceByToken(
         [FromQuery] string? pushToken,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(pushToken))
         {
-            return BadRequest(new Message("pushToken is required."));
+            return this.ProblemResponse(StatusCodes.Status400BadRequest, "pushToken is required.");
         }
 
         var result = await _deviceService.UnregisterByTokenAsync(pushToken, User.GetUserId()!.Value, cancellationToken);
-        return result.Outcome switch
-        {
-            ServiceOutcome.Success => NoContent(),
-            ServiceOutcome.NotFound => NotFound(new Message(result.ErrorMessage ?? "Device not found.")),
-            _ => StatusCode(StatusCodes.Status500InternalServerError, new Message("Unexpected error."))
-        };
+        return result.Outcome == ServiceOutcome.Success
+            ? NoContent()
+            : this.ToProblemActionResult(result);
     }
 
     /// <summary>
@@ -94,20 +91,16 @@ public class DevicesController : ControllerBase
     [HttpDelete("{id:guid}")]
     [Produces("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> UnregisterDeviceById(
         Guid id,
         CancellationToken cancellationToken = default)
     {
         var result = await _deviceService.UnregisterByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
-        return result.Outcome switch
-        {
-            ServiceOutcome.Success => NoContent(),
-            ServiceOutcome.Forbidden => StatusCode(StatusCodes.Status403Forbidden, new Message(result.ErrorMessage ?? "Forbidden.")),
-            ServiceOutcome.NotFound => NotFound(new Message(result.ErrorMessage ?? "Device not found.")),
-            _ => StatusCode(StatusCodes.Status500InternalServerError, new Message("Unexpected error."))
-        };
+        return result.Outcome == ServiceOutcome.Success
+            ? NoContent()
+            : this.ToProblemActionResult(result);
     }
 }

@@ -36,25 +36,19 @@ public class ReviewsController : ControllerBase
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(ReviewModel), StatusCodes.Status201Created)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ReviewModel>> CreateReview(
         [FromBody] CreateReviewRequest request,
         CancellationToken cancellationToken = default)
     {
         var result = await _reviewService.CreateAsync(request, User.GetUserId()!.Value, cancellationToken);
-        return result.Outcome switch
-        {
-            ServiceOutcome.Success => StatusCode(StatusCodes.Status201Created, result.Data),
-            ServiceOutcome.BadRequest => BadRequest(new Message(result.ErrorMessage ?? "Bad request.")),
-            ServiceOutcome.Forbidden => StatusCode(StatusCodes.Status403Forbidden, new Message(result.ErrorMessage ?? "Forbidden.")),
-            ServiceOutcome.NotFound => NotFound(new Message(result.ErrorMessage ?? "Not found.")),
-            ServiceOutcome.Conflict => Conflict(new Message(result.ErrorMessage ?? "Conflict.")),
-            _ => StatusCode(StatusCodes.Status500InternalServerError, new Message("Unexpected error."))
-        };
+        return result.Outcome == ServiceOutcome.Success
+            ? StatusCode(StatusCodes.Status201Created, result.Data)
+            : this.ToProblemActionResult(result);
     }
 
     /// <summary>

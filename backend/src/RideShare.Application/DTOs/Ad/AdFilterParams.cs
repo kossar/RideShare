@@ -1,3 +1,6 @@
+using RideShare.Application.Common;
+using RideShare.Domain.Enums;
+
 namespace RideShare.Application.DTOs.Ad;
 
 public class AdFilterParams
@@ -10,6 +13,8 @@ public class AdFilterParams
     public DateTime? ToDate { get; set; }
     public decimal? MaxPrice { get; set; }
     public int? MinSeats { get; set; }
+
+    [OpenApiStringEnum("newest", "startAtAsc", "priceAsc", "priceDesc")]
     public string? SortBy { get; set; }
 
     public double? OriginLat { get; set; }
@@ -18,6 +23,7 @@ public class AdFilterParams
     public double? DestLng { get; set; }
     public double? MaxDetourKm { get; set; }
 
+    [OpenApiStringEnum(typeof(ELuggageSize))]
     public string? LuggageSize { get; set; }
     public bool? PetsAllowed { get; set; }
     public bool? SmokingAllowed { get; set; }

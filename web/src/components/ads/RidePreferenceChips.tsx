@@ -9,9 +9,10 @@ import {
 import { Chip, Stack } from "@mui/material";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
+import type { CreateUpdateTransportNeedModel } from "../../api/types";
 
 export interface RidePreferencesValue {
-  luggageSize?: string | null;
+  luggageSize?: CreateUpdateTransportNeedModel["luggageSize"];
   petsAllowed?: boolean | null;
   smokingAllowed?: boolean | null;
   flexiblePickup?: boolean | null;

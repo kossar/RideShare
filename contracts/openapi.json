@@ -11,11 +11,16 @@
           "Account"
         ],
         "summary": "Logging in endpoint.",
+        "operationId": "Account_Login",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.Login"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.Login"
+                  }
+                ]
               }
             }
           }
@@ -31,12 +36,22 @@
               }
             }
           },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -44,9 +59,9 @@
           "423": {
             "description": "Locked",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -54,7 +69,7 @@
           "429": {
             "description": "Too Many Requests",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -70,11 +85,16 @@
           "Account"
         ],
         "summary": "User registration endpoint.",
+        "operationId": "Account_Register",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.Register"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.Register"
+                  }
+                ]
               }
             }
           }
@@ -93,9 +113,9 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
@@ -103,7 +123,7 @@
           "429": {
             "description": "Too Many Requests",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -119,11 +139,16 @@
           "Account"
         ],
         "summary": "Rotates a refresh token and issues a new short-lived JWT access token and refresh token.",
+        "operationId": "Account_Refresh",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.RefreshTokenRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.RefreshTokenRequest"
+                  }
+                ]
               }
             }
           }
@@ -142,7 +167,7 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
@@ -152,9 +177,9 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -162,7 +187,7 @@
           "429": {
             "description": "Too Many Requests",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -178,11 +203,16 @@
           "Account"
         ],
         "summary": "Revokes the provided refresh token family (or the current authenticated session).",
+        "operationId": "Account_Logout",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.LogoutRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.LogoutRequest"
+                  }
+                ]
               }
             }
           }
@@ -191,12 +221,22 @@
           "204": {
             "description": "No Content"
           },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -210,6 +250,7 @@
           "Account"
         ],
         "summary": "Gets a paginated list of active login sessions for the authenticated user.",
+        "operationId": "Account_GetSessions",
         "parameters": [
           {
             "name": "page",
@@ -244,7 +285,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -258,6 +299,7 @@
           "Account"
         ],
         "summary": "Revokes all active sessions for the authenticated user except the current session.",
+        "operationId": "Account_RevokeOtherSessions",
         "responses": {
           "204": {
             "description": "No Content"
@@ -265,7 +307,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -281,6 +323,7 @@
           "Account"
         ],
         "summary": "Revokes a specific active session belonging to the authenticated user.",
+        "operationId": "Account_RevokeSession",
         "parameters": [
           {
             "name": "id",
@@ -299,7 +342,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -309,9 +352,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -325,6 +368,7 @@
           "Account"
         ],
         "summary": "Gets the authenticated user's profile.",
+        "operationId": "Account_GetProfile",
         "responses": {
           "200": {
             "description": "OK",
@@ -339,7 +383,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -349,9 +393,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -363,11 +407,16 @@
           "Account"
         ],
         "summary": "Updates the authenticated user's profile.",
+        "operationId": "Account_UpdateProfile",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.UpdateProfileRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.UpdateProfileRequest"
+                  }
+                ]
               }
             }
           }
@@ -386,9 +435,9 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
@@ -396,7 +445,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -406,9 +455,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -420,6 +469,7 @@
           "Account"
         ],
         "summary": "Soft-deletes and anonymizes the authenticated user's account.",
+        "operationId": "Account_DeleteProfile",
         "responses": {
           "204": {
             "description": "No Content"
@@ -427,7 +477,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -437,9 +487,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -453,11 +503,16 @@
           "Account"
         ],
         "summary": "Changes the authenticated user's password and returns a refreshed JWT token.",
+        "operationId": "Account_ChangePassword",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ChangePasswordRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ChangePasswordRequest"
+                  }
+                ]
               }
             }
           }
@@ -476,9 +531,9 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
@@ -486,7 +541,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -496,9 +551,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -506,7 +561,7 @@
           "429": {
             "description": "Too Many Requests",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -522,11 +577,16 @@
           "Account"
         ],
         "summary": "Initiates a password reset flow by emailing a reset link if the account exists.\nAlways returns 200 OK to prevent account enumeration.",
+        "operationId": "Account_ForgotPassword",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ForgotPasswordRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ForgotPasswordRequest"
+                  }
+                ]
               }
             }
           }
@@ -545,7 +605,7 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
@@ -555,7 +615,7 @@
           "429": {
             "description": "Too Many Requests",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -571,11 +631,16 @@
           "Account"
         ],
         "summary": "Resets a user's password using a valid password reset token and invalidates existing sessions.",
+        "operationId": "Account_ResetPassword",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ResetPasswordRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ResetPasswordRequest"
+                  }
+                ]
               }
             }
           }
@@ -594,9 +659,9 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
@@ -604,7 +669,7 @@
           "429": {
             "description": "Too Many Requests",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -620,11 +685,16 @@
           "Account"
         ],
         "summary": "Confirms a user's email address using a valid confirmation token.",
+        "operationId": "Account_ConfirmEmail",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ConfirmEmailRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ConfirmEmailRequest"
+                  }
+                ]
               }
             }
           }
@@ -643,9 +713,9 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
@@ -653,7 +723,7 @@
           "429": {
             "description": "Too Many Requests",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -669,6 +739,7 @@
           "Account"
         ],
         "summary": "Re-sends an email verification link to the authenticated user's email address.",
+        "operationId": "Account_ResendConfirmationEmail",
         "responses": {
           "200": {
             "description": "OK",
@@ -683,9 +754,9 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -693,7 +764,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -703,9 +774,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -713,7 +784,7 @@
           "429": {
             "description": "Too Many Requests",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -729,6 +800,7 @@
           "Account"
         ],
         "summary": "Exports the authenticated user's personal data (profile, vehicles, locations, ads, bookings, reviews, notifications).",
+        "operationId": "Account_ExportData",
         "responses": {
           "200": {
             "description": "OK",
@@ -743,7 +815,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -753,9 +825,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -763,7 +835,7 @@
           "429": {
             "description": "Too Many Requests",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -779,6 +851,7 @@
           "Account"
         ],
         "summary": "Gets a paginated list of users blocked by the authenticated user.",
+        "operationId": "Account_GetBlocks",
         "parameters": [
           {
             "name": "page",
@@ -813,7 +886,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -827,11 +900,16 @@
           "Account"
         ],
         "summary": "Blocks another user so they cannot send ride offers, seat requests, or chat messages to the caller.",
+        "operationId": "Account_BlockUser",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.CreateUserBlockRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.CreateUserBlockRequest"
+                  }
+                ]
               }
             }
           }
@@ -850,9 +928,9 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
@@ -860,7 +938,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -870,9 +948,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -880,9 +958,9 @@
           "409": {
             "description": "Conflict",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -896,6 +974,7 @@
           "Account"
         ],
         "summary": "Unblocks a previously blocked user.",
+        "operationId": "Account_UnblockUser",
         "parameters": [
           {
             "name": "blockedUserId",
@@ -914,7 +993,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -924,9 +1003,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -940,11 +1019,17 @@
           "Admin"
         ],
         "summary": "Lists abuse reports, optionally filtered by status (Open, Resolved, Dismissed).",
+        "operationId": "Admin_GetReports",
         "parameters": [
           {
             "name": "status",
             "in": "query",
             "schema": {
+              "enum": [
+                "Open",
+                "Resolved",
+                "Dismissed"
+              ],
               "type": "string"
             }
           },
@@ -975,7 +1060,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -985,7 +1070,7 @@
           "403": {
             "description": "Forbidden",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -1001,6 +1086,7 @@
           "Admin"
         ],
         "summary": "Marks a report as Resolved or Dismissed with an optional note.",
+        "operationId": "Admin_ResolveReport",
         "parameters": [
           {
             "name": "id",
@@ -1016,7 +1102,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Moderation.ResolveReportRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Moderation.ResolveReportRequest"
+                  }
+                ]
               }
             }
           }
@@ -1035,9 +1125,9 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
@@ -1045,7 +1135,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -1055,7 +1145,7 @@
           "403": {
             "description": "Forbidden",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -1065,9 +1155,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -1081,12 +1171,17 @@
           "Admin"
         ],
         "summary": "Soft-deletes (hides) a ride need or ride offer listing.",
+        "operationId": "Admin_HideAd",
         "parameters": [
           {
             "name": "adType",
             "in": "path",
             "required": true,
             "schema": {
+              "enum": [
+                "Need",
+                "Offer"
+              ],
               "type": "string"
             }
           },
@@ -1107,9 +1202,9 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -1117,7 +1212,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -1127,7 +1222,7 @@
           "403": {
             "description": "Forbidden",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -1137,9 +1232,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -1153,6 +1248,7 @@
           "Admin"
         ],
         "summary": "Lists non-deleted user accounts for moderation (limit clamped to 1..100).",
+        "operationId": "Admin_GetUsers",
         "parameters": [
           {
             "name": "search",
@@ -1188,7 +1284,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -1198,7 +1294,7 @@
           "403": {
             "description": "Forbidden",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -1214,6 +1310,7 @@
           "Admin"
         ],
         "summary": "Locks/suspends a user account so they cannot log in or use existing tokens.",
+        "operationId": "Admin_LockUser",
         "parameters": [
           {
             "name": "id",
@@ -1239,9 +1336,9 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -1249,7 +1346,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -1259,7 +1356,7 @@
           "403": {
             "description": "Forbidden",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -1269,9 +1366,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -1285,6 +1382,7 @@
           "Admin"
         ],
         "summary": "Unlocks a previously suspended user account.",
+        "operationId": "Admin_UnlockUser",
         "parameters": [
           {
             "name": "id",
@@ -1310,9 +1408,9 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -1320,7 +1418,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -1330,7 +1428,7 @@
           "403": {
             "description": "Forbidden",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -1340,9 +1438,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -1356,6 +1454,7 @@
           "Alerts"
         ],
         "summary": "Gets a paginated list of saved route alerts owned by the authenticated user.",
+        "operationId": "Alerts_GetAlerts",
         "parameters": [
           {
             "name": "page",
@@ -1390,7 +1489,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -1404,11 +1503,16 @@
           "Alerts"
         ],
         "summary": "Creates a new saved route alert for the authenticated user.",
+        "operationId": "Alerts_PostAlert",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Alert.CreateSavedAlertRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Alert.CreateSavedAlertRequest"
+                  }
+                ]
               }
             }
           }
@@ -1427,9 +1531,9 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
@@ -1437,7 +1541,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -1453,6 +1557,7 @@
           "Alerts"
         ],
         "summary": "Gets a single saved route alert owned by the authenticated user.",
+        "operationId": "Alerts_GetAlert",
         "parameters": [
           {
             "name": "id",
@@ -1478,7 +1583,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -1488,9 +1593,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -1502,6 +1607,7 @@
           "Alerts"
         ],
         "summary": "Deletes a saved route alert owned by the authenticated user.",
+        "operationId": "Alerts_DeleteAlert",
         "parameters": [
           {
             "name": "id",
@@ -1520,17 +1626,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "text/plain": {
-                "schema": {
-                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
-                }
-              },
-              "text/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -1540,19 +1636,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "text/plain": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -1566,6 +1652,7 @@
           "Devices"
         ],
         "summary": "Gets a paginated list of push devices registered to the authenticated user.",
+        "operationId": "Devices_GetDevices",
         "parameters": [
           {
             "name": "page",
@@ -1600,7 +1687,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -1614,11 +1701,16 @@
           "Devices"
         ],
         "summary": "Registers or refreshes a push notification device token for the authenticated user.",
+        "operationId": "Devices_RegisterDevice",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Device.RegisterDeviceRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Device.RegisterDeviceRequest"
+                  }
+                ]
               }
             }
           }
@@ -1637,7 +1729,7 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
@@ -1647,7 +1739,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -1661,6 +1753,7 @@
           "Devices"
         ],
         "summary": "Unregisters a push device by push token for the authenticated user.",
+        "operationId": "Devices_UnregisterDeviceByToken",
         "parameters": [
           {
             "name": "pushToken",
@@ -1677,9 +1770,9 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -1687,7 +1780,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -1697,9 +1790,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -1713,6 +1806,7 @@
           "Devices"
         ],
         "summary": "Unregisters a push device by ID owned by the authenticated user.",
+        "operationId": "Devices_UnregisterDeviceById",
         "parameters": [
           {
             "name": "id",
@@ -1731,7 +1825,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -1741,9 +1835,9 @@
           "403": {
             "description": "Forbidden",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -1751,9 +1845,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -1767,6 +1861,7 @@
           "Faq"
         ],
         "summary": "Lists active FAQ entries, optionally filtered by keyword.",
+        "operationId": "Faq_GetFaqs",
         "parameters": [
           {
             "name": "search",
@@ -1797,11 +1892,16 @@
           "Faq"
         ],
         "summary": "Creates a new FAQ entry (Admin only).",
+        "operationId": "Faq_CreateFaq",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Faq.CreateUpdateFaqRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Faq.CreateUpdateFaqRequest"
+                  }
+                ]
               }
             }
           }
@@ -1820,9 +1920,9 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
@@ -1830,7 +1930,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -1840,7 +1940,7 @@
           "403": {
             "description": "Forbidden",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -1856,6 +1956,7 @@
           "Faq"
         ],
         "summary": "Updates an existing FAQ entry (Admin only).",
+        "operationId": "Faq_UpdateFaq",
         "parameters": [
           {
             "name": "id",
@@ -1871,7 +1972,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Faq.CreateUpdateFaqRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Faq.CreateUpdateFaqRequest"
+                  }
+                ]
               }
             }
           }
@@ -1890,9 +1995,9 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
@@ -1900,7 +2005,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -1910,7 +2015,7 @@
           "403": {
             "description": "Forbidden",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -1920,9 +2025,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -1934,6 +2039,7 @@
           "Faq"
         ],
         "summary": "Soft-deletes an FAQ entry (Admin only).",
+        "operationId": "Faq_DeleteFaq",
         "parameters": [
           {
             "name": "id",
@@ -1952,17 +2058,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "text/plain": {
-                "schema": {
-                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
-                }
-              },
-              "text/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -1972,17 +2068,7 @@
           "403": {
             "description": "Forbidden",
             "content": {
-              "text/plain": {
-                "schema": {
-                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
-                }
-              },
-              "text/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -1992,19 +2078,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "text/plain": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -2018,6 +2094,7 @@
           "Locations"
         ],
         "summary": "Searches geocoded address and city suggestions for autocomplete.",
+        "operationId": "Locations_Geocode",
         "parameters": [
           {
             "name": "q",
@@ -2051,7 +2128,14 @@
             }
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -2062,6 +2146,7 @@
           "Locations"
         ],
         "summary": "Gets a paginated list of locations owned by the current user.",
+        "operationId": "Locations_GetLocations",
         "parameters": [
           {
             "name": "page",
@@ -2094,7 +2179,14 @@
             }
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
           }
         }
       },
@@ -2103,11 +2195,16 @@
           "Locations"
         ],
         "summary": "Creates a new location.",
+        "operationId": "Locations_PostLocation",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+                  }
+                ]
               }
             }
           }
@@ -2126,15 +2223,22 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -2145,6 +2249,7 @@
           "Locations"
         ],
         "summary": "Gets one location owned by the current user.",
+        "operationId": "Locations_GetLocation",
         "parameters": [
           {
             "name": "id",
@@ -2168,14 +2273,21 @@
             }
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
           },
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -2187,6 +2299,7 @@
           "Locations"
         ],
         "summary": "Updates a location owned by the current user.",
+        "operationId": "Locations_PutLocation",
         "parameters": [
           {
             "name": "id",
@@ -2202,7 +2315,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+                  }
+                ]
               }
             }
           }
@@ -2214,22 +2331,29 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
           },
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -2241,6 +2365,7 @@
           "Locations"
         ],
         "summary": "Deletes a location owned by the current user.",
+        "operationId": "Locations_DeleteLocation",
         "parameters": [
           {
             "name": "id",
@@ -2257,24 +2382,21 @@
             "description": "No Content"
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
           },
           "404": {
             "description": "Not Found",
             "content": {
-              "text/plain": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -2288,6 +2410,7 @@
           "Notifications"
         ],
         "summary": "Gets the authenticated user's latest notifications and unread count (limit clamped to 1..100).",
+        "operationId": "Notifications_GetNotifications",
         "parameters": [
           {
             "name": "limit",
@@ -2313,7 +2436,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -2329,6 +2452,7 @@
           "Notifications"
         ],
         "summary": "Marks a single notification owned by the authenticated user as read.",
+        "operationId": "Notifications_MarkAsRead",
         "parameters": [
           {
             "name": "id",
@@ -2354,7 +2478,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -2364,9 +2488,9 @@
           "403": {
             "description": "Forbidden",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -2374,9 +2498,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -2390,6 +2514,7 @@
           "Notifications"
         ],
         "summary": "Marks all unread notifications for the authenticated user as read.",
+        "operationId": "Notifications_MarkAllAsRead",
         "responses": {
           "200": {
             "description": "OK",
@@ -2404,7 +2529,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -2420,6 +2545,7 @@
           "Notifications"
         ],
         "summary": "Gets the authenticated user's notification channel preferences.",
+        "operationId": "Notifications_GetPreferences",
         "responses": {
           "200": {
             "description": "OK",
@@ -2434,7 +2560,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -2448,11 +2574,16 @@
           "Notifications"
         ],
         "summary": "Updates the authenticated user's notification channel preferences.",
+        "operationId": "Notifications_UpdatePreferences",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Notification.UpdateNotificationPreferencesRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Notification.UpdateNotificationPreferencesRequest"
+                  }
+                ]
               }
             }
           }
@@ -2471,7 +2602,7 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
@@ -2481,7 +2612,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -2497,11 +2628,16 @@
           "Reports"
         ],
         "summary": "Submits a report against a ride listing or user.",
+        "operationId": "Reports_CreateReport",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Moderation.CreateReportRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Moderation.CreateReportRequest"
+                  }
+                ]
               }
             }
           }
@@ -2520,9 +2656,9 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
@@ -2530,7 +2666,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -2540,9 +2676,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -2556,11 +2692,16 @@
           "Reviews"
         ],
         "summary": "Creates a rating and optional review for a completed/past accepted ride match.",
+        "operationId": "Reviews_CreateReview",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Review.CreateReviewRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Review.CreateReviewRequest"
+                  }
+                ]
               }
             }
           }
@@ -2579,9 +2720,9 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
@@ -2589,7 +2730,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -2599,9 +2740,9 @@
           "403": {
             "description": "Forbidden",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -2609,9 +2750,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -2619,9 +2760,9 @@
           "409": {
             "description": "Conflict",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -2635,6 +2776,7 @@
           "Reviews"
         ],
         "summary": "Gets a user's average rating, review count, and recent reviews.",
+        "operationId": "Reviews_GetForUser",
         "parameters": [
           {
             "name": "userId",
@@ -2675,6 +2817,7 @@
           "TransportNeeds"
         ],
         "summary": "Gets a paginated list of public TransportNeed ads.",
+        "operationId": "TransportNeeds_GetTransportNeeds",
         "parameters": [
           {
             "name": "page",
@@ -2744,6 +2887,12 @@
             "name": "SortBy",
             "in": "query",
             "schema": {
+              "enum": [
+                "newest",
+                "startAtAsc",
+                "priceAsc",
+                "priceDesc"
+              ],
               "type": "string"
             }
           },
@@ -2791,6 +2940,12 @@
             "name": "LuggageSize",
             "in": "query",
             "schema": {
+              "enum": [
+                "None",
+                "Small",
+                "Medium",
+                "Large"
+              ],
               "type": "string"
             }
           },
@@ -2826,6 +2981,16 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
+                }
+              }
+            }
           }
         }
       },
@@ -2834,11 +2999,16 @@
           "TransportNeeds"
         ],
         "summary": "Creates a new TransportNeed.",
+        "operationId": "TransportNeeds_PostTransportNeed",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel"
+                  }
+                ]
               }
             }
           }
@@ -2854,23 +3024,30 @@
               }
             }
           },
-          "404": {
-            "description": "Not Found",
+          "400": {
+            "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
           },
           "401": {
-            "description": "Unauthorized"
-          },
-          "400": {
-            "description": "Bad Request",
+            "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -2886,6 +3063,7 @@
           "TransportNeeds"
         ],
         "summary": "Gets a paginated list of TransportNeeds owned by the authenticated user (status: active, past, or all).",
+        "operationId": "TransportNeeds_GetMyTransportNeeds",
         "parameters": [
           {
             "name": "page",
@@ -2909,6 +3087,11 @@
             "name": "status",
             "in": "query",
             "schema": {
+              "enum": [
+                "active",
+                "past",
+                "all"
+              ],
               "type": "string"
             }
           }
@@ -2925,7 +3108,14 @@
             }
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -2936,6 +3126,7 @@
           "TransportNeeds"
         ],
         "summary": "Gets a TransportNeed by ID (requires authentication to view poster contact details).",
+        "operationId": "TransportNeeds_GetTransportNeed",
         "parameters": [
           {
             "name": "id",
@@ -2959,14 +3150,21 @@
             }
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
           },
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -2978,6 +3176,7 @@
           "TransportNeeds"
         ],
         "summary": "Updates a TransportNeed owned by the current user.",
+        "operationId": "TransportNeeds_PutTransportNeed",
         "parameters": [
           {
             "name": "id",
@@ -2993,7 +3192,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportNeed.TransportNeedModel"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportNeed.TransportNeedModel"
+                  }
+                ]
               }
             }
           }
@@ -3005,9 +3208,19 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -3015,15 +3228,12 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
-          },
-          "401": {
-            "description": "Unauthorized"
           }
         }
       },
@@ -3032,6 +3242,7 @@
           "TransportNeeds"
         ],
         "summary": "Deletes a TransportNeed owned by the current user.",
+        "operationId": "TransportNeeds_DeleteTransportNeed",
         "parameters": [
           {
             "name": "id",
@@ -3047,28 +3258,25 @@
           "204": {
             "description": "No Content"
           },
-          "404": {
-            "description": "Not Found",
+          "401": {
+            "description": "Unauthorized",
             "content": {
-              "text/plain": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
           },
-          "401": {
-            "description": "Unauthorized"
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -3079,6 +3287,7 @@
           "TransportOffers"
         ],
         "summary": "Gets a paginated list of public TransportOffer ads.",
+        "operationId": "TransportOffers_GetTransportOffers",
         "parameters": [
           {
             "name": "page",
@@ -3148,6 +3357,12 @@
             "name": "SortBy",
             "in": "query",
             "schema": {
+              "enum": [
+                "newest",
+                "startAtAsc",
+                "priceAsc",
+                "priceDesc"
+              ],
               "type": "string"
             }
           },
@@ -3195,6 +3410,12 @@
             "name": "LuggageSize",
             "in": "query",
             "schema": {
+              "enum": [
+                "None",
+                "Small",
+                "Medium",
+                "Large"
+              ],
               "type": "string"
             }
           },
@@ -3230,6 +3451,16 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
+                }
+              }
+            }
           }
         }
       },
@@ -3238,11 +3469,16 @@
           "TransportOffers"
         ],
         "summary": "Creates a new TransportOffer.",
+        "operationId": "TransportOffers_PostTransportOffer",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel"
+                  }
+                ]
               }
             }
           }
@@ -3261,7 +3497,17 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -3271,15 +3517,12 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
-          },
-          "401": {
-            "description": "Unauthorized"
           }
         }
       }
@@ -3290,6 +3533,7 @@
           "TransportOffers"
         ],
         "summary": "Gets a paginated list of TransportOffers owned by the authenticated user (status: active, past, or all).",
+        "operationId": "TransportOffers_GetMyTransportOffers",
         "parameters": [
           {
             "name": "page",
@@ -3313,6 +3557,11 @@
             "name": "status",
             "in": "query",
             "schema": {
+              "enum": [
+                "active",
+                "past",
+                "all"
+              ],
               "type": "string"
             }
           }
@@ -3329,7 +3578,14 @@
             }
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -3340,6 +3596,7 @@
           "TransportOffers"
         ],
         "summary": "Gets a TransportOffer by ID (requires authentication to view poster contact details).",
+        "operationId": "TransportOffers_GetTransportOffer",
         "parameters": [
           {
             "name": "id",
@@ -3363,14 +3620,21 @@
             }
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
           },
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -3382,6 +3646,7 @@
           "TransportOffers"
         ],
         "summary": "Updates a TransportOffer owned by the current user.",
+        "operationId": "TransportOffers_PutTransportOffer",
         "parameters": [
           {
             "name": "id",
@@ -3397,7 +3662,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportOffer.TransportOfferModel"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportOffer.TransportOfferModel"
+                  }
+                ]
               }
             }
           }
@@ -3409,9 +3678,19 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -3419,15 +3698,12 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
-          },
-          "401": {
-            "description": "Unauthorized"
           }
         }
       },
@@ -3436,6 +3712,7 @@
           "TransportOffers"
         ],
         "summary": "Deletes a TransportOffer owned by the current user.",
+        "operationId": "TransportOffers_DeleteTransportOffer",
         "parameters": [
           {
             "name": "id",
@@ -3451,28 +3728,25 @@
           "204": {
             "description": "No Content"
           },
-          "404": {
-            "description": "Not Found",
+          "401": {
+            "description": "Unauthorized",
             "content": {
-              "text/plain": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
           },
-          "401": {
-            "description": "Unauthorized"
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -3483,6 +3757,7 @@
           "Transports"
         ],
         "summary": "Gets the latest public transport offers and transport needs (count clamped to 1..50).",
+        "operationId": "Transports_GetTransports",
         "parameters": [
           {
             "name": "count",
@@ -3517,6 +3792,7 @@
           "Transports"
         ],
         "summary": "Driver submits a ride offer for a passenger's TransportNeed listing.",
+        "operationId": "Transports_OfferForNeed",
         "parameters": [
           {
             "name": "needId",
@@ -3532,7 +3808,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.OfferForNeedRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.OfferForNeedRequest"
+                  }
+                ]
               }
             }
           }
@@ -3551,9 +3831,9 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
@@ -3561,7 +3841,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -3571,9 +3851,9 @@
           "403": {
             "description": "Forbidden",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -3581,9 +3861,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -3591,9 +3871,9 @@
           "409": {
             "description": "Conflict",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -3607,6 +3887,7 @@
           "Transports"
         ],
         "summary": "Passenger requests seats on a driver's TransportOffer listing.",
+        "operationId": "Transports_RequestForOffer",
         "parameters": [
           {
             "name": "offerId",
@@ -3622,7 +3903,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.RequestForOfferRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.RequestForOfferRequest"
+                  }
+                ]
               }
             }
           }
@@ -3641,9 +3926,9 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
@@ -3651,7 +3936,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -3661,9 +3946,9 @@
           "403": {
             "description": "Forbidden",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -3671,9 +3956,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -3681,9 +3966,9 @@
           "409": {
             "description": "Conflict",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -3697,6 +3982,7 @@
           "Transports"
         ],
         "summary": "Listing owner accepts a submitted ride match.",
+        "operationId": "Transports_Accept",
         "parameters": [
           {
             "name": "id",
@@ -3722,7 +4008,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -3732,9 +4018,9 @@
           "403": {
             "description": "Forbidden",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -3742,9 +4028,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -3752,9 +4038,9 @@
           "409": {
             "description": "Conflict",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -3768,6 +4054,7 @@
           "Transports"
         ],
         "summary": "Listing owner declines a submitted ride match.",
+        "operationId": "Transports_Decline",
         "parameters": [
           {
             "name": "id",
@@ -3793,7 +4080,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -3803,9 +4090,9 @@
           "403": {
             "description": "Forbidden",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -3813,9 +4100,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -3823,9 +4110,9 @@
           "409": {
             "description": "Conflict",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -3839,6 +4126,7 @@
           "Transports"
         ],
         "summary": "Submitter or listing owner cancels a submitted or accepted ride match.",
+        "operationId": "Transports_Cancel",
         "parameters": [
           {
             "name": "id",
@@ -3864,7 +4152,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -3874,9 +4162,9 @@
           "403": {
             "description": "Forbidden",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -3884,9 +4172,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -3894,9 +4182,9 @@
           "409": {
             "description": "Conflict",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -3910,6 +4198,7 @@
           "Transports"
         ],
         "summary": "Lists ride offers submitted for a TransportNeed (all for owner, own only for non-owners).",
+        "operationId": "Transports_GetForNeed",
         "parameters": [
           {
             "name": "needId",
@@ -3938,7 +4227,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -3948,9 +4237,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -3964,6 +4253,7 @@
           "Transports"
         ],
         "summary": "Gets the authenticated user's schedule (own open listings and matched rides; pass includePast=true to include past accepted/completed matches).",
+        "operationId": "Transports_GetSchedule",
         "parameters": [
           {
             "name": "limit",
@@ -4000,7 +4290,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -4016,6 +4306,7 @@
           "Transports"
         ],
         "summary": "Lists seat requests submitted for a TransportOffer (all for owner, own only for non-owners).",
+        "operationId": "Transports_GetForOffer",
         "parameters": [
           {
             "name": "offerId",
@@ -4044,7 +4335,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -4054,9 +4345,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -4070,6 +4361,7 @@
           "Transports"
         ],
         "summary": "Gets chat messages for a ride match (strictly scoped to the two participants) and marks incoming messages as read.",
+        "operationId": "Transports_GetMessages",
         "parameters": [
           {
             "name": "id",
@@ -4107,7 +4399,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -4117,9 +4409,9 @@
           "403": {
             "description": "Forbidden",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -4127,9 +4419,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -4141,6 +4433,7 @@
           "Transports"
         ],
         "summary": "Sends a chat message on a ride match (strictly scoped to the two participants).",
+        "operationId": "Transports_SendMessage",
         "parameters": [
           {
             "name": "id",
@@ -4156,7 +4449,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.SendChatMessageRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.SendChatMessageRequest"
+                  }
+                ]
               }
             }
           }
@@ -4175,9 +4472,9 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
@@ -4185,7 +4482,7 @@
           "401": {
             "description": "Unauthorized",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
@@ -4195,9 +4492,9 @@
           "403": {
             "description": "Forbidden",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -4205,9 +4502,9 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -4215,9 +4512,9 @@
           "409": {
             "description": "Conflict",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -4231,6 +4528,7 @@
           "Vehicles"
         ],
         "summary": "Gets a paginated list of vehicles owned by the current user.",
+        "operationId": "Vehicles_GetVehicles",
         "parameters": [
           {
             "name": "page",
@@ -4263,7 +4561,14 @@
             }
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
           }
         }
       },
@@ -4272,11 +4577,16 @@
           "Vehicles"
         ],
         "summary": "Creates a new vehicle.",
+        "operationId": "Vehicles_PostVehicle",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+                  }
+                ]
               }
             }
           }
@@ -4295,15 +4605,22 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -4314,6 +4631,7 @@
           "Vehicles"
         ],
         "summary": "Gets a vehicle by ID owned by the current user.",
+        "operationId": "Vehicles_GetVehicle",
         "parameters": [
           {
             "name": "id",
@@ -4337,14 +4655,21 @@
             }
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
           },
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -4356,6 +4681,7 @@
           "Vehicles"
         ],
         "summary": "Updates a vehicle owned by the current user.",
+        "operationId": "Vehicles_PutVehicle",
         "parameters": [
           {
             "name": "id",
@@ -4371,7 +4697,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.VehicleModel"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.VehicleModel"
+                  }
+                ]
               }
             }
           }
@@ -4383,9 +4713,19 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -4393,15 +4733,12 @@
           "404": {
             "description": "Not Found",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
-          },
-          "401": {
-            "description": "Unauthorized"
           }
         }
       },
@@ -4410,6 +4747,7 @@
           "Vehicles"
         ],
         "summary": "Deletes a vehicle owned by the current user.",
+        "operationId": "Vehicles_DeleteVehicle",
         "parameters": [
           {
             "name": "id",
@@ -4425,28 +4763,25 @@
           "204": {
             "description": "No Content"
           },
-          "404": {
-            "description": "Not Found",
+          "401": {
+            "description": "Unauthorized",
             "content": {
-              "text/plain": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.Message"
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
           },
-          "401": {
-            "description": "Unauthorized"
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -4512,8 +4847,7 @@
               "items": {
                 "type": "string"
               }
-            },
-            "nullable": true
+            }
           }
         },
         "additionalProperties": { }
@@ -4522,16 +4856,13 @@
         "type": "object",
         "properties": {
           "firstName": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "lastName": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "email": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "phoneNumber": {
             "type": "string",
@@ -4560,12 +4891,10 @@
             "format": "uuid"
           },
           "startLocationCity": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "destinationLocationCity": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "startLatitude": {
             "type": "number",
@@ -4627,6 +4956,12 @@
             "format": "int32"
           },
           "luggageSize": {
+            "enum": [
+              "None",
+              "Small",
+              "Medium",
+              "Large"
+            ],
             "type": "string",
             "nullable": true
           },
@@ -4649,8 +4984,12 @@
         "type": "object",
         "properties": {
           "adType": {
-            "type": "string",
-            "nullable": true
+            "enum": [
+              "Any",
+              "Need",
+              "Offer"
+            ],
+            "type": "string"
           },
           "originCity": {
             "type": "string",
@@ -4691,8 +5030,12 @@
             "format": "uuid"
           },
           "adType": {
-            "type": "string",
-            "nullable": true
+            "enum": [
+              "Any",
+              "Need",
+              "Offer"
+            ],
+            "type": "string"
           },
           "originCity": {
             "type": "string",
@@ -4739,8 +5082,7 @@
             "type": "array",
             "items": {
               "type": "string"
-            },
-            "nullable": true
+            }
           }
         },
         "additionalProperties": false
@@ -4752,8 +5094,7 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.TransportAdListModel"
-            },
-            "nullable": true
+            }
           },
           "page": {
             "type": "integer",
@@ -4782,8 +5123,7 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RideShare.Application.DTOs.Alert.SavedAlertModel"
-            },
-            "nullable": true
+            }
           },
           "page": {
             "type": "integer",
@@ -4812,8 +5152,7 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RideShare.Application.DTOs.Device.UserDeviceModel"
-            },
-            "nullable": true
+            }
           },
           "page": {
             "type": "integer",
@@ -4842,8 +5181,7 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.BlockedUserModel"
-            },
-            "nullable": true
+            }
           },
           "page": {
             "type": "integer",
@@ -4872,8 +5210,7 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.SessionModel"
-            },
-            "nullable": true
+            }
           },
           "page": {
             "type": "integer",
@@ -4902,8 +5239,7 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
-            },
-            "nullable": true
+            }
           },
           "page": {
             "type": "integer",
@@ -4932,8 +5268,7 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.VehicleModel"
-            },
-            "nullable": true
+            }
           },
           "page": {
             "type": "integer",
@@ -4959,12 +5294,15 @@
         "type": "object",
         "properties": {
           "platform": {
-            "type": "string",
-            "nullable": true
+            "enum": [
+              "iOS",
+              "Android",
+              "Web"
+            ],
+            "type": "string"
           },
           "pushToken": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "deviceName": {
             "type": "string",
@@ -4981,8 +5319,12 @@
             "format": "uuid"
           },
           "platform": {
-            "type": "string",
-            "nullable": true
+            "enum": [
+              "iOS",
+              "Android",
+              "Web"
+            ],
+            "type": "string"
           },
           "deviceName": {
             "type": "string",
@@ -5003,12 +5345,10 @@
         "type": "object",
         "properties": {
           "question": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "answer": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -5021,12 +5361,10 @@
             "format": "uuid"
           },
           "question": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "answer": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "createdAt": {
             "type": "string",
@@ -5048,45 +5386,48 @@
             "format": "date-time"
           },
           "profile": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ExportedProfileModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ExportedProfileModel"
+              }
+            ]
           },
           "vehicles": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ExportedVehicleModel"
-            },
-            "nullable": true
+            }
           },
           "locations": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ExportedLocationModel"
-            },
-            "nullable": true
+            }
           },
           "ads": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ExportedAdsModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ExportedAdsModel"
+              }
+            ]
           },
           "bookings": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ExportedBookingModel"
-            },
-            "nullable": true
+            }
           },
           "reviews": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ExportedReviewModel"
-            },
-            "nullable": true
+            }
           },
           "notifications": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ExportedNotificationModel"
-            },
-            "nullable": true
+            }
           }
         },
         "additionalProperties": false
@@ -5103,12 +5444,10 @@
             "format": "uuid"
           },
           "firstName": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "lastName": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "createdAt": {
             "type": "string",
@@ -5121,16 +5460,13 @@
         "type": "object",
         "properties": {
           "currentPassword": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "newPassword": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "confirmNewPassword": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -5139,12 +5475,10 @@
         "type": "object",
         "properties": {
           "email": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "token": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -5166,15 +5500,13 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ExportedTransportOfferModel"
-            },
-            "nullable": true
+            }
           },
           "needs": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ExportedTransportNeedModel"
-            },
-            "nullable": true
+            }
           }
         },
         "additionalProperties": false
@@ -5187,16 +5519,28 @@
             "format": "uuid"
           },
           "role": {
-            "type": "string",
-            "nullable": true
+            "enum": [
+              "Passenger",
+              "Driver"
+            ],
+            "type": "string"
           },
           "status": {
-            "type": "string",
-            "nullable": true
+            "enum": [
+              "Submitted",
+              "Accepted",
+              "Denied",
+              "Completed",
+              "Cancelled"
+            ],
+            "type": "string"
           },
           "targetAdType": {
-            "type": "string",
-            "nullable": true
+            "enum": [
+              "Need",
+              "Offer"
+            ],
+            "type": "string"
           },
           "targetAdId": {
             "type": "string",
@@ -5206,12 +5550,10 @@
             "type": "boolean"
           },
           "originCity": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "destinationCity": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "startAt": {
             "type": "string",
@@ -5245,20 +5587,17 @@
             "format": "uuid"
           },
           "country": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "province": {
             "type": "string",
             "nullable": true
           },
           "city": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "address": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "description": {
             "type": "string",
@@ -5294,16 +5633,23 @@
             "format": "uuid"
           },
           "type": {
-            "type": "string",
-            "nullable": true
+            "enum": [
+              "OfferReceived",
+              "RequestReceived",
+              "MatchAccepted",
+              "MatchDeclined",
+              "MatchCancelled",
+              "ChatMessageReceived",
+              "AlertMatched",
+              "ReviewReminder"
+            ],
+            "type": "string"
           },
           "title": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "body": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "linkUrl": {
             "type": "string",
@@ -5337,16 +5683,13 @@
             "format": "uuid"
           },
           "firstName": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "lastName": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "email": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "phoneNumber": {
             "type": "string",
@@ -5379,8 +5722,11 @@
             "format": "uuid"
           },
           "direction": {
-            "type": "string",
-            "nullable": true
+            "enum": [
+              "Given",
+              "Received"
+            ],
+            "type": "string"
           },
           "rating": {
             "type": "integer",
@@ -5405,20 +5751,16 @@
             "format": "uuid"
           },
           "originCity": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "originAddress": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "destinationCity": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "destinationAddress": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "personCount": {
             "type": "integer",
@@ -5437,6 +5779,12 @@
             "format": "date-time"
           },
           "luggageSize": {
+            "enum": [
+              "None",
+              "Small",
+              "Medium",
+              "Large"
+            ],
             "type": "string",
             "nullable": true
           },
@@ -5472,20 +5820,16 @@
             "format": "uuid"
           },
           "originCity": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "originAddress": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "destinationCity": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "destinationAddress": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "vehicleId": {
             "type": "string",
@@ -5508,6 +5852,12 @@
             "format": "date-time"
           },
           "luggageSize": {
+            "enum": [
+              "None",
+              "Small",
+              "Medium",
+              "Large"
+            ],
             "type": "string",
             "nullable": true
           },
@@ -5551,8 +5901,7 @@
             "nullable": true
           },
           "number": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "createdAt": {
             "type": "string",
@@ -5570,8 +5919,7 @@
         "type": "object",
         "properties": {
           "email": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -5580,24 +5928,20 @@
         "type": "object",
         "properties": {
           "token": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "refreshToken": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "expiresAt": {
             "type": "string",
             "format": "date-time"
           },
           "firstname": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "lastname": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -5606,12 +5950,10 @@
         "type": "object",
         "properties": {
           "email": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "password": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "deviceName": {
             "type": "string",
@@ -5634,8 +5976,7 @@
         "type": "object",
         "properties": {
           "refreshToken": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "deviceName": {
             "type": "string",
@@ -5648,24 +5989,19 @@
         "type": "object",
         "properties": {
           "email": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "password": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "passwordConfirmation": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "firstname": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "lastname": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "phoneNumber": {
             "type": "string",
@@ -5682,20 +6018,16 @@
         "type": "object",
         "properties": {
           "email": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "token": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "newPassword": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "confirmNewPassword": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -5708,8 +6040,7 @@
             "format": "uuid"
           },
           "deviceName": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "createdAt": {
             "type": "string",
@@ -5729,16 +6060,13 @@
         "type": "object",
         "properties": {
           "firstName": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "lastName": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "email": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "phoneNumber": {
             "type": "string",
@@ -5751,16 +6079,13 @@
         "type": "object",
         "properties": {
           "firstName": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "lastName": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "email": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "phoneNumber": {
             "type": "string",
@@ -5794,20 +6119,17 @@
             "nullable": true
           },
           "country": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "province": {
             "type": "string",
             "nullable": true
           },
           "city": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "address": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "description": {
             "type": "string",
@@ -5830,24 +6152,20 @@
         "type": "object",
         "properties": {
           "displayName": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "country": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "province": {
             "type": "string",
             "nullable": true
           },
           "city": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "address": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "latitude": {
             "type": "number",
@@ -5868,16 +6186,13 @@
             "format": "uuid"
           },
           "firstName": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "lastName": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "email": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "phoneNumber": {
             "type": "string",
@@ -5910,12 +6225,15 @@
             "nullable": true
           },
           "targetAdType": {
+            "enum": [
+              "Need",
+              "Offer"
+            ],
             "type": "string",
             "nullable": true
           },
           "reason": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -5932,8 +6250,7 @@
             "format": "uuid"
           },
           "reporterName": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "targetUserId": {
             "type": "string",
@@ -5950,16 +6267,23 @@
             "nullable": true
           },
           "targetAdType": {
+            "enum": [
+              "Need",
+              "Offer"
+            ],
             "type": "string",
             "nullable": true
           },
           "reason": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "status": {
-            "type": "string",
-            "nullable": true
+            "enum": [
+              "Open",
+              "Resolved",
+              "Dismissed"
+            ],
+            "type": "string"
           },
           "resolutionNote": {
             "type": "string",
@@ -5981,8 +6305,11 @@
         "type": "object",
         "properties": {
           "status": {
-            "type": "string",
-            "nullable": true
+            "enum": [
+              "Resolved",
+              "Dismissed"
+            ],
+            "type": "string"
           },
           "resolutionNote": {
             "type": "string",
@@ -6009,16 +6336,23 @@
             "format": "uuid"
           },
           "type": {
-            "type": "string",
-            "nullable": true
+            "enum": [
+              "OfferReceived",
+              "RequestReceived",
+              "MatchAccepted",
+              "MatchDeclined",
+              "MatchCancelled",
+              "ChatMessageReceived",
+              "AlertMatched",
+              "ReviewReminder"
+            ],
+            "type": "string"
           },
           "title": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "body": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "linkUrl": {
             "type": "string",
@@ -6048,8 +6382,17 @@
         "type": "object",
         "properties": {
           "type": {
-            "type": "string",
-            "nullable": true
+            "enum": [
+              "OfferReceived",
+              "RequestReceived",
+              "MatchAccepted",
+              "MatchDeclined",
+              "MatchCancelled",
+              "ChatMessageReceived",
+              "AlertMatched",
+              "ReviewReminder"
+            ],
+            "type": "string"
           },
           "emailEnabled": {
             "type": "boolean"
@@ -6067,8 +6410,17 @@
         "type": "object",
         "properties": {
           "type": {
-            "type": "string",
-            "nullable": true
+            "enum": [
+              "OfferReceived",
+              "RequestReceived",
+              "MatchAccepted",
+              "MatchDeclined",
+              "MatchCancelled",
+              "ChatMessageReceived",
+              "AlertMatched",
+              "ReviewReminder"
+            ],
+            "type": "string"
           },
           "emailEnabled": {
             "type": "boolean"
@@ -6089,8 +6441,7 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RideShare.Application.DTOs.Notification.NotificationPreferenceModel"
-            },
-            "nullable": true
+            }
           }
         },
         "additionalProperties": false
@@ -6102,8 +6453,7 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RideShare.Application.DTOs.Notification.NotificationModel"
-            },
-            "nullable": true
+            }
           },
           "unreadCount": {
             "type": "integer",
@@ -6119,8 +6469,7 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RideShare.Application.DTOs.Notification.NotificationPreferenceItemRequest"
-            },
-            "nullable": true
+            }
           }
         },
         "additionalProperties": false
@@ -6159,8 +6508,7 @@
             "format": "uuid"
           },
           "reviewerName": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "revieweeId": {
             "type": "string",
@@ -6200,8 +6548,7 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RideShare.Application.DTOs.Review.ReviewModel"
-            },
-            "nullable": true
+            }
           }
         },
         "additionalProperties": false
@@ -6222,12 +6569,10 @@
             "format": "uuid"
           },
           "senderName": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "content": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "createdAt": {
             "type": "string",
@@ -6253,7 +6598,12 @@
             "nullable": true
           },
           "vehicle": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+              }
+            ],
+            "nullable": true
           },
           "availableSeatCount": {
             "type": "integer",
@@ -6301,28 +6651,38 @@
             "format": "uuid"
           },
           "targetAdType": {
-            "type": "string",
-            "nullable": true
+            "enum": [
+              "Need",
+              "Offer"
+            ],
+            "type": "string"
           },
           "role": {
-            "type": "string",
-            "nullable": true
+            "enum": [
+              "Passenger",
+              "Driver"
+            ],
+            "type": "string"
           },
           "status": {
-            "type": "string",
-            "nullable": true
+            "enum": [
+              "Open",
+              "Submitted",
+              "Accepted",
+              "Denied",
+              "Completed",
+              "Cancelled"
+            ],
+            "type": "string"
           },
           "originCity": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "originAddress": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "destinationCity": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "startAt": {
             "type": "string",
@@ -6362,8 +6722,7 @@
         "type": "object",
         "properties": {
           "content": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -6388,8 +6747,14 @@
             "format": "uuid"
           },
           "status": {
-            "type": "string",
-            "nullable": true
+            "enum": [
+              "Submitted",
+              "Accepted",
+              "Denied",
+              "Completed",
+              "Cancelled"
+            ],
+            "type": "string"
           },
           "createdAt": {
             "type": "string",
@@ -6412,10 +6777,20 @@
             "nullable": true
           },
           "vehicle": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+              }
+            ],
+            "nullable": true
           },
           "submitter": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.PosterContactModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.PosterContactModel"
+              }
+            ],
+            "nullable": true
           },
           "canDecide": {
             "type": "boolean"
@@ -6444,10 +6819,20 @@
             "nullable": true
           },
           "startLocation": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+              }
+            ],
+            "nullable": true
           },
           "destinationLocation": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+              }
+            ],
+            "nullable": true
           },
           "personCount": {
             "type": "integer",
@@ -6469,6 +6854,12 @@
             "format": "date-time"
           },
           "luggageSize": {
+            "enum": [
+              "None",
+              "Small",
+              "Medium",
+              "Large"
+            ],
             "type": "string",
             "nullable": true
           },
@@ -6513,10 +6904,20 @@
             "nullable": true
           },
           "startLocation": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+              }
+            ],
+            "nullable": true
           },
           "destinationLocation": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+              }
+            ],
+            "nullable": true
           },
           "personCount": {
             "type": "integer",
@@ -6538,6 +6939,12 @@
             "format": "date-time"
           },
           "luggageSize": {
+            "enum": [
+              "None",
+              "Small",
+              "Medium",
+              "Large"
+            ],
             "type": "string",
             "nullable": true
           },
@@ -6586,7 +6993,12 @@
             "type": "boolean"
           },
           "poster": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.PosterContactModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.PosterContactModel"
+              }
+            ],
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -6610,13 +7022,28 @@
             "nullable": true
           },
           "startLocation": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+              }
+            ],
+            "nullable": true
           },
           "destinationLocation": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+              }
+            ],
+            "nullable": true
           },
           "vehicle": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+              }
+            ],
+            "nullable": true
           },
           "availableSeatCount": {
             "type": "integer",
@@ -6638,6 +7065,12 @@
             "format": "date-time"
           },
           "luggageSize": {
+            "enum": [
+              "None",
+              "Small",
+              "Medium",
+              "Large"
+            ],
             "type": "string",
             "nullable": true
           },
@@ -6687,13 +7120,28 @@
             "nullable": true
           },
           "startLocation": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+              }
+            ],
+            "nullable": true
           },
           "destinationLocation": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+              }
+            ],
+            "nullable": true
           },
           "vehicle": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+              }
+            ],
+            "nullable": true
           },
           "availableSeatCount": {
             "type": "integer",
@@ -6715,6 +7163,12 @@
             "format": "date-time"
           },
           "luggageSize": {
+            "enum": [
+              "None",
+              "Small",
+              "Medium",
+              "Large"
+            ],
             "type": "string",
             "nullable": true
           },
@@ -6767,7 +7221,12 @@
             "format": "int32"
           },
           "poster": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.PosterContactModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.PosterContactModel"
+              }
+            ],
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -6789,8 +7248,7 @@
             "nullable": true
           },
           "number": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -6815,8 +7273,7 @@
             "nullable": true
           },
           "number": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -6824,10 +7281,10 @@
     },
     "securitySchemes": {
       "Bearer": {
-        "type": "apiKey",
-        "description": "JWT Authorization header using the Bearer scheme.\n<br>Enter 'Bearer'[space] and then your token in the text box below.\n<br>Example: <b>Bearer eyJhbGciOiJIUzUxMiIsIn...</b>\n<br>You will get the bearer from the <i>account/login</i> or <i>account/register</i> endpoint.",
-        "name": "Authorization",
-        "in": "header"
+        "type": "http",
+        "description": "JWT Authorization header using the Bearer scheme.\n<br>Enter your JWT access token (obtained from <i>account/login</i>, <i>account/register</i>, or <i>account/refresh</i>).",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
       }
     }
   },

@@ -1,5 +1,10 @@
+using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using FluentAssertions;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using RideShare.API.Services;
 using RideShare.IntegrationTests.Factories;
@@ -55,5 +60,174 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
         parsed.RootElement.GetProperty("summary").GetString().Should().Be("Line 1.\nLine 2.\nLine 3.");
         parsed.RootElement.GetProperty("literal").GetString().Should().Be("C:\\raw\\new");
         parsed.RootElement.GetProperty("quote").GetString().Should().Be("a\"b\nc");
+    }
+
+    [Fact]
+    public void OpenApiDocument_HasUniqueOperationIds_ConsistentProblemDetailsErrors_NullableMetadata_AndStringEnums()
+    {
+        var swaggerProvider = _factory.Services.GetRequiredService<ISwaggerProvider>();
+        var document = swaggerProvider.GetSwagger("v1");
+        var json = OpenApiExportHelper.SerializeV3(document);
+
+        using var parsed = JsonDocument.Parse(json);
+        var root = parsed.RootElement;
+
+        var bearerScheme = root
+            .GetProperty("components")
+            .GetProperty("securitySchemes")
+            .GetProperty("Bearer");
+        bearerScheme.GetProperty("type").GetString().Should().Be("http");
+        bearerScheme.GetProperty("scheme").GetString().Should().Be("bearer");
+
+        var operationIds = new HashSet<string>(StringComparer.Ordinal);
+        var httpMethods = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "get", "put", "post", "delete", "options", "head", "patch", "trace"
+        };
+        var allowedErrorSchemas = new[]
+        {
+            "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails",
+            "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
+        };
+
+        foreach (var pathProp in root.GetProperty("paths").EnumerateObject())
+        {
+            foreach (var methodProp in pathProp.Value.EnumerateObject())
+            {
+                if (!httpMethods.Contains(methodProp.Name))
+                {
+                    continue;
+                }
+
+                var op = methodProp.Value;
+                op.TryGetProperty("operationId", out var opIdProp).Should().BeTrue(
+                    $"{methodProp.Name.ToUpperInvariant()} {pathProp.Name} must declare operationId");
+                var opId = opIdProp.GetString();
+                opId.Should().NotBeNullOrWhiteSpace();
+                Regex.IsMatch(opId!, "^[A-Za-z][A-Za-z0-9_]*$").Should().BeTrue(
+                    $"operationId '{opId}' must be codegen-friendly");
+                operationIds.Add(opId!).Should().BeTrue($"operationId '{opId}' must be unique");
+
+                op.TryGetProperty("tags", out var tagsProp).Should().BeTrue();
+                tagsProp.GetArrayLength().Should().BeGreaterThan(0);
+
+                op.TryGetProperty("summary", out var summaryProp).Should().BeTrue();
+                summaryProp.GetString().Should().NotBeNullOrWhiteSpace();
+
+                foreach (var respProp in op.GetProperty("responses").EnumerateObject())
+                {
+                    if (!respProp.Name.StartsWith('4') && !respProp.Name.StartsWith('5'))
+                    {
+                        continue;
+                    }
+
+                    respProp.Value.TryGetProperty("content", out var contentProp).Should().BeTrue(
+                        $"{methodProp.Name.ToUpperInvariant()} {pathProp.Name} ({respProp.Name}) must declare content");
+                    contentProp.TryGetProperty("application/problem+json", out var problemContent).Should().BeTrue(
+                        $"{methodProp.Name.ToUpperInvariant()} {pathProp.Name} ({respProp.Name}) must declare application/problem+json");
+                    var schemaRef = problemContent.GetProperty("schema").GetProperty("$ref").GetString();
+                    allowedErrorSchemas.Should().Contain(
+                        schemaRef,
+                        $"{methodProp.Name.ToUpperInvariant()} {pathProp.Name} ({respProp.Name}) must use RFC 7807 ProblemDetails");
+                }
+            }
+        }
+
+        var schemas = root.GetProperty("components").GetProperty("schemas");
+
+        // Non-nullable reference properties (primitive & $ref) must not emit nullable: true
+        AssertNullable(schemas, "RideShare.Application.DTOs.Identity.JwtResponse", "token", expectedNullable: false);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Identity.JwtResponse", "refreshToken", expectedNullable: false);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Device.RegisterDeviceRequest", "platform", expectedNullable: false);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Device.RegisterDeviceRequest", "pushToken", expectedNullable: false);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Device.UserDeviceModel", "platform", expectedNullable: false);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Identity.AccountDataExportModel", "profile", expectedNullable: false);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Identity.AccountDataExportModel", "ads", expectedNullable: false);
+
+        // Nullable reference properties (primitive & $ref) must emit nullable: true
+        AssertNullable(schemas, "RideShare.Application.DTOs.Device.RegisterDeviceRequest", "deviceName", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Device.UserDeviceModel", "deviceName", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Identity.LogoutRequest", "refreshToken", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Notification.NotificationModel", "linkUrl", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Transport.TransportMatchModel", "vehicle", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Transport.TransportMatchModel", "submitter", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Transport.OfferForNeedRequest", "vehicle", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.TransportNeed.TransportNeedModel", "poster", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.TransportOffer.TransportOfferModel", "poster", expectedNullable: true);
+
+        // Enum serialization: string enums only (no integer enums)
+        foreach (var schemaProp in schemas.EnumerateObject())
+        {
+            if (schemaProp.Value.TryGetProperty("enum", out _))
+            {
+                schemaProp.Value.GetProperty("type").GetString().Should().Be("string");
+            }
+
+            if (schemaProp.Value.TryGetProperty("properties", out var props))
+            {
+                foreach (var prop in props.EnumerateObject())
+                {
+                    if (prop.Value.TryGetProperty("enum", out _))
+                    {
+                        prop.Value.GetProperty("type").GetString().Should().Be(
+                            "string",
+                            $"{schemaProp.Name}.{prop.Name} must serialize enum values as strings");
+                    }
+                }
+            }
+        }
+
+        AssertStringEnum(schemas, "RideShare.Application.DTOs.Device.RegisterDeviceRequest", "platform", ["iOS", "Android", "Web"]);
+        AssertStringEnum(schemas, "RideShare.Application.DTOs.Device.UserDeviceModel", "platform", ["iOS", "Android", "Web"]);
+        AssertStringEnum(schemas, "RideShare.Application.DTOs.Alert.CreateSavedAlertRequest", "adType", ["Any", "Need", "Offer"]);
+        AssertStringEnum(schemas, "RideShare.Application.DTOs.Transport.TransportMatchModel", "status", ["Submitted", "Accepted", "Denied", "Completed", "Cancelled"]);
+        AssertStringEnum(schemas, "RideShare.Application.DTOs.Moderation.ReportModel", "status", ["Open", "Resolved", "Dismissed"]);
+        AssertStringEnum(schemas, "RideShare.Application.DTOs.Moderation.ResolveReportRequest", "status", ["Resolved", "Dismissed"]);
+        AssertStringEnum(schemas, "RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel", "luggageSize", ["None", "Small", "Medium", "Large"]);
+    }
+
+    [Fact]
+    public async Task ErrorResponses_AtRuntime_ReturnRfc7807ProblemDetails()
+    {
+        using var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        // 401 from [Authorize] challenge
+        var unauthResp = await client.GetAsync("api/v1/Devices");
+        unauthResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        unauthResp.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
+        var unauthProblem = await unauthResp.Content.ReadFromJsonAsync<ProblemDetails>();
+        unauthProblem.Should().NotBeNull();
+        unauthProblem!.Status.Should().Be(401);
+        unauthProblem.Title.Should().NotBeNullOrWhiteSpace();
+
+        // 401 from Account/Login
+        var badLoginResp = await client.PostAsJsonAsync("api/v1/Account/Login", new
+        {
+            email = "nonexistent@rideshare.ee",
+            password = "WrongPassword1!"
+        });
+        badLoginResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        badLoginResp.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
+        var badLoginProblem = await badLoginResp.Content.ReadFromJsonAsync<ProblemDetails>();
+        badLoginProblem.Should().NotBeNull();
+        badLoginProblem!.Status.Should().Be(401);
+        badLoginProblem.Title.Should().Be("Invalid email or password.");
+    }
+
+    private static void AssertNullable(JsonElement schemas, string schemaName, string propertyName, bool expectedNullable)
+    {
+        var prop = schemas.GetProperty(schemaName).GetProperty("properties").GetProperty(propertyName);
+        var isNullable = prop.TryGetProperty("nullable", out var nullableProp) && nullableProp.GetBoolean();
+        isNullable.Should().Be(
+            expectedNullable,
+            $"{schemaName}.{propertyName} nullable flag should be {expectedNullable}");
+    }
+
+    private static void AssertStringEnum(JsonElement schemas, string schemaName, string propertyName, string[] expectedValues)
+    {
+        var prop = schemas.GetProperty(schemaName).GetProperty("properties").GetProperty(propertyName);
+        prop.GetProperty("type").GetString().Should().Be("string");
+        var actualValues = prop.GetProperty("enum").EnumerateArray().Select(e => e.GetString()).ToArray();
+        actualValues.Should().BeEquivalentTo(expectedValues);
     }
 }

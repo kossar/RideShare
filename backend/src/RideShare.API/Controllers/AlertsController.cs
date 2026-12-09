@@ -34,7 +34,7 @@ public class AlertsController : ControllerBase
     [HttpGet]
     [Produces("application/json")]
     [ProducesResponseType(typeof(PagedResult<SavedAlertModel>), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<PagedResult<SavedAlertModel>>> GetAlerts(
         [FromQuery] int page = PaginationParams.DefaultPage,
         [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
@@ -54,8 +54,8 @@ public class AlertsController : ControllerBase
     [HttpGet("{id:guid}")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(SavedAlertModel), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<SavedAlertModel>> GetAlert(
         Guid id,
         CancellationToken cancellationToken = default)
@@ -63,7 +63,7 @@ public class AlertsController : ControllerBase
         var alert = await _savedAlertService.GetByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
         if (alert == null)
         {
-            return NotFound(new Message("Cannot find this id: " + id));
+            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot find this id: " + id);
         }
 
         return Ok(alert);
@@ -76,8 +76,8 @@ public class AlertsController : ControllerBase
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(SavedAlertModel), StatusCodes.Status201Created)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<SavedAlertModel>> PostAlert(
         [FromBody] CreateSavedAlertRequest request,
         CancellationToken cancellationToken = default)
@@ -85,7 +85,7 @@ public class AlertsController : ControllerBase
         var result = await _savedAlertService.CreateAsync(request, User.GetUserId()!.Value, cancellationToken);
         if (result.Outcome != ServiceOutcome.Success || result.Data == null)
         {
-            return BadRequest(new Message(result.ErrorMessage ?? "Unable to create alert."));
+            return this.ProblemResponse(StatusCodes.Status400BadRequest, result.ErrorMessage ?? "Unable to create alert.");
         }
 
         return CreatedAtAction(nameof(GetAlert), new { id = result.Data.Id }, result.Data);
@@ -95,9 +95,9 @@ public class AlertsController : ControllerBase
     /// Deletes a saved route alert owned by the authenticated user.
     /// </summary>
     [HttpDelete("{id:guid}")]
-    [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteAlert(
         Guid id,
         CancellationToken cancellationToken = default)
@@ -105,7 +105,7 @@ public class AlertsController : ControllerBase
         var deleted = await _savedAlertService.DeleteAsync(id, User.GetUserId()!.Value, cancellationToken);
         if (!deleted)
         {
-            return NotFound(new Message("Cannot delete. Cannot find id: " + id));
+            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot delete. Cannot find id: " + id);
         }
 
         return NoContent();

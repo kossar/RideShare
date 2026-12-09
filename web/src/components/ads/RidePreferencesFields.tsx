@@ -25,7 +25,7 @@ const LUGGAGE_OPTIONS = [
 const RidePreferencesFields = ({ value, onChange }: RidePreferencesFieldsProps) => {
   const { t } = useTranslation();
 
-  const toggleLuggage = (option: string) => {
+  const toggleLuggage = (option: NonNullable<RidePreferencesValue["luggageSize"]>) => {
     onChange({
       ...value,
       luggageSize: value.luggageSize === option ? null : option,

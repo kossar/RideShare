@@ -48,18 +48,35 @@ public class ConfigureSwaggerOptions : IConfigureOptions<SwaggerGenOptions>
         }
 
         options.CustomSchemaIds(type => type.FullName);
+        options.SupportNonNullableReferenceTypes();
+        options.UseAllOfToExtendReferenceSchemas();
+        options.UseInlineDefinitionsForEnums();
+        options.CustomOperationIds(apiDesc =>
+        {
+            var controller = apiDesc.ActionDescriptor.RouteValues.TryGetValue("controller", out var ctrl)
+                ? ctrl
+                : null;
+            if (apiDesc.TryGetMethodInfo(out var methodInfo) && !string.IsNullOrWhiteSpace(controller))
+            {
+                return $"{controller}_{methodInfo.Name}";
+            }
+
+            return null;
+        });
+        options.SchemaFilter<OpenApiStringEnumFilter>();
+        options.ParameterFilter<OpenApiStringEnumFilter>();
+        options.OperationFilter<ProblemDetailsResponseFilter>();
 
         options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
         {
             Description =
                 "JWT Authorization header using the Bearer scheme.\r\n<br>" +
-                "Enter 'Bearer'[space] and then your token in the text box below.\r\n<br>" +
-                "Example: <b>Bearer eyJhbGciOiJIUzUxMiIsIn...</b>\r\n<br>" +
-                "You will get the bearer from the <i>account/login</i> or <i>account/register</i> endpoint.",
+                "Enter your JWT access token (obtained from <i>account/login</i>, <i>account/register</i>, or <i>account/refresh</i>).",
             Name = "Authorization",
             In = ParameterLocation.Header,
-            Type = SecuritySchemeType.ApiKey,
-            Scheme = "Bearer"
+            Type = SecuritySchemeType.Http,
+            Scheme = "bearer",
+            BearerFormat = "JWT"
         });
 
         options.AddSecurityRequirement(new OpenApiSecurityRequirement
@@ -71,10 +88,7 @@ public class ConfigureSwaggerOptions : IConfigureOptions<SwaggerGenOptions>
                     {
                         Type = ReferenceType.SecurityScheme,
                         Id = "Bearer"
-                    },
-                    Scheme = "oauth2",
-                    Name = "Bearer",
-                    In = ParameterLocation.Header
+                    }
                 },
                 new List<string>()
             }

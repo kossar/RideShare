@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using RideShare.API.Configuration;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.TransportNeed;
@@ -35,6 +36,7 @@ public class TransportNeedsController : ControllerBase
     [HttpGet]
     [Produces("application/json")]
     [ProducesResponseType(typeof(PagedResult<TransportAdListModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [AllowAnonymous]
     public async Task<ActionResult<PagedResult<TransportAdListModel>>> GetTransportNeeds(
         [FromQuery] int page = PaginationParams.DefaultPage,
@@ -52,11 +54,11 @@ public class TransportNeedsController : ControllerBase
     [HttpGet("mine")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(PagedResult<TransportAdListModel>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<PagedResult<TransportAdListModel>>> GetMyTransportNeeds(
         [FromQuery] int page = PaginationParams.DefaultPage,
         [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
-        [FromQuery] string? status = null,
+        [FromQuery][OpenApiStringEnum("active", "past", "all")] string? status = null,
         CancellationToken cancellationToken = default)
     {
         var ads = await _transportNeedService.GetUserAdsAsync(User.GetUserId()!.Value, page, pageSize, status, cancellationToken);
@@ -69,14 +71,14 @@ public class TransportNeedsController : ControllerBase
     [HttpGet("{id}")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(TransportNeedModel), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TransportNeedModel>> GetTransportNeed(Guid id, CancellationToken cancellationToken)
     {
         var transportNeed = await _transportNeedService.GetByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
         if (transportNeed == null)
         {
-            return NotFound(new Message("Cannot find this id: " + id));
+            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot find this id: " + id);
         }
 
         return transportNeed;
@@ -88,21 +90,21 @@ public class TransportNeedsController : ControllerBase
     [HttpPut("{id}")]
     [Consumes("application/json")]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> PutTransportNeed(Guid id, TransportNeedModel transportNeed, CancellationToken cancellationToken)
     {
         if (id != transportNeed.Id)
         {
-            return BadRequest(new Message("Route ID does not match payload ID."));
+            return this.ProblemResponse(StatusCodes.Status400BadRequest, "Route ID does not match payload ID.");
         }
 
         var updated = await _transportNeedService.UpdateAsync(id, transportNeed, User.GetUserId()!.Value, cancellationToken);
         if (!updated)
         {
-            return NotFound(new Message("Cannot update. Cannot find id: " + id));
+            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot update. Cannot find id: " + id);
         }
 
         return NoContent();
@@ -115,15 +117,15 @@ public class TransportNeedsController : ControllerBase
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(TransportNeedModel), StatusCodes.Status201Created)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TransportNeedModel>> PostTransportNeed(CreateUpdateTransportNeedModel transportNeed, CancellationToken cancellationToken)
     {
         var created = await _transportNeedService.CreateAsync(transportNeed, User.GetUserId()!.Value, cancellationToken);
         if (created == null)
         {
-            return NotFound(new Message("Referenced location was not found."));
+            return this.ProblemResponse(StatusCodes.Status404NotFound, "Referenced location was not found.");
         }
 
         return CreatedAtAction(nameof(GetTransportNeed), new { id = created.Id }, created);
@@ -133,15 +135,15 @@ public class TransportNeedsController : ControllerBase
     /// Deletes a TransportNeed owned by the current user.
     /// </summary>
     [HttpDelete("{id}")]
-    [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteTransportNeed(Guid id, CancellationToken cancellationToken)
     {
         var deleted = await _transportNeedService.DeleteAsync(id, User.GetUserId()!.Value, cancellationToken);
         if (!deleted)
         {
-            return NotFound(new Message("Cannot delete. Cannot find id: " + id));
+            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot delete. Cannot find id: " + id);
         }
 
         return NoContent();
