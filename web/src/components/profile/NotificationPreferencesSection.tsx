@@ -25,8 +25,10 @@ import Errors from "../Errors";
 
 type ChannelKey = "emailEnabled" | "pushEnabled" | "inAppEnabled";
 
+type NotificationPreferenceType = NonNullable<NotificationPreferenceModel["type"]>;
+
 interface NormalizedPreference {
-  type: string;
+  type: NotificationPreferenceType;
   emailEnabled: boolean;
   pushEnabled: boolean;
   inAppEnabled: boolean;
@@ -34,7 +36,9 @@ interface NormalizedPreference {
 
 function normalizePreferences(items: NotificationPreferenceModel[]): NormalizedPreference[] {
   return items
-    .filter((item): item is NotificationPreferenceModel & { type: string } => Boolean(item.type))
+    .filter((item): item is NotificationPreferenceModel & { type: NotificationPreferenceType } =>
+      Boolean(item.type)
+    )
     .map((item) => ({
       type: item.type,
       emailEnabled: Boolean(item.emailEnabled),

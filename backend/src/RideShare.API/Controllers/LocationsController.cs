@@ -37,7 +37,7 @@ public class LocationsController : ControllerBase
     [HttpGet("geocode")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(IReadOnlyList<GeocodeSuggestionModel>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<IReadOnlyList<GeocodeSuggestionModel>>> Geocode(
         [FromQuery] string? q,
         [FromQuery] int limit = 5,
@@ -58,7 +58,7 @@ public class LocationsController : ControllerBase
     [HttpGet]
     [Produces("application/json")]
     [ProducesResponseType(typeof(PagedResult<CreateUpdateLocationModel>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<PagedResult<CreateUpdateLocationModel>>> GetLocations(
         [FromQuery] int page = PaginationParams.DefaultPage,
         [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
@@ -74,14 +74,14 @@ public class LocationsController : ControllerBase
     [HttpGet("{id}")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(CreateUpdateLocationModel), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<CreateUpdateLocationModel>> GetLocation(Guid id, CancellationToken cancellationToken)
     {
         var location = await _locationService.GetByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
         if (location == null)
         {
-            return NotFound(new Message("Cannot find this id: " + id));
+            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot find this id: " + id);
         }
 
         return location;
@@ -93,21 +93,21 @@ public class LocationsController : ControllerBase
     [HttpPut("{id}")]
     [Consumes("application/json")]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> PutLocation(Guid id, CreateUpdateLocationModel createUpdateLocation, CancellationToken cancellationToken)
     {
         if (id != createUpdateLocation.Id)
         {
-            return BadRequest(new Message("Route ID does not match payload ID."));
+            return this.ProblemResponse(StatusCodes.Status400BadRequest, "Route ID does not match payload ID.");
         }
 
         var updated = await _locationService.UpdateAsync(id, createUpdateLocation, User.GetUserId()!.Value, cancellationToken);
         if (!updated)
         {
-            return NotFound(new Message("Cannot update. Cannot find id: " + id));
+            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot update. Cannot find id: " + id);
         }
 
         return NoContent();
@@ -120,8 +120,8 @@ public class LocationsController : ControllerBase
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(CreateUpdateLocationModel), StatusCodes.Status201Created)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<CreateUpdateLocationModel>> PostLocation(CreateUpdateLocationModel createUpdateLocation, CancellationToken cancellationToken)
     {
         var created = await _locationService.CreateAsync(createUpdateLocation, User.GetUserId()!.Value, cancellationToken);
@@ -132,15 +132,15 @@ public class LocationsController : ControllerBase
     /// Deletes a location owned by the current user.
     /// </summary>
     [HttpDelete("{id}")]
-    [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
-    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteLocation(Guid id, CancellationToken cancellationToken)
     {
         var deleted = await _locationService.DeleteAsync(id, User.GetUserId()!.Value, cancellationToken);
         if (!deleted)
         {
-            return NotFound(new Message("Cannot delete. Cannot find id: " + id));
+            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot delete. Cannot find id: " + id);
         }
 
         return NoContent();

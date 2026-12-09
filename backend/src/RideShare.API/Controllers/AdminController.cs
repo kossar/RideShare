@@ -4,10 +4,11 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using RideShare.API.Configuration;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Moderation;
-using RideShare.Application.DTOs.Transport;
 using RideShare.Application.Services;
+using RideShare.Domain.Enums;
 using RideShare.Domain.Identity;
 
 namespace RideShare.API.Controllers;
@@ -44,10 +45,10 @@ public class AdminController : ControllerBase
     [HttpGet("reports")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(IReadOnlyList<ReportModel>), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<IReadOnlyList<ReportModel>>> GetReports(
-        [FromQuery] string? status = null,
+        [FromQuery][OpenApiStringEnum(typeof(EReportStatus))] string? status = null,
         [FromQuery] int limit = 50,
         CancellationToken cancellationToken = default)
     {
@@ -62,23 +63,19 @@ public class AdminController : ControllerBase
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(ReportModel), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ReportModel>> ResolveReport(
         Guid id,
         [FromBody] ResolveReportRequest request,
         CancellationToken cancellationToken = default)
     {
         var result = await _moderationService.ResolveReportAsync(id, request, User.GetUserId()!.Value, cancellationToken);
-        return result.Outcome switch
-        {
-            ServiceOutcome.Success => Ok(result.Data),
-            ServiceOutcome.BadRequest => BadRequest(new Message(result.ErrorMessage ?? "Bad request.")),
-            ServiceOutcome.NotFound => NotFound(new Message(result.ErrorMessage ?? "Not found.")),
-            _ => StatusCode(StatusCodes.Status500InternalServerError, new Message("Unexpected error."))
-        };
+        return result.Outcome == ServiceOutcome.Success
+            ? Ok(result.Data)
+            : this.ToProblemActionResult(result);
     }
 
     /// <summary>
@@ -87,23 +84,19 @@ public class AdminController : ControllerBase
     [HttpDelete("ads/{adType}/{id:guid}")]
     [Produces("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> HideAd(
-        string adType,
+        [OpenApiStringEnum("Need", "Offer")] string adType,
         Guid id,
         CancellationToken cancellationToken = default)
     {
         var result = await _moderationService.HideAdAsync(adType, id, cancellationToken);
-        return result.Outcome switch
-        {
-            ServiceOutcome.Success => NoContent(),
-            ServiceOutcome.BadRequest => BadRequest(new Message(result.ErrorMessage ?? "Bad request.")),
-            ServiceOutcome.NotFound => NotFound(new Message(result.ErrorMessage ?? "Not found.")),
-            _ => StatusCode(StatusCodes.Status500InternalServerError, new Message("Unexpected error."))
-        };
+        return result.Outcome == ServiceOutcome.Success
+            ? NoContent()
+            : this.ToProblemActionResult(result);
     }
 
     /// <summary>
@@ -112,8 +105,8 @@ public class AdminController : ControllerBase
     [HttpGet("users")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(IReadOnlyList<AdminUserModel>), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<IReadOnlyList<AdminUserModel>>> GetUsers(
         [FromQuery] string? search = null,
         [FromQuery] int limit = 50,
@@ -129,27 +122,27 @@ public class AdminController : ControllerBase
     [HttpPost("users/{id:guid}/lock")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(AdminUserModel), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<AdminUserModel>> LockUser(Guid id)
     {
         var adminUserId = User.GetUserId()!.Value;
         if (id == adminUserId)
         {
-            return BadRequest(new Message("You cannot lock your own account."));
+            return this.ProblemResponse(StatusCodes.Status400BadRequest, "You cannot lock your own account.");
         }
 
         var user = await _userManager.FindByIdAsync(id.ToString());
         if (user == null || user.IsDeleted)
         {
-            return NotFound(new Message("User not found."));
+            return this.ProblemResponse(StatusCodes.Status404NotFound, "User not found.");
         }
 
         if (await _userManager.IsInRoleAsync(user, "Admin"))
         {
-            return BadRequest(new Message("Cannot lock an Admin account."));
+            return this.ProblemResponse(StatusCodes.Status400BadRequest, "Cannot lock an Admin account.");
         }
 
         user.LockoutEnabled = true;
@@ -159,7 +152,7 @@ public class AdminController : ControllerBase
         var updateResult = await _userManager.UpdateAsync(user);
         if (!updateResult.Succeeded)
         {
-            return BadRequest(new Message { Messages = updateResult.Errors.Select(e => e.Description).ToList() });
+            return this.ProblemResponse(StatusCodes.Status400BadRequest, string.Join(" ", updateResult.Errors.Select(e => e.Description)));
         }
 
         await _userManager.UpdateSecurityStampAsync(user);
@@ -184,16 +177,16 @@ public class AdminController : ControllerBase
     [HttpPost("users/{id:guid}/unlock")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(AdminUserModel), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<AdminUserModel>> UnlockUser(Guid id)
     {
         var user = await _userManager.FindByIdAsync(id.ToString());
         if (user == null || user.IsDeleted)
         {
-            return NotFound(new Message("User not found."));
+            return this.ProblemResponse(StatusCodes.Status404NotFound, "User not found.");
         }
 
         user.LockoutEnd = null;
@@ -203,7 +196,7 @@ public class AdminController : ControllerBase
         var updateResult = await _userManager.UpdateAsync(user);
         if (!updateResult.Succeeded)
         {
-            return BadRequest(new Message { Messages = updateResult.Errors.Select(e => e.Description).ToList() });
+            return this.ProblemResponse(StatusCodes.Status400BadRequest, string.Join(" ", updateResult.Errors.Select(e => e.Description)));
         }
 
         var isAdmin = await _userManager.IsInRoleAsync(user, "Admin");

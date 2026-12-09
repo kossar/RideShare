@@ -1,5 +1,7 @@
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Vehicle;
+using RideShare.Domain.Enums;
 
 namespace RideShare.Application.DTOs.Transport;
 
@@ -9,6 +11,8 @@ public class TransportMatchModel
     public Guid TransportNeedId { get; set; }
     public Guid TransportOfferId { get; set; }
     public Guid SubmitterUserId { get; set; }
+
+    [OpenApiStringEnum(typeof(ETransportStatus))]
     public string Status { get; set; } = default!;
     public DateTime CreatedAt { get; set; }
     public int PersonCount { get; set; }

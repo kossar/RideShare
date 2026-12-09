@@ -1,8 +1,13 @@
+using RideShare.Application.Common;
+using RideShare.Domain.Enums;
+
 namespace RideShare.Application.DTOs.Alert;
 
 public class SavedAlertModel
 {
     public Guid Id { get; set; }
+
+    [OpenApiStringEnum(typeof(EAlertAdType))]
     public string AdType { get; set; } = default!;
     public string? OriginCity { get; set; }
     public string? DestinationCity { get; set; }

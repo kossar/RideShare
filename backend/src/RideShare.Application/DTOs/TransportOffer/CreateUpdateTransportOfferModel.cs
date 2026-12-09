@@ -1,5 +1,7 @@
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.Vehicle;
+using RideShare.Domain.Enums;
 
 namespace RideShare.Application.DTOs.TransportOffer;
 
@@ -16,6 +18,8 @@ public class CreateUpdateTransportOfferModel
     public bool IsAd { get; set; }
     public string? Description { get; set; }
     public DateTime StartAt { get; set; }
+
+    [OpenApiStringEnum(typeof(ELuggageSize))]
     public string? LuggageSize { get; set; }
     public bool? PetsAllowed { get; set; }
     public bool? SmokingAllowed { get; set; }

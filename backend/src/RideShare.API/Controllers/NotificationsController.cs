@@ -35,7 +35,7 @@ public class NotificationsController : ControllerBase
     [HttpGet]
     [Produces("application/json")]
     [ProducesResponseType(typeof(NotificationsResponse), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<NotificationsResponse>> GetNotifications(
         [FromQuery] int limit = 30,
         CancellationToken cancellationToken = default)
@@ -50,21 +50,17 @@ public class NotificationsController : ControllerBase
     [HttpPost("{id:guid}/read")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(NotificationModel), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(typeof(Message), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<NotificationModel>> MarkAsRead(
         Guid id,
         CancellationToken cancellationToken = default)
     {
         var result = await _notificationService.MarkAsReadAsync(id, User.GetUserId()!.Value, cancellationToken);
-        return result.Outcome switch
-        {
-            ServiceOutcome.Success => Ok(result.Data),
-            ServiceOutcome.Forbidden => StatusCode(StatusCodes.Status403Forbidden, new Message(result.ErrorMessage ?? "Forbidden.")),
-            ServiceOutcome.NotFound => NotFound(new Message(result.ErrorMessage ?? "Not found.")),
-            _ => StatusCode(StatusCodes.Status500InternalServerError, new Message("Unexpected error."))
-        };
+        return result.Outcome == ServiceOutcome.Success
+            ? Ok(result.Data)
+            : this.ToProblemActionResult(result);
     }
 
     /// <summary>
@@ -73,7 +69,7 @@ public class NotificationsController : ControllerBase
     [HttpPost("read-all")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(MarkAllReadResponse), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<MarkAllReadResponse>> MarkAllAsRead(
         CancellationToken cancellationToken = default)
     {
@@ -87,7 +83,7 @@ public class NotificationsController : ControllerBase
     [HttpGet("preferences")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(NotificationPreferencesResponse), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<NotificationPreferencesResponse>> GetPreferences(
         CancellationToken cancellationToken = default)
     {
@@ -103,7 +99,7 @@ public class NotificationsController : ControllerBase
     [Produces("application/json")]
     [ProducesResponseType(typeof(NotificationPreferencesResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<NotificationPreferencesResponse>> UpdatePreferences(
         [FromBody] UpdateNotificationPreferencesRequest request,
         CancellationToken cancellationToken = default)

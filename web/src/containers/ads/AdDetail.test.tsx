@@ -228,7 +228,7 @@ describe("AdDetail page", () => {
       transportNeedId: "need-1",
       transportOfferId: "offer-123",
       submitterUserId: "user-2",
-      status: "Submitted",
+      status: "Submitted" as const,
       personCount: 2,
       availableSeatCount: 3,
       price: 15,

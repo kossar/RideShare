@@ -1,11 +1,19 @@
+using RideShare.Application.Common;
+
 namespace RideShare.Application.DTOs.Transport;
 
 public class ScheduleItemModel
 {
     public Guid Id { get; set; }
     public Guid TargetAdId { get; set; }
+
+    [OpenApiStringEnum("Need", "Offer")]
     public string TargetAdType { get; set; } = default!;
+
+    [OpenApiStringEnum("Passenger", "Driver")]
     public string Role { get; set; } = default!;
+
+    [OpenApiStringEnum("Open", "Submitted", "Accepted", "Denied", "Completed", "Cancelled")]
     public string Status { get; set; } = default!;
     public string OriginCity { get; set; } = default!;
     public string OriginAddress { get; set; } = default!;

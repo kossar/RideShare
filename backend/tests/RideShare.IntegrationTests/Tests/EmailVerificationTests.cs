@@ -5,6 +5,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using FluentAssertions;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
@@ -241,7 +242,8 @@ public partial class EmailVerificationTests : IClassFixture<RideShareWebApplicat
             Token = "invalid-confirmation-token"
         });
         badTokenResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        var badTokenBody = await badTokenResp.Content.ReadFromJsonAsync<Message>();
+        badTokenResp.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
+        var badTokenBody = await badTokenResp.Content.ReadFromJsonAsync<ProblemDetails>();
 
         var unknownUserResp = await client.PostAsJsonAsync("api/v1/Account/ConfirmEmail", new ConfirmEmailRequest
         {
@@ -249,9 +251,10 @@ public partial class EmailVerificationTests : IClassFixture<RideShareWebApplicat
             Token = "invalid-confirmation-token"
         });
         unknownUserResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        var unknownUserBody = await unknownUserResp.Content.ReadFromJsonAsync<Message>();
+        unknownUserResp.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
+        var unknownUserBody = await unknownUserResp.Content.ReadFromJsonAsync<ProblemDetails>();
 
-        unknownUserBody!.Messages.Should().BeEquivalentTo(badTokenBody!.Messages);
+        unknownUserBody!.Title.Should().Be(badTokenBody!.Title);
     }
 
     [Fact]

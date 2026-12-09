@@ -15,6 +15,8 @@ Whenever a backend controller route or API DTO changes, regenerate both `contrac
   ./scripts/generate-contracts.sh
   ```
 
-## CI Drift Check
+## CI Drift & Regression Checks
 
-`.github/workflows/contracts-ci.yml` regenerates `contracts/openapi.json` and `web/src/api/generated.ts` on every pull request touching backend or contract files and fails if `git diff --exit-code` detects uncommitted drift.
+`.github/workflows/contracts-ci.yml` regenerates `contracts/openapi.json` and `web/src/api/generated.ts` on every pull request touching backend or contract files, fails if `git diff --exit-code` detects uncommitted drift, and runs `node ./scripts/check-openapi-contract.mjs` to enforce OpenAPI contract invariants and block breaking schema regressions.
+
+For mobile client integration details (auth/refresh lifecycle, SignalR `/hubs/rides`, `/api/v1/Devices`, pagination, and deep links), see [`docs/mobile-api.md`](../docs/mobile-api.md).

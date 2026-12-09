@@ -1,3 +1,6 @@
+using RideShare.Application.Common;
+using RideShare.Domain.Enums;
+
 namespace RideShare.Application.DTOs.Ad;
 
 public class TransportAdListModel
@@ -19,6 +22,8 @@ public class TransportAdListModel
     public bool PosterEmailConfirmed { get; set; }
     public double? PosterAverageRating { get; set; }
     public int PosterReviewCount { get; set; }
+
+    [OpenApiStringEnum(typeof(ELuggageSize))]
     public string? LuggageSize { get; set; }
     public bool? PetsAllowed { get; set; }
     public bool? SmokingAllowed { get; set; }

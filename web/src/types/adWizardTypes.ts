@@ -1,3 +1,5 @@
+import type { CreateUpdateTransportNeedModel } from "../api/types";
+
 export interface LocationDraft {
   id?: string;
   country: string | undefined;
@@ -25,7 +27,7 @@ export interface TransportNeedDraft {
   isAd: boolean;
   description: string | undefined;
   startAt: Date | null;
-  luggageSize?: string | null;
+  luggageSize?: CreateUpdateTransportNeedModel["luggageSize"];
   petsAllowed?: boolean | null;
   smokingAllowed?: boolean | null;
   flexiblePickup?: boolean | null;
@@ -41,7 +43,7 @@ export interface TransportOfferDraft {
   isAd: boolean;
   description: string | undefined;
   startAt: Date | null;
-  luggageSize?: string | null;
+  luggageSize?: CreateUpdateTransportNeedModel["luggageSize"];
   petsAllowed?: boolean | null;
   smokingAllowed?: boolean | null;
   flexiblePickup?: boolean | null;

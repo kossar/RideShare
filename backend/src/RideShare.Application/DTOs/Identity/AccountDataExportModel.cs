@@ -1,3 +1,6 @@
+using RideShare.Application.Common;
+using RideShare.Domain.Enums;
+
 namespace RideShare.Application.DTOs.Identity;
 
 public class AccountDataExportModel
@@ -66,6 +69,7 @@ public class ExportedTransportOfferModel
     public decimal Price { get; set; }
     public string? Description { get; set; }
     public DateTime StartAt { get; set; }
+    [OpenApiStringEnum(typeof(ELuggageSize))]
     public string? LuggageSize { get; set; }
     public bool? PetsAllowed { get; set; }
     public bool? SmokingAllowed { get; set; }
@@ -85,6 +89,8 @@ public class ExportedTransportNeedModel
     public decimal Price { get; set; }
     public string? Description { get; set; }
     public DateTime StartAt { get; set; }
+
+    [OpenApiStringEnum(typeof(ELuggageSize))]
     public string? LuggageSize { get; set; }
     public bool? PetsAllowed { get; set; }
     public bool? SmokingAllowed { get; set; }
@@ -96,8 +102,14 @@ public class ExportedTransportNeedModel
 public class ExportedBookingModel
 {
     public Guid Id { get; set; }
+
+    [OpenApiStringEnum("Passenger", "Driver")]
     public string Role { get; set; } = string.Empty;
+
+    [OpenApiStringEnum(typeof(ETransportStatus))]
     public string Status { get; set; } = string.Empty;
+
+    [OpenApiStringEnum("Need", "Offer")]
     public string TargetAdType { get; set; } = string.Empty;
     public Guid TargetAdId { get; set; }
     public bool SubmittedByYou { get; set; }
@@ -114,6 +126,7 @@ public class ExportedReviewModel
 {
     public Guid Id { get; set; }
     public Guid TransportId { get; set; }
+    [OpenApiStringEnum("Given", "Received")]
     public string Direction { get; set; } = string.Empty;
     public int Rating { get; set; }
     public string? Comment { get; set; }
@@ -123,6 +136,7 @@ public class ExportedReviewModel
 public class ExportedNotificationModel
 {
     public Guid Id { get; set; }
+    [OpenApiStringEnum(typeof(ENotificationType))]
     public string Type { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public string Body { get; set; } = string.Empty;
