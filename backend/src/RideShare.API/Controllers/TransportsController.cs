@@ -2,6 +2,7 @@ using Asp.Versioning;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using RideShare.API.Configuration;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
@@ -211,6 +212,7 @@ public class TransportsController : ControllerBase
     /// Sends a chat message on a ride match (strictly scoped to the two participants).
     /// </summary>
     [HttpPost("{id:guid}/messages")]
+    [EnableRateLimiting("chat")]
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(ChatMessageModel), StatusCodes.Status201Created)]
@@ -219,6 +221,7 @@ public class TransportsController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<ChatMessageModel>> SendMessage(
         Guid id,
         [FromBody] SendChatMessageRequest request,
