@@ -229,8 +229,22 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 });
 
 var rateLimitingEnabled = builder.Configuration.GetValue("RateLimiting:Enabled", true);
-var authPermitLimit = Math.Max(1, builder.Configuration.GetValue("RateLimiting:AuthPermitLimit", 10));
-var authWindowSeconds = Math.Max(1, builder.Configuration.GetValue("RateLimiting:AuthWindowSeconds", 60));
+
+static (int PermitLimit, int WindowSeconds) ReadRateLimitSettings(
+    IConfiguration configuration,
+    string prefix,
+    int defaultPermitLimit,
+    int defaultWindowSeconds) => (
+    Math.Max(1, configuration.GetValue($"RateLimiting:{prefix}PermitLimit", defaultPermitLimit)),
+    Math.Max(1, configuration.GetValue($"RateLimiting:{prefix}WindowSeconds", defaultWindowSeconds)));
+
+var rateLimitPolicies = new Dictionary<string, (int PermitLimit, int WindowSeconds)>(StringComparer.Ordinal)
+{
+    ["auth"] = ReadRateLimitSettings(builder.Configuration, "Auth", 10, 60),
+    ["geocode"] = ReadRateLimitSettings(builder.Configuration, "Geocode", 30, 60),
+    ["chat"] = ReadRateLimitSettings(builder.Configuration, "Chat", 30, 60),
+    ["write"] = ReadRateLimitSettings(builder.Configuration, "Write", 20, 60)
+};
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -239,7 +253,7 @@ builder.Services.AddRateLimiter(options =>
     {
         var retryAfterSeconds = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
             ? Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
-            : authWindowSeconds;
+            : 60;
 
         context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
         context.HttpContext.Response.Headers.RetryAfter = retryAfterSeconds.ToString(CultureInfo.InvariantCulture);
@@ -257,25 +271,31 @@ builder.Services.AddRateLimiter(options =>
             cancellationToken: cancellationToken);
     };
 
-    options.AddPolicy("auth", httpContext =>
+    foreach (var (policyName, settings) in rateLimitPolicies)
     {
-        if (!rateLimitingEnabled)
+        options.AddPolicy(policyName, httpContext =>
         {
-            return RateLimitPartition.GetNoLimiter("disabled");
-        }
-
-        var clientIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-        var actionName = httpContext.GetEndpoint()?.DisplayName ?? "auth";
-        return RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: $"{clientIp}:{actionName}",
-            factory: _ => new FixedWindowRateLimiterOptions
+            if (!rateLimitingEnabled)
             {
-                PermitLimit = authPermitLimit,
-                Window = TimeSpan.FromSeconds(authWindowSeconds),
-                QueueLimit = 0,
-                AutoReplenishment = true
-            });
-    });
+                return RateLimitPartition.GetNoLimiter("disabled");
+            }
+
+            var userId = httpContext.User.GetUserId();
+            var principalKey = userId.HasValue
+                ? $"user:{userId.Value:N}"
+                : $"ip:{httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
+            var actionName = httpContext.GetEndpoint()?.DisplayName ?? policyName;
+            return RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey: $"{principalKey}:{actionName}",
+                factory: _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = settings.PermitLimit,
+                    Window = TimeSpan.FromSeconds(settings.WindowSeconds),
+                    QueueLimit = 0,
+                    AutoReplenishment = true
+                });
+        });
+    }
 });
 
 builder.Services.AddControllers(options =>
@@ -500,9 +520,9 @@ app.UseRequestLocalization(
     app.Services.GetRequiredService<IOptions<RequestLocalizationOptions>>().Value
 );
 
-app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.MapControllers();
 app.MapHub<RidesHub>("/hubs/rides");

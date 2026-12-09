@@ -2,6 +2,7 @@ using Asp.Versioning;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using RideShare.API.Configuration;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Moderation;
@@ -33,12 +34,14 @@ public class ReportsController : ControllerBase
     /// Submits a report against a ride listing or user.
     /// </summary>
     [HttpPost]
+    [EnableRateLimiting("write")]
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(ReportModel), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<ReportModel>> CreateReport(
         [FromBody] CreateReportRequest request,
         CancellationToken cancellationToken = default)

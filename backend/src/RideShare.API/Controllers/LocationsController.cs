@@ -2,6 +2,7 @@ using Asp.Versioning;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using RideShare.API.Configuration;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Location;
@@ -35,9 +36,11 @@ public class LocationsController : ControllerBase
     /// Searches geocoded address and city suggestions for autocomplete.
     /// </summary>
     [HttpGet("geocode")]
+    [EnableRateLimiting("geocode")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(IReadOnlyList<GeocodeSuggestionModel>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<IReadOnlyList<GeocodeSuggestionModel>>> Geocode(
         [FromQuery] string? q,
         [FromQuery] int limit = 5,

@@ -2,6 +2,7 @@ using Asp.Versioning;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using RideShare.API.Configuration;
 using RideShare.Application.Common;
 using RideShare.Application.DTOs.Ad;
@@ -114,12 +115,14 @@ public class TransportNeedsController : ControllerBase
     /// Creates a new TransportNeed.
     /// </summary>
     [HttpPost]
+    [EnableRateLimiting("write")]
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(TransportNeedModel), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<TransportNeedModel>> PostTransportNeed(CreateUpdateTransportNeedModel transportNeed, CancellationToken cancellationToken)
     {
         var created = await _transportNeedService.CreateAsync(transportNeed, User.GetUserId()!.Value, cancellationToken);
