@@ -7,6 +7,7 @@ import { et } from "date-fns/locale/et";
 import { useTranslation } from "react-i18next";
 import { normalizeLanguage } from "../i18n";
 import { ITransportOfferCreateEditProps } from "../types/ITransportOfferCreateEditProps";
+import DepartureTimePresets from "./ads/DepartureTimePresets";
 import RidePreferencesFields from "./ads/RidePreferencesFields";
 
 const TransportOfferMainCreateEdit = (props: ITransportOfferCreateEditProps) => {
@@ -92,6 +93,12 @@ const TransportOfferMainCreateEdit = (props: ITransportOfferCreateEditProps) => 
           }}
         />
       </LocalizationProvider>
+      <DepartureTimePresets
+        value={props.transportOffer.startAt}
+        onSelect={(nextDate) =>
+          props.setTransportOffer({ ...props.transportOffer, startAt: nextDate })
+        }
+      />
       <RidePreferencesFields
         value={{
           luggageSize: props.transportOffer.luggageSize ?? null,

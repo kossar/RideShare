@@ -476,7 +476,10 @@
     "allStepsCompleted": "Kõik sammud on täidetud",
     "saveFailed": "Kuulutuse salvestamine ebaõnnestus.",
     "selectSavedLocation": "Vali salvestatud aadress",
+    "quickPickSavedLocations": "Kiirvalik salvestatud aadressidest",
     "enterNewLocation": "Sisesta uus aadress",
+    "swapOriginDestination": "Vaheta algus- ja sihtkoht",
+    "routeNotSet": "Valimata",
     "countryHelperText": "Tühjaks jätmisel määratakse riigiks Eesti",
     "selectSavedVehicle": "Vali salvestatud sõiduk",
     "enterNewVehicle": "Sisesta uus sõiduk",
@@ -484,6 +487,18 @@
     "locationAutocompletePlaceholder": "Nt Narva mnt 1, Tallinn",
     "locationAutocompleteNoOptions": "Sobivaid aadresse ei leitud",
     "locationCoordinatesBadge": "Koordinaadid: {{lat}}, {{lon}}",
+    "timePresets": {
+      "label": "Kiire väljumisaja valik",
+      "todayEvening": "Täna õhtul",
+      "tomorrowMorning": "Homme hommikul",
+      "thisFriday": "Sel reedel"
+    },
+    "returnTrip": {
+      "checkboxLabel": "Lisa ka tagasisõidu kuulutus",
+      "returnStartAtLabel": "Tagasisõidu algusaeg",
+      "summaryLabel": "Tagasisõit",
+      "partialFailure": "Mineku kuulutus loodi, kuid tagasisõidu salvestamine ebaõnnestus: {{error}}"
+    },
     "recurrence": {
       "title": "Korduv sõit (valikuline)",
       "description": "Lisa täiendavaid väljumisaegu (kokku kuni {{max}} sõitu).",
@@ -541,6 +556,8 @@
     "priceNonNegative": "Hind ei saa olla negatiivne",
     "startAtRequired": "Algusaeg on kohustuslik",
     "startAtFuture": "Algusaeg peab olema tulevikus",
+    "returnStartAtRequired": "Tagasisõidu algusaeg on kohustuslik",
+    "returnStartAtAfterOutbound": "Tagasisõidu algusaeg peab olema pärast mineku algusaega",
     "latitudeRange": "Laiuskraad peab olema vahemikus -90 kuni 90",
     "longitudeRange": "Pikkuskraad peab olema vahemikus -180 kuni 180",
     "coordinatesPairRequired": "Laius- ja pikkuskraad peavad olema mõlemad määratud või mõlemad tühjad",

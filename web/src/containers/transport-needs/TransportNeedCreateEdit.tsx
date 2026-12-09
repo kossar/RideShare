@@ -2,20 +2,24 @@ import { Alert, Card, CardContent, Container, Typography } from "@mui/material";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
-import type {
-  CreateUpdateLocationModel,
-  CreateUpdateTransportNeedModel,
-  TransportNeedModel,
-} from "../../api/types";
+import type { CreateUpdateTransportNeedModel, TransportNeedModel } from "../../api/types";
 import LocationCreateEdit from "../../components/LocationCreateEdit";
 import RecurrenceDatePicker from "../../components/ads/RecurrenceDatePicker";
+import ReturnTripSection from "../../components/ads/ReturnTripSection";
+import RouteSwapBar from "../../components/ads/RouteSwapBar";
 import TransportNeedMainCreateEdit from "../../components/TransportNeedMainCreateEdit";
 import AddStepper from "../../components/stepper/AddStepper";
 import TransportNeedCreateEditSummary from "../../components/TransportNeedCreateEditSummary";
-import { CLocations, CTransportNeeds } from "../../configuration";
+import { CTransportNeeds } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
+import {
+  resolveReturnLocationIds,
+  toCreateLocationPayload,
+  validateReturnTrip,
+} from "../../helpers/adWizardHelpers";
 import { CreateInitialObjects } from "../../helpers/CreateInitialObjects";
 import { ValidationInitializer } from "../../helpers/ValidationInitializer";
+import { useWizardLocations } from "../../hooks/useWizardLocations";
 import { BaseService } from "../../services/BaseService";
 import type { LocationDraft, TransportNeedDraft } from "../../types/adWizardTypes";
 import { locationValidation, transportNeedValidation } from "../../validation/schemas";
@@ -54,85 +58,62 @@ const TransportNeedCreateEdit = () => {
   const [destinationLocationErrors, setDestinationLocationErrors] = useState(() =>
     ValidationInitializer.initialLocationValidationState()
   );
-  const [savedLocations, setSavedLocations] = useState<CreateUpdateLocationModel[]>([]);
-  const [selectedStartLocationId, setSelectedStartLocationId] = useState("");
-  const [selectedDestLocationId, setSelectedDestLocationId] = useState("");
   const [recurrenceDates, setRecurrenceDates] = useState<string[]>([]);
   const [scheduleName, setScheduleName] = useState("");
+  const [returnTripEnabled, setReturnTripEnabled] = useState(false);
+  const [returnStartAt, setReturnStartAt] = useState<Date | null>(null);
+  const [returnStartAtError, setReturnStartAtError] = useState<string | undefined>(undefined);
+  const [outboundCreated, setOutboundCreated] = useState<TransportNeedModel | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const token = appState.auth.token;
-    if (!token) return;
-    let active = true;
-    const loadSaved = async () => {
-      const res = await BaseService.getPaged<CreateUpdateLocationModel>(
-        `${CLocations}?page=1&pageSize=50`,
-        token
+  const handleSetStartLocation = useCallback(
+    (location: LocationDraft, onlyIfEmpty?: boolean): void => {
+      setTransportNeed((curr) =>
+        onlyIfEmpty && (curr.startLocation.city.trim() || curr.startLocation.address.trim())
+          ? curr
+          : { ...curr, startLocation: location }
       );
-      if (active && res.ok && res.data) {
-        setSavedLocations(res.data.items);
-      }
-    };
-    void loadSaved();
-    return () => {
-      active = false;
-    };
-  }, [appState.auth.token]);
-
-  const editStartLocation = useCallback((location: LocationDraft): void => {
-    setSelectedStartLocationId("");
-    setTransportNeed((prev) => ({ ...prev, startLocation: location }));
-  }, []);
-
-  const editDestinationLocation = useCallback((location: LocationDraft): void => {
-    setSelectedDestLocationId("");
-    setTransportNeed((prev) => ({ ...prev, destinationLocation: location }));
-  }, []);
-
-  const selectSavedStartLocation = useCallback(
-    (locationId: string): void => {
-      setSelectedStartLocationId(locationId);
-      const found = savedLocations.find((l) => l.id === locationId);
-      if (found) {
-        setTransportNeed((prev) => ({
-          ...prev,
-          startLocation: {
-            country: found.country ?? "",
-            province: found.province ?? "",
-            city: found.city ?? "",
-            address: found.address ?? "",
-            description: found.description ?? "",
-            latitude: found.latitude ?? null,
-            longitude: found.longitude ?? null,
-          },
-        }));
-      }
     },
-    [savedLocations]
+    []
   );
 
-  const selectSavedDestLocation = useCallback(
-    (locationId: string): void => {
-      setSelectedDestLocationId(locationId);
-      const found = savedLocations.find((l) => l.id === locationId);
-      if (found) {
-        setTransportNeed((prev) => ({
-          ...prev,
-          destinationLocation: {
-            country: found.country ?? "",
-            province: found.province ?? "",
-            city: found.city ?? "",
-            address: found.address ?? "",
-            description: found.description ?? "",
-            latitude: found.latitude ?? null,
-            longitude: found.longitude ?? null,
-          },
-        }));
-      }
+  const handleSetDestLocation = useCallback(
+    (location: LocationDraft, onlyIfEmpty?: boolean): void => {
+      setTransportNeed((curr) =>
+        onlyIfEmpty &&
+        (curr.destinationLocation.city.trim() || curr.destinationLocation.address.trim())
+          ? curr
+          : { ...curr, destinationLocation: location }
+      );
     },
-    [savedLocations]
+    []
   );
+
+  const handleSwapLocations = useCallback((): void => {
+    setTransportNeed((curr) => ({
+      ...curr,
+      startLocation: curr.destinationLocation,
+      destinationLocation: curr.startLocation,
+    }));
+    setStartLocationErrors(ValidationInitializer.initialLocationValidationState());
+    setDestinationLocationErrors(ValidationInitializer.initialLocationValidationState());
+  }, []);
+
+  const {
+    savedLocations,
+    selectedStartLocationId,
+    selectedDestLocationId,
+    editStartLocation,
+    editDestinationLocation,
+    selectSavedStartLocation,
+    selectSavedDestLocation,
+    swapLocations,
+  } = useWizardLocations({
+    token: appState.auth.token,
+    onSetStartLocation: handleSetStartLocation,
+    onSetDestLocation: handleSetDestLocation,
+    onSwapLocations: handleSwapLocations,
+  });
 
   const editTransportNeed = useCallback((newTransportNeed: TransportNeedDraft): void => {
     setTransportNeed(newTransportNeed);
@@ -162,9 +143,14 @@ const TransportNeedCreateEdit = () => {
         }
         case 2: {
           const transportNeedValidationResult = transportNeedValidation(transportNeed);
-
+          const returnCheck = validateReturnTrip(
+            returnTripEnabled,
+            returnStartAt,
+            transportNeed.startAt
+          );
           setTransportNeedErrors(transportNeedValidationResult);
-          if (!transportNeedValidationResult.anyError) {
+          setReturnStartAtError(returnCheck.errorKey ? t(returnCheck.errorKey) : undefined);
+          if (!transportNeedValidationResult.anyError && returnCheck.valid) {
             setActiveStep(step);
           }
           return;
@@ -173,6 +159,7 @@ const TransportNeedCreateEdit = () => {
 
       return;
     } else {
+      setOutboundCreated(null);
       setActiveStep(step);
     }
   };
@@ -209,6 +196,22 @@ const TransportNeedCreateEdit = () => {
               transportNeed={transportNeed}
               setTransportNeed={editTransportNeed}
             />
+            <ReturnTripSection
+              enabled={returnTripEnabled}
+              onToggle={(checked) => {
+                setReturnTripEnabled(checked);
+                if (!checked) {
+                  setReturnStartAt(null);
+                  setReturnStartAtError(undefined);
+                }
+              }}
+              returnStartAt={returnStartAt}
+              onReturnStartAtChange={(nextDate) => {
+                setReturnStartAt(nextDate);
+                setReturnStartAtError(undefined);
+              }}
+              errorText={returnStartAtError}
+            />
             <RecurrenceDatePicker
               dates={recurrenceDates}
               onChange={setRecurrenceDates}
@@ -223,6 +226,7 @@ const TransportNeedCreateEdit = () => {
             transportNeed={transportNeed}
             recurrenceDates={recurrenceDates}
             scheduleName={scheduleName}
+            returnTripStartAt={returnTripEnabled ? returnStartAt : null}
           />
         );
     }
@@ -234,55 +238,102 @@ const TransportNeedCreateEdit = () => {
       setSubmitError(t("validation.startAtRequired"));
       return;
     }
-    const defaultCountry = t("common.defaultCountry");
-    const payload: CreateUpdateTransportNeedModel = {
-      startLocationId: selectedStartLocationId || null,
-      destinationLocationId: selectedDestLocationId || null,
-      startLocation: selectedStartLocationId
-        ? undefined
-        : {
-            country: transportNeed.startLocation.country || defaultCountry,
-            province: transportNeed.startLocation.province || null,
-            city: transportNeed.startLocation.city,
-            address: transportNeed.startLocation.address,
-            description: transportNeed.startLocation.description || null,
-            latitude: transportNeed.startLocation.latitude ?? null,
-            longitude: transportNeed.startLocation.longitude ?? null,
-          },
-      destinationLocation: selectedDestLocationId
-        ? undefined
-        : {
-            country: transportNeed.destinationLocation.country || defaultCountry,
-            province: transportNeed.destinationLocation.province || null,
-            city: transportNeed.destinationLocation.city,
-            address: transportNeed.destinationLocation.address,
-            description: transportNeed.destinationLocation.description || null,
-            latitude: transportNeed.destinationLocation.latitude ?? null,
-            longitude: transportNeed.destinationLocation.longitude ?? null,
-          },
-      personCount: transportNeed.personCount,
-      price: transportNeed.price,
-      isAd: transportNeed.isAd,
-      description: transportNeed.description || null,
-      startAt: transportNeed.startAt.toISOString(),
-      luggageSize: transportNeed.luggageSize ?? null,
-      petsAllowed: transportNeed.petsAllowed ?? null,
-      smokingAllowed: transportNeed.smokingAllowed ?? null,
-      flexiblePickup: transportNeed.flexiblePickup ?? null,
-      recurrenceDates: recurrenceDates.length > 0 ? recurrenceDates : null,
-      scheduleName: recurrenceDates.length > 0 && scheduleName.trim() ? scheduleName.trim() : null,
-    };
-
-    const transportNeedResult = await BaseService.post<TransportNeedModel>(
-      payload,
-      CTransportNeeds,
-      appState.auth.token!
-    );
-    if (transportNeedResult.ok && transportNeedResult.data) {
-      navigate("/transportneeds");
-    } else {
-      setSubmitError(transportNeedResult.messages?.join(" ") ?? t("wizard.saveFailed"));
+    const returnCheck = validateReturnTrip(returnTripEnabled, returnStartAt, transportNeed.startAt);
+    if (!returnCheck.valid) {
+      const msg = returnCheck.errorKey ? t(returnCheck.errorKey) : t("wizard.saveFailed");
+      setReturnStartAtError(msg);
+      setSubmitError(msg);
+      return;
     }
+
+    const defaultCountry = t("common.defaultCountry");
+    const token = appState.auth.token!;
+
+    let createdOutbound = outboundCreated;
+    if (!createdOutbound) {
+      const outboundPayload: CreateUpdateTransportNeedModel = {
+        startLocationId: selectedStartLocationId || null,
+        destinationLocationId: selectedDestLocationId || null,
+        startLocation: selectedStartLocationId
+          ? undefined
+          : toCreateLocationPayload(transportNeed.startLocation, defaultCountry),
+        destinationLocation: selectedDestLocationId
+          ? undefined
+          : toCreateLocationPayload(transportNeed.destinationLocation, defaultCountry),
+        personCount: transportNeed.personCount,
+        price: transportNeed.price,
+        isAd: transportNeed.isAd,
+        description: transportNeed.description || null,
+        startAt: transportNeed.startAt.toISOString(),
+        luggageSize: transportNeed.luggageSize ?? null,
+        petsAllowed: transportNeed.petsAllowed ?? null,
+        smokingAllowed: transportNeed.smokingAllowed ?? null,
+        flexiblePickup: transportNeed.flexiblePickup ?? null,
+        recurrenceDates: recurrenceDates.length > 0 ? recurrenceDates : null,
+        scheduleName:
+          recurrenceDates.length > 0 && scheduleName.trim() ? scheduleName.trim() : null,
+      };
+
+      const transportNeedResult = await BaseService.post<TransportNeedModel>(
+        outboundPayload,
+        CTransportNeeds,
+        token
+      );
+      if (!transportNeedResult.ok || !transportNeedResult.data) {
+        setSubmitError(transportNeedResult.messages?.join(" ") ?? t("wizard.saveFailed"));
+        return;
+      }
+      createdOutbound = transportNeedResult.data;
+    }
+
+    if (returnTripEnabled && returnStartAt) {
+      const {
+        startLocationId: returnStartLocationId,
+        destinationLocationId: returnDestLocationId,
+      } = resolveReturnLocationIds(
+        selectedStartLocationId,
+        selectedDestLocationId,
+        createdOutbound
+      );
+      const returnPayload: CreateUpdateTransportNeedModel = {
+        startLocationId: returnStartLocationId,
+        destinationLocationId: returnDestLocationId,
+        startLocation: returnStartLocationId
+          ? undefined
+          : toCreateLocationPayload(transportNeed.destinationLocation, defaultCountry),
+        destinationLocation: returnDestLocationId
+          ? undefined
+          : toCreateLocationPayload(transportNeed.startLocation, defaultCountry),
+        personCount: transportNeed.personCount,
+        price: transportNeed.price,
+        isAd: transportNeed.isAd,
+        description: transportNeed.description || null,
+        startAt: returnStartAt.toISOString(),
+        luggageSize: transportNeed.luggageSize ?? null,
+        petsAllowed: transportNeed.petsAllowed ?? null,
+        smokingAllowed: transportNeed.smokingAllowed ?? null,
+        flexiblePickup: transportNeed.flexiblePickup ?? null,
+        recurrenceDates: null,
+        scheduleName: null,
+      };
+
+      const returnResult = await BaseService.post<TransportNeedModel>(
+        returnPayload,
+        CTransportNeeds,
+        token
+      );
+      if (!returnResult.ok || !returnResult.data) {
+        setOutboundCreated(createdOutbound);
+        setSubmitError(
+          t("wizard.returnTrip.partialFailure", {
+            error: returnResult.messages?.join(" ") ?? t("wizard.saveFailed"),
+          })
+        );
+        return;
+      }
+    }
+
+    navigate("/transportneeds");
   };
 
   return (
@@ -292,6 +343,13 @@ const TransportNeedCreateEdit = () => {
           <Typography variant="h4" component="h1" sx={{ mb: 2, px: 2 }}>
             {t("ads.needsCta")}
           </Typography>
+          {activeStep <= 1 ? (
+            <RouteSwapBar
+              startLocation={transportNeed.startLocation}
+              destinationLocation={transportNeed.destinationLocation}
+              onSwap={swapLocations}
+            />
+          ) : null}
           {submitError ? (
             <Alert severity="error" sx={{ mb: 2 }}>
               {submitError}

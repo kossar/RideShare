@@ -1,0 +1,138 @@
+import { describe, expect, it } from "vitest";
+import type { CreateUpdateLocationModel, TransportAdListModel } from "../api/types";
+import {
+  deduplicateSavedLocations,
+  getDeparturePresetDate,
+  pickDefaultSavedLocations,
+  rankSavedLocations,
+  resolveReturnLocationIds,
+  validateReturnTrip,
+} from "./adWizardHelpers";
+
+describe("adWizardHelpers", () => {
+  it("ranks saved locations by frequency in recent ads while preserving recency ties", () => {
+    const locations: CreateUpdateLocationModel[] = [
+      { id: "loc-parnu", country: "Eesti", city: "Pärnu", address: "Rüütli 1" },
+      { id: "loc-tartu", country: "Eesti", city: "Tartu", address: "Raekoja 1" },
+      { id: "loc-tallinn", country: "Eesti", city: "Tallinn", address: "Viru 1" },
+    ];
+    const recentAds: TransportAdListModel[] = [
+      { id: "1", startLocationCity: "Tallinn", destinationLocationCity: "Tartu" },
+      { id: "2", startLocationCity: "Tartu", destinationLocationCity: "Tallinn" },
+      { id: "3", startLocationCity: "Tallinn", destinationLocationCity: "Narva" },
+    ];
+
+    const ranked = rankSavedLocations(locations, recentAds);
+    expect(ranked.map((l) => l.id)).toEqual(["loc-tallinn", "loc-tartu", "loc-parnu"]);
+  });
+
+  it("picks two distinct default saved locations when available", () => {
+    const two = pickDefaultSavedLocations([
+      { id: "loc-1", country: "Eesti", city: "Tallinn", address: "Viru 1" },
+      { id: "loc-2", country: "Eesti", city: "Tartu", address: "Raekoja 1" },
+    ]);
+    expect(two.start?.id).toBe("loc-1");
+    expect(two.destination?.id).toBe("loc-2");
+
+    const one = pickDefaultSavedLocations([
+      { id: "loc-1", country: "Eesti", city: "Tallinn", address: "Viru 1" },
+    ]);
+    expect(one.start?.id).toBe("loc-1");
+    expect(one.destination).toBeUndefined();
+
+    expect(pickDefaultSavedLocations([])).toEqual({});
+  });
+
+  it("computes future dates for quick departure presets across times of day", () => {
+    const morning = new Date(2026, 4, 13, 9, 30, 0, 0); // Wednesday 09:30
+    const evening = getDeparturePresetDate("todayEvening", morning);
+    expect(evening.getHours()).toBe(18);
+    expect(evening.getDate()).toBe(13);
+
+    const lateEvening = new Date(2026, 4, 13, 19, 15, 0, 0); // 19:15 -> falls forward to 21:00
+    const nextEvening = getDeparturePresetDate("todayEvening", lateEvening);
+    expect(nextEvening.getHours()).toBe(21);
+    expect(nextEvening.getTime()).toBeGreaterThan(lateEvening.getTime());
+
+    const veryLate = new Date(2026, 4, 13, 23, 30, 0, 0);
+    expect(getDeparturePresetDate("todayEvening", veryLate).getTime()).toBeGreaterThan(
+      veryLate.getTime()
+    );
+
+    const tomorrow = getDeparturePresetDate("tomorrowMorning", morning);
+    expect(tomorrow.getDate()).toBe(14);
+    expect(tomorrow.getHours()).toBe(8);
+
+    const thisFri = getDeparturePresetDate("thisFriday", morning); // Wed -> Fri May 15 17:00
+    expect(thisFri.getDay()).toBe(5);
+    expect(thisFri.getDate()).toBe(15);
+    expect(thisFri.getHours()).toBe(17);
+
+    const fridayLate = new Date(2026, 4, 15, 18, 0, 0, 0); // Fri 18:00 -> next Fri May 22
+    const nextFri = getDeparturePresetDate("thisFriday", fridayLate);
+    expect(nextFri.getDay()).toBe(5);
+    expect(nextFri.getDate()).toBe(22);
+  });
+
+  it("validates optional return trip departure time", () => {
+    const now = new Date(2026, 4, 13, 10, 0, 0);
+    const outbound = new Date(2026, 4, 13, 18, 0, 0);
+
+    expect(validateReturnTrip(false, null, outbound, now)).toEqual({ valid: true });
+    expect(validateReturnTrip(true, null, outbound, now)).toEqual({
+      valid: false,
+      errorKey: "validation.returnStartAtRequired",
+    });
+    expect(validateReturnTrip(true, new Date(2026, 4, 13, 9, 0, 0), outbound, now)).toEqual({
+      valid: false,
+      errorKey: "validation.startAtFuture",
+    });
+    expect(validateReturnTrip(true, new Date(2026, 4, 13, 17, 0, 0), outbound, now)).toEqual({
+      valid: false,
+      errorKey: "validation.returnStartAtAfterOutbound",
+    });
+    expect(validateReturnTrip(true, new Date(2026, 4, 14, 10, 0, 0), outbound, now)).toEqual({
+      valid: true,
+    });
+  });
+
+  it("deduplicates identical saved addresses and avoids picking duplicate defaults", () => {
+    const withDuplicates: CreateUpdateLocationModel[] = [
+      { id: "loc-1", country: "Eesti", city: "Tallinn", address: "Viru 1" },
+      { id: "loc-2", country: "eesti", city: " tallinn ", address: "VIRU 1" },
+      { id: "loc-3", country: "Eesti", city: "Tartu", address: "Raekoja 1" },
+    ];
+
+    expect(deduplicateSavedLocations(withDuplicates).map((l) => l.id)).toEqual(["loc-1", "loc-3"]);
+    expect(deduplicateSavedLocations(withDuplicates, "loc-2").map((l) => l.id)).toEqual([
+      "loc-2",
+      "loc-3",
+    ]);
+
+    const defaults = pickDefaultSavedLocations(withDuplicates);
+    expect(defaults.start?.id).toBe("loc-1");
+    expect(defaults.destination?.id).toBe("loc-3");
+  });
+
+  it("reuses outbound created location IDs on return trip when no saved IDs were selected", () => {
+    expect(
+      resolveReturnLocationIds("", "", {
+        startLocationId: "created-start-1",
+        destinationLocationId: "created-dest-1",
+      })
+    ).toEqual({
+      startLocationId: "created-dest-1",
+      destinationLocationId: "created-start-1",
+    });
+
+    expect(
+      resolveReturnLocationIds("", "", {
+        startLocation: { id: "nested-start" },
+        destinationLocation: { id: "nested-dest" },
+      })
+    ).toEqual({
+      startLocationId: "nested-dest",
+      destinationLocationId: "nested-start",
+    });
+  });
+});

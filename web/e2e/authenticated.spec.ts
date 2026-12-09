@@ -224,6 +224,9 @@ function createInitialState() {
   };
 
   const vehicles: MockVehicle[] = [];
+  const locations: MockLocation[] = [];
+  const createdLocations: MockLocation[] = [];
+  const offers: MockNeed[] = [];
   let nextIdCounter = 100;
 
   return {
@@ -231,26 +234,29 @@ function createInitialState() {
     otherNeedId,
     expiredNeedId,
     needs,
+    offers,
     matchesByNeed,
     vehicles,
+    locations,
+    createdLocations,
     nextId: (prefix: string) => `${prefix}-${++nextIdCounter}`,
   };
 }
 
-function toListModel(need: MockNeed) {
+function toListModel(ad: MockNeed, isTransportNeed = true) {
   return {
-    id: need.id,
-    startLocationCity: need.startLocation.city,
-    destinationLocationCity: need.destinationLocation.city,
-    startLatitude: need.startLocation.latitude ?? null,
-    startLongitude: need.startLocation.longitude ?? null,
-    destinationLatitude: need.destinationLocation.latitude ?? null,
-    destinationLongitude: need.destinationLocation.longitude ?? null,
-    personSeatCount: need.personCount,
-    price: need.price,
-    isTransportNeed: true,
-    startAt: need.startAt,
-    createdAt: need.createdAt,
+    id: ad.id,
+    startLocationCity: ad.startLocation.city,
+    destinationLocationCity: ad.destinationLocation.city,
+    startLatitude: ad.startLocation.latitude ?? null,
+    startLongitude: ad.startLocation.longitude ?? null,
+    destinationLatitude: ad.destinationLocation.latitude ?? null,
+    destinationLongitude: ad.destinationLocation.longitude ?? null,
+    personSeatCount: ad.personCount,
+    price: ad.price,
+    isTransportNeed,
+    startAt: ad.startAt,
+    createdAt: ad.createdAt,
     userCanView: true,
   };
 }
@@ -307,12 +313,18 @@ async function setupAuthenticatedMockApi(page: Page) {
     }
 
     if (path === "/Locations" && method === "GET") {
-      return json(200, { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 1 });
+      return json(200, {
+        items: state.locations,
+        page: 1,
+        pageSize: 50,
+        totalCount: state.locations.length,
+        totalPages: 1,
+      });
     }
 
     if (path === "/Transports/Latest" && method === "GET") {
       const active = state.needs.filter((n) => new Date(n.startAt).getTime() > Date.now());
-      return json(200, active.map(toListModel));
+      return json(200, active.map((n) => toListModel(n, true)));
     }
 
     if (path === "/TransportNeeds/mine" && method === "GET") {
@@ -324,7 +336,7 @@ async function setupAuthenticatedMockApi(page: Page) {
         return status === "past" ? ts <= now : ts > now;
       });
       return json(200, {
-        items: mine.map(toListModel),
+        items: mine.map((n) => toListModel(n, true)),
         page: 1,
         pageSize: 50,
         totalCount: mine.length,
@@ -333,13 +345,80 @@ async function setupAuthenticatedMockApi(page: Page) {
     }
 
     if (path === "/TransportOffers/mine" && method === "GET") {
-      return json(200, { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 1 });
+      return json(200, {
+        items: state.offers.map((o) => toListModel(o, false)),
+        page: 1,
+        pageSize: 50,
+        totalCount: state.offers.length,
+        totalPages: 1,
+      });
+    }
+
+    if (path === "/TransportOffers" && method === "GET") {
+      const active = state.offers.filter((o) => new Date(o.startAt).getTime() > Date.now());
+      return json(200, {
+        items: active.map((o) => toListModel(o, false)),
+        page: 1,
+        pageSize: 10,
+        totalCount: active.length,
+        totalPages: 1,
+      });
+    }
+
+    if (path === "/TransportOffers" && method === "POST") {
+      const body = request.postDataJSON() as Record<string, unknown>;
+      const findLocation = (id: unknown) =>
+        typeof id === "string"
+          ? state.locations.find((l) => l.id === id) ??
+            state.createdLocations.find((l) => l.id === id)
+          : undefined;
+      const startLoc = findLocation(body.startLocationId) ?? (body.startLocation as MockLocation);
+      const destLoc =
+        findLocation(body.destinationLocationId) ?? (body.destinationLocation as MockLocation);
+      const resolvedStart: MockLocation = {
+        id: startLoc.id || state.nextId("loc"),
+        country: startLoc.country || "Eesti",
+        city: startLoc.city,
+        address: startLoc.address,
+        latitude: startLoc.latitude ?? 59.437,
+        longitude: startLoc.longitude ?? 24.7536,
+      };
+      const resolvedDest: MockLocation = {
+        id: destLoc.id || state.nextId("loc"),
+        country: destLoc.country || "Eesti",
+        city: destLoc.city,
+        address: destLoc.address,
+        latitude: destLoc.latitude ?? 58.378,
+        longitude: destLoc.longitude ?? 26.729,
+      };
+      if (!body.startLocationId) state.createdLocations.push(resolvedStart);
+      if (!body.destinationLocationId) state.createdLocations.push(resolvedDest);
+      const created: MockNeed = {
+        id: state.nextId("offer"),
+        userId: CURRENT_USER_ID,
+        isOwner: true,
+        startLocation: resolvedStart,
+        destinationLocation: resolvedDest,
+        personCount: Number(body.availableSeatCount ?? 1),
+        price: Number(body.price ?? 0),
+        isAd: true,
+        description: (body.description as string | null) ?? null,
+        startAt: String(body.startAt),
+        createdAt: new Date().toISOString(),
+      };
+      state.offers.unshift(created);
+      return json(201, {
+        ...created,
+        startLocationId: created.startLocation.id,
+        destinationLocationId: created.destinationLocation.id,
+        vehicleId: (body.vehicleId as string | null) ?? "veh-1",
+      });
     }
 
     if (path === "/TransportNeeds" && method === "GET") {
       const active = state.needs.filter((n) => new Date(n.startAt).getTime() > Date.now());
       return json(200, {
-        items: active.map(toListModel),
+        items: active.map((n) => toListModel(n, true)),
         page: 1,
         pageSize: 10,
         totalCount: active.length,
@@ -349,28 +428,38 @@ async function setupAuthenticatedMockApi(page: Page) {
 
     if (path === "/TransportNeeds" && method === "POST") {
       const body = request.postDataJSON() as Record<string, unknown>;
-      const startLoc = body.startLocation as MockLocation;
-      const destLoc = body.destinationLocation as MockLocation;
+      const findLocation = (id: unknown) =>
+        typeof id === "string"
+          ? state.locations.find((l) => l.id === id) ??
+            state.createdLocations.find((l) => l.id === id)
+          : undefined;
+      const startLoc = findLocation(body.startLocationId) ?? (body.startLocation as MockLocation);
+      const destLoc =
+        findLocation(body.destinationLocationId) ?? (body.destinationLocation as MockLocation);
+      const resolvedStart: MockLocation = {
+        id: startLoc.id || state.nextId("loc"),
+        country: startLoc.country || "Eesti",
+        city: startLoc.city,
+        address: startLoc.address,
+        latitude: startLoc.latitude ?? 59.437,
+        longitude: startLoc.longitude ?? 24.7536,
+      };
+      const resolvedDest: MockLocation = {
+        id: destLoc.id || state.nextId("loc"),
+        country: destLoc.country || "Eesti",
+        city: destLoc.city,
+        address: destLoc.address,
+        latitude: destLoc.latitude ?? 58.378,
+        longitude: destLoc.longitude ?? 26.729,
+      };
+      if (!body.startLocationId) state.createdLocations.push(resolvedStart);
+      if (!body.destinationLocationId) state.createdLocations.push(resolvedDest);
       const created: MockNeed = {
         id: state.nextId("need"),
         userId: CURRENT_USER_ID,
         isOwner: true,
-        startLocation: {
-          id: state.nextId("loc"),
-          country: startLoc.country || "Eesti",
-          city: startLoc.city,
-          address: startLoc.address,
-          latitude: 59.437,
-          longitude: 24.7536,
-        },
-        destinationLocation: {
-          id: state.nextId("loc"),
-          country: destLoc.country || "Eesti",
-          city: destLoc.city,
-          address: destLoc.address,
-          latitude: 58.378,
-          longitude: 26.729,
-        },
+        startLocation: resolvedStart,
+        destinationLocation: resolvedDest,
         personCount: Number(body.personCount ?? 1),
         price: Number(body.price ?? 0),
         isAd: true,
@@ -389,7 +478,11 @@ async function setupAuthenticatedMockApi(page: Page) {
       };
       state.needs.unshift(created);
       state.matchesByNeed[created.id] = [];
-      return json(201, created);
+      return json(201, {
+        ...created,
+        startLocationId: created.startLocation.id,
+        destinationLocationId: created.destinationLocation.id,
+      });
     }
 
     const needMatch = path.match(/^\/TransportNeeds\/([^/]+)$/);
@@ -708,6 +801,80 @@ test.describe("Authenticated RideShare user journeys", () => {
 
     await expect(page.getByText("Sõiduk on kustutatud.")).toBeVisible();
     await expect(page.getByText("Sul ei ole veel ühtegi salvestatud sõidukit.")).toBeVisible();
+
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
+    expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);
+  });
+
+  test("faster ride offer posting with saved location chips, route swap, time preset, and return trip", async ({
+    page,
+  }) => {
+    const { pageErrors, consoleErrors } = attachErrorTrackers(page);
+    const state = await setupAuthenticatedMockApi(page);
+    state.locations.push(
+      {
+        id: "saved-loc-1",
+        country: "Eesti",
+        city: "Tallinn",
+        address: "Viru väljak 4",
+        latitude: 59.437,
+        longitude: 24.7536,
+      },
+      {
+        id: "saved-loc-2",
+        country: "Eesti",
+        city: "Tartu",
+        address: "Raekoja plats 1",
+        latitude: 58.378,
+        longitude: 26.729,
+      }
+    );
+    state.vehicles.push({
+      id: "saved-veh-1",
+      make: "Volvo",
+      model: "V60",
+      number: "123ABC",
+    });
+    await seedAuthInBrowser(page);
+
+    await page.goto("/transportoffers/create");
+
+    // Saved locations are auto-preselected and quick-pick chips are visible
+    await expect(page.locator("#city")).toHaveValue("Tallinn");
+    await expect(page.getByRole("button", { name: "Tallinn, Viru väljak 4" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Tartu, Raekoja plats 1" })).toBeVisible();
+
+    // One-click swap origin / destination
+    await page.getByRole("button", { name: "Vaheta algus- ja sihtkoht" }).click();
+    await expect(page.locator("#city")).toHaveValue("Tartu");
+
+    // Step 1 -> Step 2 -> Step 3 -> Step 4 using preselected values
+    await page.getByRole("button", { name: "Järgmine" }).click();
+    await expect(page.locator("#city")).toHaveValue("Tallinn");
+    await page.getByRole("button", { name: "Järgmine" }).click();
+    await expect(page.locator("#car-number")).toHaveValue("123ABC");
+    await page.getByRole("button", { name: "Järgmine" }).click();
+
+    // Step 4: Details + quick departure preset + return trip
+    await page.locator("#seat-count").fill("3");
+    await page.locator("#price").fill("12");
+    await page.getByRole("button", { name: "Homme hommikul" }).click();
+    await page.getByRole("checkbox", { name: "Lisa ka tagasisõidu kuulutus" }).check();
+
+    const returnDateInput = page.getByLabel(/Tagasisõidu algusaeg/i);
+    await returnDateInput.click();
+    await returnDateInput.pressSequentially("200520281830");
+
+    await page.getByRole("button", { name: "Järgmine" }).click();
+
+    // Step 5: Review shows both outbound and return trip summary
+    await expect(page.getByText(/Tagasisõit:/)).toBeVisible();
+    await page.getByRole("button", { name: "Lõpeta ja salvesta" }).click();
+
+    await expect(page).toHaveURL(/\/transportoffers$/);
+    expect(state.offers).toHaveLength(2);
+    expect(state.offers.some((o) => o.startLocation.city === "Tartu" && o.destinationLocation.city === "Tallinn")).toBe(true);
+    expect(state.offers.some((o) => o.startLocation.city === "Tallinn" && o.destinationLocation.city === "Tartu")).toBe(true);
 
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
     expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);

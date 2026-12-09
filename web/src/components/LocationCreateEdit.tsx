@@ -6,17 +6,22 @@ import {
   InputLabel,
   MenuItem,
   Select,
+  Stack,
   TextField,
   Typography,
 } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import type { GeocodeSuggestionModel } from "../api/types";
+import { deduplicateSavedLocations, formatLocationLabel } from "../helpers/adWizardHelpers";
 import { ILocationCreateEditProps } from "../types/ILocationCreateEditProps";
 import LocationAutocomplete from "./LocationAutocomplete";
 
 const LocationCreateEdit = (props: ILocationCreateEditProps) => {
   const { t } = useTranslation();
-  const savedLocations = props.savedLocations ?? [];
+  const savedLocations = deduplicateSavedLocations(
+    props.savedLocations ?? [],
+    props.selectedLocationId
+  );
 
   const handleSuggestion = (suggestion: GeocodeSuggestionModel) => {
     props.setLocation({
@@ -43,29 +48,50 @@ const LocationCreateEdit = (props: ILocationCreateEditProps) => {
       }}
     >
       {savedLocations.length > 0 && props.onSelectSavedLocation ? (
-        <FormControl fullWidth size="small" sx={{ mb: 2 }}>
-          <InputLabel id="saved-location-select-label">
-            {t("wizard.selectSavedLocation")}
-          </InputLabel>
-          <Select
-            labelId="saved-location-select-label"
-            id="saved-location-select"
-            label={t("wizard.selectSavedLocation")}
-            value={props.selectedLocationId ?? ""}
-            onChange={(e) => props.onSelectSavedLocation?.(e.target.value)}
-          >
-            <MenuItem value="">
-              <em>{t("wizard.enterNewLocation")}</em>
-            </MenuItem>
-            {savedLocations
-              .filter((loc) => Boolean(loc.id))
-              .map((loc) => (
+        <Box sx={{ mb: 2 }}>
+          <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.75 }}>
+            {t("wizard.quickPickSavedLocations")}
+          </Typography>
+          <Stack direction="row" flexWrap="wrap" gap={1} sx={{ mb: 1.5 }}>
+            {savedLocations.slice(0, 6).map((loc) => {
+              const isSelected = props.selectedLocationId === loc.id;
+              return (
+                <Chip
+                  key={loc.id}
+                  icon={<LocationOnRoundedIcon fontSize="small" />}
+                  label={formatLocationLabel(loc) || loc.country || loc.id}
+                  clickable
+                  size="small"
+                  color={isSelected ? "primary" : "default"}
+                  variant={isSelected ? "filled" : "outlined"}
+                  aria-pressed={isSelected}
+                  onClick={() => props.onSelectSavedLocation?.(loc.id!)}
+                />
+              );
+            })}
+          </Stack>
+          <FormControl fullWidth size="small">
+            <InputLabel id="saved-location-select-label">
+              {t("wizard.selectSavedLocation")}
+            </InputLabel>
+            <Select
+              labelId="saved-location-select-label"
+              id="saved-location-select"
+              label={t("wizard.selectSavedLocation")}
+              value={props.selectedLocationId ?? ""}
+              onChange={(e) => props.onSelectSavedLocation?.(e.target.value)}
+            >
+              <MenuItem value="">
+                <em>{t("wizard.enterNewLocation")}</em>
+              </MenuItem>
+              {savedLocations.map((loc) => (
                 <MenuItem key={loc.id} value={loc.id!}>
                   {[loc.city, loc.address, loc.country].filter(Boolean).join(", ")}
                 </MenuItem>
               ))}
-          </Select>
-        </FormControl>
+            </Select>
+          </FormControl>
+        </Box>
       ) : null}
 
       <LocationAutocomplete onSelectSuggestion={handleSuggestion} />
