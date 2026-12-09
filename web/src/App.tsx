@@ -6,6 +6,7 @@ import { AppContextProvider } from "./context/AppContext";
 import { AppThemeProvider } from "./context/ThemeContext";
 import { IAuth } from "./types/IAuth";
 import ResponsiveAppBar from "./components/ResponsiveAppBar";
+import ErrorBoundary from "./components/ErrorBoundary";
 import Footer from "./components/Footer";
 import ProtectedRoute from "./components/ProtectedRoute";
 import ServerStatusBanner from "./components/ServerStatusBanner";
@@ -104,95 +105,97 @@ function App() {
           onRetry={() => setConnectivityRetryTick((n) => n + 1)}
         />
         <main id="main-content" tabIndex={-1} role="main">
-          <Suspense
-            fallback={
-              <Box sx={{ display: "flex", justifyContent: "center", py: 8 }}>
-                <CircularProgress />
-              </Box>
-            }
-          >
-            <Routes>
-              <Route path="/" element={<HomeIndex />} />
-              <Route path="/faq" element={<FaqIndex />} />
-              <Route path="/privacy" element={<PrivacyPolicy />} />
-              <Route path="/terms" element={<TermsOfUse />} />
-              <Route path="/identity/login" element={<Login />} />
-              <Route path="/identity/register" element={<Register />} />
-              <Route path="/identity/forgot-password" element={<ForgotPassword />} />
-              <Route path="/identity/reset-password" element={<ResetPassword />} />
-              <Route path="/identity/confirm-email" element={<ConfirmEmail />} />
-              <Route
-                path="/account/profile"
-                element={
-                  <ProtectedRoute>
-                    <Profile />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/my-schedule"
-                element={
-                  <ProtectedRoute>
-                    <MySchedule />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/my-ads"
-                element={
-                  <ProtectedRoute>
-                    <MyAds />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/admin"
-                element={
-                  <ProtectedRoute>
-                    <AdminDashboard />
-                  </ProtectedRoute>
-                }
-              />
+          <ErrorBoundary>
+            <Suspense
+              fallback={
+                <Box sx={{ display: "flex", justifyContent: "center", py: 8 }}>
+                  <CircularProgress />
+                </Box>
+              }
+            >
+              <Routes>
+                <Route path="/" element={<HomeIndex />} />
+                <Route path="/faq" element={<FaqIndex />} />
+                <Route path="/privacy" element={<PrivacyPolicy />} />
+                <Route path="/terms" element={<TermsOfUse />} />
+                <Route path="/identity/login" element={<Login />} />
+                <Route path="/identity/register" element={<Register />} />
+                <Route path="/identity/forgot-password" element={<ForgotPassword />} />
+                <Route path="/identity/reset-password" element={<ResetPassword />} />
+                <Route path="/identity/confirm-email" element={<ConfirmEmail />} />
+                <Route
+                  path="/account/profile"
+                  element={
+                    <ProtectedRoute>
+                      <Profile />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/my-schedule"
+                  element={
+                    <ProtectedRoute>
+                      <MySchedule />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/my-ads"
+                  element={
+                    <ProtectedRoute>
+                      <MyAds />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/admin"
+                  element={
+                    <ProtectedRoute>
+                      <AdminDashboard />
+                    </ProtectedRoute>
+                  }
+                />
 
-              <Route
-                path="/transportneeds/create"
-                element={
-                  <ProtectedRoute>
-                    <TransportNeedCreateEdit />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/transportneeds/:id"
-                element={
-                  <ProtectedRoute>
-                    <AdDetail type="need" />
-                  </ProtectedRoute>
-                }
-              />
-              <Route path="/transportneeds" element={<TransportNeedsIndex />} />
+                <Route
+                  path="/transportneeds/create"
+                  element={
+                    <ProtectedRoute>
+                      <TransportNeedCreateEdit />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/transportneeds/:id"
+                  element={
+                    <ProtectedRoute>
+                      <AdDetail type="need" />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route path="/transportneeds" element={<TransportNeedsIndex />} />
 
-              <Route
-                path="/transportoffers/create"
-                element={
-                  <ProtectedRoute>
-                    <TransportOfferCreateEdit />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/transportoffers/:id"
-                element={
-                  <ProtectedRoute>
-                    <AdDetail type="offer" />
-                  </ProtectedRoute>
-                }
-              />
-              <Route path="/transportoffers" element={<TransportOffersIndex />} />
+                <Route
+                  path="/transportoffers/create"
+                  element={
+                    <ProtectedRoute>
+                      <TransportOfferCreateEdit />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/transportoffers/:id"
+                  element={
+                    <ProtectedRoute>
+                      <AdDetail type="offer" />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route path="/transportoffers" element={<TransportOffersIndex />} />
 
-              <Route path="*" element={<Page404 />} />
-            </Routes>
-          </Suspense>
+                <Route path="*" element={<Page404 />} />
+              </Routes>
+            </Suspense>
+          </ErrorBoundary>
         </main>
         <Footer />
       </AppThemeProvider>

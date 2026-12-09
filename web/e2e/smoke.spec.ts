@@ -255,4 +255,55 @@ test.describe("RideShare browser click-through smoke suite", () => {
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
     expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);
   });
+
+  test("ErrorBoundary catches stale chunk failures in Light/Dark mode with ET/EN and recovers", async ({
+    page,
+  }) => {
+    await mockApiAndTiles(page);
+
+    let blockFaqChunk = true;
+    await page.route("**/assets/FaqIndex-*.js", async (route) => {
+      if (blockFaqChunk) {
+        await route.fulfill({ status: 404, contentType: "text/plain", body: "Not Found" });
+        return;
+      }
+      await route.continue();
+    });
+
+    await page.goto("/");
+    await page.getByRole("link", { name: "KKK" }).click();
+
+    const alert = page.getByRole("alert");
+    await expect(alert).toBeVisible();
+    await expect(alert).toContainText("Rakendusest on saadaval uus versioon");
+    await expect(page.getByRole("button", { name: "Laadi uuesti" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Tagasi avalehele" })).toBeVisible();
+
+    // Language switch ET -> EN works on the error fallback
+    await page.getByRole("button", { name: "Lülitu inglise keelele" }).click();
+    await expect(alert).toContainText("A new version of the app is available");
+    await expect(page.getByRole("button", { name: "Reload" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Back to home" })).toBeVisible();
+
+    // Theme toggle Light <-> Dark works on the error fallback
+    await page.getByRole("button", { name: "Switch to dark mode" }).click();
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.dataset.theme))
+      .toBe("dark");
+    await page.getByRole("button", { name: "Switch to light mode" }).click();
+
+    // Back to home recovers to the home page
+    await page.getByRole("button", { name: "Back to home" }).click();
+    await expect(page.getByRole("heading", { name: "Tahan Küüti" })).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+
+    // Reload recovers once the new chunk is available
+    await page.goto("/faq");
+    await expect(page.getByRole("alert")).toBeVisible();
+    blockFaqChunk = false;
+    await page.getByRole("button", { name: "Reload" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Frequently Asked Questions (FAQ)" })
+    ).toBeVisible();
+  });
 });

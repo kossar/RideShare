@@ -557,7 +557,15 @@
     "unexpected": "Tekkis ootamatu viga.",
     "requestFailed": "Päring ebaõnnestus.",
     "deleteFailed": "Kustutamine ebaõnnestus.",
-    "updateFailed": "Uuendamine ebaõnnestus."
+    "updateFailed": "Uuendamine ebaõnnestus.",
+    "boundary": {
+      "title": "Midagi läks valesti",
+      "description": "Selle lehe kuvamisel tekkis ootamatu viga. Saad lehe uuesti laadida või avalehele tagasi minna.",
+      "chunkTitle": "Rakendusest on saadaval uus versioon",
+      "chunkDescription": "Seda lehte ei õnnestunud laadida, kuna rakendust võidi vahepeal uuendada. Uusima versiooni saamiseks laadi leht uuesti.",
+      "reload": "Laadi uuesti",
+      "backToHome": "Tagasi avalehele"
+    }
   },
   "chat": {
     "openChat": "Vestlus",
