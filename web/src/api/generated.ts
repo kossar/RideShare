@@ -1600,7 +1600,7 @@ export interface components {
         "RideShare.Application.DTOs.Transport.OfferForNeedRequest": {
             /** Format: uuid */
             vehicleId?: string | null;
-            vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"];
+            vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"] | null;
             /** Format: int32 */
             availableSeatCount?: number;
             /** Format: double */
@@ -1665,8 +1665,8 @@ export interface components {
             /** Format: double */
             price?: number;
             description?: string | null;
-            vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"];
-            submitter?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"];
+            vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"] | null;
+            submitter?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"] | null;
             canDecide?: boolean;
             canCancel?: boolean;
             /** Format: int32 */
@@ -1677,8 +1677,8 @@ export interface components {
             startLocationId?: string | null;
             /** Format: uuid */
             destinationLocationId?: string | null;
-            startLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
-            destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
+            startLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
+            destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
             /** Format: int32 */
             personCount?: number;
             /** Format: double */
@@ -1700,8 +1700,8 @@ export interface components {
             startLocationId?: string | null;
             /** Format: uuid */
             destinationLocationId?: string | null;
-            startLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
-            destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
+            startLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
+            destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
             /** Format: int32 */
             personCount?: number;
             /** Format: double */
@@ -1726,7 +1726,7 @@ export interface components {
             /** Format: date-time */
             createdAt?: string;
             isOwner?: boolean;
-            poster?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"];
+            poster?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"] | null;
         };
         "RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel": {
             /** Format: uuid */
@@ -1735,9 +1735,9 @@ export interface components {
             destinationLocationId?: string | null;
             /** Format: uuid */
             vehicleId?: string | null;
-            startLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
-            destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
-            vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"];
+            startLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
+            destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
+            vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"] | null;
             /** Format: int32 */
             availableSeatCount?: number;
             /** Format: double */
@@ -1761,9 +1761,9 @@ export interface components {
             destinationLocationId?: string | null;
             /** Format: uuid */
             vehicleId?: string | null;
-            startLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
-            destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
-            vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"];
+            startLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
+            destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
+            vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"] | null;
             /** Format: int32 */
             availableSeatCount?: number;
             /** Format: double */
@@ -1790,7 +1790,7 @@ export interface components {
             isOwner?: boolean;
             /** Format: int32 */
             remainingSeatCount?: number;
-            poster?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"];
+            poster?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"] | null;
         };
         "RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel": {
             /** Format: uuid */

@@ -16,7 +16,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.Login"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.Login"
+                  }
+                ]
               }
             }
           }
@@ -86,7 +90,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.Register"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.Register"
+                  }
+                ]
               }
             }
           }
@@ -136,7 +144,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.RefreshTokenRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.RefreshTokenRequest"
+                  }
+                ]
               }
             }
           }
@@ -196,7 +208,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.LogoutRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.LogoutRequest"
+                  }
+                ]
               }
             }
           }
@@ -396,7 +412,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.UpdateProfileRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.UpdateProfileRequest"
+                  }
+                ]
               }
             }
           }
@@ -488,7 +508,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ChangePasswordRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ChangePasswordRequest"
+                  }
+                ]
               }
             }
           }
@@ -558,7 +582,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ForgotPasswordRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ForgotPasswordRequest"
+                  }
+                ]
               }
             }
           }
@@ -608,7 +636,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ResetPasswordRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ResetPasswordRequest"
+                  }
+                ]
               }
             }
           }
@@ -658,7 +690,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ConfirmEmailRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ConfirmEmailRequest"
+                  }
+                ]
               }
             }
           }
@@ -869,7 +905,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.CreateUserBlockRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.CreateUserBlockRequest"
+                  }
+                ]
               }
             }
           }
@@ -1062,7 +1102,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Moderation.ResolveReportRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Moderation.ResolveReportRequest"
+                  }
+                ]
               }
             }
           }
@@ -1464,7 +1508,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Alert.CreateSavedAlertRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Alert.CreateSavedAlertRequest"
+                  }
+                ]
               }
             }
           }
@@ -1658,7 +1706,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Device.RegisterDeviceRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Device.RegisterDeviceRequest"
+                  }
+                ]
               }
             }
           }
@@ -1845,7 +1897,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Faq.CreateUpdateFaqRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Faq.CreateUpdateFaqRequest"
+                  }
+                ]
               }
             }
           }
@@ -1916,7 +1972,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Faq.CreateUpdateFaqRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Faq.CreateUpdateFaqRequest"
+                  }
+                ]
               }
             }
           }
@@ -2140,7 +2200,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+                  }
+                ]
               }
             }
           }
@@ -2251,7 +2315,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+                  }
+                ]
               }
             }
           }
@@ -2511,7 +2579,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Notification.UpdateNotificationPreferencesRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Notification.UpdateNotificationPreferencesRequest"
+                  }
+                ]
               }
             }
           }
@@ -2561,7 +2633,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Moderation.CreateReportRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Moderation.CreateReportRequest"
+                  }
+                ]
               }
             }
           }
@@ -2621,7 +2697,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Review.CreateReviewRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Review.CreateReviewRequest"
+                  }
+                ]
               }
             }
           }
@@ -2924,7 +3004,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel"
+                  }
+                ]
               }
             }
           }
@@ -3108,7 +3192,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportNeed.TransportNeedModel"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportNeed.TransportNeedModel"
+                  }
+                ]
               }
             }
           }
@@ -3386,7 +3474,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel"
+                  }
+                ]
               }
             }
           }
@@ -3570,7 +3662,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportOffer.TransportOfferModel"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportOffer.TransportOfferModel"
+                  }
+                ]
               }
             }
           }
@@ -3712,7 +3808,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.OfferForNeedRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.OfferForNeedRequest"
+                  }
+                ]
               }
             }
           }
@@ -3803,7 +3903,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.RequestForOfferRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.RequestForOfferRequest"
+                  }
+                ]
               }
             }
           }
@@ -4345,7 +4449,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.SendChatMessageRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.SendChatMessageRequest"
+                  }
+                ]
               }
             }
           }
@@ -4474,7 +4582,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+                  }
+                ]
               }
             }
           }
@@ -4585,7 +4697,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.VehicleModel"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.VehicleModel"
+                  }
+                ]
               }
             }
           }
@@ -5270,7 +5386,11 @@
             "format": "date-time"
           },
           "profile": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ExportedProfileModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ExportedProfileModel"
+              }
+            ]
           },
           "vehicles": {
             "type": "array",
@@ -5285,7 +5405,11 @@
             }
           },
           "ads": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ExportedAdsModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.ExportedAdsModel"
+              }
+            ]
           },
           "bookings": {
             "type": "array",
@@ -6474,7 +6598,12 @@
             "nullable": true
           },
           "vehicle": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+              }
+            ],
+            "nullable": true
           },
           "availableSeatCount": {
             "type": "integer",
@@ -6648,10 +6777,20 @@
             "nullable": true
           },
           "vehicle": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+              }
+            ],
+            "nullable": true
           },
           "submitter": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.PosterContactModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.PosterContactModel"
+              }
+            ],
+            "nullable": true
           },
           "canDecide": {
             "type": "boolean"
@@ -6680,10 +6819,20 @@
             "nullable": true
           },
           "startLocation": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+              }
+            ],
+            "nullable": true
           },
           "destinationLocation": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+              }
+            ],
+            "nullable": true
           },
           "personCount": {
             "type": "integer",
@@ -6755,10 +6904,20 @@
             "nullable": true
           },
           "startLocation": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+              }
+            ],
+            "nullable": true
           },
           "destinationLocation": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+              }
+            ],
+            "nullable": true
           },
           "personCount": {
             "type": "integer",
@@ -6834,7 +6993,12 @@
             "type": "boolean"
           },
           "poster": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.PosterContactModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.PosterContactModel"
+              }
+            ],
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -6858,13 +7022,28 @@
             "nullable": true
           },
           "startLocation": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+              }
+            ],
+            "nullable": true
           },
           "destinationLocation": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+              }
+            ],
+            "nullable": true
           },
           "vehicle": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+              }
+            ],
+            "nullable": true
           },
           "availableSeatCount": {
             "type": "integer",
@@ -6941,13 +7120,28 @@
             "nullable": true
           },
           "startLocation": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+              }
+            ],
+            "nullable": true
           },
           "destinationLocation": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+              }
+            ],
+            "nullable": true
           },
           "vehicle": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+              }
+            ],
+            "nullable": true
           },
           "availableSeatCount": {
             "type": "integer",
@@ -7027,7 +7221,12 @@
             "format": "int32"
           },
           "poster": {
-            "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.PosterContactModel"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.PosterContactModel"
+              }
+            ],
+            "nullable": true
           }
         },
         "additionalProperties": false

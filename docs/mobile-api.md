@@ -235,9 +235,9 @@ All paginated list endpoints accept `page` and `pageSize` query parameters and r
 - **Bounded Non-Paged Endpoints (`limit` / `count`):**
   - `GET /api/v1/Transports/Latest?count=10` (`count` clamped to `1..50`)
   - `GET /api/v1/Transports/schedule?limit=50&includePast=false` (`limit` clamped to `1..100`)
-  - `GET /api/v1/Transports/{id}/messages?limit=100` (`limit` clamped to `1..200`)
+  - `GET /api/v1/Transports/{id}/messages?limit=100` (`limit` clamped to `1..100`)
   - `GET /api/v1/Notifications?limit=30` (`limit` clamped to `1..100`)
-  - `GET /api/v1/Reviews/user/{userId}?limit=20` (`limit` clamped to `1..100`)
+  - `GET /api/v1/Reviews/user/{userId}?limit=20` (`limit` clamped to `1..50`)
   - `GET /api/v1/Locations/geocode?q=...&limit=5` (`limit` clamped to `1..10`)
 
 ---

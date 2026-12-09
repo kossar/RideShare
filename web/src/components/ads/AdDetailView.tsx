@@ -13,7 +13,7 @@ import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
 import RideMatchingSection from "./RideMatchingSection";
 import RidePreferenceChips, { hasRidePreferences } from "./RidePreferenceChips";
 
-function formatLocationLine(loc?: CreateUpdateLocationModel): string {
+function formatLocationLine(loc?: CreateUpdateLocationModel | null): string {
   if (!loc) return "-";
   return [loc.address, loc.city, loc.province, loc.country].filter(Boolean).join(", ");
 }

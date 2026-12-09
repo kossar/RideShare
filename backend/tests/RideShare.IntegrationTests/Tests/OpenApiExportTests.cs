@@ -135,18 +135,25 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
 
         var schemas = root.GetProperty("components").GetProperty("schemas");
 
-        // Non-nullable reference properties must not emit nullable: true
+        // Non-nullable reference properties (primitive & $ref) must not emit nullable: true
         AssertNullable(schemas, "RideShare.Application.DTOs.Identity.JwtResponse", "token", expectedNullable: false);
         AssertNullable(schemas, "RideShare.Application.DTOs.Identity.JwtResponse", "refreshToken", expectedNullable: false);
         AssertNullable(schemas, "RideShare.Application.DTOs.Device.RegisterDeviceRequest", "platform", expectedNullable: false);
         AssertNullable(schemas, "RideShare.Application.DTOs.Device.RegisterDeviceRequest", "pushToken", expectedNullable: false);
         AssertNullable(schemas, "RideShare.Application.DTOs.Device.UserDeviceModel", "platform", expectedNullable: false);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Identity.AccountDataExportModel", "profile", expectedNullable: false);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Identity.AccountDataExportModel", "ads", expectedNullable: false);
 
-        // Nullable reference properties must emit nullable: true
+        // Nullable reference properties (primitive & $ref) must emit nullable: true
         AssertNullable(schemas, "RideShare.Application.DTOs.Device.RegisterDeviceRequest", "deviceName", expectedNullable: true);
         AssertNullable(schemas, "RideShare.Application.DTOs.Device.UserDeviceModel", "deviceName", expectedNullable: true);
         AssertNullable(schemas, "RideShare.Application.DTOs.Identity.LogoutRequest", "refreshToken", expectedNullable: true);
         AssertNullable(schemas, "RideShare.Application.DTOs.Notification.NotificationModel", "linkUrl", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Transport.TransportMatchModel", "vehicle", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Transport.TransportMatchModel", "submitter", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Transport.OfferForNeedRequest", "vehicle", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.TransportNeed.TransportNeedModel", "poster", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.TransportOffer.TransportOfferModel", "poster", expectedNullable: true);
 
         // Enum serialization: string enums only (no integer enums)
         foreach (var schemaProp in schemas.EnumerateObject())

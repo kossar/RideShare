@@ -49,6 +49,7 @@ public class ConfigureSwaggerOptions : IConfigureOptions<SwaggerGenOptions>
 
         options.CustomSchemaIds(type => type.FullName);
         options.SupportNonNullableReferenceTypes();
+        options.UseAllOfToExtendReferenceSchemas();
         options.UseInlineDefinitionsForEnums();
         options.CustomOperationIds(apiDesc =>
         {

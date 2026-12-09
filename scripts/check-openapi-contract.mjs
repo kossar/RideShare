@@ -165,6 +165,8 @@ function validateHardeningInvariants(spec) {
     ["RideShare.Application.DTOs.Device.RegisterDeviceRequest", "pushToken"],
     ["RideShare.Application.DTOs.Device.UserDeviceModel", "platform"],
     ["RideShare.Application.DTOs.Notification.NotificationModel", "type"],
+    ["RideShare.Application.DTOs.Identity.AccountDataExportModel", "profile"],
+    ["RideShare.Application.DTOs.Identity.AccountDataExportModel", "ads"],
   ];
 
   for (const [schemaName, propName] of nonNullableChecks) {
@@ -181,6 +183,11 @@ function validateHardeningInvariants(spec) {
     ["RideShare.Application.DTOs.Device.UserDeviceModel", "deviceName"],
     ["RideShare.Application.DTOs.Identity.LogoutRequest", "refreshToken"],
     ["RideShare.Application.DTOs.Notification.NotificationModel", "linkUrl"],
+    ["RideShare.Application.DTOs.Transport.TransportMatchModel", "vehicle"],
+    ["RideShare.Application.DTOs.Transport.TransportMatchModel", "submitter"],
+    ["RideShare.Application.DTOs.Transport.OfferForNeedRequest", "vehicle"],
+    ["RideShare.Application.DTOs.TransportNeed.TransportNeedModel", "poster"],
+    ["RideShare.Application.DTOs.TransportOffer.TransportOfferModel", "poster"],
   ];
 
   for (const [schemaName, propName] of nullableChecks) {
