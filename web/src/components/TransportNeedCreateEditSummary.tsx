@@ -10,6 +10,7 @@ const TransportNeedCreateEditSummary = (props: {
   transportNeed: TransportNeedDraft;
   recurrenceDates?: string[];
   scheduleName?: string;
+  returnTripStartAt?: Date | null;
 }) => {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
@@ -41,6 +42,13 @@ const TransportNeedCreateEditSummary = (props: {
           itemName={t("wizard.recurrence.summaryLabel", { count: extraDates.length + 1 })}
           mainText={extraDates.map((d) => ToTextHelper.dateToText(d, lang)).join(", ")}
           subText={props.scheduleName || undefined}
+        />
+      ) : null}
+      {props.returnTripStartAt ? (
+        <SummaryLine
+          itemName={t("wizard.returnTrip.summaryLabel")}
+          mainText={`${ToTextHelper.locationToText(props.transportNeed.destinationLocation)} → ${ToTextHelper.locationToText(props.transportNeed.startLocation)}`}
+          subText={ToTextHelper.dateToText(props.returnTripStartAt, lang)}
         />
       ) : null}
       <SummaryLine
