@@ -57,6 +57,76 @@ export function formatLocationLabel(location: { city?: string; address?: string 
 }
 
 /**
+ * Normalizes a saved location into a deduplication key so identical addresses
+ * are not shown twice or picked as both origin and destination.
+ */
+export function getLocationDedupeKey(
+  location: Pick<CreateUpdateLocationModel, "city" | "address" | "country">
+): string {
+  const city = (location.city ?? "").trim().toLowerCase();
+  const address = (location.address ?? "").trim().toLowerCase();
+  const country = (location.country ?? "").trim().toLowerCase();
+  return `${city}|${address}|${country}`;
+}
+
+/**
+ * Deduplicates saved locations by normalized address, preserving order and
+ * preferring any entry matching preferredId.
+ */
+export function deduplicateSavedLocations(
+  locations: CreateUpdateLocationModel[],
+  preferredId?: string
+): CreateUpdateLocationModel[] {
+  const indexByKey = new Map<string, number>();
+  const result: CreateUpdateLocationModel[] = [];
+
+  for (const loc of locations) {
+    if (!loc.id) continue;
+    const key = getLocationDedupeKey(loc);
+    const existingIndex = indexByKey.get(key);
+    if (existingIndex === undefined) {
+      indexByKey.set(key, result.length);
+      result.push(loc);
+    } else if (preferredId && loc.id === preferredId) {
+      result[existingIndex] = loc;
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Resolves location IDs for a return-trip payload by reusing either the user's
+ * selected saved location IDs or the IDs created for the outbound listing.
+ */
+export function resolveReturnLocationIds(
+  selectedStartLocationId: string,
+  selectedDestLocationId: string,
+  createdOutbound: {
+    startLocationId?: string | null;
+    destinationLocationId?: string | null;
+    startLocation?: { id?: string | null } | null;
+    destinationLocation?: { id?: string | null } | null;
+  }
+): { startLocationId: string | null; destinationLocationId: string | null } {
+  const outboundStartId =
+    selectedStartLocationId ||
+    createdOutbound.startLocationId ||
+    createdOutbound.startLocation?.id ||
+    null;
+  const outboundDestId =
+    selectedDestLocationId ||
+    createdOutbound.destinationLocationId ||
+    createdOutbound.destinationLocation?.id ||
+    null;
+
+  return {
+    startLocationId: outboundDestId,
+    destinationLocationId: outboundStartId,
+  };
+}
+
+/**
  * Ranks saved locations by frequency in the user's recent listings, preserving
  * backend recency order (CreatedAt descending) as a tie-breaker.
  */
@@ -100,7 +170,10 @@ export function pickDefaultSavedLocations(rankedLocations: CreateUpdateLocationM
   if (!start) {
     return {};
   }
-  const destination = withIds.find((loc) => loc.id !== start.id);
+  const startKey = getLocationDedupeKey(start);
+  const destination = withIds.find(
+    (loc) => loc.id !== start.id && getLocationDedupeKey(loc) !== startKey
+  );
   return { start, destination };
 }
 

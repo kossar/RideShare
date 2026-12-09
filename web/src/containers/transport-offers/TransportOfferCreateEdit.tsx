@@ -17,7 +17,11 @@ import TransportOfferMainCreateEdit from "../../components/TransportOfferMainCre
 import VehicleCreateEdit from "../../components/VehicleCreateEdit";
 import { CTransportOffers, CVehicles } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
-import { toCreateLocationPayload, validateReturnTrip } from "../../helpers/adWizardHelpers";
+import {
+  resolveReturnLocationIds,
+  toCreateLocationPayload,
+  validateReturnTrip,
+} from "../../helpers/adWizardHelpers";
 import { CreateInitialObjects } from "../../helpers/CreateInitialObjects";
 import { ValidationInitializer } from "../../helpers/ValidationInitializer";
 import { useWizardLocations } from "../../hooks/useWizardLocations";
@@ -397,14 +401,22 @@ const TransportOfferCreateEdit = () => {
 
     if (returnTripEnabled && returnStartAt) {
       const returnVehicleId = selectedVehicleId || createdOutbound.vehicleId || null;
+      const {
+        startLocationId: returnStartLocationId,
+        destinationLocationId: returnDestLocationId,
+      } = resolveReturnLocationIds(
+        selectedStartLocationId,
+        selectedDestLocationId,
+        createdOutbound
+      );
       const returnPayload: CreateUpdateTransportOfferModel = {
-        startLocationId: selectedDestLocationId || null,
-        destinationLocationId: selectedStartLocationId || null,
+        startLocationId: returnStartLocationId,
+        destinationLocationId: returnDestLocationId,
         vehicleId: returnVehicleId,
-        startLocation: selectedDestLocationId
+        startLocation: returnStartLocationId
           ? undefined
           : toCreateLocationPayload(transportOffer.destinationLocation, defaultCountry),
-        destinationLocation: selectedStartLocationId
+        destinationLocation: returnDestLocationId
           ? undefined
           : toCreateLocationPayload(transportOffer.startLocation, defaultCountry),
         vehicle: returnVehicleId ? undefined : vehiclePayload,

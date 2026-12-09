@@ -353,4 +353,110 @@ describe("Faster ad posting wizard UX", () => {
     );
     expect(mockNavigate).toHaveBeenCalledWith("/transportneeds");
   });
+
+  it("deduplicates duplicate saved location chips in LocationCreateEdit", () => {
+    render(
+      <AppContextProvider
+        value={{
+          auth: { token: "jwt-1", firstname: "Mari", lastname: "Tamm" },
+          setState: vi.fn(),
+        }}
+      >
+        <LocationCreateEdit
+          location={{ country: "", province: "", city: "", address: "", description: "" }}
+          locationErrors={ValidationInitializer.initialLocationValidationState()}
+          setLocation={vi.fn()}
+          savedLocations={[
+            { id: "loc-1", country: "Eesti", city: "Tallinn", address: "Viru väljak 4" },
+            { id: "loc-2", country: "Eesti", city: "Tallinn", address: "Viru väljak 4" },
+            { id: "loc-3", country: "Eesti", city: "Tartu", address: "Raekoja plats 1" },
+          ]}
+          selectedLocationId="loc-2"
+          onSelectSavedLocation={vi.fn()}
+        />
+      </AppContextProvider>
+    );
+
+    const tallinnChips = screen.getAllByRole("button", { name: "Tallinn, Viru väljak 4" });
+    expect(tallinnChips).toHaveLength(1);
+    expect(tallinnChips[0]).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Tartu, Raekoja plats 1" })).toBeInTheDocument();
+  });
+
+  it("reuses outbound created location IDs on return trip when new addresses are entered", async () => {
+    vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+    });
+    const postSpy = vi
+      .spyOn(BaseService, "post")
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 201,
+        data: {
+          id: "offer-out",
+          startLocationId: "created-loc-start",
+          destinationLocationId: "created-loc-dest",
+          vehicleId: "created-veh-1",
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 201,
+        data: { id: "offer-ret" },
+      });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-1", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <TransportOfferCreateEdit />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    // Step 1: New origin address
+    await user.type(await screen.findByLabelText(/^Linn/i), "Kuressaare");
+    await user.type(screen.getByLabelText(/^Aadress/i), "Lossi 1");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    // Step 2: New destination address
+    await user.type(await screen.findByLabelText(/^Linn/i), "Haapsalu");
+    await user.type(screen.getByLabelText(/^Aadress/i), "Posti 10");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    // Step 3: New vehicle
+    await user.type(await screen.findByLabelText(/Reg number/i), "999NEW");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    // Step 4: Details + return trip
+    await user.type(await screen.findByLabelText(/Vabu kohti/i), "2");
+    await user.click(screen.getByRole("button", { name: /Homme hommikul/i }));
+    await user.click(screen.getByRole("checkbox", { name: /Lisa ka tagasisõidu kuulutus/i }));
+    const returnInput = screen.getByLabelText(/Tagasisõidu algusaeg/i);
+    await user.click(returnInput);
+    await user.keyboard("200520281800");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    await user.click(await screen.findByRole("button", { name: /Lõpeta ja salvesta/i }));
+
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledTimes(2);
+    });
+
+    const returnPayload = postSpy.mock.calls[1][0] as Record<string, unknown>;
+    expect(returnPayload.startLocationId).toBe("created-loc-dest");
+    expect(returnPayload.destinationLocationId).toBe("created-loc-start");
+    expect(returnPayload.startLocation).toBeUndefined();
+    expect(returnPayload.destinationLocation).toBeUndefined();
+    expect(returnPayload.vehicleId).toBe("created-veh-1");
+    expect(returnPayload.vehicle).toBeUndefined();
+    expect(mockNavigate).toHaveBeenCalledWith("/transportoffers");
+  });
 });

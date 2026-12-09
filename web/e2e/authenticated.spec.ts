@@ -225,6 +225,7 @@ function createInitialState() {
 
   const vehicles: MockVehicle[] = [];
   const locations: MockLocation[] = [];
+  const createdLocations: MockLocation[] = [];
   const offers: MockNeed[] = [];
   let nextIdCounter = 100;
 
@@ -237,6 +238,7 @@ function createInitialState() {
     matchesByNeed,
     vehicles,
     locations,
+    createdLocations,
     nextId: (prefix: string) => `${prefix}-${++nextIdCounter}`,
   };
 }
@@ -365,34 +367,38 @@ async function setupAuthenticatedMockApi(page: Page) {
 
     if (path === "/TransportOffers" && method === "POST") {
       const body = request.postDataJSON() as Record<string, unknown>;
-      const startLoc =
-        (body.startLocationId
-          ? state.locations.find((l) => l.id === body.startLocationId)
-          : undefined) ?? (body.startLocation as MockLocation);
+      const findLocation = (id: unknown) =>
+        typeof id === "string"
+          ? state.locations.find((l) => l.id === id) ??
+            state.createdLocations.find((l) => l.id === id)
+          : undefined;
+      const startLoc = findLocation(body.startLocationId) ?? (body.startLocation as MockLocation);
       const destLoc =
-        (body.destinationLocationId
-          ? state.locations.find((l) => l.id === body.destinationLocationId)
-          : undefined) ?? (body.destinationLocation as MockLocation);
+        findLocation(body.destinationLocationId) ?? (body.destinationLocation as MockLocation);
+      const resolvedStart: MockLocation = {
+        id: startLoc.id || state.nextId("loc"),
+        country: startLoc.country || "Eesti",
+        city: startLoc.city,
+        address: startLoc.address,
+        latitude: startLoc.latitude ?? 59.437,
+        longitude: startLoc.longitude ?? 24.7536,
+      };
+      const resolvedDest: MockLocation = {
+        id: destLoc.id || state.nextId("loc"),
+        country: destLoc.country || "Eesti",
+        city: destLoc.city,
+        address: destLoc.address,
+        latitude: destLoc.latitude ?? 58.378,
+        longitude: destLoc.longitude ?? 26.729,
+      };
+      if (!body.startLocationId) state.createdLocations.push(resolvedStart);
+      if (!body.destinationLocationId) state.createdLocations.push(resolvedDest);
       const created: MockNeed = {
         id: state.nextId("offer"),
         userId: CURRENT_USER_ID,
         isOwner: true,
-        startLocation: {
-          id: startLoc.id || state.nextId("loc"),
-          country: startLoc.country || "Eesti",
-          city: startLoc.city,
-          address: startLoc.address,
-          latitude: startLoc.latitude ?? 59.437,
-          longitude: startLoc.longitude ?? 24.7536,
-        },
-        destinationLocation: {
-          id: destLoc.id || state.nextId("loc"),
-          country: destLoc.country || "Eesti",
-          city: destLoc.city,
-          address: destLoc.address,
-          latitude: destLoc.latitude ?? 58.378,
-          longitude: destLoc.longitude ?? 26.729,
-        },
+        startLocation: resolvedStart,
+        destinationLocation: resolvedDest,
         personCount: Number(body.availableSeatCount ?? 1),
         price: Number(body.price ?? 0),
         isAd: true,
@@ -422,28 +428,38 @@ async function setupAuthenticatedMockApi(page: Page) {
 
     if (path === "/TransportNeeds" && method === "POST") {
       const body = request.postDataJSON() as Record<string, unknown>;
-      const startLoc = body.startLocation as MockLocation;
-      const destLoc = body.destinationLocation as MockLocation;
+      const findLocation = (id: unknown) =>
+        typeof id === "string"
+          ? state.locations.find((l) => l.id === id) ??
+            state.createdLocations.find((l) => l.id === id)
+          : undefined;
+      const startLoc = findLocation(body.startLocationId) ?? (body.startLocation as MockLocation);
+      const destLoc =
+        findLocation(body.destinationLocationId) ?? (body.destinationLocation as MockLocation);
+      const resolvedStart: MockLocation = {
+        id: startLoc.id || state.nextId("loc"),
+        country: startLoc.country || "Eesti",
+        city: startLoc.city,
+        address: startLoc.address,
+        latitude: startLoc.latitude ?? 59.437,
+        longitude: startLoc.longitude ?? 24.7536,
+      };
+      const resolvedDest: MockLocation = {
+        id: destLoc.id || state.nextId("loc"),
+        country: destLoc.country || "Eesti",
+        city: destLoc.city,
+        address: destLoc.address,
+        latitude: destLoc.latitude ?? 58.378,
+        longitude: destLoc.longitude ?? 26.729,
+      };
+      if (!body.startLocationId) state.createdLocations.push(resolvedStart);
+      if (!body.destinationLocationId) state.createdLocations.push(resolvedDest);
       const created: MockNeed = {
         id: state.nextId("need"),
         userId: CURRENT_USER_ID,
         isOwner: true,
-        startLocation: {
-          id: state.nextId("loc"),
-          country: startLoc.country || "Eesti",
-          city: startLoc.city,
-          address: startLoc.address,
-          latitude: 59.437,
-          longitude: 24.7536,
-        },
-        destinationLocation: {
-          id: state.nextId("loc"),
-          country: destLoc.country || "Eesti",
-          city: destLoc.city,
-          address: destLoc.address,
-          latitude: 58.378,
-          longitude: 26.729,
-        },
+        startLocation: resolvedStart,
+        destinationLocation: resolvedDest,
         personCount: Number(body.personCount ?? 1),
         price: Number(body.price ?? 0),
         isAd: true,
@@ -462,7 +478,11 @@ async function setupAuthenticatedMockApi(page: Page) {
       };
       state.needs.unshift(created);
       state.matchesByNeed[created.id] = [];
-      return json(201, created);
+      return json(201, {
+        ...created,
+        startLocationId: created.startLocation.id,
+        destinationLocationId: created.destinationLocation.id,
+      });
     }
 
     const needMatch = path.match(/^\/TransportNeeds\/([^/]+)$/);

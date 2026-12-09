@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { CreateUpdateLocationModel, TransportAdListModel } from "../api/types";
 import {
+  deduplicateSavedLocations,
   getDeparturePresetDate,
   pickDefaultSavedLocations,
   rankSavedLocations,
+  resolveReturnLocationIds,
   validateReturnTrip,
 } from "./adWizardHelpers";
 
@@ -91,6 +93,46 @@ describe("adWizardHelpers", () => {
     });
     expect(validateReturnTrip(true, new Date(2026, 4, 14, 10, 0, 0), outbound, now)).toEqual({
       valid: true,
+    });
+  });
+
+  it("deduplicates identical saved addresses and avoids picking duplicate defaults", () => {
+    const withDuplicates: CreateUpdateLocationModel[] = [
+      { id: "loc-1", country: "Eesti", city: "Tallinn", address: "Viru 1" },
+      { id: "loc-2", country: "eesti", city: " tallinn ", address: "VIRU 1" },
+      { id: "loc-3", country: "Eesti", city: "Tartu", address: "Raekoja 1" },
+    ];
+
+    expect(deduplicateSavedLocations(withDuplicates).map((l) => l.id)).toEqual(["loc-1", "loc-3"]);
+    expect(deduplicateSavedLocations(withDuplicates, "loc-2").map((l) => l.id)).toEqual([
+      "loc-2",
+      "loc-3",
+    ]);
+
+    const defaults = pickDefaultSavedLocations(withDuplicates);
+    expect(defaults.start?.id).toBe("loc-1");
+    expect(defaults.destination?.id).toBe("loc-3");
+  });
+
+  it("reuses outbound created location IDs on return trip when no saved IDs were selected", () => {
+    expect(
+      resolveReturnLocationIds("", "", {
+        startLocationId: "created-start-1",
+        destinationLocationId: "created-dest-1",
+      })
+    ).toEqual({
+      startLocationId: "created-dest-1",
+      destinationLocationId: "created-start-1",
+    });
+
+    expect(
+      resolveReturnLocationIds("", "", {
+        startLocation: { id: "nested-start" },
+        destinationLocation: { id: "nested-dest" },
+      })
+    ).toEqual({
+      startLocationId: "nested-dest",
+      destinationLocationId: "nested-start",
     });
   });
 });

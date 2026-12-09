@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { CreateUpdateLocationModel, TransportAdListModel } from "../api/types";
 import { CLocations, CTransportNeeds, CTransportOffers } from "../configuration";
 import {
+  deduplicateSavedLocations,
   pickDefaultSavedLocations,
   rankSavedLocations,
   toLocationDraft,
@@ -81,7 +82,7 @@ export function useWizardLocations({
           : []),
       ];
 
-      const ranked = rankSavedLocations(locRes.data.items, recentAds);
+      const ranked = deduplicateSavedLocations(rankSavedLocations(locRes.data.items, recentAds));
       setSavedLocations(ranked);
 
       const defaults = pickDefaultSavedLocations(ranked);

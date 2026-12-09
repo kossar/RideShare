@@ -12,7 +12,11 @@ import AddStepper from "../../components/stepper/AddStepper";
 import TransportNeedCreateEditSummary from "../../components/TransportNeedCreateEditSummary";
 import { CTransportNeeds } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
-import { toCreateLocationPayload, validateReturnTrip } from "../../helpers/adWizardHelpers";
+import {
+  resolveReturnLocationIds,
+  toCreateLocationPayload,
+  validateReturnTrip,
+} from "../../helpers/adWizardHelpers";
 import { CreateInitialObjects } from "../../helpers/CreateInitialObjects";
 import { ValidationInitializer } from "../../helpers/ValidationInitializer";
 import { useWizardLocations } from "../../hooks/useWizardLocations";
@@ -283,13 +287,21 @@ const TransportNeedCreateEdit = () => {
     }
 
     if (returnTripEnabled && returnStartAt) {
+      const {
+        startLocationId: returnStartLocationId,
+        destinationLocationId: returnDestLocationId,
+      } = resolveReturnLocationIds(
+        selectedStartLocationId,
+        selectedDestLocationId,
+        createdOutbound
+      );
       const returnPayload: CreateUpdateTransportNeedModel = {
-        startLocationId: selectedDestLocationId || null,
-        destinationLocationId: selectedStartLocationId || null,
-        startLocation: selectedDestLocationId
+        startLocationId: returnStartLocationId,
+        destinationLocationId: returnDestLocationId,
+        startLocation: returnStartLocationId
           ? undefined
           : toCreateLocationPayload(transportNeed.destinationLocation, defaultCountry),
-        destinationLocation: selectedStartLocationId
+        destinationLocation: returnDestLocationId
           ? undefined
           : toCreateLocationPayload(transportNeed.startLocation, defaultCountry),
         personCount: transportNeed.personCount,
