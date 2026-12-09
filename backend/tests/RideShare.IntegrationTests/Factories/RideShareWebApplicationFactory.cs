@@ -22,6 +22,8 @@ public class RideShareWebApplicationFactory : WebApplicationFactory<Program>
 {
     private readonly ConcurrentBag<(string AdminConnectionString, string DatabaseName)> _postgresDatabases = [];
 
+    protected virtual bool ConfigureDefaultCors => true;
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         var dbSuffix = Guid.NewGuid().ToString("N")[..12];
@@ -33,7 +35,10 @@ public class RideShareWebApplicationFactory : WebApplicationFactory<Program>
         builder.UseSetting("JWT:Issuer", "rideshare.ee");
         builder.UseSetting("JWT:AccessTokenExpireMinutes", "15");
         builder.UseSetting("JWT:RefreshTokenExpireDays", "90");
-        builder.UseSetting("Cors:AllowedOrigins:0", "http://localhost:3000");
+        if (ConfigureDefaultCors)
+        {
+            builder.UseSetting("Cors:AllowedOrigins:0", "http://localhost:3000");
+        }
         builder.UseSetting("RateLimiting:Enabled", "false");
 
         var basePostgresConnection =

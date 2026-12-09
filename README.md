@@ -37,6 +37,8 @@ dotnet user-secrets set "ConnectionStrings:Connection" "Host=localhost;Port=5432
 dotnet user-secrets set "JWT:Key" "<at-least-32-random-characters>"
 ```
 
+`backend/src/RideShare.API/appsettings.Development.json` is secret-free and preconfigures `Cors:AllowedOrigins` (`http://localhost:3000`, `http://localhost:5173`) and Development log levels. `Properties/launchSettings.json` sets `ASPNETCORE_ENVIRONMENT=Development` on `http://localhost:5000`, so local development works without manual CORS environment variables.
+
 Then build, test, and run:
 ```bash
 cd backend
@@ -45,6 +47,8 @@ dotnet test RideShare.sln
 dotnet run --project src/RideShare.API/RideShare.API.csproj
 ```
 
+*(If running with `--no-launch-profile`, set `ASPNETCORE_ENVIRONMENT=Development` so `appsettings.Development.json` is loaded.)*
+
 ### Web Frontend (`/web`)
 ```bash
 cd web
@@ -52,6 +56,8 @@ cp .env.example .env.local
 npm ci
 npm run dev
 ```
+
+`web/.env.example` points `VITE_API_BASE_URL` to `http://localhost:5000/api/` and `npm run dev` serves the app on `http://localhost:3000`.
 
 ### Docker Compose & Production Deployment
 - **Local full stack (Docker Compose):** Copy [`.env.example`](.env.example) to `.env` and run `docker compose up --build`.
