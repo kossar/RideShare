@@ -19,17 +19,25 @@ public class UserBlockRepository : BaseRepository<UserBlock>, IUserBlockReposito
         int pageSize,
         CancellationToken cancellationToken = default)
     {
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+        var skip = PaginationParams.CalculateSkip(normalizedPage, normalizedPageSize);
+
         var query = ReadOnlyQueryable
             .Where(b => b.BlockerId == blockerId
                         && b.BlockedUser != null
                         && !b.BlockedUser.IsDeleted);
 
         var totalCount = await query.CountAsync(cancellationToken);
+        if (totalCount == 0 || skip >= totalCount)
+        {
+            return PaginationParams.EmptyResult<BlockedUserModel>(normalizedPage, normalizedPageSize, totalCount);
+        }
+
         var items = await query
             .OrderByDescending(b => b.CreatedAt)
             .ThenByDescending(b => b.Id)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
+            .Skip(skip)
+            .Take(normalizedPageSize)
             .Select(b => new BlockedUserModel
             {
                 Id = b.Id,
@@ -43,8 +51,8 @@ public class UserBlockRepository : BaseRepository<UserBlock>, IUserBlockReposito
         return new PagedResult<BlockedUserModel>
         {
             Items = items,
-            Page = page,
-            PageSize = pageSize,
+            Page = normalizedPage,
+            PageSize = normalizedPageSize,
             TotalCount = totalCount
         };
     }

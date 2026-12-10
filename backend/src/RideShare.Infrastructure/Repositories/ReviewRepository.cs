@@ -84,32 +84,29 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
         int pageSize,
         CancellationToken cancellationToken = default)
     {
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+        var skip = PaginationParams.CalculateSkip(normalizedPage, normalizedPageSize);
+
         var query = ReadOnlyQueryable.Where(r => r.RevieweeId == revieweeUserId);
         var totalCount = await query.CountAsync(cancellationToken);
-        if (totalCount == 0)
+        if (totalCount == 0 || skip >= totalCount)
         {
-            return new PagedResult<ReviewModel>
-            {
-                Items = Array.Empty<ReviewModel>(),
-                Page = page,
-                PageSize = pageSize,
-                TotalCount = 0
-            };
+            return PaginationParams.EmptyResult<ReviewModel>(normalizedPage, normalizedPageSize, totalCount);
         }
 
         var items = await ProjectToModel(
                 query
                     .OrderByDescending(r => r.CreatedAt)
                     .ThenByDescending(r => r.Id)
-                    .Skip((page - 1) * pageSize)
-                    .Take(pageSize))
+                    .Skip(skip)
+                    .Take(normalizedPageSize))
             .ToListAsync(cancellationToken);
 
         return new PagedResult<ReviewModel>
         {
             Items = items,
-            Page = page,
-            PageSize = pageSize,
+            Page = normalizedPage,
+            PageSize = normalizedPageSize,
             TotalCount = totalCount
         };
     }

@@ -20,15 +20,23 @@ public class SavedAlertRepository : BaseRepository<SavedAlert>, ISavedAlertRepos
         int pageSize,
         CancellationToken cancellationToken = default)
     {
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+        var skip = PaginationParams.CalculateSkip(normalizedPage, normalizedPageSize);
+
         var query = ReadOnlyQueryable
             .Where(a => a.UserId == userId);
 
         var totalCount = await query.CountAsync(cancellationToken);
+        if (totalCount == 0 || skip >= totalCount)
+        {
+            return PaginationParams.EmptyResult<SavedAlertModel>(normalizedPage, normalizedPageSize, totalCount);
+        }
+
         var items = await query
             .OrderByDescending(a => a.CreatedAt)
             .ThenByDescending(a => a.Id)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
+            .Skip(skip)
+            .Take(normalizedPageSize)
             .Select(a => new SavedAlertModel
             {
                 Id = a.Id,
@@ -47,8 +55,8 @@ public class SavedAlertRepository : BaseRepository<SavedAlert>, ISavedAlertRepos
         return new PagedResult<SavedAlertModel>
         {
             Items = items,
-            Page = page,
-            PageSize = pageSize,
+            Page = normalizedPage,
+            PageSize = normalizedPageSize,
             TotalCount = totalCount
         };
     }
