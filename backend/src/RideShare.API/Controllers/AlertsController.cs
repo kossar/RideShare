@@ -73,6 +73,7 @@ public class AlertsController : ControllerBase
     /// Creates a new saved route alert for the authenticated user.
     /// </summary>
     [HttpPost]
+    [Idempotent]
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(SavedAlertModel), StatusCodes.Status201Created)]

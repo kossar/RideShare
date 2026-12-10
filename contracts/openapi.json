@@ -1599,6 +1599,17 @@
         ],
         "summary": "Creates a new saved route alert for the authenticated user.",
         "operationId": "Alerts_PostAlert",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests.",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -1635,6 +1646,16 @@
           },
           "401": {
             "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (in-progress or mismatched idempotency key payload).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2361,6 +2382,17 @@
         ],
         "summary": "Creates a new location.",
         "operationId": "Locations_PostLocation",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests.",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -2397,6 +2429,16 @@
           },
           "401": {
             "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (in-progress or mismatched idempotency key payload).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2839,6 +2881,17 @@
         ],
         "summary": "Submits a report against a ride listing or user.",
         "operationId": "Reports_CreateReport",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests.",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -2895,6 +2948,16 @@
           },
           "429": {
             "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (in-progress or mismatched idempotency key payload).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3230,6 +3293,17 @@
         ],
         "summary": "Creates a new TransportNeed.",
         "operationId": "TransportNeeds_PostTransportNeed",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests.",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -3286,6 +3360,16 @@
           },
           "429": {
             "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (in-progress or mismatched idempotency key payload).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3785,6 +3869,17 @@
         ],
         "summary": "Creates a new TransportOffer.",
         "operationId": "TransportOffers_PostTransportOffer",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests.",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -3841,6 +3936,16 @@
           },
           "429": {
             "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (in-progress or mismatched idempotency key payload).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4412,6 +4517,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests.",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4489,6 +4603,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests.",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4565,6 +4688,15 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests.",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
             }
           }
         ],
@@ -4915,7 +5047,7 @@
         "tags": [
           "Transports"
         ],
-        "summary": "Gets chat messages for a ride match (strictly scoped to the two participants) and marks incoming messages as read.",
+        "summary": "Gets chat messages for a ride match (strictly scoped to the two participants).",
         "operationId": "Transports_GetMessages",
         "parameters": [
           {
@@ -5003,6 +5135,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests.",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -5081,6 +5222,73 @@
           },
           "429": {
             "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/Transports/{id}/messages/read": {
+      "post": {
+        "tags": [
+          "Transports"
+        ],
+        "summary": "Marks all incoming unread chat messages on a ride match as read for the authenticated participant.",
+        "operationId": "Transports_MarkMessagesAsRead",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.MarkChatMessagesReadResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5233,6 +5441,17 @@
         ],
         "summary": "Creates a new vehicle.",
         "operationId": "Vehicles_PostVehicle",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests.",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -5269,6 +5488,16 @@
           },
           "401": {
             "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (in-progress or mismatched idempotency key payload).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7398,6 +7627,16 @@
           },
           "isOwnMessage": {
             "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideShare.Application.DTOs.Transport.MarkChatMessagesReadResponse": {
+        "type": "object",
+        "properties": {
+          "markedCount": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "additionalProperties": false

@@ -258,6 +258,13 @@ public class TransportService : ITransportService
             forbiddenMessage: "Only the listing owner can accept this request.",
             applyTransitionAsync: async (transport, ct) =>
             {
+                if (transport.Status == ETransportStatus.Accepted)
+                {
+                    return ServiceResult.Conflict<TransportMatchModel>(
+                        "Transport match is already accepted.",
+                        "already_accepted");
+                }
+
                 if (transport.Status != ETransportStatus.Submitted)
                 {
                     return ServiceResult.Conflict<TransportMatchModel>($"Cannot accept a match in status '{transport.Status}'.");
@@ -323,6 +330,13 @@ public class TransportService : ITransportService
             forbiddenMessage: "Only the listing owner can decline this request.",
             applyTransitionAsync: async (transport, ct) =>
             {
+                if (transport.Status == ETransportStatus.Denied)
+                {
+                    return ServiceResult.Conflict<TransportMatchModel>(
+                        "Transport match is already declined.",
+                        "already_declined");
+                }
+
                 if (transport.Status != ETransportStatus.Submitted)
                 {
                     return ServiceResult.Conflict<TransportMatchModel>($"Cannot decline a match in status '{transport.Status}'.");
@@ -375,6 +389,13 @@ public class TransportService : ITransportService
             forbiddenMessage: "You are not authorized to cancel this match.",
             applyTransitionAsync: async (transport, ct) =>
             {
+                if (transport.Status == ETransportStatus.Cancelled)
+                {
+                    return ServiceResult.Conflict<TransportMatchModel>(
+                        "Transport match is already cancelled.",
+                        "already_cancelled");
+                }
+
                 if (transport.Status != ETransportStatus.Submitted && transport.Status != ETransportStatus.Accepted)
                 {
                     return ServiceResult.Conflict<TransportMatchModel>($"Cannot cancel a match in status '{transport.Status}'.");

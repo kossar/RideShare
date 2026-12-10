@@ -43,6 +43,32 @@ public class ChatService : IChatService
             return ServiceResult.Forbidden<IReadOnlyList<ChatMessageModel>>("You are not a participant of this ride match.");
         }
 
+        var clampedLimit = limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
+        var messages = await _unitOfWork.ChatMessages.GetForTransportAsync(
+            transportId,
+            actingUserId,
+            clampedLimit,
+            cancellationToken);
+
+        return ServiceResult.Ok(messages);
+    }
+
+    public async Task<ServiceResult<MarkChatMessagesReadResponse>> MarkMessagesAsReadAsync(
+        Guid transportId,
+        Guid actingUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var access = await _unitOfWork.Transports.GetChatAccessInfoAsync(transportId, cancellationToken);
+        if (access == null)
+        {
+            return ServiceResult.NotFound<MarkChatMessagesReadResponse>("Transport match not found.");
+        }
+
+        if (!IsParticipant(access, actingUserId))
+        {
+            return ServiceResult.Forbidden<MarkChatMessagesReadResponse>("You are not a participant of this ride match.");
+        }
+
         var markedCount = await _unitOfWork.ChatMessages.MarkIncomingAsReadAsync(
             transportId,
             actingUserId,
@@ -53,14 +79,7 @@ public class ChatService : IChatService
             await _unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
-        var clampedLimit = limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
-        var messages = await _unitOfWork.ChatMessages.GetForTransportAsync(
-            transportId,
-            actingUserId,
-            clampedLimit,
-            cancellationToken);
-
-        return ServiceResult.Ok(messages);
+        return ServiceResult.Ok(new MarkChatMessagesReadResponse { MarkedCount = markedCount });
     }
 
     public async Task<ServiceResult<ChatMessageModel>> SendMessageAsync(

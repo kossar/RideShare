@@ -98,6 +98,8 @@ public class RideChatIntegrationTests : IClassFixture<RideShareWebApplicationFac
         // Unauthenticated gets 401
         (await anon.GetAsync($"api/v1/Transports/{matchId}/messages")).StatusCode
             .Should().Be(HttpStatusCode.Unauthorized);
+        (await anon.PostAsync($"api/v1/Transports/{matchId}/messages/read", null)).StatusCode
+            .Should().Be(HttpStatusCode.Unauthorized);
         (await anon.PostAsJsonAsync($"api/v1/Transports/{matchId}/messages", new SendChatMessageRequest { Content = "Hi" }))
             .StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 
@@ -105,11 +107,15 @@ public class RideChatIntegrationTests : IClassFixture<RideShareWebApplicationFac
         var unknownId = Guid.NewGuid();
         (await passenger.GetAsync($"api/v1/Transports/{unknownId}/messages")).StatusCode
             .Should().Be(HttpStatusCode.NotFound);
+        (await passenger.PostAsync($"api/v1/Transports/{unknownId}/messages/read", null)).StatusCode
+            .Should().Be(HttpStatusCode.NotFound);
         (await passenger.PostAsJsonAsync($"api/v1/Transports/{unknownId}/messages", new SendChatMessageRequest { Content = "Hi" }))
             .StatusCode.Should().Be(HttpStatusCode.NotFound);
 
-        // Bystander (authenticated non-participant) gets 403 Forbidden on both GET and POST
+        // Bystander (authenticated non-participant) gets 403 Forbidden on GET, read-receipt POST, and send POST
         (await bystander.GetAsync($"api/v1/Transports/{matchId}/messages")).StatusCode
+            .Should().Be(HttpStatusCode.Forbidden);
+        (await bystander.PostAsync($"api/v1/Transports/{matchId}/messages/read", null)).StatusCode
             .Should().Be(HttpStatusCode.Forbidden);
         (await bystander.PostAsJsonAsync($"api/v1/Transports/{matchId}/messages", new SendChatMessageRequest { Content = "Snooping" }))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
@@ -141,15 +147,38 @@ public class RideChatIntegrationTests : IClassFixture<RideShareWebApplicationFac
             .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
         driverMatches.Should().ContainSingle(m => m.Id == matchId && m.UnreadMessageCount == 0);
 
-        // Passenger opens chat (GET) -> receives message with IsOwnMessage == false and marks it as read
+        // Passenger fetches chat (GET) -> receives message with IsOwnMessage == false and ReadAt == null (GET is read-only)
         var passengerMsgsResp = await passenger.GetAsync($"api/v1/Transports/{matchId}/messages");
         passengerMsgsResp.StatusCode.Should().Be(HttpStatusCode.OK);
         var passengerMsgs = await passengerMsgsResp.Content.ReadFromJsonAsync<List<ChatMessageModel>>();
         passengerMsgs.Should().ContainSingle();
         passengerMsgs![0].IsOwnMessage.Should().BeFalse();
-        passengerMsgs[0].ReadAt.Should().NotBeNull();
+        passengerMsgs[0].ReadAt.Should().BeNull();
 
-        // Passenger's unread count is now 0
+        // Passenger's unread count is STILL 1 after GET
+        var ownerMatchesAfterGet = await (await passenger.GetAsync($"api/v1/Transports/for-need/{needId}"))
+            .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
+        ownerMatchesAfterGet.Should().ContainSingle(m => m.Id == matchId && m.UnreadMessageCount == 1);
+
+        // Passenger explicitly marks messages as read via POST /messages/read
+        var markReadResp = await passenger.PostAsync($"api/v1/Transports/{matchId}/messages/read", null);
+        markReadResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var markReadBody = await markReadResp.Content.ReadFromJsonAsync<MarkChatMessagesReadResponse>();
+        markReadBody.Should().NotBeNull();
+        markReadBody!.MarkedCount.Should().Be(1);
+
+        // Repeating POST /messages/read is idempotent (MarkedCount == 0)
+        var secondMarkReadResp = await passenger.PostAsync($"api/v1/Transports/{matchId}/messages/read", null);
+        secondMarkReadResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var secondMarkReadBody = await secondMarkReadResp.Content.ReadFromJsonAsync<MarkChatMessagesReadResponse>();
+        secondMarkReadBody!.MarkedCount.Should().Be(0);
+
+        // Passenger's GET now shows ReadAt populated and unread count is 0
+        var passengerMsgsAfterRead = await (await passenger.GetAsync($"api/v1/Transports/{matchId}/messages"))
+            .Content.ReadFromJsonAsync<List<ChatMessageModel>>();
+        passengerMsgsAfterRead.Should().ContainSingle();
+        passengerMsgsAfterRead![0].ReadAt.Should().NotBeNull();
+
         var ownerMatchesAfterRead = await (await passenger.GetAsync($"api/v1/Transports/for-need/{needId}"))
             .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
         ownerMatchesAfterRead.Should().ContainSingle(m => m.Id == matchId && m.UnreadMessageCount == 0);

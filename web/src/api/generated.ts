@@ -969,11 +969,28 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets chat messages for a ride match (strictly scoped to the two participants) and marks incoming messages as read. */
+        /** Gets chat messages for a ride match (strictly scoped to the two participants). */
         get: operations["Transports_GetMessages"];
         put?: never;
         /** Sends a chat message on a ride match (strictly scoped to the two participants). */
         post: operations["Transports_SendMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/Transports/{id}/messages/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Marks all incoming unread chat messages on a ride match as read for the authenticated participant. */
+        post: operations["Transports_MarkMessagesAsRead"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1711,6 +1728,10 @@ export interface components {
             /** Format: date-time */
             readAt?: string | null;
             isOwnMessage?: boolean;
+        };
+        "RideShare.Application.DTOs.Transport.MarkChatMessagesReadResponse": {
+            /** Format: int32 */
+            markedCount?: number;
         };
         "RideShare.Application.DTOs.Transport.OfferForNeedRequest": {
             /** Format: uuid */
@@ -3126,7 +3147,10 @@ export interface operations {
     Alerts_PostAlert: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -3156,6 +3180,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Conflict (in-progress or mismatched idempotency key payload). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3669,7 +3702,10 @@ export interface operations {
     Locations_PostLocation: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -3699,6 +3735,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Conflict (in-progress or mismatched idempotency key payload). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4020,7 +4065,10 @@ export interface operations {
     Reports_CreateReport: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4059,6 +4107,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Conflict (in-progress or mismatched idempotency key payload). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4221,7 +4278,10 @@ export interface operations {
     TransportNeeds_PostTransportNeed: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4260,6 +4320,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Conflict (in-progress or mismatched idempotency key payload). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4529,7 +4598,10 @@ export interface operations {
     TransportOffers_PostTransportOffer: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4568,6 +4640,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Conflict (in-progress or mismatched idempotency key payload). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4962,7 +5043,10 @@ export interface operations {
     Transports_Accept: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 id: string;
             };
@@ -5020,7 +5104,10 @@ export interface operations {
     Transports_Decline: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 id: string;
             };
@@ -5078,7 +5165,10 @@ export interface operations {
     Transports_Cancel: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 id: string;
             };
@@ -5347,7 +5437,10 @@ export interface operations {
     Transports_SendMessage: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 id: string;
             };
@@ -5415,6 +5508,55 @@ export interface operations {
             };
             /** @description Too Many Requests */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+        };
+    };
+    Transports_MarkMessagesAsRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.MarkChatMessagesReadResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5502,7 +5644,10 @@ export interface operations {
     Vehicles_PostVehicle: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -5532,6 +5677,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Conflict (in-progress or mismatched idempotency key payload). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -11,6 +11,11 @@ public interface IChatService
         int limit = 100,
         CancellationToken cancellationToken = default);
 
+    Task<ServiceResult<MarkChatMessagesReadResponse>> MarkMessagesAsReadAsync(
+        Guid transportId,
+        Guid actingUserId,
+        CancellationToken cancellationToken = default);
+
     Task<ServiceResult<ChatMessageModel>> SendMessageAsync(
         Guid transportId,
         SendChatMessageRequest request,

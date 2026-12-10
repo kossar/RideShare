@@ -93,6 +93,7 @@ public class VehiclesController : ControllerBase
     /// Creates a new vehicle.
     /// </summary>
     [HttpPost]
+    [Idempotent]
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(VehicleModel), StatusCodes.Status201Created)]

@@ -115,6 +115,7 @@ public class TransportNeedsController : ControllerBase
     /// Creates a new TransportNeed.
     /// </summary>
     [HttpPost]
+    [Idempotent]
     [EnableRateLimiting("write")]
     [Consumes("application/json")]
     [Produces("application/json")]

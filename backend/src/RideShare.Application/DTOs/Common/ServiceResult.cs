@@ -13,6 +13,7 @@ public class ServiceResult<T>
 {
     public ServiceOutcome Outcome { get; init; }
     public string? ErrorMessage { get; init; }
+    public string? ErrorCode { get; init; }
     public T? Data { get; init; }
 }
 
@@ -22,5 +23,6 @@ public static class ServiceResult
     public static ServiceResult<T> NotFound<T>(string message) => new() { Outcome = ServiceOutcome.NotFound, ErrorMessage = message };
     public static ServiceResult<T> Forbidden<T>(string message) => new() { Outcome = ServiceOutcome.Forbidden, ErrorMessage = message };
     public static ServiceResult<T> BadRequest<T>(string message) => new() { Outcome = ServiceOutcome.BadRequest, ErrorMessage = message };
-    public static ServiceResult<T> Conflict<T>(string message) => new() { Outcome = ServiceOutcome.Conflict, ErrorMessage = message };
+    public static ServiceResult<T> Conflict<T>(string message, string? errorCode = null) =>
+        new() { Outcome = ServiceOutcome.Conflict, ErrorMessage = message, ErrorCode = errorCode };
 }

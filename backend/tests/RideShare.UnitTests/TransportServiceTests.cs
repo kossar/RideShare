@@ -113,6 +113,51 @@ public class TransportServiceTests
         harness.Notifications.LastRecipientId.Should().Be(harness.DriverId);
     }
 
+    [Fact]
+    public async Task AcceptAsync_WhenAlreadyAccepted_ReturnsConflictWithAlreadyAcceptedCode()
+    {
+        var harness = CreateOfferMatchHarness(ETransportStatus.Accepted);
+
+        var result = await harness.Service.AcceptAsync(harness.Transport.Id, harness.DriverId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        result.ErrorCode.Should().Be("already_accepted");
+        result.ErrorMessage.Should().Be("Transport match is already accepted.");
+        harness.UnitOfWork.TransportRepo.TransitionCalls.Should().Be(0);
+        harness.Notifications.SentCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task DeclineAsync_WhenAlreadyDeclined_ReturnsConflictWithAlreadyDeclinedCode()
+    {
+        var harness = CreateOfferMatchHarness(ETransportStatus.Denied);
+
+        var result = await harness.Service.DeclineAsync(harness.Transport.Id, harness.DriverId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        result.ErrorCode.Should().Be("already_declined");
+        result.ErrorMessage.Should().Be("Transport match is already declined.");
+        harness.UnitOfWork.TransportRepo.TransitionCalls.Should().Be(0);
+        harness.Notifications.SentCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task CancelAsync_WhenAlreadyCancelled_ReturnsConflictWithAlreadyCancelledCode()
+    {
+        var harness = CreateOfferMatchHarness(ETransportStatus.Cancelled);
+
+        var result = await harness.Service.CancelAsync(
+            harness.Transport.Id,
+            new CancelTransportRequest { Reason = "Retry" },
+            harness.PassengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        result.ErrorCode.Should().Be("already_cancelled");
+        result.ErrorMessage.Should().Be("Transport match is already cancelled.");
+        harness.UnitOfWork.TransportRepo.TransitionCalls.Should().Be(0);
+        harness.Notifications.SentCalls.Should().Be(0);
+    }
+
     private static TestHarness CreateOfferMatchHarness(ETransportStatus initialStatus)
     {
         var driverId = Guid.NewGuid();

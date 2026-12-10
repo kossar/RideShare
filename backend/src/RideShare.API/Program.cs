@@ -56,6 +56,7 @@ builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddApplication();
 builder.Services.AddScoped<IAccountService, AccountService>();
 builder.Services.AddScoped<IRealtimeNotifier, SignalRRealtimeNotifier>();
+builder.Services.AddScoped<IdempotencyFilter>();
 builder.Services.AddSignalR()
     .AddJsonProtocol(options =>
     {

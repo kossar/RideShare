@@ -1,6 +1,7 @@
 import type {
   CancelTransportRequest,
   ChatMessageModel,
+  MarkChatMessagesReadResponse,
   OfferForNeedRequest,
   RequestForOfferRequest,
   ScheduleItemModel,
@@ -106,6 +107,17 @@ export abstract class TransportService {
   ): Promise<IFetchResponse<ChatMessageModel[]>> {
     return BaseService.getResource<ChatMessageModel[]>(
       `${CTransports}/${transportId}/messages?limit=${limit}`,
+      jwt
+    );
+  }
+
+  static async markMessagesRead(
+    transportId: string,
+    jwt: string
+  ): Promise<IFetchResponse<MarkChatMessagesReadResponse>> {
+    return BaseService.post<MarkChatMessagesReadResponse>(
+      {},
+      `${CTransports}/${transportId}/messages/read`,
       jwt
     );
   }

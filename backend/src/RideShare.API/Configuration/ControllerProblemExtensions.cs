@@ -18,7 +18,8 @@ public static class ControllerProblemExtensions
         this ControllerBase controller,
         int statusCode,
         string title,
-        string? detail = null)
+        string? detail = null,
+        string? errorCode = null)
     {
         var problem = new ProblemDetails
         {
@@ -27,6 +28,10 @@ public static class ControllerProblemExtensions
             Detail = detail,
             Instance = controller.HttpContext?.Request.Path.Value
         };
+        if (!string.IsNullOrWhiteSpace(errorCode))
+        {
+            problem.Extensions["code"] = errorCode;
+        }
 
         return new ProblemDetailsResult(problem, statusCode);
     }
@@ -40,16 +45,20 @@ public static class ControllerProblemExtensions
         {
             ServiceOutcome.BadRequest => controller.ProblemResponse(
                 StatusCodes.Status400BadRequest,
-                result.ErrorMessage ?? "Bad request."),
+                result.ErrorMessage ?? "Bad request.",
+                errorCode: result.ErrorCode),
             ServiceOutcome.Forbidden => controller.ProblemResponse(
                 StatusCodes.Status403Forbidden,
-                result.ErrorMessage ?? "Forbidden."),
+                result.ErrorMessage ?? "Forbidden.",
+                errorCode: result.ErrorCode),
             ServiceOutcome.NotFound => controller.ProblemResponse(
                 StatusCodes.Status404NotFound,
-                result.ErrorMessage ?? "Not found."),
+                result.ErrorMessage ?? "Not found.",
+                errorCode: result.ErrorCode),
             ServiceOutcome.Conflict => controller.ProblemResponse(
                 StatusCodes.Status409Conflict,
-                result.ErrorMessage ?? "Conflict."),
+                result.ErrorMessage ?? "Conflict.",
+                errorCode: result.ErrorCode),
             _ => controller.ProblemResponse(
                 StatusCodes.Status500InternalServerError,
                 "An unexpected error occurred.")

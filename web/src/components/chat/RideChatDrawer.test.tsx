@@ -86,6 +86,7 @@ vi.mock("../../services/RealtimeService", () => ({
 vi.mock("../../services/TransportService", () => ({
   TransportService: {
     getMessages: vi.fn(),
+    markMessagesRead: vi.fn(),
     sendMessage: vi.fn(),
   },
 }));
@@ -95,9 +96,14 @@ describe("RideChatDrawer", () => {
     vi.useRealTimers();
     vi.clearAllMocks();
     mockRealtime.reset();
+    vi.mocked(TransportService.markMessagesRead).mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { markedCount: 0 },
+    });
   });
 
-  it("loads messages, safely renders HTML as plain text, marks read, and sends a reply", async () => {
+  it("loads messages, safely renders HTML as plain text, marks unread incoming read via POST, and sends a reply", async () => {
     const onMessagesRead = vi.fn();
     vi.mocked(TransportService.getMessages).mockResolvedValue({
       ok: true,
@@ -110,10 +116,15 @@ describe("RideChatDrawer", () => {
           senderName: "Kalle Kivi",
           content: "Tere! <script>alert(1)</script>",
           createdAt: "2026-12-06T08:00:00Z",
-          readAt: "2026-12-06T08:01:00Z",
+          readAt: null,
           isOwnMessage: false,
         },
       ],
+    });
+    vi.mocked(TransportService.markMessagesRead).mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { markedCount: 1 },
     });
     vi.mocked(TransportService.sendMessage).mockResolvedValue({
       ok: true,
@@ -145,7 +156,10 @@ describe("RideChatDrawer", () => {
 
     expect(await screen.findByText("Tere! <script>alert(1)</script>")).toBeInTheDocument();
     expect(document.querySelector("script")).toBeNull();
-    expect(onMessagesRead).toHaveBeenCalledWith("tr-1");
+    await waitFor(() => {
+      expect(TransportService.markMessagesRead).toHaveBeenCalledWith("tr-1", "fake-jwt");
+      expect(onMessagesRead).toHaveBeenCalledWith("tr-1");
+    });
 
     const input = screen.getByPlaceholderText(/Kirjuta sõnum/i);
     await user.type(input, "Kohtume Viru ees!");
@@ -363,5 +377,114 @@ describe("RideChatDrawer", () => {
     });
 
     expect(TransportService.getMessages).toHaveBeenCalledTimes(2);
+  });
+
+  it("skips POST /messages/read when incoming messages are already read, and marks live incoming messages read", async () => {
+    const onMessagesRead = vi.fn();
+    mockRealtime.setStatus("connected");
+    vi.mocked(TransportService.getMessages).mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [
+        {
+          id: "msg-read",
+          transportId: "tr-read",
+          senderId: "u-other",
+          senderName: "Kalle Kivi",
+          content: "Juba loetud",
+          createdAt: "2026-12-08T10:00:00Z",
+          readAt: "2026-12-08T10:01:00Z",
+          isOwnMessage: false,
+        },
+      ],
+    });
+    vi.mocked(TransportService.markMessagesRead).mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { markedCount: 1 },
+    });
+
+    const payload = window.btoa(
+      JSON.stringify({
+        "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier": "u-me",
+      })
+    );
+    const jwt = `hdr.${payload}.sig`;
+
+    render(
+      <RideChatDrawer
+        open
+        transportId="tr-read"
+        counterpartName="Kalle Kivi"
+        jwt={jwt}
+        onClose={vi.fn()}
+        onMessagesRead={onMessagesRead}
+      />
+    );
+
+    expect(await screen.findByText("Juba loetud")).toBeInTheDocument();
+    expect(TransportService.markMessagesRead).not.toHaveBeenCalled();
+    expect(onMessagesRead).toHaveBeenCalledWith("tr-read");
+
+    onMessagesRead.mockClear();
+    act(() => {
+      mockRealtime.emitChatMessage({
+        id: "msg-live-unread",
+        transportId: "tr-read",
+        senderId: "u-other",
+        senderName: "Kalle Kivi",
+        content: "Uus sõnum",
+        createdAt: "2026-12-08T10:05:00Z",
+        readAt: null,
+        isOwnMessage: false,
+      });
+    });
+
+    await waitFor(() => {
+      expect(TransportService.markMessagesRead).toHaveBeenCalledWith("tr-read", jwt);
+      expect(onMessagesRead).toHaveBeenCalledWith("tr-read");
+    });
+  });
+
+  it("does not clear unread state if POST /messages/read fails", async () => {
+    const onMessagesRead = vi.fn();
+    vi.mocked(TransportService.getMessages).mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [
+        {
+          id: "msg-unread",
+          transportId: "tr-fail-read",
+          senderId: "u-other",
+          senderName: "Kalle Kivi",
+          content: "Lugemata sõnum",
+          createdAt: "2026-12-08T10:00:00Z",
+          readAt: null,
+          isOwnMessage: false,
+        },
+      ],
+    });
+    vi.mocked(TransportService.markMessagesRead).mockResolvedValue({
+      ok: false,
+      statusCode: 500,
+      messages: ["Error"],
+    });
+
+    render(
+      <RideChatDrawer
+        open
+        transportId="tr-fail-read"
+        counterpartName="Kalle Kivi"
+        jwt="fake-jwt"
+        onClose={vi.fn()}
+        onMessagesRead={onMessagesRead}
+      />
+    );
+
+    expect(await screen.findByText("Lugemata sõnum")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(TransportService.markMessagesRead).toHaveBeenCalledWith("tr-fail-read", "fake-jwt");
+    });
+    expect(onMessagesRead).not.toHaveBeenCalled();
   });
 });
