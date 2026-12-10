@@ -894,6 +894,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/Transports/schedule/paged": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gets a paginated view of the authenticated user's schedule (upcoming listings/matches followed by past rides when includePast=true). */
+        get: operations["Transports_GetSchedulePaged"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/Transports/for-offer/{offerId}": {
         parameters: {
             query?: never;
@@ -1161,6 +1178,17 @@ export interface components {
         };
         "RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Review.ReviewModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
             items?: components["schemas"]["RideShare.Application.DTOs.Review.ReviewModel"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            pageSize?: number;
+            /** Format: int32 */
+            totalCount?: number;
+            /** Format: int32 */
+            readonly totalPages?: number;
+        };
+        "RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Transport.ScheduleItemModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+            items?: components["schemas"]["RideShare.Application.DTOs.Transport.ScheduleItemModel"][];
             /** Format: int32 */
             page?: number;
             /** Format: int32 */
@@ -5027,6 +5055,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.ScheduleItemModel"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+        };
+    };
+    Transports_GetSchedulePaged: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                includePast?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Transport.ScheduleItemModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
                 };
             };
             /** @description Unauthorized */

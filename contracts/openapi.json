@@ -4340,6 +4340,65 @@
         }
       }
     },
+    "/api/v1/Transports/schedule/paged": {
+      "get": {
+        "tags": [
+          "Transports"
+        ],
+        "summary": "Gets a paginated view of the authenticated user's schedule (upcoming listings/matches followed by past rides when includePast=true).",
+        "operationId": "Transports_GetSchedulePaged",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          },
+          {
+            "name": "includePast",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Transport.ScheduleItemModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/Transports/for-offer/{offerId}": {
       "get": {
         "tags": [
@@ -5388,6 +5447,35 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RideShare.Application.DTOs.Review.ReviewModel"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int32",
+            "readOnly": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Transport.ScheduleItemModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.ScheduleItemModel"
             }
           },
           "page": {

@@ -8,7 +8,7 @@ import type {
 } from "../api/types";
 import { CTransports } from "../configuration";
 import { IFetchResponse } from "../types/IFetchResponse";
-import { BaseService } from "./BaseService";
+import { BaseService, type IPagedResult } from "./BaseService";
 
 export abstract class TransportService {
   static async getForNeed(
@@ -73,6 +73,21 @@ export abstract class TransportService {
     const query = includePast ? `limit=${limit}&includePast=true` : `limit=${limit}`;
     return BaseService.getResource<ScheduleItemModel[]>(
       `${CTransports}/schedule?${query}`,
+      jwt,
+      signal
+    );
+  }
+
+  static async getSchedulePaged(
+    jwt: string,
+    page = 1,
+    pageSize = 50,
+    includePast = true,
+    signal?: AbortSignal
+  ): Promise<IFetchResponse<IPagedResult<ScheduleItemModel>>> {
+    const query = `page=${page}&pageSize=${pageSize}&includePast=${includePast ? "true" : "false"}`;
+    return BaseService.getPaged<ScheduleItemModel>(
+      `${CTransports}/schedule/paged?${query}`,
       jwt,
       signal
     );

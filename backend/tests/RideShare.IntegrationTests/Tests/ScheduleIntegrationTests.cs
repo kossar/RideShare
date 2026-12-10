@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.Transport;
@@ -145,5 +146,59 @@ public class ScheduleIntegrationTests : IClassFixture<RideShareWebApplicationFac
         var passengerAfterCancel = await (await passengerClient.GetAsync("api/v1/Transports/schedule"))
             .Content.ReadFromJsonAsync<List<ScheduleItemModel>>();
         passengerAfterCancel.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SchedulePaged_RequiresAuthentication()
+    {
+        using var client = CreateClient();
+        var resp = await client.GetAsync("api/v1/Transports/schedule/paged");
+        resp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task SchedulePaged_PaginatesFullHistoryBeyond50ItemsWithoutOverlap()
+    {
+        using var client = CreateClient();
+        var token = await RegisterAsync(client, $"sched-paged-{Guid.NewGuid():N}@rideshare.ee", "Peeter", "Paat");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        const int totalItems = 55;
+        var baseStart = DateTime.UtcNow.AddDays(1);
+        for (var i = 0; i < totalItems; i++)
+        {
+            var resp = await client.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+            {
+                StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = $"City{i:D2}", Address = $"Addr {i}" },
+                DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+                PersonCount = 1,
+                Price = 5m,
+                IsAd = true,
+                StartAt = baseStart.AddHours(i + 1)
+            });
+            resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        }
+
+        var page1Resp = await client.GetAsync("api/v1/Transports/schedule/paged?page=1&pageSize=50&includePast=true");
+        page1Resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var page1 = await page1Resp.Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+
+        var page2Resp = await client.GetAsync("api/v1/Transports/schedule/paged?page=2&pageSize=50&includePast=true");
+        page2Resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var page2 = await page2Resp.Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+
+        page1.Should().NotBeNull();
+        page1!.TotalCount.Should().Be(totalItems);
+        page1.TotalPages.Should().Be(2);
+        page1.Items.Should().HaveCount(50);
+
+        page2.Should().NotBeNull();
+        page2!.TotalCount.Should().Be(totalItems);
+        page2.TotalPages.Should().Be(2);
+        page2.Items.Should().HaveCount(5);
+
+        var allIds = page1.Items.Select(x => x.Id).Concat(page2.Items.Select(x => x.Id)).ToList();
+        allIds.Should().OnlyHaveUniqueItems();
+        allIds.Should().HaveCount(totalItems);
     }
 }

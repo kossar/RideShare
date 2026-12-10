@@ -8,6 +8,7 @@ import {
   Chip,
   Container,
   Link,
+  Pagination,
   Paper,
   Skeleton,
   Stack,
@@ -31,6 +32,8 @@ import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { TransportService } from "../../services/TransportService";
 
+const PAGE_SIZE = 50;
+
 function getDetailPath(item: ScheduleItemModel): string {
   return item.targetAdType === "Need"
     ? `/transportneeds/${item.targetAdId}`
@@ -42,7 +45,14 @@ const MySchedule = () => {
   const lang = normalizeLanguage(i18n.language);
   const { auth, serverUnreachable = false, connectivityRetryTick = 0 } = useContext(AppContext);
   const [searchParams, setSearchParams] = useSearchParams();
+  const searchParamsRef = useRef(searchParams);
+  searchParamsRef.current = searchParams;
+  const rawPage = Number.parseInt(searchParams.get("page") ?? "1", 10);
+  const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
+
   const [items, setItems] = useState<ScheduleItemModel[]>([]);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [chatTarget, setChatTarget] = useState<{
@@ -111,17 +121,36 @@ const MySchedule = () => {
 
     setLoading(true);
     setLoadError(null);
-    const result = await TransportService.getSchedule(auth.token, 50, true, controller.signal);
+    const result = await TransportService.getSchedulePaged(
+      auth.token,
+      page,
+      PAGE_SIZE,
+      true,
+      controller.signal
+    );
     if (controller.signal.aborted || result.aborted) {
       return;
     }
     if (result.ok && result.data) {
-      setItems(result.data);
+      const nextTotalPages = Math.max(1, result.data.totalPages);
+      if (result.data.totalPages > 0 && page > result.data.totalPages) {
+        const nextParams = new URLSearchParams(searchParamsRef.current);
+        if (result.data.totalPages <= 1) {
+          nextParams.delete("page");
+        } else {
+          nextParams.set("page", String(result.data.totalPages));
+        }
+        setSearchParams(nextParams, { replace: true });
+        return;
+      }
+      setItems(result.data.items);
+      setTotalPages(nextTotalPages);
+      setTotalCount(result.data.totalCount);
     } else {
       setLoadError(result.messages?.filter(Boolean).join(" ") || "");
     }
     setLoading(false);
-  }, [auth.token]);
+  }, [auth.token, page, setSearchParams]);
 
   useEffect(() => {
     void loadSchedule();
@@ -155,6 +184,16 @@ const MySchedule = () => {
     () => items.filter((item) => item.canReview && Boolean(item.id)),
     [items]
   );
+
+  const handlePageChange = (_event: React.ChangeEvent<unknown>, nextPage: number) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextPage <= 1) {
+      nextParams.delete("page");
+    } else {
+      nextParams.set("page", String(nextPage));
+    }
+    setSearchParams(nextParams);
+  };
 
   return (
     <Container maxWidth="lg" sx={{ my: 4 }}>
@@ -579,6 +618,24 @@ const MySchedule = () => {
               );
             })}
           </Stack>
+
+          {totalPages > 1 ? (
+            <Stack alignItems="center" spacing={1} sx={{ mt: 3 }}>
+              <Typography variant="body2" color="text.secondary">
+                {t("common.showingOf", {
+                  shown: items.length,
+                  total: totalCount,
+                })}
+              </Typography>
+              <Pagination
+                count={totalPages}
+                page={page}
+                onChange={handlePageChange}
+                color="primary"
+                aria-label={t("schedule.paginationAria")}
+              />
+            </Stack>
+          ) : null}
         </>
       )}
 

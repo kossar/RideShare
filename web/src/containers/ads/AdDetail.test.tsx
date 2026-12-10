@@ -1,11 +1,13 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { vi } from "vitest";
 import type { TransportNeedModel, TransportOfferModel } from "../../api/types";
 import { CTransportNeeds, CTransportOffers } from "../../configuration";
 import { AppContextProvider } from "../../context/AppContext";
+import { SnackbarProvider } from "../../context/SnackbarContext";
 import { AppThemeProvider, THEME_STORAGE_KEY } from "../../context/ThemeContext";
+import { setAppLanguage } from "../../i18n";
 import { BaseService } from "../../services/BaseService";
 import { AccountService } from "../../services/AccountService";
 import { TransportService } from "../../services/TransportService";
@@ -62,8 +64,11 @@ describe("AdDetail page", () => {
     });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     window.localStorage.removeItem(THEME_STORAGE_KEY);
+    await act(async () => {
+      await setAppLanguage("et");
+    });
     vi.restoreAllMocks();
   });
 
@@ -135,10 +140,12 @@ describe("AdDetail page", () => {
             setState: vi.fn(),
           }}
         >
-          <Routes>
-            <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
-            <Route path="/transportoffers" element={<div>Offers List Page</div>} />
-          </Routes>
+          <SnackbarProvider>
+            <Routes>
+              <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+              <Route path="/transportoffers" element={<div>Offers List Page</div>} />
+            </Routes>
+          </SnackbarProvider>
         </AppContextProvider>
       </MemoryRouter>
     );
@@ -171,6 +178,7 @@ describe("AdDetail page", () => {
       expect(deleteSpy).toHaveBeenCalledWith(CTransportOffers, "offer-123", "jwt-owner");
     });
     expect(await screen.findByText("Offers List Page")).toBeInTheDocument();
+    expect(await screen.findByText(/Kuulutus on kustutatud/i)).toBeInTheDocument();
   });
 
   it("renders a transport need detail view without vehicle section", async () => {
@@ -494,5 +502,97 @@ describe("AdDetail page", () => {
       "aria-expanded",
       "true"
     );
+  });
+
+  it("copies canonical listing link and triggers localized snackbar confirmation in ET and EN", async () => {
+    const user = userEvent.setup();
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: writeTextMock },
+    });
+
+    vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { ...baseOffer, isOwner: true },
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123?edit=1"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-token", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <SnackbarProvider>
+            <Routes>
+              <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+            </Routes>
+          </SnackbarProvider>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const copyBtn = await screen.findByRole("button", { name: /Kopeeri link/i });
+    await user.click(copyBtn);
+
+    expect(writeTextMock).toHaveBeenCalledWith(
+      `${window.location.origin}/transportoffers/offer-123`
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Kuulutuse link on lõikelauale kopeeritud."
+    );
+
+    await act(async () => {
+      await setAppLanguage("en");
+    });
+
+    const enCopyBtn = await screen.findByRole("button", { name: /Copy link/i });
+    await user.click(enCopyBtn);
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("Listing link copied to clipboard.");
+    });
+  });
+
+  it("shows error snackbar when copying listing link fails", async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: vi.fn().mockRejectedValue(new Error("Permission denied")) },
+    });
+    const execCommandSpy = vi.fn().mockReturnValue(false);
+    Object.defineProperty(document, "execCommand", {
+      configurable: true,
+      value: execCommandSpy,
+    });
+
+    vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: baseOffer,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-token", firstname: "Mari", lastname: "Kask" },
+            setState: vi.fn(),
+          }}
+        >
+          <SnackbarProvider>
+            <Routes>
+              <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+            </Routes>
+          </SnackbarProvider>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole("button", { name: /Kopeeri link/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Lingi kopeerimine ebaõnnestus.");
   });
 });

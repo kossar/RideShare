@@ -24,6 +24,8 @@
     "seat_other": "seats",
     "result_one": "result",
     "result_other": "results",
+    "loadMore": "Load more",
+    "showingOf": "Showing {{shown}} of {{total}}",
     "status": {
       "open": "Open",
       "submitted": "Pending",
@@ -344,7 +346,11 @@
       "noContactDetails": "No contact details available.",
       "name": "Name",
       "deleteDialogTitle": "Confirm listing deletion",
-      "deleteDialogDescription": "Are you sure you want to delete this listing?"
+      "deleteDialogDescription": "Are you sure you want to delete this listing?",
+      "deletedSuccess": "Listing has been deleted.",
+      "copyLink": "Copy link",
+      "linkCopied": "Listing link copied to clipboard.",
+      "copyLinkFailed": "Failed to copy link."
     },
     "fields": {
       "startLocation": "Origin",
@@ -454,7 +460,8 @@
     "noUpcomingRides": "No upcoming rides.",
     "viewFullSchedule": "View full schedule",
     "pendingReviewsBanner_one": "You have {{count}} completed ride waiting for your review.",
-    "pendingReviewsBanner_other": "You have {{count}} completed rides waiting for your review."
+    "pendingReviewsBanner_other": "You have {{count}} completed rides waiting for your review.",
+    "paginationAria": "Schedule pagination"
   },
   "myAds": {
     "title": "My listings",
@@ -470,6 +477,7 @@
     "expired": "Expired",
     "reschedule": "Reschedule & Repost",
     "loadFailed": "Failed to load your listings.",
+    "loadMoreFailed": "Failed to load more listings.",
     "emptyActive": "You currently have no active listings.",
     "emptyPast": "You do not have any past or expired listings yet.",
     "addNeed": "Post a request",
@@ -484,6 +492,7 @@
       "review": "Review"
     },
     "allStepsCompleted": "All steps completed",
+    "createdSuccess": "Listing has been published.",
     "saveFailed": "Failed to save listing.",
     "selectSavedLocation": "Select a saved address",
     "quickPickSavedLocations": "Quick pick saved addresses",

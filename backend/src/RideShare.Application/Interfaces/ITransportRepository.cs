@@ -1,3 +1,4 @@
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
@@ -65,6 +66,13 @@ public interface ITransportRepository
     Task<IReadOnlyList<ScheduleItemModel>> GetScheduleAsync(
         Guid userId,
         int limit,
+        bool includePast = false,
+        CancellationToken cancellationToken = default);
+
+    Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(
+        Guid userId,
+        int page,
+        int pageSize,
         bool includePast = false,
         CancellationToken cancellationToken = default);
 

@@ -12,6 +12,7 @@ import AddStepper from "../../components/stepper/AddStepper";
 import TransportNeedCreateEditSummary from "../../components/TransportNeedCreateEditSummary";
 import { CTransportNeeds } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
+import { useSnackbar } from "../../context/SnackbarContext";
 import {
   resolveReturnLocationIds,
   toCreateLocationPayload,
@@ -29,6 +30,7 @@ const initialTransportNeed = CreateInitialObjects.initTransportNeed();
 const TransportNeedCreateEdit = () => {
   const { t } = useTranslation();
   const appState = useContext(AppContext);
+  const { showSnackbar } = useSnackbar();
   const navigate = useNavigate();
 
   const steps = useMemo(
@@ -333,6 +335,7 @@ const TransportNeedCreateEdit = () => {
       }
     }
 
+    showSnackbar(t("wizard.createdSuccess"), "success");
     navigate("/transportneeds");
   };
 
