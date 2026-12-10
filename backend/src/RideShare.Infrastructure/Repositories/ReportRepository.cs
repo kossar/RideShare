@@ -127,8 +127,8 @@ public class ReportRepository : IReportRepository
                     && t.Status == ETransportStatus.NoShow
                     && t.NoShowReportedByUserId != null
                     && t.NoShowReportedByUserId != u.Id
-                    && t.TransportNeed != null && !t.TransportNeed.IsDeleted
-                    && t.TransportOffer != null && !t.TransportOffer.IsDeleted
+                    && t.TransportNeed != null
+                    && t.TransportOffer != null
                     && (t.TransportNeed.UserId == u.Id || t.TransportOffer.UserId == u.Id)),
                 CreatedAt = u.CreatedAt
             })

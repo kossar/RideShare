@@ -410,17 +410,36 @@ public class TransportOfferService : ITransportOfferService
         return false;
     }
 
-    public async Task<bool> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult<bool>> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        var cascadeState = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        var deleteState = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             var offer = await _unitOfWork.TransportOffers.GetByIdForDeleteAsync(id, userId, ct);
             if (offer == null)
             {
-                return (Found: false, Cascade: MatchCascadeResult.Empty);
+                return (
+                    Result: ServiceResult.NotFound<bool>("Cannot delete. Cannot find id: " + id),
+                    Cascade: MatchCascadeResult.Empty);
             }
 
-            var activeMatches = await _unitOfWork.Transports.GetActiveMatchInfosForOfferAsync(offer.Id, ct);
+            await _unitOfWork.TransportOffers.LockForUpdateAsync(offer, ct);
+            if (offer.IsDeleted)
+            {
+                return (
+                    Result: ServiceResult.NotFound<bool>("Cannot delete. Cannot find id: " + id),
+                    Cascade: MatchCascadeResult.Empty);
+            }
+
+            var utcNow = DateTime.UtcNow;
+            if (await _unitOfWork.Transports.HasHistoricalOrPastAcceptedMatchForOfferAsync(offer.Id, utcNow, ct))
+            {
+                return (
+                    Result: ServiceResult.Conflict<bool>(
+                        "Cannot delete a ride offer that has completed, no-show, or past accepted matches."),
+                    Cascade: MatchCascadeResult.Empty);
+            }
+
+            var activeMatches = await _unitOfWork.Transports.GetCancellableMatchInfosForOfferAsync(offer.Id, utcNow, ct);
             var cascade = await _matchLifecycleService.CancelMatchesForDeletedAdAsync(
                 activeMatches,
                 offer.UserId,
@@ -434,16 +453,16 @@ public class TransportOfferService : ITransportOfferService
             }
             _unitOfWork.TransportOffers.Remove(offer);
             await _unitOfWork.SaveChangesAsync(ct);
-            return (Found: true, Cascade: cascade);
+            return (Result: ServiceResult.Ok(true), Cascade: cascade);
         }, cancellationToken);
 
-        if (!cascadeState.Found)
+        if (deleteState.Result.Outcome != ServiceOutcome.Success)
         {
-            return false;
+            return deleteState.Result;
         }
 
-        await _matchLifecycleService.DispatchCancellationNotificationsAsync(cascadeState.Cascade, cancellationToken);
-        return true;
+        await _matchLifecycleService.DispatchCancellationNotificationsAsync(deleteState.Cascade, cancellationToken);
+        return deleteState.Result;
     }
 
     public async Task<bool> DeleteScheduleAsync(Guid scheduleId, Guid userId, CancellationToken cancellationToken = default)

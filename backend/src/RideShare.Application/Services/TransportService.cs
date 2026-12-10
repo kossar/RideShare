@@ -502,6 +502,7 @@ public class TransportService : ITransportService
                         transport.TransportNeed!.UserId,
                         transport.TransportOffer!.UserId));
             },
+            allowDeletedParentAds: true,
             cancellationToken);
 
         if (outcome.Failure != null)
@@ -644,6 +645,7 @@ public class TransportService : ITransportService
                         needUserId,
                         offerUserId));
             },
+            allowDeletedParentAds: true,
             cancellationToken);
 
         if (outcome.Failure != null)
@@ -711,6 +713,7 @@ public class TransportService : ITransportService
                     ? (Failure: transitionError, CommitInfo: null)
                     : (Failure: null, CommitInfo: buildCommitInfo(transport, deciderUserId));
             },
+            allowDeletedParentAds: false,
             cancellationToken);
 
         if (outcome.Failure != null)
@@ -747,6 +750,7 @@ public class TransportService : ITransportService
         bool allowSubmitter,
         string forbiddenMessage,
         Func<Transport, Guid, CancellationToken, Task<(ServiceResult<TransportMatchModel>? Failure, TCommit? CommitInfo)>> actionAsync,
+        bool allowDeletedParentAds,
         CancellationToken cancellationToken)
         where TCommit : class
     {
@@ -755,7 +759,7 @@ public class TransportService : ITransportService
             return await _unitOfWork.ExecuteInTransactionAsync(async ct =>
             {
                 var transport = await _unitOfWork.Transports.GetByIdForDecisionAsync(transportId, ct);
-                if (IsMissingOrDeleted(transport))
+                if (IsMissingOrDeleted(transport, allowDeletedParentAds))
                 {
                     return (
                         Failure: ServiceResult.NotFound<TransportMatchModel>("Transport match not found."),
@@ -773,7 +777,7 @@ public class TransportService : ITransportService
 
                 await _unitOfWork.Transports.LockParentListingForDecisionAsync(transport!, ct);
 
-                if (IsMissingOrDeleted(transport))
+                if (IsMissingOrDeleted(transport, allowDeletedParentAds))
                 {
                     return (
                         Failure: ServiceResult.NotFound<TransportMatchModel>("Transport match not found."),
@@ -796,13 +800,13 @@ public class TransportService : ITransportService
             ? transport.TransportNeed.StartAt
             : transport.TransportOffer!.StartAt;
 
-    private static bool IsMissingOrDeleted(Transport? transport) =>
+    private static bool IsMissingOrDeleted(Transport? transport, bool allowDeletedParentAds) =>
         transport == null
         || transport.TransportNeed == null
         || transport.TransportOffer == null
         || transport.IsDeleted
-        || transport.TransportNeed.IsDeleted
-        || transport.TransportOffer.IsDeleted;
+        || (!allowDeletedParentAds
+            && (transport.TransportNeed.IsDeleted || transport.TransportOffer.IsDeleted));
 
     public async Task<ServiceResult<IReadOnlyList<TransportMatchModel>>> GetForNeedAsync(
         Guid needId,
