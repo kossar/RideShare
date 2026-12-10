@@ -221,4 +221,26 @@ public class TransportNeedService : ITransportNeedService
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         return true;
     }
+
+    public async Task<bool> DeleteScheduleAsync(Guid scheduleId, Guid userId, CancellationToken cancellationToken = default)
+    {
+        if (scheduleId == Guid.Empty)
+        {
+            return false;
+        }
+
+        var needs = await _unitOfWork.TransportNeeds.GetFutureByScheduleForDeleteAsync(
+            scheduleId,
+            userId,
+            DateTime.UtcNow,
+            cancellationToken);
+        if (needs.Count == 0)
+        {
+            return false;
+        }
+
+        _unitOfWork.TransportNeeds.RemoveRange(needs);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        return true;
+    }
 }

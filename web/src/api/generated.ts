@@ -704,6 +704,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/TransportNeeds/schedule/{scheduleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Soft-deletes all future TransportNeed occurrences in a recurring schedule owned by the current user. */
+        delete: operations["TransportNeeds_DeleteTransportNeedSchedule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/TransportOffers": {
         parameters: {
             query?: never;
@@ -753,6 +770,23 @@ export interface paths {
         post?: never;
         /** Deletes a TransportOffer owned by the current user. */
         delete: operations["TransportOffers_DeleteTransportOffer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/TransportOffers/schedule/{scheduleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Soft-deletes all future TransportOffer occurrences in a recurring schedule owned by the current user. */
+        delete: operations["TransportOffers_DeleteTransportOfferSchedule"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1062,6 +1096,9 @@ export interface components {
             startAt?: string;
             /** Format: date-time */
             createdAt?: string;
+            /** Format: uuid */
+            scheduleId?: string | null;
+            scheduleName?: string | null;
             userCanView?: boolean;
             posterEmailConfirmed?: boolean;
             /** Format: double */
@@ -4392,6 +4429,44 @@ export interface operations {
             };
         };
     };
+    TransportNeeds_DeleteTransportNeedSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scheduleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+        };
+    };
     TransportOffers_GetTransportOffers: {
         parameters: {
             query?: {
@@ -4630,6 +4705,44 @@ export interface operations {
             header?: never;
             path: {
                 id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+        };
+    };
+    TransportOffers_DeleteTransportOfferSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scheduleId: string;
             };
             cookie?: never;
         };

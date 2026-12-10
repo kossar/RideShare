@@ -352,4 +352,232 @@ describe("MyAds history & reschedule flow", () => {
     expect(await screen.findByText(/Juurdelaadimine ebaõnnestus/i)).toBeInTheDocument();
     expect(screen.getByText(/Tallinn → Tartu/)).toBeInTheDocument();
   });
+
+  it("badges recurring ads with series name and deletes entire future series after confirmation", async () => {
+    const user = userEvent.setup();
+    const futureDate = new Date(Date.now() + 86_400_000).toISOString();
+    const pastDate = new Date(Date.now() - 86_400_000 * 2).toISOString();
+    let seriesDeleted = false;
+
+    vi.spyOn(BaseService, "getPaged").mockImplementation(async (endpoint) => {
+      if (endpoint.includes("TransportOffers/mine") && endpoint.includes("status=active")) {
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: seriesDeleted
+              ? []
+              : [
+                  {
+                    id: "offer-series-1",
+                    startLocationCity: "Tallinn",
+                    destinationLocationCity: "Tartu",
+                    personSeatCount: 3,
+                    remainingSeatCount: 3,
+                    price: 15,
+                    isTransportNeed: false,
+                    startAt: futureDate,
+                    createdAt: futureDate,
+                    scheduleId: "sched-offer-1",
+                    scheduleName: "Iganädalane sõit",
+                    userCanView: true,
+                  },
+                ],
+            page: 1,
+            pageSize: 50,
+            totalCount: seriesDeleted ? 0 : 1,
+            totalPages: seriesDeleted ? 0 : 1,
+          },
+        };
+      }
+      if (endpoint.includes("TransportNeeds/mine") && endpoint.includes("status=active")) {
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: [
+              {
+                id: "need-single-1",
+                startLocationCity: "Pärnu",
+                destinationLocationCity: "Tallinn",
+                personSeatCount: 1,
+                price: 10,
+                isTransportNeed: true,
+                startAt: futureDate,
+                createdAt: futureDate,
+                scheduleId: null,
+                scheduleName: null,
+                userCanView: true,
+              },
+            ],
+            page: 1,
+            pageSize: 50,
+            totalCount: 1,
+            totalPages: 1,
+          },
+        };
+      }
+      if (endpoint.includes("TransportNeeds/mine") && endpoint.includes("status=past")) {
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: [
+              {
+                id: "need-past-series-1",
+                startLocationCity: "Narva",
+                destinationLocationCity: "Tallinn",
+                personSeatCount: 1,
+                price: 12,
+                isTransportNeed: true,
+                startAt: pastDate,
+                createdAt: pastDate,
+                scheduleId: "sched-need-past",
+                scheduleName: null,
+                userCanView: true,
+              },
+            ],
+            page: 1,
+            pageSize: 50,
+            totalCount: 1,
+            totalPages: 1,
+          },
+        };
+      }
+      return {
+        ok: true,
+        statusCode: 200,
+        data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+      };
+    });
+
+    const deleteSpy = vi.spyOn(BaseService, "deleteResource").mockImplementation(async () => {
+      seriesDeleted = true;
+      return { ok: true, statusCode: 204 };
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/my-ads"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <MyAds />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    // Recurring badge is shown for the offer series, and only 1 delete-series button exists (not on standalone need)
+    expect(await screen.findByText("Iganädalane sõit")).toBeInTheDocument();
+    expect(screen.getByText(/Pärnu → Tallinn/)).toBeInTheDocument();
+    const deleteSeriesButtons = screen.getAllByRole("button", { name: /Kustuta kogu sari/i });
+    expect(deleteSeriesButtons).toHaveLength(1);
+
+    // Cancel confirmation dialog does not call deleteResource
+    await user.click(deleteSeriesButtons[0]);
+    expect(await screen.findByText(/Kustutada kogu korduv sari\?/i)).toBeInTheDocument();
+    expect(screen.getByText(/Iganädalane sõit/i, { selector: "p" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Tühista/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(deleteSpy).not.toHaveBeenCalled();
+
+    // Confirm deletion calls deleteResource and reloads active ads
+    await user.click(await screen.findByRole("button", { name: /Kustuta kogu sari/i }));
+    await user.click(await screen.findByRole("button", { name: /^Kustuta$/i }));
+
+    await waitFor(() => {
+      expect(deleteSpy).toHaveBeenCalledWith("TransportOffers/schedule/sched-offer-1", "jwt-123");
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(
+      await screen.findByText(/Kõik sarja tulevased kuulutused on kustutatud/i)
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByText(/Tallinn → Tartu/)).not.toBeInTheDocument();
+    });
+
+    // Past tab shows fallback recurring series badge without Delete entire series action
+    await user.click(await screen.findByRole("tab", { name: /Ajalugu/i }));
+    expect(await screen.findByText(/Narva → Tallinn/)).toBeInTheDocument();
+    expect(screen.getByText("Korduv sari")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Kustuta kogu sari/i })).not.toBeInTheDocument();
+  });
+
+  it("shows an error alert when deleting a recurring series fails", async () => {
+    const user = userEvent.setup();
+    const futureDate = new Date(Date.now() + 86_400_000).toISOString();
+
+    vi.spyOn(BaseService, "getPaged").mockImplementation(async (endpoint) => {
+      if (endpoint.includes("TransportNeeds/mine")) {
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: [
+              {
+                id: "need-series-1",
+                startLocationCity: "Tartu",
+                destinationLocationCity: "Tallinn",
+                personSeatCount: 1,
+                price: 12,
+                isTransportNeed: true,
+                startAt: futureDate,
+                createdAt: futureDate,
+                scheduleId: "sched-need-1",
+                scheduleName: "Koolitee",
+                userCanView: true,
+              },
+            ],
+            page: 1,
+            pageSize: 50,
+            totalCount: 1,
+            totalPages: 1,
+          },
+        };
+      }
+      return {
+        ok: true,
+        statusCode: 200,
+        data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+      };
+    });
+
+    const deleteSpy = vi.spyOn(BaseService, "deleteResource").mockResolvedValue({
+      ok: false,
+      statusCode: 404,
+      messages: ["Sarja ei leitud"],
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/my-ads"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <MyAds />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("Koolitee")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Kustuta kogu sari/i }));
+    await user.click(await screen.findByRole("button", { name: /^Kustuta$/i }));
+
+    await waitFor(() => {
+      expect(deleteSpy).toHaveBeenCalledWith("TransportNeeds/schedule/sched-need-1", "jwt-123");
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(await screen.findByText("Sarja ei leitud")).toBeInTheDocument();
+    expect(screen.getByText(/Tartu → Tallinn/)).toBeInTheDocument();
+  });
 });

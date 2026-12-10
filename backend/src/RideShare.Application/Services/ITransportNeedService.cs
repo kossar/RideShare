@@ -12,4 +12,5 @@ public interface ITransportNeedService
     Task<TransportNeedModel?> CreateAsync(CreateUpdateTransportNeedModel model, Guid userId, CancellationToken cancellationToken = default);
     Task<bool> UpdateAsync(Guid id, TransportNeedModel model, Guid userId, CancellationToken cancellationToken = default);
     Task<bool> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
+    Task<bool> DeleteScheduleAsync(Guid scheduleId, Guid userId, CancellationToken cancellationToken = default);
 }

@@ -249,6 +249,8 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
             IsTransportNeed = true,
             StartAt = tn.StartAt,
             CreatedAt = tn.CreatedAt,
+            ScheduleId = tn.ScheduleId,
+            ScheduleName = tn.Schedule != null && !tn.Schedule.IsDeleted ? tn.Schedule.Name : null,
             UserCanView = canView,
             PosterEmailConfirmed = tn.User != null && tn.User.EmailConfirmed,
             PosterReviewCount = tn.User != null && tn.User.ReviewsReceived != null
@@ -368,6 +370,20 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
     {
         return Queryable
             .FirstOrDefaultAsync(tn => tn.IsAd && tn.Id == id && tn.UserId == userId, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<TransportNeed>> GetFutureByScheduleForDeleteAsync(
+        Guid scheduleId,
+        Guid userId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default)
+    {
+        return await Queryable
+            .Where(tn => tn.IsAd
+                         && tn.ScheduleId == scheduleId
+                         && tn.UserId == userId
+                         && tn.StartAt > utcNow)
+            .ToListAsync(cancellationToken);
     }
 
     public Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)

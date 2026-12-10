@@ -31,4 +31,6 @@ public abstract class BaseRepository<TEntity> where TEntity : DomainEntity
     public void Update(TEntity entity) => DbSet.Update(entity);
 
     public void Remove(TEntity entity) => DbSet.Remove(entity);
+
+    public void RemoveRange(IEnumerable<TEntity> entities) => DbSet.RemoveRange(entities);
 }
