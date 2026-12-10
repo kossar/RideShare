@@ -11,4 +11,5 @@ public class UserProfile
     public double? AverageRating { get; set; }
     public int ReviewCount { get; set; }
     public int UpcomingMatchCount { get; set; }
+    public JwtResponse? JwtResponse { get; set; }
 }
