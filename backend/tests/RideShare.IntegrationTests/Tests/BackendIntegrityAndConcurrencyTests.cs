@@ -602,4 +602,228 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             .Content.ReadFromJsonAsync<TransportOfferModel>();
         offerAfter!.RemainingSeatCount.Should().Be(0);
     }
+
+    [Fact]
+    public async Task AcceptAsync_ConcurrentAcceptAndCancelOnOfferMatch_NeverResurrectsCancelledMatch()
+    {
+        var driver = await CreateAuthenticatedClientAsync(email: $"conc_ac_drv_{Guid.NewGuid():N}@test.com");
+        var passenger = await CreateAuthenticatedClientAsync(email: $"conc_ac_pas_{Guid.NewGuid():N}@test.com");
+
+        var iterations = IsPostgres() ? 5 : 1;
+        for (var i = 0; i < iterations; i++)
+        {
+            var offer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+            {
+                StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = $"Viru {i + 1}" },
+                DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = $"Riia {i + 1}" },
+                Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Superb", Number = $"10{i}ACC" },
+                AvailableSeatCount = 1,
+                Price = 14m,
+                IsAd = true,
+                StartAt = DateTime.UtcNow.AddDays(2)
+            })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+            var match = await (await passenger.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer!.Id}", new RequestForOfferRequest
+            {
+                PersonCount = 1,
+                Price = 14m
+            })).Content.ReadFromJsonAsync<TransportMatchModel>();
+
+            HttpResponseMessage acceptResponse;
+            HttpResponseMessage cancelResponse;
+            if (IsPostgres())
+            {
+                var acceptTask = driver.PostAsync($"api/v1/Transports/{match!.Id}/accept", null);
+                var cancelTask = passenger.PostAsJsonAsync(
+                    $"api/v1/Transports/{match.Id}/cancel",
+                    new CancelTransportRequest { Reason = "Plans changed" });
+                var responses = await Task.WhenAll(acceptTask, cancelTask);
+                acceptResponse = responses[0];
+                cancelResponse = responses[1];
+            }
+            else
+            {
+                cancelResponse = await passenger.PostAsJsonAsync(
+                    $"api/v1/Transports/{match!.Id}/cancel",
+                    new CancelTransportRequest { Reason = "Plans changed" });
+                acceptResponse = await driver.PostAsync($"api/v1/Transports/{match.Id}/accept", null);
+                acceptResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            }
+
+            cancelResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+            acceptResponse.StatusCode.Should().BeOneOf(HttpStatusCode.OK, HttpStatusCode.Conflict);
+
+            var matchesAfter = await (await driver.GetAsync($"api/v1/Transports/for-offer/{offer.Id}"))
+                .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
+            matchesAfter.Should().ContainSingle(m =>
+                m.Id == match.Id
+                && m.Status == "Cancelled"
+                && m.CancellationReason == "Plans changed");
+
+            var offerAfter = await (await driver.GetAsync($"api/v1/TransportOffers/{offer.Id}"))
+                .Content.ReadFromJsonAsync<TransportOfferModel>();
+            offerAfter!.RemainingSeatCount.Should().Be(1);
+        }
+    }
+
+    [Fact]
+    public async Task AcceptAsync_ConcurrentAcceptAndCancelOnNeedMatch_NeverResurrectsCancelledMatch()
+    {
+        var passenger = await CreateAuthenticatedClientAsync(email: $"conc_ac_need_pas_{Guid.NewGuid():N}@test.com");
+        var driver = await CreateAuthenticatedClientAsync(email: $"conc_ac_need_drv_{Guid.NewGuid():N}@test.com");
+
+        var need = await (await passenger.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 10" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 10" },
+            PersonCount = 1,
+            Price = 16m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(2)
+        })).Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        var match = await (await driver.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need!.Id}", new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "200ACN" },
+            AvailableSeatCount = 2,
+            Price = 16m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        HttpResponseMessage acceptResponse;
+        HttpResponseMessage cancelResponse;
+        if (IsPostgres())
+        {
+            var acceptTask = passenger.PostAsync($"api/v1/Transports/{match!.Id}/accept", null);
+            var cancelTask = driver.PostAsJsonAsync(
+                $"api/v1/Transports/{match.Id}/cancel",
+                new CancelTransportRequest { Reason = "Vehicle unavailable" });
+            var responses = await Task.WhenAll(acceptTask, cancelTask);
+            acceptResponse = responses[0];
+            cancelResponse = responses[1];
+        }
+        else
+        {
+            cancelResponse = await driver.PostAsJsonAsync(
+                $"api/v1/Transports/{match!.Id}/cancel",
+                new CancelTransportRequest { Reason = "Vehicle unavailable" });
+            acceptResponse = await passenger.PostAsync($"api/v1/Transports/{match.Id}/accept", null);
+            acceptResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        }
+
+        cancelResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        acceptResponse.StatusCode.Should().BeOneOf(HttpStatusCode.OK, HttpStatusCode.Conflict);
+
+        var matchesAfter = await (await passenger.GetAsync($"api/v1/Transports/for-need/{need.Id}"))
+            .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
+        matchesAfter.Should().ContainSingle(m =>
+            m.Id == match.Id
+            && m.Status == "Cancelled"
+            && m.CancellationReason == "Vehicle unavailable");
+    }
+
+    [Fact]
+    public async Task AcceptAsync_ConcurrentAcceptAndDeclineOnSameMatch_AllowsOnlyOneOutcome()
+    {
+        var driver = await CreateAuthenticatedClientAsync(email: $"conc_ad_drv_{Guid.NewGuid():N}@test.com");
+        var passenger = await CreateAuthenticatedClientAsync(email: $"conc_ad_pas_{Guid.NewGuid():N}@test.com");
+
+        var iterations = IsPostgres() ? 5 : 1;
+        for (var i = 0; i < iterations; i++)
+        {
+            var offer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+            {
+                StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = $"Narva {i + 1}" },
+                DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = $"Turu {i + 1}" },
+                Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Passat", Number = $"30{i}ACD" },
+                AvailableSeatCount = 1,
+                Price = 11m,
+                IsAd = true,
+                StartAt = DateTime.UtcNow.AddDays(2)
+            })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+            var match = await (await passenger.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer!.Id}", new RequestForOfferRequest
+            {
+                PersonCount = 1,
+                Price = 11m
+            })).Content.ReadFromJsonAsync<TransportMatchModel>();
+
+            HttpResponseMessage acceptResponse;
+            HttpResponseMessage declineResponse;
+            if (IsPostgres())
+            {
+                var acceptTask = driver.PostAsync($"api/v1/Transports/{match!.Id}/accept", null);
+                var declineTask = driver.PostAsync($"api/v1/Transports/{match.Id}/decline", null);
+                var responses = await Task.WhenAll(acceptTask, declineTask);
+                acceptResponse = responses[0];
+                declineResponse = responses[1];
+            }
+            else
+            {
+                acceptResponse = await driver.PostAsync($"api/v1/Transports/{match!.Id}/accept", null);
+                declineResponse = await driver.PostAsync($"api/v1/Transports/{match.Id}/decline", null);
+            }
+
+            new[] { acceptResponse.StatusCode, declineResponse.StatusCode }
+                .Should().BeEquivalentTo([HttpStatusCode.OK, HttpStatusCode.Conflict]);
+
+            var expectedStatus = acceptResponse.StatusCode == HttpStatusCode.OK ? "Accepted" : "Denied";
+            var expectedRemainingSeats = acceptResponse.StatusCode == HttpStatusCode.OK ? 0 : 1;
+
+            var matchesAfter = await (await driver.GetAsync($"api/v1/Transports/for-offer/{offer.Id}"))
+                .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
+            matchesAfter.Should().ContainSingle(m => m.Id == match.Id && m.Status == expectedStatus);
+
+            var offerAfter = await (await driver.GetAsync($"api/v1/TransportOffers/{offer.Id}"))
+                .Content.ReadFromJsonAsync<TransportOfferModel>();
+            offerAfter!.RemainingSeatCount.Should().Be(expectedRemainingSeats);
+        }
+    }
+
+    [Fact]
+    public async Task DeclineAsync_ConcurrentDeclineAndCancelOnSameMatch_AllowsOnlyOneOutcome()
+    {
+        var driver = await CreateAuthenticatedClientAsync(email: $"conc_dc_drv_{Guid.NewGuid():N}@test.com");
+        var passenger = await CreateAuthenticatedClientAsync(email: $"conc_dc_pas_{Guid.NewGuid():N}@test.com");
+
+        var offer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Pärnu mnt 5" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Võru 5" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Honda", Model = "Civic", Number = "400DCC" },
+            AvailableSeatCount = 1,
+            Price = 13m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(2)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var match = await (await passenger.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer!.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            Price = 13m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        HttpResponseMessage declineResponse;
+        HttpResponseMessage cancelResponse;
+        if (IsPostgres())
+        {
+            var declineTask = driver.PostAsync($"api/v1/Transports/{match!.Id}/decline", null);
+            var cancelTask = passenger.PostAsync($"api/v1/Transports/{match.Id}/cancel", null);
+            var responses = await Task.WhenAll(declineTask, cancelTask);
+            declineResponse = responses[0];
+            cancelResponse = responses[1];
+        }
+        else
+        {
+            declineResponse = await driver.PostAsync($"api/v1/Transports/{match!.Id}/decline", null);
+            cancelResponse = await passenger.PostAsync($"api/v1/Transports/{match.Id}/cancel", null);
+        }
+
+        new[] { declineResponse.StatusCode, cancelResponse.StatusCode }
+            .Should().BeEquivalentTo([HttpStatusCode.OK, HttpStatusCode.Conflict]);
+
+        var expectedStatus = declineResponse.StatusCode == HttpStatusCode.OK ? "Denied" : "Cancelled";
+        var matchesAfter = await (await driver.GetAsync($"api/v1/Transports/for-offer/{offer.Id}"))
+            .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
+        matchesAfter.Should().ContainSingle(m => m.Id == match.Id && m.Status == expectedStatus);
+    }
 }
