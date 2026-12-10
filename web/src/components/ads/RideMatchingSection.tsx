@@ -25,6 +25,7 @@ export interface RideMatchingSectionProps {
   startAt?: string | null;
   jwt: string;
   onMatchesChanged?: () => void;
+  onActiveMatchCountChange?: (count: number) => void;
 }
 
 const RideMatchingSection = ({
@@ -38,6 +39,7 @@ const RideMatchingSection = ({
   startAt,
   jwt,
   onMatchesChanged,
+  onActiveMatchCountChange,
 }: RideMatchingSectionProps) => {
   const { t } = useTranslation();
   const isNeed = type === "need";
@@ -60,6 +62,8 @@ const RideMatchingSection = ({
   chatTargetRef.current = chatTarget;
   const onMatchesChangedRef = useRef(onMatchesChanged);
   onMatchesChangedRef.current = onMatchesChanged;
+  const onActiveMatchCountChangeRef = useRef(onActiveMatchCountChange);
+  onActiveMatchCountChangeRef.current = onActiveMatchCountChange;
 
   const handleChatRead = useCallback((transportId: string) => {
     setMatches((prev) =>
@@ -84,6 +88,10 @@ const RideMatchingSection = ({
       if (res.ok && res.data) {
         setMatches(res.data);
         setLoadError(null);
+        const activeCount = res.data.filter(
+          (m) => m.status === "Submitted" || m.status === "Accepted"
+        ).length;
+        onActiveMatchCountChangeRef.current?.(activeCount);
       } else if (!options?.silent) {
         setLoadError(res.messages?.filter(Boolean).join(" ") || "");
       }

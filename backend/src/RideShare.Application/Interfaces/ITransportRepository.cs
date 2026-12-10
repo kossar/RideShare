@@ -36,6 +36,22 @@ public sealed record DueRideCompletionInfo(
     Guid TransportNeedId = default,
     Guid TransportOfferId = default);
 
+public sealed record ActiveMatchParticipantInfo(
+    Guid UserId,
+    string? Email,
+    string FullName,
+    bool IsDeleted);
+
+public sealed record ActiveMatchCascadeInfo(
+    Guid TransportId,
+    Guid TransportNeedId,
+    Guid TransportOfferId,
+    bool IsNeedAd,
+    string OriginCity,
+    string DestinationCity,
+    ActiveMatchParticipantInfo Passenger,
+    ActiveMatchParticipantInfo Driver);
+
 public interface ITransportRepository
 {
     Task<IReadOnlyList<TransportMatchModel>> GetMatchesForNeedAsync(
@@ -88,6 +104,37 @@ public interface ITransportRepository
 
     Task<int> GetCompletedRidesCountForUserAsync(
         Guid userId,
+        CancellationToken cancellationToken = default);
+
+    Task<int> GetActiveUpcomingMatchCountForUserAsync(
+        Guid userId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForOfferAsync(
+        Guid offerId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForOffersAsync(
+        IReadOnlyCollection<Guid> offerIds,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForNeedAsync(
+        Guid needId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForNeedsAsync(
+        IReadOnlyCollection<Guid> needIds,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetUpcomingActiveMatchInfosForUserAsync(
+        Guid userId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default);
+
+    Task CancelMatchesAsync(
+        IReadOnlyCollection<Guid> transportIds,
+        string cancellationReason,
         CancellationToken cancellationToken = default);
 
     Transport Add(Transport transport);

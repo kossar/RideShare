@@ -11,4 +11,8 @@ public interface IUserRepository
     Task<PublicUserBasicInfo?> GetPublicProfileInfoAsync(
         Guid userId,
         CancellationToken cancellationToken = default);
+
+    Task<bool> IsActiveAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
 }

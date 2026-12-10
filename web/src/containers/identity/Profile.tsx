@@ -69,6 +69,7 @@ const Profile = () => {
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [upcomingMatchCount, setUpcomingMatchCount] = useState(0);
   const [emailConfirmed, setEmailConfirmed] = useState(false);
   const [resendingVerification, setResendingVerification] = useState(false);
   const [resendSuccess, setResendSuccess] = useState(false);
@@ -130,6 +131,7 @@ const Profile = () => {
     }
     if (result.ok && result.data) {
       setEmailConfirmed(Boolean(result.data.emailConfirmed));
+      setUpcomingMatchCount(result.data.upcomingMatchCount ?? 0);
       setRatingSummary({
         averageRating: result.data.averageRating,
         reviewCount: result.data.reviewCount,
@@ -532,6 +534,15 @@ const Profile = () => {
         <DialogTitle id="delete-account-dialog-title">{t("profile.deleteDialogTitle")}</DialogTitle>
         <DialogContent>
           <DialogContentText>{t("profile.deleteDialogDescription")}</DialogContentText>
+          {upcomingMatchCount > 0 ? (
+            <Alert severity="warning" sx={{ mt: 2 }}>
+              {t("profile.deleteAffectedMatchesWarning", { count: upcomingMatchCount })}
+            </Alert>
+          ) : (
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
+              {t("profile.deleteAffectedMatchesCount", { count: 0 })}
+            </Typography>
+          )}
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setDeleteDialogOpen(false)} disabled={deleting}>

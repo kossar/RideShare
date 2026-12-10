@@ -49,6 +49,7 @@ export interface AdDetailViewProps {
   onDismissReportSuccess: () => void;
   onDismissBlockSuccess: () => void;
   onMatchesChanged?: () => void;
+  onActiveMatchCountChange?: (count: number) => void;
 }
 
 const AdDetailView = ({
@@ -67,6 +68,7 @@ const AdDetailView = ({
   onDismissReportSuccess,
   onDismissBlockSuccess,
   onMatchesChanged,
+  onActiveMatchCountChange,
 }: AdDetailViewProps) => {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
@@ -297,6 +299,7 @@ const AdDetailView = ({
             startAt={ad.startAt}
             jwt={jwt}
             onMatchesChanged={onMatchesChanged}
+            onActiveMatchCountChange={onActiveMatchCountChange}
           />
         </>
       ) : null}

@@ -260,10 +260,10 @@ public class NotificationPreferencesAndDevicesTests : IClassFixture<RideShareWeb
             Preferences = [new NotificationPreferenceItemRequest { Type = "NotARealType", EmailEnabled = false, PushEnabled = true, InAppEnabled = true }]
         })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
-        // Default preferences have all 8 notification types enabled across all 3 channels
+        // Default preferences have all 9 notification types enabled across all 3 channels
         var initialPrefs = await (await passenger.GetAsync("api/v1/Notifications/preferences"))
             .Content.ReadFromJsonAsync<NotificationPreferencesResponse>();
-        initialPrefs!.Preferences.Should().HaveCount(8);
+        initialPrefs!.Preferences.Should().HaveCount(9);
         initialPrefs.Preferences.Should().AllSatisfy(p =>
         {
             p.EmailEnabled.Should().BeTrue();

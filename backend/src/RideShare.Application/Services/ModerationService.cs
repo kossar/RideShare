@@ -14,10 +14,12 @@ public class ModerationService : IModerationService
     private const int DefaultLimit = 50;
     private const int MaxLimit = 100;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IMatchLifecycleService _matchLifecycleService;
 
-    public ModerationService(IUnitOfWork unitOfWork)
+    public ModerationService(IUnitOfWork unitOfWork, IMatchLifecycleService matchLifecycleService)
     {
         _unitOfWork = unitOfWork;
+        _matchLifecycleService = matchLifecycleService;
     }
 
     public async Task<ServiceResult<ReportModel>> CreateReportAsync(
@@ -172,27 +174,65 @@ public class ModerationService : IModerationService
     {
         if (string.Equals(adType, "Need", StringComparison.OrdinalIgnoreCase))
         {
-            var need = await _unitOfWork.TransportNeeds.GetActiveEntityByIdAsync(adId, cancellationToken);
-            if (need == null)
+            var outcome = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+            {
+                var need = await _unitOfWork.TransportNeeds.GetActiveEntityForDeleteAsync(adId, ct);
+                if (need == null)
+                {
+                    return (Found: false, Cascade: MatchCascadeResult.Empty);
+                }
+
+                var activeMatches = await _unitOfWork.Transports.GetActiveMatchInfosForNeedAsync(need.Id, ct);
+                var cascade = await _matchLifecycleService.CancelMatchesForDeletedAdAsync(
+                    activeMatches,
+                    need.UserId,
+                    "Ride listing was removed by moderation.",
+                    "the listing was removed by moderation.",
+                    ct);
+
+                _unitOfWork.TransportNeeds.Remove(need);
+                await _unitOfWork.SaveChangesAsync(ct);
+                return (Found: true, Cascade: cascade);
+            }, cancellationToken);
+
+            if (!outcome.Found)
             {
                 return ServiceResult.NotFound<bool>("Ride need listing not found.");
             }
 
-            _unitOfWork.TransportNeeds.Remove(need);
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            await _matchLifecycleService.DispatchCancellationNotificationsAsync(outcome.Cascade, cancellationToken);
             return ServiceResult.Ok(true);
         }
 
         if (string.Equals(adType, "Offer", StringComparison.OrdinalIgnoreCase))
         {
-            var offer = await _unitOfWork.TransportOffers.GetActiveEntityByIdAsync(adId, cancellationToken);
-            if (offer == null)
+            var outcome = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+            {
+                var offer = await _unitOfWork.TransportOffers.GetActiveEntityForDeleteAsync(adId, ct);
+                if (offer == null)
+                {
+                    return (Found: false, Cascade: MatchCascadeResult.Empty);
+                }
+
+                var activeMatches = await _unitOfWork.Transports.GetActiveMatchInfosForOfferAsync(offer.Id, ct);
+                var cascade = await _matchLifecycleService.CancelMatchesForDeletedAdAsync(
+                    activeMatches,
+                    offer.UserId,
+                    "Ride listing was removed by moderation.",
+                    "the listing was removed by moderation.",
+                    ct);
+
+                _unitOfWork.TransportOffers.Remove(offer);
+                await _unitOfWork.SaveChangesAsync(ct);
+                return (Found: true, Cascade: cascade);
+            }, cancellationToken);
+
+            if (!outcome.Found)
             {
                 return ServiceResult.NotFound<bool>("Ride offer listing not found.");
             }
 
-            _unitOfWork.TransportOffers.Remove(offer);
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            await _matchLifecycleService.DispatchCancellationNotificationsAsync(outcome.Cascade, cancellationToken);
             return ServiceResult.Ok(true);
         }
 
@@ -206,6 +246,47 @@ public class ModerationService : IModerationService
     {
         var clampedLimit = limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
         return _unitOfWork.Reports.GetUsersAsync(search, clampedLimit, cancellationToken);
+    }
+
+    public async Task<ServiceResult<AdminUserModel>> ExecuteLockUserAsync(
+        Guid targetUserId,
+        Func<CancellationToken, Task<ServiceResult<AdminUserModel>>> lockIdentityAsync,
+        CancellationToken cancellationToken = default)
+    {
+        (ServiceResult<AdminUserModel> Result, MatchCascadeResult Cascade) outcome;
+        try
+        {
+            outcome = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+            {
+                var lockResult = await lockIdentityAsync(ct);
+                if (lockResult.Outcome != ServiceOutcome.Success)
+                {
+                    throw new LockUserRollbackException(lockResult);
+                }
+
+                var cascade = await _matchLifecycleService.CancelActiveMatchesAndFutureAdsForUserAsync(
+                    targetUserId,
+                    DateTime.UtcNow,
+                    "Participant account was suspended.",
+                    "the other participant's account was suspended.",
+                    ct);
+                await _unitOfWork.SaveChangesAsync(ct);
+
+                return (Result: lockResult, Cascade: cascade);
+            }, cancellationToken);
+        }
+        catch (LockUserRollbackException ex)
+        {
+            return ex.Result;
+        }
+
+        await _matchLifecycleService.DispatchCancellationNotificationsAsync(outcome.Cascade, cancellationToken);
+        return outcome.Result;
+    }
+
+    private sealed class LockUserRollbackException(ServiceResult<AdminUserModel> result) : Exception
+    {
+        public ServiceResult<AdminUserModel> Result { get; } = result;
     }
 
     private static string? SanitizeText(string? raw)

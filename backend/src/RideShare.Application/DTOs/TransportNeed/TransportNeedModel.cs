@@ -9,5 +9,6 @@ public class TransportNeedModel : CreateUpdateTransportNeedModel
     public Guid? ScheduleId { get; set; }
     public DateTime CreatedAt { get; set; }
     public bool IsOwner { get; set; }
+    public int ActiveMatchCount { get; set; }
     public PosterContactModel? Poster { get; set; }
 }

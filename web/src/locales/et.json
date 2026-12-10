@@ -129,6 +129,9 @@
     "deleteButton": "Kustuta konto",
     "deleteDialogTitle": "Kinnita konto kustutamine",
     "deleteDialogDescription": "Kas oled kindel, et soovid oma konto jäädavalt kustutada? Sinu isikuandmed anonümiseeritakse ja sind logitakse välja.",
+    "deleteAffectedMatchesWarning_one": "Hoiatus: Sul on {{count}} eelseisev aktiivne sõidubroneering, mis tühistatakse ja millest teavitatakse teist osapoolt.",
+    "deleteAffectedMatchesWarning_other": "Hoiatus: Sul on {{count}} eelseisvat aktiivset sõidubroneeringut, mis tühistatakse ja millest teavitatakse teisi osapooli.",
+    "deleteAffectedMatchesCount": "Mõjutatud eelseisvaid sõidubroneeringuid: {{count}}",
     "exportSectionTitle": "Sinu isikuandmed",
     "exportSectionDescription": "Laadi alla JSON-koopia oma profiilist, salvestatud sõidukitest ja aadressidest, kuulutustest, broneeringutest, hinnangutest ja teavitustest.",
     "exportButton": "Laadi minu andmed alla",
@@ -256,7 +259,8 @@
         "MatchCancelled": "Tühistatud broneeringud",
         "ChatMessageReceived": "Vestlussõnumid",
         "AlertMatched": "Salvestatud marsruudi teavitused",
-        "ReviewReminder": "Hinnangu meeldetuletused"
+        "ReviewReminder": "Hinnangu meeldetuletused",
+        "RideUpdated": "Sõidu andmed muudetud"
       }
     }
   },
@@ -347,6 +351,13 @@
       "name": "Nimi",
       "deleteDialogTitle": "Kinnita kuulutuse kustutamine",
       "deleteDialogDescription": "Kas oled kindel, et soovid selle kuulutuse kustutada?",
+      "deleteAffectedMatchesWarning_one": "Hoiatus: {{count}} eelseisev aktiivne sõidubroneering tühistatakse ja osapoolt teavitatakse.",
+      "deleteAffectedMatchesWarning_other": "Hoiatus: {{count}} eelseisvat aktiivset sõidubroneeringut tühistatakse ja osapooli teavitatakse.",
+      "affectedMatchesCount": "Mõjutatud eelseisvaid sõidubroneeringuid: {{count}}",
+      "editDialogTitle": "Kinnita kuulutuse muutmine",
+      "editDialogDescription": "Muudad olulisi andmeid kuulutusel, millel on juba aktiivseid osalejaid. Kas oled kindel, et soovid muudatused salvestada?",
+      "editAffectedMatchesWarning_one": "{{count}} eelseisva aktiivse sõidubroneeringu osapoolt teavitatakse nendest muudatustest.",
+      "editAffectedMatchesWarning_other": "{{count}} eelseisva aktiivse sõidubroneeringu osapooli teavitatakse nendest muudatustest.",
       "deletedSuccess": "Kuulutus on kustutatud.",
       "copyLink": "Kopeeri link",
       "linkCopied": "Kuulutuse link on lõikelauale kopeeritud.",

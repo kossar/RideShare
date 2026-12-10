@@ -23,6 +23,7 @@ internal sealed class AccountService : IAccountService
     private readonly IUnitOfWork _unitOfWork;
     private readonly IEmailSender _emailSender;
     private readonly IAccountDataExportRepository _accountDataExportRepository;
+    private readonly IMatchLifecycleService? _matchLifecycleService;
 
     public AccountService(
         SignInManager<User> signInManager,
@@ -32,7 +33,8 @@ internal sealed class AccountService : IAccountService
         IReviewService reviewService,
         IUnitOfWork unitOfWork,
         IEmailSender emailSender,
-        IAccountDataExportRepository accountDataExportRepository)
+        IAccountDataExportRepository accountDataExportRepository,
+        IMatchLifecycleService? matchLifecycleService = null)
     {
         _signInManager = signInManager;
         _userManager = userManager;
@@ -42,6 +44,7 @@ internal sealed class AccountService : IAccountService
         _unitOfWork = unitOfWork;
         _emailSender = emailSender;
         _accountDataExportRepository = accountDataExportRepository;
+        _matchLifecycleService = matchLifecycleService;
     }
 
     public async Task<AccountResult<JwtResponse>> LoginAsync(
@@ -306,7 +309,10 @@ internal sealed class AccountService : IAccountService
         }
 
         var (averageRating, reviewCount) = await _reviewService.GetRatingStatsForUserAsync(appUser.Id, cancellationToken);
-        return AccountResult.Ok(MapToUserProfile(appUser, averageRating, reviewCount));
+        var upcomingMatchCount = _matchLifecycleService != null
+            ? await _unitOfWork.Transports.GetActiveUpcomingMatchCountForUserAsync(appUser.Id, DateTime.UtcNow, cancellationToken)
+            : 0;
+        return AccountResult.Ok(MapToUserProfile(appUser, averageRating, reviewCount, upcomingMatchCount));
     }
 
     public async Task<AccountResult<UserProfile>> UpdateProfileAsync(
@@ -379,7 +385,10 @@ internal sealed class AccountService : IAccountService
         }
 
         var (averageRating, reviewCount) = await _reviewService.GetRatingStatsForUserAsync(updatedUser.Id, cancellationToken);
-        return AccountResult.Ok(MapToUserProfile(updatedUser, averageRating, reviewCount));
+        var upcomingMatchCount = _matchLifecycleService != null
+            ? await _unitOfWork.Transports.GetActiveUpcomingMatchCountForUserAsync(updatedUser.Id, DateTime.UtcNow, cancellationToken)
+            : 0;
+        return AccountResult.Ok(MapToUserProfile(updatedUser, averageRating, reviewCount, upcomingMatchCount));
     }
 
     public async Task<AccountResult<JwtResponse>> ChangePasswordAsync(
@@ -567,19 +576,28 @@ internal sealed class AccountService : IAccountService
     public async Task<AccountResult<bool>> DeleteProfileAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         List<string>? identityErrors = null;
-        bool deleted;
+        (bool Deleted, MatchCascadeResult Cascade) outcome;
         try
         {
-            deleted = await _unitOfWork.ExecuteInTransactionAsync(async _ =>
+            outcome = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
             {
                 var appUser = await _userManager.FindByIdAsync(userId.ToString());
                 if (appUser == null || appUser.IsDeleted)
                 {
-                    return false;
+                    return (Deleted: false, Cascade: MatchCascadeResult.Empty);
                 }
 
                 var anonymizedEmail = $"deleted-{appUser.Id:N}@deleted.invalid";
                 var now = DateTime.UtcNow;
+
+                var cascade = _matchLifecycleService != null
+                    ? await _matchLifecycleService.CancelActiveMatchesAndFutureAdsForUserAsync(
+                        appUser.Id,
+                        now,
+                        "Participant account was deleted.",
+                        "the other participant deleted their account.",
+                        ct)
+                    : MatchCascadeResult.Empty;
 
                 appUser.FirstName = "Deleted";
                 appUser.LastName = "User";
@@ -620,14 +638,14 @@ internal sealed class AccountService : IAccountService
                     throw new IdentityRollbackException();
                 }
 
-                await _unitOfWork.SavedAlerts.SoftDeleteByUserIdAsync(appUser.Id, now, cancellationToken);
-                await _unitOfWork.UserBlocks.SoftDeleteByUserIdAsync(appUser.Id, now, cancellationToken);
-                await _unitOfWork.NotificationPreferences.SoftDeleteByUserIdAsync(appUser.Id, now, cancellationToken);
-                await _unitOfWork.UserDevices.SoftDeleteByUserIdAsync(appUser.Id, now, cancellationToken);
-                await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(appUser.Id, now, cancellationToken);
-                await _unitOfWork.SaveChangesAsync(cancellationToken);
+                await _unitOfWork.SavedAlerts.SoftDeleteByUserIdAsync(appUser.Id, now, ct);
+                await _unitOfWork.UserBlocks.SoftDeleteByUserIdAsync(appUser.Id, now, ct);
+                await _unitOfWork.NotificationPreferences.SoftDeleteByUserIdAsync(appUser.Id, now, ct);
+                await _unitOfWork.UserDevices.SoftDeleteByUserIdAsync(appUser.Id, now, ct);
+                await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(appUser.Id, now, ct);
+                await _unitOfWork.SaveChangesAsync(ct);
 
-                return true;
+                return (Deleted: true, Cascade: cascade);
             }, cancellationToken);
         }
         catch (IdentityRollbackException)
@@ -635,9 +653,14 @@ internal sealed class AccountService : IAccountService
             return AccountResult.BadRequest<bool>(identityErrors ?? ["Failed to delete account."]);
         }
 
-        if (!deleted)
+        if (!outcome.Deleted)
         {
             return AccountResult.NotFound<bool>("User profile not found.");
+        }
+
+        if (_matchLifecycleService != null)
+        {
+            await _matchLifecycleService.DispatchCancellationNotificationsAsync(outcome.Cascade, cancellationToken);
         }
 
         _logger.LogInformation("User {UserId} soft-deleted and anonymized their account", userId);
@@ -779,7 +802,7 @@ internal sealed class AccountService : IAccountService
         UserInactive
     }
 
-    private static UserProfile MapToUserProfile(User user, double? averageRating, int reviewCount) => new()
+    private static UserProfile MapToUserProfile(User user, double? averageRating, int reviewCount, int upcomingMatchCount) => new()
     {
         FirstName = user.FirstName,
         LastName = user.LastName,
@@ -788,7 +811,8 @@ internal sealed class AccountService : IAccountService
         CreatedAt = user.CreatedAt,
         EmailConfirmed = user.EmailConfirmed,
         AverageRating = averageRating,
-        ReviewCount = reviewCount
+        ReviewCount = reviewCount,
+        UpcomingMatchCount = upcomingMatchCount
     };
 
     private async Task SendVerificationEmailAsync(User appUser, CancellationToken cancellationToken)
