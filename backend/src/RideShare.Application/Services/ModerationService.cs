@@ -167,76 +167,88 @@ public class ModerationService : IModerationService
         return ServiceResult.Ok(dto!);
     }
 
-    public async Task<ServiceResult<bool>> HideAdAsync(
+    public Task<ServiceResult<bool>> HideAdAsync(
         string adType,
         Guid adId,
         CancellationToken cancellationToken = default)
     {
         if (string.Equals(adType, "Need", StringComparison.OrdinalIgnoreCase))
         {
-            var outcome = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
-            {
-                var need = await _unitOfWork.TransportNeeds.GetActiveEntityForDeleteAsync(adId, ct);
-                if (need == null)
-                {
-                    return (Found: false, Cascade: MatchCascadeResult.Empty);
-                }
-
-                var activeMatches = await _unitOfWork.Transports.GetActiveMatchInfosForNeedAsync(need.Id, ct);
-                var cascade = await _matchLifecycleService.CancelMatchesForDeletedAdAsync(
-                    activeMatches,
-                    need.UserId,
-                    "Ride listing was removed by moderation.",
-                    "the listing was removed by moderation.",
-                    ct);
-
-                _unitOfWork.TransportNeeds.Remove(need);
-                await _unitOfWork.SaveChangesAsync(ct);
-                return (Found: true, Cascade: cascade);
-            }, cancellationToken);
-
-            if (!outcome.Found)
-            {
-                return ServiceResult.NotFound<bool>("Ride need listing not found.");
-            }
-
-            await _matchLifecycleService.DispatchCancellationNotificationsAsync(outcome.Cascade, cancellationToken);
-            return ServiceResult.Ok(true);
+            return HideAdCoreAsync(
+                adId,
+                ct => _unitOfWork.TransportNeeds.GetActiveEntityForDeleteAsync(adId, ct),
+                (need, ct) => _unitOfWork.TransportNeeds.LockForUpdateAsync(need, ct),
+                need => need.IsDeleted,
+                need => need.UserId,
+                (id, utcNow, ct) => _unitOfWork.Transports.GetCancellableMatchInfosForNeedAsync(id, utcNow, ct),
+                need => _unitOfWork.TransportNeeds.Remove(need),
+                "Ride need listing not found.",
+                cancellationToken);
         }
 
         if (string.Equals(adType, "Offer", StringComparison.OrdinalIgnoreCase))
         {
-            var outcome = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
-            {
-                var offer = await _unitOfWork.TransportOffers.GetActiveEntityForDeleteAsync(adId, ct);
-                if (offer == null)
-                {
-                    return (Found: false, Cascade: MatchCascadeResult.Empty);
-                }
-
-                var activeMatches = await _unitOfWork.Transports.GetActiveMatchInfosForOfferAsync(offer.Id, ct);
-                var cascade = await _matchLifecycleService.CancelMatchesForDeletedAdAsync(
-                    activeMatches,
-                    offer.UserId,
-                    "Ride listing was removed by moderation.",
-                    "the listing was removed by moderation.",
-                    ct);
-
-                _unitOfWork.TransportOffers.Remove(offer);
-                await _unitOfWork.SaveChangesAsync(ct);
-                return (Found: true, Cascade: cascade);
-            }, cancellationToken);
-
-            if (!outcome.Found)
-            {
-                return ServiceResult.NotFound<bool>("Ride offer listing not found.");
-            }
-
-            await _matchLifecycleService.DispatchCancellationNotificationsAsync(outcome.Cascade, cancellationToken);
-            return ServiceResult.Ok(true);
+            return HideAdCoreAsync(
+                adId,
+                ct => _unitOfWork.TransportOffers.GetActiveEntityForDeleteAsync(adId, ct),
+                (offer, ct) => _unitOfWork.TransportOffers.LockForUpdateAsync(offer, ct),
+                offer => offer.IsDeleted,
+                offer => offer.UserId,
+                (id, utcNow, ct) => _unitOfWork.Transports.GetCancellableMatchInfosForOfferAsync(id, utcNow, ct),
+                offer => _unitOfWork.TransportOffers.Remove(offer),
+                "Ride offer listing not found.",
+                cancellationToken);
         }
 
-        return ServiceResult.BadRequest<bool>("adType must be 'Need' or 'Offer'.");
+        return Task.FromResult(ServiceResult.BadRequest<bool>("adType must be 'Need' or 'Offer'."));
+    }
+
+    private async Task<ServiceResult<bool>> HideAdCoreAsync<TAd>(
+        Guid adId,
+        Func<CancellationToken, Task<TAd?>> loadForDeleteAsync,
+        Func<TAd, CancellationToken, Task> lockForUpdateAsync,
+        Func<TAd, bool> isDeleted,
+        Func<TAd, Guid> getOwnerUserId,
+        Func<Guid, DateTime, CancellationToken, Task<IReadOnlyList<ActiveMatchCascadeInfo>>> getCancellableMatchesAsync,
+        Action<TAd> removeEntity,
+        string notFoundMessage,
+        CancellationToken cancellationToken)
+        where TAd : class
+    {
+        var outcome = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var entity = await loadForDeleteAsync(ct);
+            if (entity == null)
+            {
+                return (Found: false, Cascade: MatchCascadeResult.Empty);
+            }
+
+            await lockForUpdateAsync(entity, ct);
+            if (isDeleted(entity))
+            {
+                return (Found: false, Cascade: MatchCascadeResult.Empty);
+            }
+
+            var cancellableMatches = await getCancellableMatchesAsync(adId, DateTime.UtcNow, ct);
+            var cascade = await _matchLifecycleService.CancelMatchesForDeletedAdAsync(
+                cancellableMatches,
+                getOwnerUserId(entity),
+                "Ride listing was removed by moderation.",
+                "the listing was removed by moderation.",
+                ct);
+
+            removeEntity(entity);
+            await _unitOfWork.SaveChangesAsync(ct);
+            return (Found: true, Cascade: cascade);
+        }, cancellationToken);
+
+        if (!outcome.Found)
+        {
+            return ServiceResult.NotFound<bool>(notFoundMessage);
+        }
+
+        await _matchLifecycleService.DispatchCancellationNotificationsAsync(outcome.Cascade, cancellationToken);
+        return ServiceResult.Ok(true);
     }
 
     public Task<IReadOnlyList<AdminUserModel>> GetUsersAsync(

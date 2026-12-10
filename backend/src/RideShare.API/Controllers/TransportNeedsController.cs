@@ -139,18 +139,17 @@ public class TransportNeedsController : ControllerBase
     /// Deletes a TransportNeed owned by the current user.
     /// </summary>
     [HttpDelete("{id:guid}")]
+    [Produces("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> DeleteTransportNeed(Guid id, CancellationToken cancellationToken)
     {
-        var deleted = await _transportNeedService.DeleteAsync(id, User.GetUserId()!.Value, cancellationToken);
-        if (!deleted)
-        {
-            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot delete. Cannot find id: " + id);
-        }
-
-        return NoContent();
+        var result = await _transportNeedService.DeleteAsync(id, User.GetUserId()!.Value, cancellationToken);
+        return result.Outcome == ServiceOutcome.Success
+            ? NoContent()
+            : this.ToProblemActionResult(result);
     }
 
     /// <summary>

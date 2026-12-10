@@ -173,6 +173,26 @@ public interface ITransportRepository
         DateTime utcNow,
         CancellationToken cancellationToken = default);
 
+    Task<bool> HasHistoricalOrPastAcceptedMatchForOfferAsync(
+        Guid offerId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> HasHistoricalOrPastAcceptedMatchForNeedAsync(
+        Guid needId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetCancellableMatchInfosForOfferAsync(
+        Guid offerId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetCancellableMatchInfosForNeedAsync(
+        Guid needId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default);
+
     Task CancelMatchesAsync(
         IReadOnlyCollection<Guid> transportIds,
         string cancellationReason,

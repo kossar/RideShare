@@ -134,8 +134,8 @@ public sealed class AccountDataExportRepository : IAccountDataExportRepository
         var bookings = await _dbContext.Transports
             .AsNoTracking()
             .Where(t => !t.IsDeleted
-                        && t.TransportNeed != null && !t.TransportNeed.IsDeleted
-                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted
+                        && t.TransportNeed != null
+                        && t.TransportOffer != null
                         && (t.UserId == userId || t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId))
             .OrderByDescending(t => t.CreatedAt)
             .ThenByDescending(t => t.Id)

@@ -426,6 +426,20 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
             .FirstOrDefaultAsync(tn => tn.IsAd && tn.Id == id && tn.UserId == userId, cancellationToken);
     }
 
+    public async Task LockForUpdateAsync(TransportNeed need, CancellationToken cancellationToken = default)
+    {
+        if (!DbContext.Database.IsNpgsql())
+        {
+            return;
+        }
+
+        await DbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM \"TransportNeed\" WHERE \"Id\" = {need.Id} FOR UPDATE",
+            cancellationToken);
+
+        await DbContext.Entry(need).ReloadAsync(cancellationToken);
+    }
+
     public Task<TransportNeed?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
         return Queryable

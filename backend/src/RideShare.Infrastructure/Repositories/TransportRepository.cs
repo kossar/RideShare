@@ -180,8 +180,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
     {
         return ReadOnlyQueryable
             .Where(t => t.Id == id
-                        && t.TransportNeed != null && !t.TransportNeed.IsDeleted
-                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted)
+                        && t.TransportNeed != null
+                        && t.TransportOffer != null)
             .Select(t => new TransportChatAccessInfo(
                 t.Id,
                 t.Status,
@@ -196,8 +196,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
     {
         return ReadOnlyQueryable
             .Where(t => t.Id == id
-                        && t.TransportNeed != null && !t.TransportNeed.IsDeleted
-                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted)
+                        && t.TransportNeed != null
+                        && t.TransportOffer != null)
             .Select(t => new TransportReviewAccessInfo(
                 t.Id,
                 t.Status,
@@ -376,8 +376,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                          || t.Status == ETransportStatus.Completed
                          || t.Status == ETransportStatus.NoShow
                          || t.Status == ETransportStatus.Expired)
-                        && t.TransportNeed != null && !t.TransportNeed.IsDeleted
-                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted
+                        && t.TransportNeed != null
+                        && t.TransportOffer != null
                         && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
                         && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= now)
             .OrderByDescending(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
@@ -483,8 +483,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
     {
         var query = ReadOnlyQueryable
             .Where(t => t.Status == ETransportStatus.Accepted
-                        && t.TransportNeed != null && !t.TransportNeed.IsDeleted
-                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted
+                        && t.TransportNeed != null
+                        && t.TransportOffer != null
                         && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= cutoffUtc)
             .OrderBy(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
             .ThenBy(t => t.Id)
@@ -499,8 +499,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
     {
         var query = ReadOnlyQueryable
             .Where(t => t.Id == transportId
-                        && t.TransportNeed != null && !t.TransportNeed.IsDeleted
-                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted);
+                        && t.TransportNeed != null
+                        && t.TransportOffer != null);
 
         return ProjectDueCompletionInfo(query).FirstOrDefaultAsync(cancellationToken);
     }
@@ -661,8 +661,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
     {
         var now = DateTime.UtcNow;
         return ReadOnlyQueryable
-            .Where(t => t.TransportNeed != null && !t.TransportNeed.IsDeleted
-                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted
+            .Where(t => t.TransportNeed != null
+                        && t.TransportOffer != null
                         && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
                         && (t.Status == ETransportStatus.Completed
                             || (t.Status == ETransportStatus.Accepted
@@ -678,8 +678,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .Where(t => t.Status == ETransportStatus.NoShow
                         && t.NoShowReportedByUserId != null
                         && t.NoShowReportedByUserId != userId
-                        && t.TransportNeed != null && !t.TransportNeed.IsDeleted
-                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted
+                        && t.TransportNeed != null
+                        && t.TransportOffer != null
                         && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId))
             .CountAsync(cancellationToken);
     }
@@ -748,6 +748,44 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .ToListAsync(cancellationToken);
     }
 
+    public Task<bool> HasHistoricalOrPastAcceptedMatchForOfferAsync(
+        Guid offerId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default)
+    {
+        return HistoricalOrPastAcceptedMatchesQuery(utcNow)
+            .AnyAsync(t => t.TransportOfferId == offerId, cancellationToken);
+    }
+
+    public Task<bool> HasHistoricalOrPastAcceptedMatchForNeedAsync(
+        Guid needId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default)
+    {
+        return HistoricalOrPastAcceptedMatchesQuery(utcNow)
+            .AnyAsync(t => t.TransportNeedId == needId, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetCancellableMatchInfosForOfferAsync(
+        Guid offerId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default)
+    {
+        return await ProjectActiveMatchCascadeInfo(
+                CancellableMatchesReadOnlyQuery(utcNow).Where(t => t.TransportOfferId == offerId))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetCancellableMatchInfosForNeedAsync(
+        Guid needId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default)
+    {
+        return await ProjectActiveMatchCascadeInfo(
+                CancellableMatchesReadOnlyQuery(utcNow).Where(t => t.TransportNeedId == needId))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task CancelMatchesAsync(
         IReadOnlyCollection<Guid> transportIds,
         string cancellationReason,
@@ -776,6 +814,25 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .Where(t => (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted)
                         && t.TransportNeed != null && !t.TransportNeed.IsDeleted
                         && t.TransportOffer != null && !t.TransportOffer.IsDeleted);
+    }
+
+    private IQueryable<Transport> CancellableMatchesReadOnlyQuery(DateTime utcNow)
+    {
+        return ActiveMatchesReadOnlyQuery()
+            .Where(t => t.Status == ETransportStatus.Submitted
+                        || (t.Status == ETransportStatus.Accepted
+                            && (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) > utcNow));
+    }
+
+    private IQueryable<Transport> HistoricalOrPastAcceptedMatchesQuery(DateTime utcNow)
+    {
+        return ReadOnlyQueryable
+            .Where(t => t.TransportNeed != null
+                        && t.TransportOffer != null
+                        && (t.Status == ETransportStatus.Completed
+                            || t.Status == ETransportStatus.NoShow
+                            || (t.Status == ETransportStatus.Accepted
+                                && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= utcNow)));
     }
 
     private static IQueryable<ActiveMatchCascadeInfo> ProjectActiveMatchCascadeInfo(IQueryable<Transport> query)
