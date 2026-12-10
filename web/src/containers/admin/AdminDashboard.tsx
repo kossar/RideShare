@@ -458,12 +458,26 @@ const AdminDashboard = () => {
                   {users.map((u) => (
                     <TableRow key={u.id}>
                       <TableCell>
-                        <Stack direction="row" spacing={1} alignItems="center">
+                        <Stack
+                          direction="row"
+                          spacing={1}
+                          alignItems="center"
+                          flexWrap="wrap"
+                          useFlexGap
+                        >
                           <Typography variant="body2" fontWeight={600}>
                             {[u.firstName, u.lastName].filter(Boolean).join(" ")}
                           </Typography>
                           {u.isAdmin ? (
                             <Chip size="small" color="info" label={t("admin.roleAdmin")} />
+                          ) : null}
+                          {(u.noShowCount ?? 0) > 0 ? (
+                            <Chip
+                              size="small"
+                              color="error"
+                              variant="outlined"
+                              label={t("publicProfile.noShowsBadge", { count: u.noShowCount })}
+                            />
                           ) : null}
                         </Stack>
                       </TableCell>

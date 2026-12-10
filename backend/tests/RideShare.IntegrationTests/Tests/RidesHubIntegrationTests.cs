@@ -266,6 +266,18 @@ public class RidesHubIntegrationTests : IClassFixture<RideShareWebApplicationFac
             passengerStatuses,
             e => e.TransportId == matchId && e.Status == "Accepted");
 
+        // Passenger completes the ride after StartAt passes -> both receive MatchStatusChanged("Completed")
+        need.StartAt = DateTime.UtcNow.AddMinutes(-10);
+        (await passengerClient.PutAsJsonAsync($"api/v1/TransportNeeds/{need.Id}", need)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await passengerClient.PostAsync($"api/v1/Transports/{matchId}/complete", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await WaitForEventAsync(
+            driverStatuses,
+            e => e.TransportId == matchId && e.Status == "Completed");
+        await WaitForEventAsync(
+            passengerStatuses,
+            e => e.TransportId == matchId && e.Status == "Completed");
+
         // LeaveRide stops subsequent ChatMessageReceived deliveries to that connection
         await passengerHub.InvokeAsync("LeaveRide", matchId);
         var secondMsgResp = await driverClient.PostAsJsonAsync($"api/v1/Transports/{matchId}/messages", new SendChatMessageRequest

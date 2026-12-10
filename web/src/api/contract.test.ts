@@ -11,8 +11,11 @@ import type {
   RefreshTokenRequest,
   RegisterDeviceRequest,
   RegisterRequest,
+  ReportNoShowRequest,
   SavedAlertModel,
+  ScheduleItemModel,
   SessionModel,
+  TransportMatchModel,
   UpdateNotificationPreferencesRequest,
   UserDeviceModel,
 } from "./types";
@@ -33,6 +36,8 @@ describe("OpenAPI generated contract types", () => {
       "/api/v1/TransportNeeds",
       "/api/v1/TransportOffers",
       "/api/v1/Transports/Latest",
+      "/api/v1/Transports/{id}/complete",
+      "/api/v1/Transports/{id}/no-show",
       "/api/v1/Locations",
       "/api/v1/Vehicles",
       "/api/v1/Alerts",
@@ -41,7 +46,7 @@ describe("OpenAPI generated contract types", () => {
       "/api/v1/Devices/{id}",
     ];
 
-    expect(expectedRoutes).toHaveLength(18);
+    expect(expectedRoutes).toHaveLength(20);
   });
 
   it("keeps auth and alert request/response DTOs compatible with generated schema", () => {
@@ -168,5 +173,23 @@ describe("OpenAPI generated contract types", () => {
     expect(updatePrefsRequest.preferences?.[0]?.pushEnabled).toBe(false);
     expect(registerDeviceRequest.platform).toBe("iOS");
     expect(userDeviceModel.platform).toBe("iOS");
+
+    const noShowRequest: ReportNoShowRequest = { reason: "Counterpart did not arrive" };
+    const noShowMatch: TransportMatchModel = {
+      id: "match-1",
+      status: "NoShow",
+      canComplete: false,
+      canReportNoShow: false,
+      noShowReason: "Counterpart did not arrive",
+    };
+    const expiredScheduleItem: ScheduleItemModel = {
+      id: "sched-1",
+      status: "Expired",
+      canComplete: false,
+      canReportNoShow: false,
+    };
+    expect(noShowRequest.reason).toBe("Counterpart did not arrive");
+    expect(noShowMatch.status).toBe("NoShow");
+    expect(expiredScheduleItem.status).toBe("Expired");
   });
 });

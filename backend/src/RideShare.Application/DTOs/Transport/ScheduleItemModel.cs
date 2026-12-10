@@ -13,7 +13,7 @@ public class ScheduleItemModel
     [OpenApiStringEnum("Passenger", "Driver")]
     public string Role { get; set; } = default!;
 
-    [OpenApiStringEnum("Open", "Submitted", "Accepted", "Denied", "Completed", "Cancelled")]
+    [OpenApiStringEnum("Open", "Submitted", "Accepted", "Denied", "Completed", "Cancelled", "NoShow", "Expired")]
     public string Status { get; set; } = default!;
     public string OriginCity { get; set; } = default!;
     public string OriginAddress { get; set; } = default!;
@@ -26,4 +26,6 @@ public class ScheduleItemModel
     public int UnreadMessageCount { get; set; }
     public bool CanReview { get; set; }
     public bool HasReviewed { get; set; }
+    public bool CanComplete { get; set; }
+    public bool CanReportNoShow { get; set; }
 }

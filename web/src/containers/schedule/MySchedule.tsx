@@ -27,6 +27,8 @@ import { useTranslation } from "react-i18next";
 import { Link as RouterLink, useSearchParams } from "react-router-dom";
 import type { ScheduleItemModel } from "../../api/types";
 import CancelMatchDialog from "../../components/ads/CancelMatchDialog";
+import { getMatchStatusBadge, isMatchChatReadOnly } from "../../components/ads/MatchCard";
+import ReportNoShowDialog from "../../components/ads/ReportNoShowDialog";
 import RideChatDrawer from "../../components/chat/RideChatDrawer";
 import ReviewDialog from "../../components/reviews/ReviewDialog";
 import { AppContext } from "../../context/AppContext";
@@ -78,6 +80,11 @@ const MySchedule = () => {
   const [cancelling, setCancelling] = useState(false);
   const [cancelSuccess, setCancelSuccess] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  const [completingId, setCompletingId] = useState<string | null>(null);
+  const [noShowTargetId, setNoShowTargetId] = useState<string | null>(null);
+  const [reportingNoShow, setReportingNoShow] = useState(false);
+  const [lifecycleSuccess, setLifecycleSuccess] = useState<string | null>(null);
+  const [lifecycleError, setLifecycleError] = useState<string | null>(null);
 
   const handleChatRead = useCallback((transportId: string) => {
     setItems((prev) =>
@@ -126,21 +133,44 @@ const MySchedule = () => {
     label: string;
     color: "default" | "info" | "success" | "warning" | "error";
   } => {
-    switch (status) {
-      case "Open":
-        return { label: t("common.status.open"), color: "default" };
-      case "Submitted":
-        return { label: t("common.status.submitted"), color: "info" };
-      case "Accepted":
-        return { label: t("common.status.accepted"), color: "success" };
-      case "Denied":
-        return { label: t("common.status.denied"), color: "error" };
-      case "Cancelled":
-        return { label: t("common.status.cancelled"), color: "warning" };
-      case "Completed":
-        return { label: t("common.status.completed"), color: "default" };
-      default:
-        return { label: status ?? "-", color: "default" };
+    if (status === "Open") {
+      return { label: t("common.status.open"), color: "default" };
+    }
+    return getMatchStatusBadge(status, t);
+  };
+
+  const handleConfirmComplete = async (transportId: string) => {
+    if (!auth.token) return;
+    setCompletingId(transportId);
+    setLifecycleSuccess(null);
+    setLifecycleError(null);
+    const res = await TransportService.complete(transportId, auth.token);
+    setCompletingId(null);
+
+    if (res.ok) {
+      setLifecycleSuccess(t("matching.completeSuccess"));
+      await loadSchedule();
+    } else {
+      setLifecycleError(res.messages?.filter(Boolean).join(" ") || t("matching.completeFailed"));
+    }
+  };
+
+  const handleConfirmNoShow = async (reason?: string) => {
+    if (!noShowTargetId || !auth.token) return;
+    setReportingNoShow(true);
+    setLifecycleSuccess(null);
+    setLifecycleError(null);
+    const res = reason
+      ? await TransportService.reportNoShow(noShowTargetId, auth.token, reason)
+      : await TransportService.reportNoShow(noShowTargetId, auth.token);
+    setReportingNoShow(false);
+    setNoShowTargetId(null);
+
+    if (res.ok) {
+      setLifecycleSuccess(t("matching.noShowSuccess"));
+      await loadSchedule();
+    } else {
+      setLifecycleError(res.messages?.filter(Boolean).join(" ") || t("matching.noShowFailed"));
     }
   };
 
@@ -272,6 +302,18 @@ const MySchedule = () => {
       {cancelError ? (
         <Alert severity="error" onClose={() => setCancelError(null)} sx={{ mb: 2 }}>
           {cancelError}
+        </Alert>
+      ) : null}
+
+      {lifecycleSuccess ? (
+        <Alert severity="success" onClose={() => setLifecycleSuccess(null)} sx={{ mb: 2 }}>
+          {lifecycleSuccess}
+        </Alert>
+      ) : null}
+
+      {lifecycleError ? (
+        <Alert severity="error" onClose={() => setLifecycleError(null)} sx={{ mb: 2 }}>
+          {lifecycleError}
         </Alert>
       ) : null}
 
@@ -496,14 +538,39 @@ const MySchedule = () => {
                                     counterpartUserId: item.counterpartUserId,
                                     counterpartName: item.counterpartName,
                                     subtitle: `${item.originCity} → ${item.destinationCity}`,
-                                    readOnly:
-                                      item.status === "Denied" || item.status === "Cancelled",
+                                    readOnly: isMatchChatReadOnly(item.status),
                                   })
                                 }
                               >
                                 {t("chat.openChat")}
                               </Button>
                             </Badge>
+                          ) : null}
+                          {item.canComplete && item.id ? (
+                            <Button
+                              variant="contained"
+                              color="success"
+                              size="small"
+                              disabled={completingId === item.id || reportingNoShow}
+                              onClick={() => void handleConfirmComplete(item.id!)}
+                            >
+                              {t("matching.confirmComplete")}
+                            </Button>
+                          ) : null}
+                          {item.canReportNoShow && item.id ? (
+                            <Button
+                              variant="outlined"
+                              color="error"
+                              size="small"
+                              disabled={reportingNoShow || completingId === item.id}
+                              onClick={() => {
+                                setLifecycleSuccess(null);
+                                setLifecycleError(null);
+                                setNoShowTargetId(item.id!);
+                              }}
+                            >
+                              {t("matching.reportNoShow")}
+                            </Button>
                           ) : null}
                           {canCancelScheduleItem(item) ? (
                             <Button
@@ -662,13 +729,39 @@ const MySchedule = () => {
                                 counterpartUserId: item.counterpartUserId,
                                 counterpartName: item.counterpartName,
                                 subtitle: `${item.originCity} → ${item.destinationCity}`,
-                                readOnly: item.status === "Denied" || item.status === "Cancelled",
+                                readOnly: isMatchChatReadOnly(item.status),
                               })
                             }
                           >
                             {t("chat.openChat")}
                           </Button>
                         </Badge>
+                      ) : null}
+                      {item.canComplete && item.id ? (
+                        <Button
+                          variant="contained"
+                          color="success"
+                          size="small"
+                          disabled={completingId === item.id || reportingNoShow}
+                          onClick={() => void handleConfirmComplete(item.id!)}
+                        >
+                          {t("matching.confirmComplete")}
+                        </Button>
+                      ) : null}
+                      {item.canReportNoShow && item.id ? (
+                        <Button
+                          variant="outlined"
+                          color="error"
+                          size="small"
+                          disabled={reportingNoShow || completingId === item.id}
+                          onClick={() => {
+                            setLifecycleSuccess(null);
+                            setLifecycleError(null);
+                            setNoShowTargetId(item.id!);
+                          }}
+                        >
+                          {t("matching.reportNoShow")}
+                        </Button>
                       ) : null}
                       {canCancelScheduleItem(item) ? (
                         <Button
@@ -754,6 +847,12 @@ const MySchedule = () => {
             startAt={cancelTarget?.startAt}
             onClose={() => setCancelTarget(null)}
             onConfirm={handleConfirmCancel}
+          />
+          <ReportNoShowDialog
+            open={Boolean(noShowTargetId)}
+            busy={reportingNoShow}
+            onClose={() => setNoShowTargetId(null)}
+            onConfirm={handleConfirmNoShow}
           />
         </>
       ) : null}

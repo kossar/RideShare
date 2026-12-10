@@ -20,10 +20,13 @@ public class TransportMatchModel
     public decimal Price { get; set; }
     public string? Description { get; set; }
     public string? CancellationReason { get; set; }
+    public string? NoShowReason { get; set; }
     public CreateUpdateVehicleModel? Vehicle { get; set; }
     public PosterContactModel? Submitter { get; set; }
     public bool ContactUnlocked { get; set; }
     public bool CanDecide { get; set; }
     public bool CanCancel { get; set; }
+    public bool CanComplete { get; set; }
+    public bool CanReportNoShow { get; set; }
     public int UnreadMessageCount { get; set; }
 }

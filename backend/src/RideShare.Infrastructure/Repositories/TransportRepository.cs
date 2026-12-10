@@ -284,7 +284,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 ? await ProjectMatchedScheduleItems(
                         upcomingMatchedQuery.Take(upcomingTakeLimit),
                         userId,
-                        includeReviewFlags: false)
+                        includeReviewFlags: false,
+                        now)
                     .ToListAsync(cancellationToken)
                 : [];
             var openNeeds = openNeedsCount > 0
@@ -316,7 +317,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             var pastSlice = await ProjectMatchedScheduleItems(
                     pastMatchedQuery.Skip(pastSkip).Take(pastTake),
                     userId,
-                    includeReviewFlags: true)
+                    includeReviewFlags: true,
+                    now)
                 .ToListAsync(cancellationToken);
 
             resultItems.AddRange(pastSlice);
@@ -370,7 +372,10 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
     private IQueryable<Transport> BuildPastMatchedScheduleQuery(Guid userId, DateTime now)
     {
         return ReadOnlyQueryable
-            .Where(t => (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)
+            .Where(t => (t.Status == ETransportStatus.Accepted
+                         || t.Status == ETransportStatus.Completed
+                         || t.Status == ETransportStatus.NoShow
+                         || t.Status == ETransportStatus.Expired)
                         && t.TransportNeed != null && !t.TransportNeed.IsDeleted
                         && t.TransportOffer != null && !t.TransportOffer.IsDeleted
                         && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
@@ -382,8 +387,10 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
     private static IQueryable<ScheduleItemModel> ProjectMatchedScheduleItems(
         IQueryable<Transport> query,
         Guid userId,
-        bool includeReviewFlags)
+        bool includeReviewFlags,
+        DateTime utcNow)
     {
+        var noShowCutoff = utcNow.AddHours(-24);
         return query.Select(t => new ScheduleItemModel
         {
             Id = t.Id,
@@ -396,6 +403,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 : (t.TransportOffer!.StartLocation != null ? t.TransportOffer.StartLocation.City : string.Empty),
             OriginAddress = (t.Status == ETransportStatus.Accepted
                              || t.Status == ETransportStatus.Completed
+                             || t.Status == ETransportStatus.NoShow
                              || (t.TransportNeed.IsAd ? t.TransportNeed.UserId == userId : t.TransportOffer!.UserId == userId))
                 ? (t.TransportNeed.IsAd
                     ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.Address : string.Empty)
@@ -417,7 +425,14 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 ? t.ChatMessages.Count(m => !m.IsDeleted && m.SenderId != userId && m.ReadAt == null)
                 : 0,
             HasReviewed = includeReviewFlags && t.Reviews != null && t.Reviews.Any(r => !r.IsDeleted && r.ReviewerId == userId),
-            CanReview = includeReviewFlags && (t.Reviews == null || !t.Reviews.Any(r => !r.IsDeleted && r.ReviewerId == userId))
+            CanReview = includeReviewFlags
+                        && (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)
+                        && (t.Reviews == null || !t.Reviews.Any(r => !r.IsDeleted && r.ReviewerId == userId)),
+            CanComplete = t.Status == ETransportStatus.Accepted
+                          && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) <= utcNow,
+            CanReportNoShow = (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)
+                              && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) <= utcNow
+                              && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) >= noShowCutoff
         });
     }
 
@@ -466,34 +481,51 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         int batchSize,
         CancellationToken cancellationToken = default)
     {
-        return await ReadOnlyQueryable
+        var query = ReadOnlyQueryable
             .Where(t => t.Status == ETransportStatus.Accepted
                         && t.TransportNeed != null && !t.TransportNeed.IsDeleted
                         && t.TransportOffer != null && !t.TransportOffer.IsDeleted
                         && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= cutoffUtc)
             .OrderBy(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
             .ThenBy(t => t.Id)
-            .Take(batchSize)
-            .Select(t => new DueRideCompletionInfo(
-                t.Id,
-                t.TransportNeed!.UserId,
-                t.TransportNeed.User != null ? t.TransportNeed.User.Email : null,
-                t.TransportNeed.User != null ? (t.TransportNeed.User.FirstName + " " + t.TransportNeed.User.LastName).Trim() : string.Empty,
-                t.TransportNeed.User == null || t.TransportNeed.User.IsDeleted,
-                t.TransportOffer!.UserId,
-                t.TransportOffer.User != null ? t.TransportOffer.User.Email : null,
-                t.TransportOffer.User != null ? (t.TransportOffer.User.FirstName + " " + t.TransportOffer.User.LastName).Trim() : string.Empty,
-                t.TransportOffer.User == null || t.TransportOffer.User.IsDeleted,
-                t.TransportNeed.IsAd
-                    ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.City : string.Empty)
-                    : (t.TransportOffer.StartLocation != null ? t.TransportOffer.StartLocation.City : string.Empty),
-                t.TransportNeed.IsAd
-                    ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.City : string.Empty)
-                    : (t.TransportOffer.DestinationLocation != null ? t.TransportOffer.DestinationLocation.City : string.Empty),
-                t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt,
-                t.TransportNeedId,
-                t.TransportOfferId))
-            .ToListAsync(cancellationToken);
+            .Take(batchSize);
+
+        return await ProjectDueCompletionInfo(query).ToListAsync(cancellationToken);
+    }
+
+    public Task<DueRideCompletionInfo?> GetDueCompletionInfoByIdAsync(
+        Guid transportId,
+        CancellationToken cancellationToken = default)
+    {
+        var query = ReadOnlyQueryable
+            .Where(t => t.Id == transportId
+                        && t.TransportNeed != null && !t.TransportNeed.IsDeleted
+                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted);
+
+        return ProjectDueCompletionInfo(query).FirstOrDefaultAsync(cancellationToken);
+    }
+
+    private static IQueryable<DueRideCompletionInfo> ProjectDueCompletionInfo(IQueryable<Transport> query)
+    {
+        return query.Select(t => new DueRideCompletionInfo(
+            t.Id,
+            t.TransportNeed!.UserId,
+            t.TransportNeed.User != null ? t.TransportNeed.User.Email : null,
+            t.TransportNeed.User != null ? (t.TransportNeed.User.FirstName + " " + t.TransportNeed.User.LastName).Trim() : string.Empty,
+            t.TransportNeed.User == null || t.TransportNeed.User.IsDeleted,
+            t.TransportOffer!.UserId,
+            t.TransportOffer.User != null ? t.TransportOffer.User.Email : null,
+            t.TransportOffer.User != null ? (t.TransportOffer.User.FirstName + " " + t.TransportOffer.User.LastName).Trim() : string.Empty,
+            t.TransportOffer.User == null || t.TransportOffer.User.IsDeleted,
+            t.TransportNeed.IsAd
+                ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.City : string.Empty)
+                : (t.TransportOffer.StartLocation != null ? t.TransportOffer.StartLocation.City : string.Empty),
+            t.TransportNeed.IsAd
+                ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.City : string.Empty)
+                : (t.TransportOffer.DestinationLocation != null ? t.TransportOffer.DestinationLocation.City : string.Empty),
+            t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt,
+            t.TransportNeedId,
+            t.TransportOfferId));
     }
 
     public async Task<bool> TryMarkAsCompletedAsync(
@@ -525,6 +557,104 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         return true;
     }
 
+    public async Task<bool> TryReportNoShowAsync(
+        Transport transport,
+        ETransportStatus expectedStatus,
+        Guid reportedByUserId,
+        DateTime reportedAtUtc,
+        string? reason,
+        CancellationToken cancellationToken = default)
+    {
+        if (!DbContext.Database.IsRelational())
+        {
+            if (transport.IsDeleted || transport.Status != expectedStatus)
+            {
+                return false;
+            }
+
+            transport.Status = ETransportStatus.NoShow;
+            transport.NoShowReportedByUserId = reportedByUserId;
+            transport.NoShowReportedAt = reportedAtUtc;
+            transport.NoShowReason = reason;
+            await DbContext.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+
+        var updated = await DbSet
+            .Where(t => t.Id == transport.Id && !t.IsDeleted && t.Status == expectedStatus)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(t => t.Status, ETransportStatus.NoShow)
+                    .SetProperty(t => t.NoShowReportedByUserId, reportedByUserId)
+                    .SetProperty(t => t.NoShowReportedAt, reportedAtUtc)
+                    .SetProperty(t => t.NoShowReason, reason)
+                    .SetProperty(t => t.ModifiedAt, reportedAtUtc),
+                cancellationToken);
+        return updated == 1;
+    }
+
+    public async Task<IReadOnlyList<OverdueSubmittedMatchInfo>> GetOverdueSubmittedAsync(
+        DateTime utcNow,
+        int batchSize,
+        CancellationToken cancellationToken = default)
+    {
+        return await ReadOnlyQueryable
+            .Where(t => t.Status == ETransportStatus.Submitted
+                        && t.TransportNeed != null && !t.TransportNeed.IsDeleted
+                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted
+                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= utcNow)
+            .OrderBy(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
+            .ThenBy(t => t.Id)
+            .Take(batchSize)
+            .Select(t => new OverdueSubmittedMatchInfo(
+                t.Id,
+                t.UserId,
+                t.User != null ? t.User.Email : null,
+                t.User != null ? (t.User.FirstName + " " + t.User.LastName).Trim() : string.Empty,
+                t.User == null || t.User.IsDeleted,
+                t.TransportNeed!.UserId,
+                t.TransportOffer!.UserId,
+                t.TransportNeed.IsAd
+                    ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.City : string.Empty)
+                    : (t.TransportOffer.StartLocation != null ? t.TransportOffer.StartLocation.City : string.Empty),
+                t.TransportNeed.IsAd
+                    ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.City : string.Empty)
+                    : (t.TransportOffer.DestinationLocation != null ? t.TransportOffer.DestinationLocation.City : string.Empty),
+                t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt,
+                t.TransportNeedId,
+                t.TransportOfferId))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<bool> TryMarkAsExpiredAsync(
+        Guid transportId,
+        DateTime expiredAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (DbContext.Database.IsRelational())
+        {
+            var updated = await DbSet
+                .Where(t => t.Id == transportId && !t.IsDeleted && t.Status == ETransportStatus.Submitted)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(t => t.Status, ETransportStatus.Expired)
+                        .SetProperty(t => t.ModifiedAt, expiredAtUtc),
+                    cancellationToken);
+            return updated == 1;
+        }
+
+        var entity = await Queryable
+            .FirstOrDefaultAsync(t => t.Id == transportId && t.Status == ETransportStatus.Submitted, cancellationToken);
+        if (entity == null)
+        {
+            return false;
+        }
+
+        entity.Status = ETransportStatus.Expired;
+        await DbContext.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
     public Task<int> GetCompletedRidesCountForUserAsync(
         Guid userId,
         CancellationToken cancellationToken = default)
@@ -537,6 +667,20 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         && (t.Status == ETransportStatus.Completed
                             || (t.Status == ETransportStatus.Accepted
                                 && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= now)))
+            .CountAsync(cancellationToken);
+    }
+
+    public Task<int> GetNoShowCountForUserAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        return ReadOnlyQueryable
+            .Where(t => t.Status == ETransportStatus.NoShow
+                        && t.NoShowReportedByUserId != null
+                        && t.NoShowReportedByUserId != userId
+                        && t.TransportNeed != null && !t.TransportNeed.IsDeleted
+                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted
+                        && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId))
             .CountAsync(cancellationToken);
     }
 
@@ -661,6 +805,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
 
     private static IQueryable<TransportMatchModel> ProjectMatches(IQueryable<Transport> query, Guid viewerUserId)
     {
+        var utcNow = DateTime.UtcNow;
+        var noShowCutoff = utcNow.AddHours(-24);
         return query.Select(t => new TransportMatchModel
         {
             Id = t.Id,
@@ -678,6 +824,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 ? (t.TransportOffer != null ? t.TransportOffer.Description : null)
                 : (t.TransportNeed != null ? t.TransportNeed.Description : null),
             CancellationReason = t.CancellationReason,
+            NoShowReason = t.NoShowReason,
             ContactUnlocked = t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed,
             Vehicle = t.TransportOffer != null && t.TransportOffer.Vehicle != null
                 ? new CreateUpdateVehicleModel
@@ -722,6 +869,25 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                     t.UserId == viewerUserId
                     || (t.TransportNeed != null && t.TransportNeed.UserId == viewerUserId)
                     || (t.TransportOffer != null && t.TransportOffer.UserId == viewerUserId)
+                ),
+            CanComplete = t.Status == ETransportStatus.Accepted
+                && t.TransportNeed != null
+                && t.TransportOffer != null
+                && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= utcNow
+                && (
+                    t.UserId == viewerUserId
+                    || t.TransportNeed.UserId == viewerUserId
+                    || t.TransportOffer.UserId == viewerUserId
+                ),
+            CanReportNoShow = (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)
+                && t.TransportNeed != null
+                && t.TransportOffer != null
+                && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= utcNow
+                && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) >= noShowCutoff
+                && (
+                    t.UserId == viewerUserId
+                    || t.TransportNeed.UserId == viewerUserId
+                    || t.TransportOffer.UserId == viewerUserId
                 ),
             UnreadMessageCount = t.ChatMessages != null
                 ? t.ChatMessages.Count(m => !m.IsDeleted && m.SenderId != viewerUserId && m.ReadAt == null)

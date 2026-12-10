@@ -10,6 +10,7 @@ public class PublicUserProfileModel
     public DateTime MemberSince { get; set; }
     public bool EmailConfirmed { get; set; }
     public int CompletedRidesCount { get; set; }
+    public int NoShowCount { get; set; }
     public double? AverageRating { get; set; }
     public int ReviewCount { get; set; }
     public PagedResult<ReviewModel> RecentReviews { get; set; } = new();

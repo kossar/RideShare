@@ -122,6 +122,14 @@ public class ReportRepository : IReportRepository
                 PhoneNumber = u.PhoneNumber,
                 IsLockedOut = u.LockoutEnabled && u.LockoutEnd.HasValue && u.LockoutEnd.Value > now,
                 IsAdmin = u.UserRoles != null && u.UserRoles.Any(ur => ur.Role != null && ur.Role.Name == "Admin"),
+                NoShowCount = _dbContext.Transports.Count(t =>
+                    !t.IsDeleted
+                    && t.Status == ETransportStatus.NoShow
+                    && t.NoShowReportedByUserId != null
+                    && t.NoShowReportedByUserId != u.Id
+                    && t.TransportNeed != null && !t.TransportNeed.IsDeleted
+                    && t.TransportOffer != null && !t.TransportOffer.IsDeleted
+                    && (t.TransportNeed.UserId == u.Id || t.TransportOffer.UserId == u.Id)),
                 CreatedAt = u.CreatedAt
             })
             .ToListAsync(cancellationToken);

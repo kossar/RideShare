@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using RideShare.Application.Common;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Transport;
@@ -9,18 +11,23 @@ namespace RideShare.Application.Services;
 
 public class TransportService : ITransportService
 {
+    public static readonly TimeSpan NoShowReportingWindow = TimeSpan.FromHours(24);
+
     private readonly IUnitOfWork _unitOfWork;
     private readonly INotificationService _notificationService;
     private readonly IRealtimeNotifier _realtimeNotifier;
+    private readonly ILogger<TransportService> _logger;
 
     public TransportService(
         IUnitOfWork unitOfWork,
         INotificationService notificationService,
-        IRealtimeNotifier? realtimeNotifier = null)
+        IRealtimeNotifier? realtimeNotifier = null,
+        ILogger<TransportService>? logger = null)
     {
         _unitOfWork = unitOfWork;
         _notificationService = notificationService;
         _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
+        _logger = logger ?? NullLogger<TransportService>.Instance;
     }
 
     public async Task<ServiceResult<TransportMatchModel>> OfferForNeedAsync(
@@ -429,6 +436,247 @@ public class TransportService : ITransportService
             cancellationToken);
     }
 
+    public async Task<ServiceResult<TransportMatchModel>> CompleteAsync(
+        Guid transportId,
+        Guid actingUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var outcome = await ExecuteLockedParticipantActionAsync<DecisionCommitInfo>(
+            transportId,
+            actingUserId,
+            allowSubmitter: true,
+            forbiddenMessage: "Only ride participants can confirm completion.",
+            actionAsync: async (transport, _, ct) =>
+            {
+                if (transport.Status == ETransportStatus.Completed)
+                {
+                    return (
+                        Failure: ServiceResult.Conflict<TransportMatchModel>(
+                            "Transport match is already completed.",
+                            "already_completed"),
+                        CommitInfo: null);
+                }
+
+                if (transport.Status != ETransportStatus.Accepted)
+                {
+                    return (
+                        Failure: ServiceResult.Conflict<TransportMatchModel>(
+                            $"Cannot complete a match in status '{transport.Status}'."),
+                        CommitInfo: null);
+                }
+
+                var startAt = ResolveStartAt(transport);
+                if (startAt > DateTime.UtcNow)
+                {
+                    return (
+                        Failure: ServiceResult.Conflict<TransportMatchModel>(
+                            "Cannot confirm ride completion before the scheduled departure time."),
+                        CommitInfo: null);
+                }
+
+                var transitioned = await _unitOfWork.Transports.TryTransitionDecisionStatusAsync(
+                    transport,
+                    ETransportStatus.Accepted,
+                    ETransportStatus.Completed,
+                    cancellationToken: ct);
+                if (!transitioned)
+                {
+                    return (
+                        Failure: ServiceResult.Conflict<TransportMatchModel>(
+                            "Transport match status changed concurrently. Please refresh and try again."),
+                        CommitInfo: null);
+                }
+
+                return (
+                    Failure: null,
+                    CommitInfo: new DecisionCommitInfo(
+                        Guid.Empty,
+                        ENotificationType.ReviewReminder,
+                        string.Empty,
+                        string.Empty,
+                        string.Empty,
+                        transport.Id,
+                        transport.TransportNeedId,
+                        transport.TransportOfferId,
+                        ETransportStatus.Completed,
+                        transport.TransportNeed!.UserId,
+                        transport.TransportOffer!.UserId));
+            },
+            cancellationToken);
+
+        if (outcome.Failure != null)
+        {
+            return outcome.Failure;
+        }
+
+        var commitInfo = outcome.CommitInfo!;
+        await BroadcastMatchStatusChangedAsync(
+            commitInfo.TransportId,
+            commitInfo.TransportNeedId,
+            commitInfo.TransportOfferId,
+            ETransportStatus.Completed,
+            commitInfo.NeedOwnerUserId,
+            commitInfo.OfferOwnerUserId,
+            cancellationToken);
+
+        if (commitInfo.NeedOwnerUserId != commitInfo.OfferOwnerUserId)
+        {
+            var dueInfo = await _unitOfWork.Transports.GetDueCompletionInfoByIdAsync(
+                commitInfo.TransportId,
+                cancellationToken);
+            if (dueInfo != null)
+            {
+                await ReviewReminderHelper.SendReviewRemindersSafelyAsync(
+                    _unitOfWork,
+                    _notificationService,
+                    _logger,
+                    dueInfo,
+                    cancellationToken);
+            }
+        }
+
+        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(commitInfo.TransportId, actingUserId, cancellationToken);
+        return ServiceResult.Ok(dto!);
+    }
+
+    public async Task<ServiceResult<TransportMatchModel>> ReportNoShowAsync(
+        Guid transportId,
+        ReportNoShowRequest? request,
+        Guid actingUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedReason = string.IsNullOrWhiteSpace(request?.Reason)
+            ? null
+            : request.Reason.Trim();
+        var notificationBody = normalizedReason == null
+            ? "Your ride companion reported a no-show for this ride."
+            : $"Your ride companion reported a no-show for this ride. Reason: {normalizedReason}";
+
+        var outcome = await ExecuteLockedParticipantActionAsync<DecisionCommitInfo>(
+            transportId,
+            actingUserId,
+            allowSubmitter: true,
+            forbiddenMessage: "Only ride participants can report a no-show.",
+            actionAsync: async (transport, _, ct) =>
+            {
+                if (transport.Status == ETransportStatus.NoShow)
+                {
+                    return (
+                        Failure: ServiceResult.Conflict<TransportMatchModel>(
+                            "Transport match is already marked as no-show.",
+                            "already_no_show"),
+                        CommitInfo: null);
+                }
+
+                if (transport.Status != ETransportStatus.Accepted && transport.Status != ETransportStatus.Completed)
+                {
+                    return (
+                        Failure: ServiceResult.Conflict<TransportMatchModel>(
+                            $"Cannot report a no-show for a match in status '{transport.Status}'."),
+                        CommitInfo: null);
+                }
+
+                var utcNow = DateTime.UtcNow;
+                var startAt = ResolveStartAt(transport);
+                if (utcNow < startAt)
+                {
+                    return (
+                        Failure: ServiceResult.Conflict<TransportMatchModel>(
+                            "Cannot report a no-show before the scheduled departure time."),
+                        CommitInfo: null);
+                }
+
+                if (utcNow > startAt + NoShowReportingWindow)
+                {
+                    return (
+                        Failure: ServiceResult.Conflict<TransportMatchModel>(
+                            "The 24-hour post-departure window to report a no-show has expired."),
+                        CommitInfo: null);
+                }
+
+                var transitioned = await _unitOfWork.Transports.TryReportNoShowAsync(
+                    transport,
+                    transport.Status,
+                    actingUserId,
+                    utcNow,
+                    normalizedReason,
+                    ct);
+                if (!transitioned)
+                {
+                    return (
+                        Failure: ServiceResult.Conflict<TransportMatchModel>(
+                            "Transport match status changed concurrently. Please refresh and try again."),
+                        CommitInfo: null);
+                }
+
+                var needUserId = transport.TransportNeed!.UserId;
+                var offerUserId = transport.TransportOffer!.UserId;
+                var counterpartUserId = actingUserId == needUserId ? offerUserId : needUserId;
+                var targetAdId = transport.TransportNeed.IsAd ? transport.TransportNeedId : transport.TransportOfferId;
+                var targetAdType = transport.TransportNeed.IsAd ? "Need" : "Offer";
+                var reportReason = normalizedReason == null
+                    ? $"No-show reported on ride match {transport.Id}."
+                    : $"No-show reported: {normalizedReason}";
+
+                _unitOfWork.Reports.Add(new Report
+                {
+                    ReporterId = actingUserId,
+                    TargetUserId = counterpartUserId != actingUserId ? counterpartUserId : null,
+                    TargetAdId = targetAdId,
+                    TargetAdType = targetAdType,
+                    Reason = reportReason.Length <= 1000 ? reportReason : reportReason[..1000],
+                    Status = EReportStatus.Open
+                });
+                await _unitOfWork.SaveChangesAsync(ct);
+
+                return (
+                    Failure: null,
+                    CommitInfo: new DecisionCommitInfo(
+                        counterpartUserId,
+                        ENotificationType.RideUpdated,
+                        "No-show reported",
+                        notificationBody,
+                        "/my-schedule",
+                        transport.Id,
+                        transport.TransportNeedId,
+                        transport.TransportOfferId,
+                        ETransportStatus.NoShow,
+                        needUserId,
+                        offerUserId));
+            },
+            cancellationToken);
+
+        if (outcome.Failure != null)
+        {
+            return outcome.Failure;
+        }
+
+        var commitInfo = outcome.CommitInfo!;
+        if (commitInfo.NotifyRecipientId != actingUserId)
+        {
+            await _notificationService.NotifyAsync(
+                commitInfo.NotifyRecipientId,
+                commitInfo.NotificationType,
+                commitInfo.NotificationTitle,
+                commitInfo.NotificationBody,
+                commitInfo.NotifyLink,
+                commitInfo.TransportId,
+                cancellationToken);
+        }
+
+        await BroadcastMatchStatusChangedAsync(
+            commitInfo.TransportId,
+            commitInfo.TransportNeedId,
+            commitInfo.TransportOfferId,
+            ETransportStatus.NoShow,
+            commitInfo.NeedOwnerUserId,
+            commitInfo.OfferOwnerUserId,
+            cancellationToken);
+
+        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(commitInfo.TransportId, actingUserId, cancellationToken);
+        return ServiceResult.Ok(dto!);
+    }
+
     private sealed record DecisionCommitInfo(
         Guid NotifyRecipientId,
         ENotificationType NotificationType,
@@ -451,50 +699,19 @@ public class TransportService : ITransportService
         Func<Transport, Guid, DecisionCommitInfo> buildCommitInfo,
         CancellationToken cancellationToken)
     {
-        (ServiceResult<TransportMatchModel>? Failure, DecisionCommitInfo? CommitInfo) outcome;
-        try
-        {
-            outcome = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        var outcome = await ExecuteLockedParticipantActionAsync<DecisionCommitInfo>(
+            transportId,
+            actingUserId,
+            allowSubmitter,
+            forbiddenMessage,
+            async (transport, deciderUserId, ct) =>
             {
-                var transport = await _unitOfWork.Transports.GetByIdForDecisionAsync(transportId, ct);
-                if (IsMissingOrDeleted(transport))
-                {
-                    return (
-                        Failure: ServiceResult.NotFound<TransportMatchModel>("Transport match not found."),
-                        CommitInfo: (DecisionCommitInfo?)null);
-                }
-
-                var deciderUserId = ResolveDeciderUserId(transport!);
-                var isAuthorized = deciderUserId == actingUserId || (allowSubmitter && transport!.UserId == actingUserId);
-                if (!isAuthorized)
-                {
-                    return (
-                        Failure: ServiceResult.Forbidden<TransportMatchModel>(forbiddenMessage),
-                        CommitInfo: (DecisionCommitInfo?)null);
-                }
-
-                await _unitOfWork.Transports.LockParentListingForDecisionAsync(transport!, ct);
-
-                if (IsMissingOrDeleted(transport))
-                {
-                    return (
-                        Failure: ServiceResult.NotFound<TransportMatchModel>("Transport match not found."),
-                        CommitInfo: (DecisionCommitInfo?)null);
-                }
-
-                var transitionError = await applyTransitionAsync(transport!, ct);
-                if (transitionError != null)
-                {
-                    return (Failure: transitionError, CommitInfo: (DecisionCommitInfo?)null);
-                }
-
-                return (Failure: (ServiceResult<TransportMatchModel>?)null, CommitInfo: (DecisionCommitInfo?)buildCommitInfo(transport!, deciderUserId));
-            }, cancellationToken);
-        }
-        catch (UniqueConstraintViolationException)
-        {
-            return ServiceResult.Conflict<TransportMatchModel>("This ride listing already has a conflicting accepted match.");
-        }
+                var transitionError = await applyTransitionAsync(transport, ct);
+                return transitionError != null
+                    ? (Failure: transitionError, CommitInfo: null)
+                    : (Failure: null, CommitInfo: buildCommitInfo(transport, deciderUserId));
+            },
+            cancellationToken);
 
         if (outcome.Failure != null)
         {
@@ -523,6 +740,61 @@ public class TransportService : ITransportService
         var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(commitInfo.TransportId, actingUserId, cancellationToken);
         return ServiceResult.Ok(dto!);
     }
+
+    private async Task<(ServiceResult<TransportMatchModel>? Failure, TCommit? CommitInfo)> ExecuteLockedParticipantActionAsync<TCommit>(
+        Guid transportId,
+        Guid actingUserId,
+        bool allowSubmitter,
+        string forbiddenMessage,
+        Func<Transport, Guid, CancellationToken, Task<(ServiceResult<TransportMatchModel>? Failure, TCommit? CommitInfo)>> actionAsync,
+        CancellationToken cancellationToken)
+        where TCommit : class
+    {
+        try
+        {
+            return await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+            {
+                var transport = await _unitOfWork.Transports.GetByIdForDecisionAsync(transportId, ct);
+                if (IsMissingOrDeleted(transport))
+                {
+                    return (
+                        Failure: ServiceResult.NotFound<TransportMatchModel>("Transport match not found."),
+                        CommitInfo: (TCommit?)null);
+                }
+
+                var deciderUserId = ResolveDeciderUserId(transport!);
+                var isAuthorized = deciderUserId == actingUserId || (allowSubmitter && transport!.UserId == actingUserId);
+                if (!isAuthorized)
+                {
+                    return (
+                        Failure: ServiceResult.Forbidden<TransportMatchModel>(forbiddenMessage),
+                        CommitInfo: (TCommit?)null);
+                }
+
+                await _unitOfWork.Transports.LockParentListingForDecisionAsync(transport!, ct);
+
+                if (IsMissingOrDeleted(transport))
+                {
+                    return (
+                        Failure: ServiceResult.NotFound<TransportMatchModel>("Transport match not found."),
+                        CommitInfo: (TCommit?)null);
+                }
+
+                return await actionAsync(transport!, deciderUserId, ct);
+            }, cancellationToken);
+        }
+        catch (UniqueConstraintViolationException)
+        {
+            return (
+                Failure: ServiceResult.Conflict<TransportMatchModel>("This ride listing already has a conflicting accepted match."),
+                CommitInfo: null);
+        }
+    }
+
+    private static DateTime ResolveStartAt(Transport transport) =>
+        transport.TransportNeed!.IsAd
+            ? transport.TransportNeed.StartAt
+            : transport.TransportOffer!.StartAt;
 
     private static bool IsMissingOrDeleted(Transport? transport) =>
         transport == null

@@ -198,7 +198,10 @@ const RideChatDrawer = ({
     const unsubMatchStatus = RealtimeService.subscribeMatchStatusChanged(token, (event) => {
       if (
         event.transportId === transportId &&
-        (event.status === "Denied" || event.status === "Cancelled")
+        (event.status === "Denied" ||
+          event.status === "Cancelled" ||
+          event.status === "Expired" ||
+          event.status === "NoShow")
       ) {
         setLiveReadOnly(true);
       }

@@ -9,6 +9,7 @@ import {
   Button,
   Card,
   CardContent,
+  Chip,
   Container,
   Divider,
   Grid,
@@ -178,6 +179,14 @@ const PublicProfile = () => {
                       showNoReviews
                     />
                     <VerifiedEmailBadge verified={profile.emailConfirmed} />
+                    {(profile.noShowCount ?? 0) > 0 ? (
+                      <Chip
+                        size="small"
+                        color="error"
+                        variant="outlined"
+                        label={t("publicProfile.noShowsBadge", { count: profile.noShowCount })}
+                      />
+                    ) : null}
                   </Stack>
                 </Box>
               </Stack>

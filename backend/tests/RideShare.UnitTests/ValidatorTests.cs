@@ -152,6 +152,13 @@ public class ValidatorTests
         cancelValidator.Validate(new CancelTransportRequest { Reason = "" }).IsValid.Should().BeTrue();
         cancelValidator.Validate(new CancelTransportRequest { Reason = new string('x', 300) }).IsValid.Should().BeTrue();
         cancelValidator.Validate(new CancelTransportRequest { Reason = new string('x', 301) }).IsValid.Should().BeFalse();
+
+        var noShowValidator = new ReportNoShowRequestValidator();
+        noShowValidator.Validate(new ReportNoShowRequest()).IsValid.Should().BeTrue();
+        noShowValidator.Validate(new ReportNoShowRequest { Reason = null }).IsValid.Should().BeTrue();
+        noShowValidator.Validate(new ReportNoShowRequest { Reason = "" }).IsValid.Should().BeTrue();
+        noShowValidator.Validate(new ReportNoShowRequest { Reason = new string('x', 300) }).IsValid.Should().BeTrue();
+        noShowValidator.Validate(new ReportNoShowRequest { Reason = new string('x', 301) }).IsValid.Should().BeFalse();
     }
 
     [Fact]

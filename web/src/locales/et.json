@@ -32,7 +32,9 @@
       "accepted": "Kinnitatud",
       "denied": "Keeldutud",
       "cancelled": "Tühistatud",
-      "completed": "Lõpetatud"
+      "completed": "Lõpetatud",
+      "noShow": "Ei ilmunud kohale",
+      "expired": "Aegunud"
     }
   },
   "nav": {
@@ -473,6 +475,18 @@
     "lateCancelWarningTitle": "Väljumiseni on jäänud vähem kui 24 tundi",
     "lateCancelWarningBody": "See sõit on juba kinnitatud ja väljub peagi. Viimasel hetkel tühistamine võib teise osapoole hätta jätta — palun lisa võimalusel põhjus.",
     "cancellationReasonLabel": "Tühistamise põhjus:",
+    "confirmComplete": "Kinnita sõit tehtuks",
+    "completeSuccess": "Sõit on märgitud lõpetatuks. Saad nüüd kaaslasele hinnangu anda.",
+    "completeFailed": "Sõidu lõpetatuks märkimine ebaõnnestus.",
+    "reportNoShow": "Teata mitteilmumisest",
+    "noShowDialogTitle": "Teata mitteilmumisest",
+    "noShowDialogDescription": "Teata, et teine osapool ei ilmunud sõidule. See tühistab tehtud sõidu arvestuse ja saadab teate administraatoritele.",
+    "noShowReasonInputLabel": "Lisainfo (valikuline)",
+    "noShowReasonPlaceholder": "Kirjelda lühidalt, mis juhtus…",
+    "noShowConfirm": "Esita mitteilmumise teade",
+    "noShowSuccess": "Mitteilmumine on registreeritud.",
+    "noShowFailed": "Mitteilmumisest teatamine ebaõnnestus.",
+    "noShowNoteLabel": "Mitteilmumise märkus:",
     "contactPrivacyNotice": "Kontaktandmed, täpne pealevõtmise aadress ja auto number avaldatakse pärast kinnitamist. Kasuta suhtlemiseks rakendusesisest vestlust.",
     "offerFullNotice": "See sõidupakkumine on hetkel täis."
   },
@@ -629,7 +643,8 @@
     "alertDateRange": "Lõppkuupäev peab olema alguskuupäevaga võrdne või hilisem",
     "resetTokenRequired": "Lähtestamise kood on kohustuslik",
     "confirmEmailTokenRequired": "Kinnituskood on kohustuslik",
-    "cancelReasonTooLong": "Tühistamise põhjus ei tohi ületada 300 tähemärki"
+    "cancelReasonTooLong": "Tühistamise põhjus ei tohi ületada 300 tähemärki",
+    "noShowReasonTooLong": "Mitteilmumise selgitus ei tohi ületada 300 tähemärki"
   },
   "errors": {
     "pageNotFound": "Lehte ei leitud",
@@ -788,6 +803,8 @@
     "noReviews": "Sellel kasutajal pole veel kirjalikke hinnanguid.",
     "loadFailed": "Kasutaja profiili laadimine ebaõnnestus.",
     "notFound": "Kasutaja profiili ei leitud.",
-    "paginationAria": "Hinnangute leheküljed"
+    "paginationAria": "Hinnangute leheküljed",
+    "noShowsBadge_one": "{{count}} mitteilmumine",
+    "noShowsBadge_other": "{{count}} mitteilmumist"
   }
 }

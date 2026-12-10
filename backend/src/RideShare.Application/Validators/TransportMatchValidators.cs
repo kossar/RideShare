@@ -64,3 +64,15 @@ public class CancelTransportRequestValidator : AbstractValidator<CancelTransport
             .When(x => x.Reason != null);
     }
 }
+
+public class ReportNoShowRequestValidator : AbstractValidator<ReportNoShowRequest>
+{
+    public const int MaxReasonLength = 300;
+
+    public ReportNoShowRequestValidator()
+    {
+        RuleFor(x => x.Reason)
+            .MaximumLength(MaxReasonLength)
+            .When(x => x.Reason != null);
+    }
+}

@@ -32,7 +32,9 @@
       "accepted": "Confirmed",
       "denied": "Declined",
       "cancelled": "Cancelled",
-      "completed": "Completed"
+      "completed": "Completed",
+      "noShow": "No-show",
+      "expired": "Expired"
     }
   },
   "nav": {
@@ -473,6 +475,18 @@
     "lateCancelWarningTitle": "Departure is less than 24 hours away",
     "lateCancelWarningBody": "This ride is already confirmed and departs soon. Cancelling at short notice can leave the other participant stranded — please share a reason if possible.",
     "cancellationReasonLabel": "Cancellation reason:",
+    "confirmComplete": "Confirm completed",
+    "completeSuccess": "Ride marked as completed. You can now rate your companion.",
+    "completeFailed": "Failed to confirm ride completion.",
+    "reportNoShow": "Report no-show",
+    "noShowDialogTitle": "Report no-show",
+    "noShowDialogDescription": "Report that the other participant did not show up for this ride. This suppresses ride completion credit and notifies moderators.",
+    "noShowReasonInputLabel": "Details (optional)",
+    "noShowReasonPlaceholder": "Briefly describe what happened…",
+    "noShowConfirm": "Report no-show",
+    "noShowSuccess": "No-show has been reported.",
+    "noShowFailed": "Failed to report no-show.",
+    "noShowNoteLabel": "No-show note:",
     "contactPrivacyNotice": "Contact details, exact pickup address, and plate number are shared once accepted. Use in-app chat to coordinate.",
     "offerFullNotice": "This ride offer is currently full."
   },
@@ -629,7 +643,8 @@
     "alertDateRange": "End date must be on or after start date",
     "resetTokenRequired": "Reset token is required",
     "confirmEmailTokenRequired": "Verification token is required",
-    "cancelReasonTooLong": "Cancellation reason cannot exceed 300 characters"
+    "cancelReasonTooLong": "Cancellation reason cannot exceed 300 characters",
+    "noShowReasonTooLong": "No-show details cannot exceed 300 characters"
   },
   "errors": {
     "pageNotFound": "Page not found",
@@ -788,6 +803,8 @@
     "noReviews": "This user has not received any written reviews yet.",
     "loadFailed": "Failed to load user profile.",
     "notFound": "User profile not found.",
-    "paginationAria": "Reviews pagination"
+    "paginationAria": "Reviews pagination",
+    "noShowsBadge_one": "{{count}} no-show reported",
+    "noShowsBadge_other": "{{count}} no-shows reported"
   }
 }

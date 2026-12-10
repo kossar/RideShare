@@ -422,4 +422,169 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
     });
     expect(await screen.findByText(/Taotlus on tühistatud/i)).toBeInTheDocument();
   });
+
+  it("renders Expired and NoShow badges and supports ride-day completion and no-show reporting", async () => {
+    const user = userEvent.setup();
+    const pastAcceptedItem: ScheduleItemModel = {
+      id: "match-past-1",
+      targetAdId: "offer-past-1",
+      targetAdType: "Offer",
+      role: "Passenger",
+      status: "Accepted",
+      originCity: "Tallinn",
+      originAddress: "Viru 1",
+      destinationCity: "Tartu",
+      startAt: "2026-12-01T09:00:00Z",
+      price: 12,
+      seatCount: 1,
+      counterpartUserId: "user-drv",
+      counterpartName: "Jaan Tamm",
+      canComplete: true,
+      canReportNoShow: true,
+    };
+    const expiredItem: ScheduleItemModel = {
+      id: "match-exp-1",
+      targetAdId: "offer-exp-1",
+      targetAdType: "Offer",
+      role: "Passenger",
+      status: "Expired",
+      originCity: "Pärnu",
+      originAddress: "",
+      destinationCity: "Tallinn",
+      startAt: "2026-12-01T08:00:00Z",
+      price: 10,
+      seatCount: 1,
+      counterpartUserId: "user-drv2",
+      counterpartName: "Mari Mets",
+      canComplete: false,
+      canReportNoShow: false,
+    };
+    const noShowItem: ScheduleItemModel = {
+      id: "match-ns-1",
+      targetAdId: "offer-ns-1",
+      targetAdType: "Offer",
+      role: "Driver",
+      status: "NoShow",
+      originCity: "Tartu",
+      originAddress: "Raekoja 1",
+      destinationCity: "Narva",
+      startAt: "2026-12-01T07:00:00Z",
+      price: 15,
+      seatCount: 1,
+      counterpartUserId: "user-pas",
+      counterpartName: "Kati Kask",
+      canComplete: false,
+      canReportNoShow: false,
+    };
+
+    const pagedSpy = vi
+      .spyOn(TransportService, "getSchedulePaged")
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          items: [pastAcceptedItem, expiredItem, noShowItem],
+          page: 1,
+          pageSize: 50,
+          totalCount: 3,
+          totalPages: 1,
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          items: [
+            {
+              ...pastAcceptedItem,
+              status: "Completed",
+              canComplete: false,
+              canReportNoShow: true,
+              canReview: true,
+            },
+            expiredItem,
+            noShowItem,
+          ],
+          page: 1,
+          pageSize: 50,
+          totalCount: 3,
+          totalPages: 1,
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          items: [
+            {
+              ...pastAcceptedItem,
+              status: "NoShow",
+              canComplete: false,
+              canReportNoShow: false,
+              canReview: false,
+            },
+            expiredItem,
+            noShowItem,
+          ],
+          page: 1,
+          pageSize: 50,
+          totalCount: 3,
+          totalPages: 1,
+        },
+      });
+
+    const completeSpy = vi.spyOn(TransportService, "complete").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { id: "match-past-1", status: "Completed" },
+    });
+    const noShowSpy = vi.spyOn(TransportService, "reportNoShow").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { id: "match-past-1", status: "NoShow" },
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/my-schedule"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Kati", lastname: "Kask" },
+            setState: vi.fn(),
+          }}
+        >
+          <MySchedule />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findAllByText(/^Aegunud$/i)).not.toHaveLength(0);
+    expect(screen.getAllByText(/^Ei ilmunud kohale$/i)).not.toHaveLength(0);
+
+    const completeButtons = screen.getAllByRole("button", { name: /^Kinnita sõit tehtuks$/i });
+    await user.click(completeButtons[0]);
+
+    await waitFor(() => {
+      expect(completeSpy).toHaveBeenCalledWith("match-past-1", "jwt-123");
+      expect(pagedSpy).toHaveBeenCalledTimes(2);
+    });
+    expect(
+      await screen.findByText(/Sõit on märgitud lõpetatuks\. Saad nüüd kaaslasele hinnangu anda\./i)
+    ).toBeInTheDocument();
+
+    const noShowButtons = screen.getAllByRole("button", { name: /^Teata mitteilmumisest$/i });
+    await user.click(noShowButtons[0]);
+
+    const dialog = await screen.findByRole("dialog");
+    await user.type(
+      within(dialog).getByLabelText(/Lisainfo \(valikuline\)/i),
+      "Juht ei ilmunud kohale"
+    );
+    await user.click(within(dialog).getByRole("button", { name: /^Esita mitteilmumise teade$/i }));
+
+    await waitFor(() => {
+      expect(noShowSpy).toHaveBeenCalledWith("match-past-1", "jwt-123", "Juht ei ilmunud kohale");
+      expect(pagedSpy).toHaveBeenCalledTimes(3);
+    });
+    expect(await screen.findByText(/Mitteilmumine on registreeritud\./i)).toBeInTheDocument();
+  });
 });

@@ -226,7 +226,8 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
         AssertStringEnum(schemas, "RideShare.Application.DTOs.Device.RegisterDeviceRequest", "platform", ["iOS", "Android", "Web"]);
         AssertStringEnum(schemas, "RideShare.Application.DTOs.Device.UserDeviceModel", "platform", ["iOS", "Android", "Web"]);
         AssertStringEnum(schemas, "RideShare.Application.DTOs.Alert.CreateSavedAlertRequest", "adType", ["Any", "Need", "Offer"]);
-        AssertStringEnum(schemas, "RideShare.Application.DTOs.Transport.TransportMatchModel", "status", ["Submitted", "Accepted", "Denied", "Completed", "Cancelled"]);
+        AssertStringEnum(schemas, "RideShare.Application.DTOs.Transport.TransportMatchModel", "status", ["Submitted", "Accepted", "Denied", "Completed", "Cancelled", "NoShow", "Expired"]);
+        AssertStringEnum(schemas, "RideShare.Application.DTOs.Transport.ScheduleItemModel", "status", ["Open", "Submitted", "Accepted", "Denied", "Completed", "Cancelled", "NoShow", "Expired"]);
         AssertStringEnum(schemas, "RideShare.Application.DTOs.Moderation.ReportModel", "status", ["Open", "Resolved", "Dismissed"]);
         AssertStringEnum(schemas, "RideShare.Application.DTOs.Moderation.ResolveReportRequest", "status", ["Resolved", "Dismissed"]);
         AssertStringEnum(schemas, "RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel", "luggageSize", ["None", "Small", "Medium", "Large"]);
@@ -244,6 +245,8 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
             ("/api/v1/Transports/{id}/accept", "post"),
             ("/api/v1/Transports/{id}/decline", "post"),
             ("/api/v1/Transports/{id}/cancel", "post"),
+            ("/api/v1/Transports/{id}/complete", "post"),
+            ("/api/v1/Transports/{id}/no-show", "post"),
             ("/api/v1/TransportNeeds", "post"),
             ("/api/v1/TransportOffers", "post"),
             ("/api/v1/Locations", "post"),
