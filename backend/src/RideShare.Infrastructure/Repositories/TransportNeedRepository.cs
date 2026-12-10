@@ -128,26 +128,24 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                     && tn.StartLocation.Longitude != null
                     && tn.DestinationLocation.Latitude != null
                     && tn.DestinationLocation.Longitude != null
-                    && tn.StartLocation.Latitude >= minLat
-                    && tn.StartLocation.Latitude <= maxLat
-                    && tn.StartLocation.Longitude >= minLon
-                    && tn.StartLocation.Longitude <= maxLon
-                    && tn.DestinationLocation.Latitude >= minLat
-                    && tn.DestinationLocation.Latitude <= maxLat
-                    && tn.DestinationLocation.Longitude >= minLon
-                    && tn.DestinationLocation.Longitude <= maxLon)
+                    && (tn.StartLocation.Latitude >= minLat || tn.DestinationLocation.Latitude >= minLat)
+                    && (tn.StartLocation.Latitude <= maxLat || tn.DestinationLocation.Latitude <= maxLat)
+                    && (tn.StartLocation.Longitude >= minLon || tn.DestinationLocation.Longitude >= minLon)
+                    && (tn.StartLocation.Longitude <= maxLon || tn.DestinationLocation.Longitude <= maxLon))
                 .Take(TransportAdQueryHelper.MaxCorridorCandidates)
-                .Select(tn => new CorridorCandidate(
-                    tn.Id,
-                    tn.StartLocation!.Latitude,
-                    tn.StartLocation.Longitude,
-                    tn.DestinationLocation!.Latitude,
-                    tn.DestinationLocation.Longitude))
+                .Select(tn => new CorridorCandidate
+                {
+                    Id = tn.Id,
+                    StartLat = tn.StartLocation!.Latitude,
+                    StartLng = tn.StartLocation.Longitude,
+                    DestLat = tn.DestinationLocation!.Latitude,
+                    DestLng = tn.DestinationLocation.Longitude
+                })
                 .ToListAsync(cancellationToken);
 
             var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
             var (pageIds, matchedTotalCount) = TransportAdQueryHelper.FilterAndPageCorridorCandidates(
-                candidates, filter, normalizedPage, normalizedPageSize);
+                candidates, filter, normalizedPage, normalizedPageSize, isOfferCorridor: false);
             if (pageIds.Count == 0)
             {
                 return PaginationParams.EmptyResult<TransportAdListModel>(normalizedPage, normalizedPageSize, matchedTotalCount);

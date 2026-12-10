@@ -4,6 +4,7 @@ import { ValidationInitializer } from "../helpers/ValidationInitializer";
 import i18n from "../i18n";
 import type {
   LocationDraft,
+  StopLocationDraft,
   TransportNeedDraft,
   TransportOfferDraft,
   VehicleDraft,
@@ -236,6 +237,51 @@ export function createTransportOfferSchema(t: TFunction = defaultT) {
 
 export const transportOfferSchema = createTransportOfferSchema();
 
+export function createStopLocationItemSchema(t: TFunction = defaultT) {
+  return z.object({
+    id: z.string().optional(),
+    city: z.string().trim().min(1, t("validation.cityRequired")).max(128),
+    address: z.string().trim().max(256),
+    latitude: z.number().min(-90).max(90).nullable().optional(),
+    longitude: z.number().min(-180).max(180).nullable().optional(),
+    estimatedOffsetMinutes: z
+      .number()
+      .int()
+      .min(0, t("validation.stopOffsetRange"))
+      .max(10080, t("validation.stopOffsetRange"))
+      .nullable()
+      .optional(),
+  });
+}
+
+export function validateStopLocations(
+  stops: StopLocationDraft[],
+  t: TFunction = defaultT
+): { valid: boolean; rowErrors: Array<{ cityError?: string; offsetError?: string }> } {
+  const itemSchema = createStopLocationItemSchema(t);
+  let valid = true;
+  const rowErrors = stops.map((stop) => {
+    const parsed = itemSchema.safeParse({
+      id: stop.id,
+      city: stop.city ?? "",
+      address: stop.address ?? "",
+      latitude: stop.latitude ?? null,
+      longitude: stop.longitude ?? null,
+      estimatedOffsetMinutes: stop.estimatedOffsetMinutes ?? null,
+    });
+    if (parsed.success) {
+      return {};
+    }
+    valid = false;
+    const fields = parsed.error.flatten().fieldErrors;
+    return {
+      cityError: fields.city?.[0],
+      offsetError: fields.estimatedOffsetMinutes?.[0],
+    };
+  });
+  return { valid, rowErrors };
+}
+
 export function createEditAdSchema(isNeed: boolean, t: TFunction = defaultT) {
   return z.object({
     startCountry: z.string().trim().min(1, t("validation.startCountryRequired")).max(128),
@@ -262,6 +308,9 @@ export function createEditAdSchema(isNeed: boolean, t: TFunction = defaultT) {
     petsAllowed: z.boolean().nullable().optional(),
     smokingAllowed: z.boolean().nullable().optional(),
     flexiblePickup: z.boolean().nullable().optional(),
+    stopLocations: isNeed
+      ? z.undefined().optional()
+      : z.array(createStopLocationItemSchema(t)).max(10).optional(),
     vehicleMake: z.string().trim().max(128).optional(),
     vehicleModel: z.string().trim().max(128).optional(),
     vehicleNumber: isNeed

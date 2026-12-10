@@ -5,12 +5,21 @@ using RideShare.Domain.Common;
 
 namespace RideShare.Infrastructure.Repositories;
 
-internal sealed record CorridorCandidate(
-    Guid Id,
-    double? StartLat,
-    double? StartLng,
-    double? DestLat,
-    double? DestLng);
+internal sealed class CorridorStopPoint
+{
+    public double Latitude { get; set; }
+    public double Longitude { get; set; }
+}
+
+internal sealed class CorridorCandidate
+{
+    public Guid Id { get; set; }
+    public double? StartLat { get; set; }
+    public double? StartLng { get; set; }
+    public double? DestLat { get; set; }
+    public double? DestLng { get; set; }
+    public List<CorridorStopPoint>? StopPoints { get; set; }
+}
 
 internal static class TransportAdQueryHelper
 {
@@ -33,7 +42,8 @@ internal static class TransportAdQueryHelper
         IEnumerable<CorridorCandidate> candidates,
         AdFilterParams filter,
         int page,
-        int pageSize)
+        int pageSize,
+        bool isOfferCorridor)
     {
         var originLat = filter.OriginLat!.Value;
         var originLng = filter.OriginLng!.Value;
@@ -42,16 +52,28 @@ internal static class TransportAdQueryHelper
         var maxDetourKm = filter.GetEffectiveMaxDetourKm();
 
         var matchedIds = candidates
-            .Where(c => GeoCorridorMath.IsRideInCorridor(
-                c.StartLat,
-                c.StartLng,
-                c.DestLat,
-                c.DestLng,
-                originLat,
-                originLng,
-                destLat,
-                destLng,
-                maxDetourKm))
+            .Where(c => isOfferCorridor
+                ? GeoCorridorMath.IsOfferInCorridor(
+                    c.StartLat,
+                    c.StartLng,
+                    c.DestLat,
+                    c.DestLng,
+                    c.StopPoints?.Select(s => (s.Latitude, s.Longitude)).ToList(),
+                    originLat,
+                    originLng,
+                    destLat,
+                    destLng,
+                    maxDetourKm)
+                : GeoCorridorMath.IsRideInCorridor(
+                    c.StartLat,
+                    c.StartLng,
+                    c.DestLat,
+                    c.DestLng,
+                    originLat,
+                    originLng,
+                    destLat,
+                    destLng,
+                    maxDetourKm))
             .Select(c => c.Id)
             .ToList();
 

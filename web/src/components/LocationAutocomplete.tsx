@@ -1,5 +1,6 @@
 import LocationOnRoundedIcon from "@mui/icons-material/LocationOnRounded";
 import { Autocomplete, Box, CircularProgress, TextField, Typography } from "@mui/material";
+import type { SxProps, Theme } from "@mui/material/styles";
 import { useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { GeocodeSuggestionModel } from "../api/types";
@@ -9,19 +10,39 @@ import { BaseService } from "../services/BaseService";
 
 export interface LocationAutocompleteProps {
   onSelectSuggestion: (suggestion: GeocodeSuggestionModel) => void;
+  onClear?: () => void;
+  value?: string;
+  id?: string;
+  label?: string;
+  placeholder?: string;
+  noOptionsText?: string;
   debounceMs?: number;
+  sx?: SxProps<Theme>;
 }
 
 const LocationAutocomplete = ({
   onSelectSuggestion,
+  onClear,
+  value,
+  id,
+  label,
+  placeholder,
+  noOptionsText,
   debounceMs = 350,
+  sx,
 }: LocationAutocompleteProps) => {
   const { t } = useTranslation();
   const { auth } = useContext(AppContext);
-  const [inputValue, setInputValue] = useState("");
+  const [inputValue, setInputValue] = useState(value ?? "");
   const [options, setOptions] = useState<GeocodeSuggestionModel[]>([]);
   const [loading, setLoading] = useState(false);
   const skipNextFetchRef = useRef(false);
+
+  useEffect(() => {
+    if (value === undefined) return;
+    skipNextFetchRef.current = true;
+    setInputValue(value);
+  }, [value]);
 
   useEffect(() => {
     if (skipNextFetchRef.current) {
@@ -64,19 +85,27 @@ const LocationAutocomplete = ({
 
   return (
     <Autocomplete<GeocodeSuggestionModel, false, false, false>
+      id={id}
       options={options}
       loading={loading}
       value={null}
       inputValue={inputValue}
       filterOptions={(x) => x}
-      noOptionsText={t("wizard.locationAutocompleteNoOptions")}
+      noOptionsText={noOptionsText ?? t("wizard.locationAutocompleteNoOptions")}
       getOptionLabel={(option) => option.displayName ?? ""}
       isOptionEqualToValue={(a, b) =>
         a.displayName === b.displayName && a.latitude === b.latitude && a.longitude === b.longitude
       }
       onInputChange={(_, nextInput, reason) => {
-        if (reason === "input" || reason === "clear") {
+        if (reason === "input") {
           setInputValue(nextInput);
+          if (!nextInput.trim()) {
+            onClear?.();
+          }
+        } else if (reason === "clear") {
+          setInputValue("");
+          setOptions([]);
+          onClear?.();
         }
       }}
       onChange={(_, selected) => {
@@ -84,6 +113,8 @@ const LocationAutocomplete = ({
           skipNextFetchRef.current = true;
           onSelectSuggestion(selected);
           setInputValue(selected.displayName ?? "");
+        } else {
+          onClear?.();
         }
       }}
       renderOption={(props, option) => (
@@ -104,8 +135,8 @@ const LocationAutocomplete = ({
         <TextField
           {...params}
           size="small"
-          label={t("wizard.locationAutocompleteLabel")}
-          placeholder={t("wizard.locationAutocompletePlaceholder")}
+          label={label ?? t("wizard.locationAutocompleteLabel")}
+          placeholder={placeholder ?? t("wizard.locationAutocompletePlaceholder")}
           InputProps={{
             ...params.InputProps,
             endAdornment: (
@@ -117,7 +148,7 @@ const LocationAutocomplete = ({
           }}
         />
       )}
-      sx={{ mb: 1.5 }}
+      sx={sx ?? { mb: 1.5 }}
     />
   );
 };

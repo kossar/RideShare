@@ -34,6 +34,7 @@ import ReportDialog from "../../components/moderation/ReportDialog";
 import { CTransportNeeds, CTransportOffers } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
 import { useSnackbar } from "../../context/SnackbarContext";
+import { toStopLocationPayloads } from "../../helpers/adWizardHelpers";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { BaseService } from "../../services/BaseService";
@@ -84,7 +85,25 @@ function hasMaterialChanges(
   }
 
   const offer = ad as TransportOfferModel;
+  const existingStops = [...(offer.stopLocations ?? [])].sort(
+    (a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0)
+  );
+  const incomingStops = values.stopLocations ?? [];
+  const stopsChanged =
+    existingStops.length !== incomingStops.length ||
+    existingStops.some((e, idx) => {
+      const inc = incomingStops[idx];
+      return (
+        trimOrEmpty(inc.city) !== trimOrEmpty(e.city) ||
+        trimOrEmpty(inc.address) !== trimOrEmpty(e.address) ||
+        (inc.latitude ?? null) !== (e.latitude ?? null) ||
+        (inc.longitude ?? null) !== (e.longitude ?? null) ||
+        (inc.estimatedOffsetMinutes ?? null) !== (e.estimatedOffsetMinutes ?? null)
+      );
+    });
+
   return (
+    stopsChanged ||
     Number(values.count) !== Number(offer.availableSeatCount ?? 0) ||
     trimOrEmpty(values.vehicleMake) !== trimOrEmpty(offer.vehicle?.make) ||
     trimOrEmpty(values.vehicleModel) !== trimOrEmpty(offer.vehicle?.model) ||
@@ -262,6 +281,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
           userId: ad.userId,
           startLocation,
           destinationLocation,
+          stopLocations: toStopLocationPayloads(values.stopLocations ?? []),
           vehicle: {
             id: (ad as TransportOfferModel).vehicle?.id,
             make: values.vehicleMake?.trim() || null,

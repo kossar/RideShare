@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import type { TransportNeedModel, TransportOfferModel } from "../../api/types";
 import { createEditAdSchema, type EditAdFormValues } from "../../validation/schemas";
 import RidePreferencesFields from "./RidePreferencesFields";
+import StopLocationsEditor, { type StopRowError } from "./StopLocationsEditor";
 
 export function toDateTimeLocalValue(iso?: string): string {
   if (!iso) return "";
@@ -40,6 +41,18 @@ function buildEditDefaults(
     petsAllowed: ad.petsAllowed ?? null,
     smokingAllowed: ad.smokingAllowed ?? null,
     flexiblePickup: ad.flexiblePickup ?? null,
+    stopLocations: offerData
+      ? [...(offerData.stopLocations ?? [])]
+          .sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0))
+          .map((s) => ({
+            id: s.id ?? undefined,
+            city: s.city ?? "",
+            address: s.address ?? "",
+            latitude: s.latitude ?? null,
+            longitude: s.longitude ?? null,
+            estimatedOffsetMinutes: s.estimatedOffsetMinutes ?? null,
+          }))
+      : undefined,
     vehicleMake: offerData?.vehicle?.make ?? "",
     vehicleModel: offerData?.vehicle?.model ?? "",
     vehicleNumber: offerData?.vehicle?.number ?? "",
@@ -74,6 +87,14 @@ const AdEditForm = ({ ad, isNeed, onSave, onCancel }: AdEditFormProps) => {
   const petsAllowed = watch("petsAllowed");
   const smokingAllowed = watch("smokingAllowed");
   const flexiblePickup = watch("flexiblePickup");
+  const stopLocations = watch("stopLocations") ?? [];
+
+  const stopRowErrors: StopRowError[] = Array.isArray(errors.stopLocations)
+    ? errors.stopLocations.map((item) => ({
+        cityError: item?.city?.message,
+        offsetError: item?.estimatedOffsetMinutes?.message,
+      }))
+    : [];
 
   useEffect(() => {
     reset(buildEditDefaults(ad, isNeed));
@@ -265,6 +286,15 @@ const AdEditForm = ({ ad, isNeed, onSave, onCancel }: AdEditFormProps) => {
 
         {!isNeed ? (
           <>
+            <Grid item xs={12}>
+              <StopLocationsEditor
+                stops={stopLocations}
+                errors={stopRowErrors}
+                onChange={(nextStops) =>
+                  setValue("stopLocations", nextStops, { shouldDirty: true, shouldValidate: true })
+                }
+              />
+            </Grid>
             <Grid item xs={12} sm={4}>
               <TextField
                 label={t("ads.fields.vehicleMake")}

@@ -27,4 +27,5 @@ public class TransportOffer : DomainEntity, IRidePreferences
     public bool? FlexiblePickup { get; set; }
 
     public ICollection<Transport>? Transports { get; set; }
+    public ICollection<TransportOfferStop>? StopLocations { get; set; }
 }

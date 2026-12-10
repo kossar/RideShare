@@ -113,6 +113,7 @@ public class TransportOfferService : ITransportOfferService
                 VehicleId = model.VehicleId ?? Guid.Empty,
                 StartLocation = sharedStartLocation,
                 DestinationLocation = sharedDestLocation,
+                StopLocations = DomainMappings.BuildStopEntities(model.StopLocations),
                 Vehicle = sharedVehicle,
                 Schedule = schedule,
                 AvailableSeatCount = model.AvailableSeatCount,
@@ -234,6 +235,16 @@ public class TransportOfferService : ITransportOfferService
                 changedFields.Add("vehicle");
             }
 
+            var activeExistingStops = existing.StopLocations?
+                .Where(s => !s.IsDeleted)
+                .OrderBy(s => s.OrderIndex)
+                .ToList() ?? new List<TransportOfferStop>();
+            var stopLocationsChanged = HasStopLocationsChanged(activeExistingStops, model.StopLocations);
+            if (stopLocationsChanged)
+            {
+                changedFields.Add("intermediate stops");
+            }
+
             existing.AvailableSeatCount = model.AvailableSeatCount;
             existing.Price = model.Price;
             existing.Description = model.Description;
@@ -268,6 +279,21 @@ public class TransportOfferService : ITransportOfferService
                 var clonedVehicle = _unitOfWork.Vehicles.Add(clonedVehicleEntity);
                 existing.Vehicle = clonedVehicle;
                 existing.VehicleId = clonedVehicle.Id;
+            }
+
+            if (stopLocationsChanged)
+            {
+                if (activeExistingStops.Count > 0)
+                {
+                    _unitOfWork.TransportOffers.RemoveStopLocations(activeExistingStops);
+                }
+
+                existing.StopLocations ??= new List<TransportOfferStop>();
+                foreach (var newStop in DomainMappings.BuildStopEntities(model.StopLocations))
+                {
+                    newStop.TransportOfferId = existing.Id;
+                    existing.StopLocations.Add(newStop);
+                }
             }
 
             await _unitOfWork.SaveChangesAsync(ct);
@@ -337,6 +363,39 @@ public class TransportOfferService : ITransportOfferService
                || !string.Equals(existing.Number, incoming.Number, StringComparison.Ordinal);
     }
 
+    private static bool HasStopLocationsChanged(
+        List<TransportOfferStop> existing,
+        IReadOnlyList<StopLocationModel>? incoming)
+    {
+        var orderedIncoming = incoming?
+            .OrderBy(s => s.OrderIndex)
+            .ToList() ?? new List<StopLocationModel>();
+
+        if (existing.Count != orderedIncoming.Count)
+        {
+            return true;
+        }
+
+        for (var i = 0; i < existing.Count; i++)
+        {
+            var e = existing[i];
+            var inc = orderedIncoming[i];
+            var incCity = inc.City.Trim();
+            var incAddress = string.IsNullOrWhiteSpace(inc.Address) ? null : inc.Address.Trim();
+
+            if (!string.Equals(e.City, incCity, StringComparison.Ordinal)
+                || !string.Equals(e.Address, incAddress, StringComparison.Ordinal)
+                || e.Latitude != inc.Latitude
+                || e.Longitude != inc.Longitude
+                || e.EstimatedOffsetMinutes != inc.EstimatedOffsetMinutes)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public async Task<bool> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
         var cascadeState = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
@@ -355,6 +414,10 @@ public class TransportOfferService : ITransportOfferService
                 "the listing was deleted by its owner.",
                 ct);
 
+            if (offer.StopLocations != null && offer.StopLocations.Count > 0)
+            {
+                _unitOfWork.TransportOffers.RemoveStopLocations(offer.StopLocations.Where(s => !s.IsDeleted));
+            }
             _unitOfWork.TransportOffers.Remove(offer);
             await _unitOfWork.SaveChangesAsync(ct);
             return (Found: true, Cascade: cascade);
@@ -397,6 +460,13 @@ public class TransportOfferService : ITransportOfferService
                 "the listing was deleted by its owner.",
                 ct);
 
+            foreach (var offer in offers)
+            {
+                if (offer.StopLocations != null && offer.StopLocations.Count > 0)
+                {
+                    _unitOfWork.TransportOffers.RemoveStopLocations(offer.StopLocations.Where(s => !s.IsDeleted));
+                }
+            }
             _unitOfWork.TransportOffers.RemoveRange(offers);
             await _unitOfWork.SaveChangesAsync(ct);
             return (Found: true, Cascade: cascade);

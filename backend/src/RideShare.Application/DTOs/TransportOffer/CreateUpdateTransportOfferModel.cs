@@ -12,6 +12,7 @@ public class CreateUpdateTransportOfferModel
     public Guid? VehicleId { get; set; }
     public CreateUpdateLocationModel? StartLocation { get; set; }
     public CreateUpdateLocationModel? DestinationLocation { get; set; }
+    public List<StopLocationModel>? StopLocations { get; set; }
     public CreateUpdateVehicleModel? Vehicle { get; set; }
     public int AvailableSeatCount { get; set; }
     public decimal Price { get; set; }

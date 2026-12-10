@@ -5,6 +5,7 @@ public static class GeoCorridorMath
     private const double EarthRadiusKm = 6371.0;
     private const double DegToRad = Math.PI / 180.0;
     private const double DirectionTolerance = 0.05;
+    private const double MaxBackwardToleranceKm = 5.0;
 
     public static double HaversineKm(double lat1, double lon1, double lat2, double lon2)
     {
@@ -56,6 +57,10 @@ public static class GeoCorridorMath
         return (HaversineKm(pLat, pLon, closestLat, closestLon), clampedT);
     }
 
+    /// <summary>
+    /// Evaluates whether a passenger's ride [rideStart, rideDest] lies along a searched driver corridor
+    /// [searchOrigin, searchDest] within maxDetourKm in forward progress order (used for TransportNeeds).
+    /// </summary>
     public static bool IsRideInCorridor(
         double? rideStartLat,
         double? rideStartLon,
@@ -72,33 +77,133 @@ public static class GeoCorridorMath
             return false;
         }
 
-        var (startDist, startT) = ProjectPointOntoSegment(
+        return DoesRouteCoverSegment(
+            [(searchOriginLat, searchOriginLon), (searchDestLat, searchDestLon)],
             rideStartLat.Value,
             rideStartLon.Value,
-            searchOriginLat,
-            searchOriginLon,
-            searchDestLat,
-            searchDestLon);
-
-        if (startDist > maxDetourKm)
-        {
-            return false;
-        }
-
-        var (destDist, destT) = ProjectPointOntoSegment(
             rideDestLat.Value,
             rideDestLon.Value,
-            searchOriginLat,
-            searchOriginLon,
-            searchDestLat,
-            searchDestLon);
+            maxDetourKm);
+    }
 
-        if (destDist > maxDetourKm)
+    /// <summary>
+    /// Evaluates whether a driver's route [rideStart, ...stopPoints, rideDest] passes within maxDetourKm
+    /// of the searcher's origin and destination in forward progress order (used for TransportOffers).
+    /// </summary>
+    public static bool IsOfferInCorridor(
+        double? rideStartLat,
+        double? rideStartLon,
+        double? rideDestLat,
+        double? rideDestLon,
+        IReadOnlyList<(double Lat, double Lon)>? stopPoints,
+        double searchOriginLat,
+        double searchOriginLon,
+        double searchDestLat,
+        double searchDestLon,
+        double maxDetourKm)
+    {
+        if (!rideStartLat.HasValue || !rideStartLon.HasValue || !rideDestLat.HasValue || !rideDestLon.HasValue)
         {
             return false;
         }
 
-        return startT <= destT + DirectionTolerance;
+        var routePoints = new List<(double Lat, double Lon)>(2 + (stopPoints?.Count ?? 0))
+        {
+            (rideStartLat.Value, rideStartLon.Value)
+        };
+        if (stopPoints != null)
+        {
+            routePoints.AddRange(stopPoints);
+        }
+        routePoints.Add((rideDestLat.Value, rideDestLon.Value));
+
+        return DoesRouteCoverSegment(
+            routePoints,
+            searchOriginLat,
+            searchOriginLon,
+            searchDestLat,
+            searchDestLon,
+            maxDetourKm);
+    }
+
+    /// <summary>
+    /// Checks whether a polyline route passes within maxDetourKm of segmentStart followed by segmentDest
+    /// in forward cumulative distance order along the polyline.
+    /// </summary>
+    public static bool DoesRouteCoverSegment(
+        IReadOnlyList<(double Lat, double Lon)> routePoints,
+        double segmentStartLat,
+        double segmentStartLon,
+        double segmentDestLat,
+        double segmentDestLon,
+        double maxDetourKm)
+    {
+        if (routePoints.Count == 0)
+        {
+            return false;
+        }
+
+        if (routePoints.Count == 1)
+        {
+            var pt = routePoints[0];
+            return HaversineKm(segmentStartLat, segmentStartLon, pt.Lat, pt.Lon) <= maxDetourKm
+                   && HaversineKm(segmentDestLat, segmentDestLon, pt.Lat, pt.Lon) <= maxDetourKm;
+        }
+
+        var minOriginProgressKm = double.PositiveInfinity;
+        var maxDestProgressKm = double.NegativeInfinity;
+        var cumulativeKm = 0.0;
+
+        for (var i = 0; i < routePoints.Count - 1; i++)
+        {
+            var a = routePoints[i];
+            var b = routePoints[i + 1];
+            var segLenKm = HaversineKm(a.Lat, a.Lon, b.Lat, b.Lon);
+
+            var (originDist, originT) = ProjectPointOntoSegment(
+                segmentStartLat,
+                segmentStartLon,
+                a.Lat,
+                a.Lon,
+                b.Lat,
+                b.Lon);
+
+            if (originDist <= maxDetourKm)
+            {
+                var originProgKm = cumulativeKm + (originT * segLenKm);
+                if (originProgKm < minOriginProgressKm)
+                {
+                    minOriginProgressKm = originProgKm;
+                }
+            }
+
+            var (destDist, destT) = ProjectPointOntoSegment(
+                segmentDestLat,
+                segmentDestLon,
+                a.Lat,
+                a.Lon,
+                b.Lat,
+                b.Lon);
+
+            if (destDist <= maxDetourKm)
+            {
+                var destProgKm = cumulativeKm + (destT * segLenKm);
+                if (destProgKm > maxDestProgressKm)
+                {
+                    maxDestProgressKm = destProgKm;
+                }
+            }
+
+            cumulativeKm += segLenKm;
+        }
+
+        if (double.IsPositiveInfinity(minOriginProgressKm) || double.IsNegativeInfinity(maxDestProgressKm))
+        {
+            return false;
+        }
+
+        var toleranceKm = Math.Min(cumulativeKm * DirectionTolerance, MaxBackwardToleranceKm);
+        return minOriginProgressKm <= maxDestProgressKm + toleranceKm;
     }
 
     public static (double MinLat, double MaxLat, double MinLon, double MaxLon) GetBoundingBox(
