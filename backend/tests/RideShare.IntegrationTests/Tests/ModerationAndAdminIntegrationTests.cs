@@ -4,12 +4,14 @@ using System.Net.Http.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.Moderation;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Domain.Identity;
+using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
 using Xunit;
 
@@ -27,11 +29,12 @@ public class ModerationAndAdminIntegrationTests : IClassFixture<RideShareWebAppl
     private HttpClient CreateClient() =>
         _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
-    private static async Task<string> RegisterAsync(
+    private static async Task<JwtResponse> RegisterJwtAsync(
         HttpClient client,
         string email,
         string firstName,
-        string lastName)
+        string lastName,
+        string? deviceName = null)
     {
         var resp = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
         {
@@ -39,11 +42,19 @@ public class ModerationAndAdminIntegrationTests : IClassFixture<RideShareWebAppl
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
             Firstname = firstName,
-            Lastname = lastName
+            Lastname = lastName,
+            DeviceName = deviceName
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
-        return (await resp.Content.ReadFromJsonAsync<JwtResponse>())!.Token;
+        return (await resp.Content.ReadFromJsonAsync<JwtResponse>())!;
     }
+
+    private static async Task<string> RegisterAsync(
+        HttpClient client,
+        string email,
+        string firstName,
+        string lastName) =>
+        (await RegisterJwtAsync(client, email, firstName, lastName)).Token;
 
     private async Task<string> CreateAdminAndLoginAsync(HttpClient client, string email)
     {
@@ -217,6 +228,158 @@ public class ModerationAndAdminIntegrationTests : IClassFixture<RideShareWebAppl
         {
             Email = abusiveEmail,
             Password = "Password1!"
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task LockUser_RevokesAllActiveRefreshTokens_AndPreLockTokensStayUnauthorizedAfterUnlock()
+    {
+        using var adminClient = CreateClient();
+        using var targetClient = CreateClient();
+        using var otherClient = CreateClient();
+
+        var adminEmail = $"admin-rt-{Guid.NewGuid():N}@rideshare.ee";
+        var targetEmail = $"target-rt-{Guid.NewGuid():N}@rideshare.ee";
+        var otherEmail = $"other-rt-{Guid.NewGuid():N}@rideshare.ee";
+
+        var adminToken = await CreateAdminAndLoginAsync(adminClient, adminEmail);
+        adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+
+        var session1 = await RegisterJwtAsync(targetClient, targetEmail, "Mobile", "User", deviceName: "iOS App");
+        var session2Resp = await targetClient.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = targetEmail,
+            Password = "Password1!",
+            DeviceName = "Android App"
+        });
+        session2Resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var session2 = (await session2Resp.Content.ReadFromJsonAsync<JwtResponse>())!;
+
+        var otherSession = await RegisterJwtAsync(otherClient, otherEmail, "Other", "User", deviceName: "Web Browser");
+
+        Guid targetUserId;
+        Guid otherUserId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+            var targetUser = await userManager.FindByEmailAsync(targetEmail);
+            var otherUser = await userManager.FindByEmailAsync(otherEmail);
+            targetUser.Should().NotBeNull();
+            otherUser.Should().NotBeNull();
+            targetUserId = targetUser!.Id;
+            otherUserId = otherUser!.Id;
+        }
+
+        // Verify session1 refreshes cleanly before lock, leaving rotatedSession1 and untouched session2 active
+        var preLockRefreshResp = await targetClient.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = session1.RefreshToken
+        });
+        preLockRefreshResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var rotatedSession1 = (await preLockRefreshResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+
+        // Admin locks the user
+        var lockResp = await adminClient.PostAsync($"api/v1/Admin/users/{targetUserId}/lock", null);
+        lockResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await lockResp.Content.ReadFromJsonAsync<AdminUserModel>())!.IsLockedOut.Should().BeTrue();
+
+        // All refresh tokens for the locked user must be revoked; other user's token remains active
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var targetTokens = await db.RefreshTokens.AsNoTracking()
+                .Where(t => t.UserId == targetUserId)
+                .ToListAsync();
+            targetTokens.Should().NotBeEmpty();
+            targetTokens.Should().OnlyContain(t => t.RevokedAt != null);
+
+            var otherTokens = await db.RefreshTokens.AsNoTracking()
+                .Where(t => t.UserId == otherUserId)
+                .ToListAsync();
+            otherTokens.Should().ContainSingle(t => t.RevokedAt == null);
+        }
+
+        // Refreshing with rotatedSession1 while locked returns 401 (leave session2 untouched while locked)
+        (await targetClient.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = rotatedSession1.RefreshToken
+        })).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // Admin unlocks the user
+        var unlockResp = await adminClient.PostAsync($"api/v1/Admin/users/{targetUserId}/unlock", null);
+        unlockResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await unlockResp.Content.ReadFromJsonAsync<AdminUserModel>())!.IsLockedOut.Should().BeFalse();
+
+        // Even after unlock, BOTH pre-lock refresh tokens (including untouched session2) continue returning 401
+        (await targetClient.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = session2.RefreshToken
+        })).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        (await targetClient.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = rotatedSession1.RefreshToken
+        })).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // Unrelated user's refresh token remains unaffected
+        (await otherClient.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = otherSession.RefreshToken
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Unlocked user can still sign in fresh and obtain a new working refresh token
+        var postUnlockLoginResp = await targetClient.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = targetEmail,
+            Password = "Password1!"
+        });
+        postUnlockLoginResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var postUnlockJwt = (await postUnlockLoginResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+
+        (await targetClient.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = postUnlockJwt.RefreshToken
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task LockUser_WhenIdentityLockFails_DoesNotRevokeRefreshTokens()
+    {
+        using var actingAdminClient = CreateClient();
+        using var targetAdminClient = CreateClient();
+
+        var actingAdminEmail = $"acting-admin-{Guid.NewGuid():N}@rideshare.ee";
+        var targetAdminEmail = $"target-admin-{Guid.NewGuid():N}@rideshare.ee";
+
+        var actingAdminToken = await CreateAdminAndLoginAsync(actingAdminClient, actingAdminEmail);
+        actingAdminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", actingAdminToken);
+
+        await CreateAdminAndLoginAsync(targetAdminClient, targetAdminEmail);
+        var targetLoginResp = await targetAdminClient.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = targetAdminEmail,
+            Password = "Password1!"
+        });
+        targetLoginResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var targetAdminJwt = (await targetLoginResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+
+        Guid targetAdminId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+            var targetAdmin = await userManager.FindByEmailAsync(targetAdminEmail);
+            targetAdmin.Should().NotBeNull();
+            targetAdminId = targetAdmin!.Id;
+        }
+
+        // Locking another Admin fails with 400 BadRequest
+        (await actingAdminClient.PostAsync($"api/v1/Admin/users/{targetAdminId}/lock", null))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Target admin's refresh token must remain unrevoked and usable
+        (await targetAdminClient.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = targetAdminJwt.RefreshToken
         })).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 }
