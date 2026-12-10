@@ -1,12 +1,6 @@
 name: Backend CI
 
 on:
-  push:
-    branches: [master]
-    paths:
-      - "backend/**"
-      - "contracts/**"
-      - ".github/workflows/backend-ci.yml"
   pull_request:
     branches: [master]
     paths:
