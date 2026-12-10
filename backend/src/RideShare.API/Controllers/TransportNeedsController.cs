@@ -69,7 +69,7 @@ public class TransportNeedsController : ControllerBase
     /// <summary>
     /// Gets a TransportNeed by ID (requires authentication to view poster contact details).
     /// </summary>
-    [HttpGet("{id}")]
+    [HttpGet("{id:guid}")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(TransportNeedModel), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
@@ -88,7 +88,7 @@ public class TransportNeedsController : ControllerBase
     /// <summary>
     /// Updates a TransportNeed owned by the current user.
     /// </summary>
-    [HttpPut("{id}")]
+    [HttpPut("{id:guid}")]
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -99,7 +99,10 @@ public class TransportNeedsController : ControllerBase
     {
         if (id != transportNeed.Id)
         {
-            return this.ProblemResponse(StatusCodes.Status400BadRequest, "Route ID does not match payload ID.");
+            return this.ValidationProblemResponse(
+                "Route ID does not match payload ID.",
+                field: "id",
+                errorCode: ApiErrorCodes.RouteBodyIdMismatch);
         }
 
         var result = await _transportNeedService.UpdateAsync(id, transportNeed, User.GetUserId()!.Value, cancellationToken);
@@ -135,7 +138,7 @@ public class TransportNeedsController : ControllerBase
     /// <summary>
     /// Deletes a TransportNeed owned by the current user.
     /// </summary>
-    [HttpDelete("{id}")]
+    [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]

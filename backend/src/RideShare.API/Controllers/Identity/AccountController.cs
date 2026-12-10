@@ -102,8 +102,14 @@ public class AccountController : ControllerBase
         return result.Outcome switch
         {
             AccountOutcome.Success => NoContent(),
-            AccountOutcome.Unauthorized => this.ProblemResponse(StatusCodes.Status401Unauthorized, CombineErrors(result.Errors, "Unauthorized.")),
-            _ => this.ProblemResponse(StatusCodes.Status400BadRequest, CombineErrors(result.Errors, "Bad request."))
+            AccountOutcome.Unauthorized => this.ProblemResponse(
+                StatusCodes.Status401Unauthorized,
+                CombineErrors(result.Errors, "Unauthorized."),
+                errorCode: result.ErrorCode ?? ApiErrorCodes.Unauthorized),
+            _ => this.ValidationProblemResponse(
+                result.Errors,
+                "Bad request.",
+                errorCode: result.ErrorCode ?? ApiErrorCodes.BadRequest)
         };
     }
 
@@ -124,7 +130,7 @@ public class AccountController : ControllerBase
         var userId = User.GetUserId();
         if (userId == null)
         {
-            return Unauthorized();
+            return UnauthorizedProblem();
         }
 
         var result = await _accountService.GetSessionsAsync(userId.Value, User.GetSessionId(), page, pageSize, cancellationToken);
@@ -146,15 +152,21 @@ public class AccountController : ControllerBase
         var userId = User.GetUserId();
         if (userId == null)
         {
-            return Unauthorized();
+            return UnauthorizedProblem();
         }
 
         var result = await _accountService.RevokeSessionAsync(userId.Value, id, cancellationToken);
         return result.Outcome switch
         {
             AccountOutcome.Success => NoContent(),
-            AccountOutcome.NotFound => this.ProblemResponse(StatusCodes.Status404NotFound, CombineErrors(result.Errors, "Session not found.")),
-            _ => this.ProblemResponse(StatusCodes.Status400BadRequest, CombineErrors(result.Errors, "Bad request."))
+            AccountOutcome.NotFound => this.ProblemResponse(
+                StatusCodes.Status404NotFound,
+                CombineErrors(result.Errors, "Session not found."),
+                errorCode: result.ErrorCode ?? ApiErrorCodes.NotFound),
+            _ => this.ValidationProblemResponse(
+                result.Errors,
+                "Bad request.",
+                errorCode: result.ErrorCode ?? ApiErrorCodes.BadRequest)
         };
     }
 
@@ -172,7 +184,7 @@ public class AccountController : ControllerBase
         var userId = User.GetUserId();
         if (userId == null)
         {
-            return Unauthorized();
+            return UnauthorizedProblem();
         }
 
         await _accountService.RevokeOtherSessionsAsync(userId.Value, User.GetSessionId(), cancellationToken);
@@ -194,7 +206,7 @@ public class AccountController : ControllerBase
         var userId = User.GetUserId();
         if (userId == null)
         {
-            return Unauthorized();
+            return UnauthorizedProblem();
         }
 
         var result = await _accountService.GetProfileAsync(userId.Value, cancellationToken);
@@ -218,7 +230,7 @@ public class AccountController : ControllerBase
         var userId = User.GetUserId();
         if (userId == null)
         {
-            return Unauthorized();
+            return UnauthorizedProblem();
         }
 
         var userAgent = Request.Headers.UserAgent.ToString();
@@ -245,7 +257,7 @@ public class AccountController : ControllerBase
         var userId = User.GetUserId();
         if (userId == null)
         {
-            return Unauthorized();
+            return UnauthorizedProblem();
         }
 
         var userAgent = Request.Headers.UserAgent.ToString();
@@ -313,7 +325,7 @@ public class AccountController : ControllerBase
     [EnableRateLimiting("auth")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(Message), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
@@ -322,7 +334,7 @@ public class AccountController : ControllerBase
         var userId = User.GetUserId();
         if (userId == null)
         {
-            return Unauthorized();
+            return UnauthorizedProblem();
         }
 
         var result = await _accountService.ResendConfirmationEmailAsync(userId.Value, cancellationToken);
@@ -346,7 +358,7 @@ public class AccountController : ControllerBase
         var userId = User.GetUserId();
         if (userId == null)
         {
-            return Unauthorized();
+            return UnauthorizedProblem();
         }
 
         var result = await _accountService.ExportDataAsync(userId.Value, cancellationToken);
@@ -368,16 +380,25 @@ public class AccountController : ControllerBase
         var userId = User.GetUserId();
         if (userId == null)
         {
-            return Unauthorized();
+            return UnauthorizedProblem();
         }
 
         var result = await _accountService.DeleteProfileAsync(userId.Value, cancellationToken);
         return result.Outcome switch
         {
             AccountOutcome.Success => NoContent(),
-            AccountOutcome.NotFound => this.ProblemResponse(StatusCodes.Status404NotFound, CombineErrors(result.Errors, "User not found.")),
-            AccountOutcome.BadRequest => this.ProblemResponse(StatusCodes.Status400BadRequest, CombineErrors(result.Errors, "Bad request.")),
-            _ => this.ProblemResponse(StatusCodes.Status401Unauthorized, CombineErrors(result.Errors, "Unauthorized."))
+            AccountOutcome.NotFound => this.ProblemResponse(
+                StatusCodes.Status404NotFound,
+                CombineErrors(result.Errors, "User not found."),
+                errorCode: result.ErrorCode ?? ApiErrorCodes.NotFound),
+            AccountOutcome.BadRequest => this.ValidationProblemResponse(
+                result.Errors,
+                "Bad request.",
+                errorCode: result.ErrorCode ?? ApiErrorCodes.BadRequest),
+            _ => this.ProblemResponse(
+                StatusCodes.Status401Unauthorized,
+                CombineErrors(result.Errors, "Unauthorized."),
+                errorCode: result.ErrorCode ?? ApiErrorCodes.Unauthorized)
         };
     }
 
@@ -398,7 +419,7 @@ public class AccountController : ControllerBase
         var userId = User.GetUserId();
         if (userId == null)
         {
-            return Unauthorized();
+            return UnauthorizedProblem();
         }
 
         var blocks = await _userBlockService.GetBlocksAsync(userId.Value, page, pageSize, cancellationToken);
@@ -425,7 +446,7 @@ public class AccountController : ControllerBase
         var userId = User.GetUserId();
         if (userId == null)
         {
-            return Unauthorized();
+            return UnauthorizedProblem();
         }
 
         var result = await _userBlockService.BlockUserAsync(userId.Value, dto, cancellationToken);
@@ -451,7 +472,7 @@ public class AccountController : ControllerBase
         var userId = User.GetUserId();
         if (userId == null)
         {
-            return Unauthorized();
+            return UnauthorizedProblem();
         }
 
         var result = await _userBlockService.UnblockUserAsync(userId.Value, blockedUserId, cancellationToken);
@@ -460,13 +481,31 @@ public class AccountController : ControllerBase
             : this.ToProblemActionResult(result);
     }
 
+    private ActionResult UnauthorizedProblem() =>
+        this.ProblemResponse(
+            StatusCodes.Status401Unauthorized,
+            "Authentication is required to access this resource.",
+            errorCode: ApiErrorCodes.Unauthorized);
+
     private ActionResult<T> ToActionResult<T>(AccountResult<T> result) => result.Outcome switch
     {
         AccountOutcome.Success => Ok(result.Data),
-        AccountOutcome.Unauthorized => this.ProblemResponse(StatusCodes.Status401Unauthorized, CombineErrors(result.Errors, "Unauthorized.")),
-        AccountOutcome.LockedOut => this.ProblemResponse(StatusCodes.Status423Locked, CombineErrors(result.Errors, "Account is locked.")),
-        AccountOutcome.NotFound => this.ProblemResponse(StatusCodes.Status404NotFound, CombineErrors(result.Errors, "Not found.")),
-        _ => this.ProblemResponse(StatusCodes.Status400BadRequest, CombineErrors(result.Errors, "Bad request."))
+        AccountOutcome.Unauthorized => this.ProblemResponse(
+            StatusCodes.Status401Unauthorized,
+            CombineErrors(result.Errors, "Unauthorized."),
+            errorCode: result.ErrorCode ?? ApiErrorCodes.Unauthorized),
+        AccountOutcome.LockedOut => this.ProblemResponse(
+            StatusCodes.Status423Locked,
+            CombineErrors(result.Errors, "Account is locked."),
+            errorCode: result.ErrorCode ?? ApiErrorCodes.AccountLocked),
+        AccountOutcome.NotFound => this.ProblemResponse(
+            StatusCodes.Status404NotFound,
+            CombineErrors(result.Errors, "Not found."),
+            errorCode: result.ErrorCode ?? ApiErrorCodes.NotFound),
+        _ => this.ValidationProblemResponse(
+            result.Errors,
+            "Bad request.",
+            errorCode: result.ErrorCode ?? ApiErrorCodes.BadRequest)
     };
 
     private static string CombineErrors(List<string> errors, string fallback) =>

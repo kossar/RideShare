@@ -86,7 +86,7 @@ public class AlertsController : ControllerBase
         var result = await _savedAlertService.CreateAsync(request, User.GetUserId()!.Value, cancellationToken);
         if (result.Outcome != ServiceOutcome.Success || result.Data == null)
         {
-            return this.ProblemResponse(StatusCodes.Status400BadRequest, result.ErrorMessage ?? "Unable to create alert.");
+            return this.ToProblemActionResult(result);
         }
 
         return CreatedAtAction(nameof(GetAlert), new { id = result.Data.Id }, result.Data);

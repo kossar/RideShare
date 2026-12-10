@@ -56,14 +56,16 @@ internal sealed class AccountService : IAccountService
         if (appUser == null || appUser.IsDeleted)
         {
             _logger.LogWarning("WebApi login failed: user not found or deleted");
-            return AccountResult.Unauthorized<JwtResponse>("Invalid email or password.");
+            return AccountResult.Unauthorized<JwtResponse>("Invalid email or password.", ApiErrorCodes.InvalidCredentials);
         }
 
         var result = await _signInManager.CheckPasswordSignInAsync(appUser, dto.Password, lockoutOnFailure: true);
         if (result.IsLockedOut)
         {
             _logger.LogWarning("WebApi login blocked: user {UserId} is locked out", appUser.Id);
-            return AccountResult.LockedOut<JwtResponse>("Account is temporarily locked due to multiple failed login attempts.");
+            return AccountResult.LockedOut<JwtResponse>(
+                "Account is temporarily locked due to multiple failed login attempts.",
+                ApiErrorCodes.AccountLocked);
         }
 
         if (result.Succeeded)
@@ -75,7 +77,7 @@ internal sealed class AccountService : IAccountService
         }
 
         _logger.LogWarning("WebApi login failed: bad password for user {UserId}", appUser.Id);
-        return AccountResult.Unauthorized<JwtResponse>("Invalid email or password.");
+        return AccountResult.Unauthorized<JwtResponse>("Invalid email or password.", ApiErrorCodes.InvalidCredentials);
     }
 
     public async Task<AccountResult<JwtResponse>> RegisterAsync(
@@ -124,7 +126,7 @@ internal sealed class AccountService : IAccountService
         var rawToken = dto.RefreshToken.Trim();
         if (string.IsNullOrEmpty(rawToken))
         {
-            return AccountResult.Unauthorized<JwtResponse>(invalidTokenMessage);
+            return AccountResult.Unauthorized<JwtResponse>(invalidTokenMessage, ApiErrorCodes.InvalidRefreshToken);
         }
 
         var tokenHash = HashRefreshToken(rawToken);
@@ -195,7 +197,7 @@ internal sealed class AccountService : IAccountService
                     rotationResult.FamilyId);
             }
 
-            return AccountResult.Unauthorized<JwtResponse>(invalidTokenMessage);
+            return AccountResult.Unauthorized<JwtResponse>(invalidTokenMessage, ApiErrorCodes.InvalidRefreshToken);
         }
 
         var response = await BuildJwtResponseAsync(rotationResult.User, rotationResult.FamilyId, rotationResult.NewRawToken);

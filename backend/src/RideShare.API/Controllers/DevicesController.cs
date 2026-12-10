@@ -67,7 +67,7 @@ public class DevicesController : ControllerBase
     [HttpDelete]
     [Produces("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> UnregisterDeviceByToken(
@@ -76,7 +76,10 @@ public class DevicesController : ControllerBase
     {
         if (string.IsNullOrWhiteSpace(pushToken))
         {
-            return this.ProblemResponse(StatusCodes.Status400BadRequest, "pushToken is required.");
+            return this.ValidationProblemResponse(
+                "pushToken is required.",
+                field: "pushToken",
+                errorCode: ApiErrorCodes.ValidationFailed);
         }
 
         var result = await _deviceService.UnregisterByTokenAsync(pushToken, User.GetUserId()!.Value, cancellationToken);

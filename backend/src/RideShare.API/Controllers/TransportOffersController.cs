@@ -69,7 +69,7 @@ public class TransportOffersController : ControllerBase
     /// <summary>
     /// Gets a TransportOffer by ID (requires authentication to view poster contact details).
     /// </summary>
-    [HttpGet("{id}")]
+    [HttpGet("{id:guid}")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(TransportOfferModel), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
@@ -88,7 +88,7 @@ public class TransportOffersController : ControllerBase
     /// <summary>
     /// Updates a TransportOffer owned by the current user.
     /// </summary>
-    [HttpPut("{id}")]
+    [HttpPut("{id:guid}")]
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -100,7 +100,10 @@ public class TransportOffersController : ControllerBase
     {
         if (id != transportOffer.Id)
         {
-            return this.ProblemResponse(StatusCodes.Status400BadRequest, "Route ID does not match payload ID.");
+            return this.ValidationProblemResponse(
+                "Route ID does not match payload ID.",
+                field: "id",
+                errorCode: ApiErrorCodes.RouteBodyIdMismatch);
         }
 
         var result = await _transportOfferService.UpdateAsync(id, transportOffer, User.GetUserId()!.Value, cancellationToken);
@@ -136,7 +139,7 @@ public class TransportOffersController : ControllerBase
     /// <summary>
     /// Deletes a TransportOffer owned by the current user.
     /// </summary>
-    [HttpDelete("{id}")]
+    [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]

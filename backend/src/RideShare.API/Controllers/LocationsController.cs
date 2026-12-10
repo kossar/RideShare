@@ -74,7 +74,7 @@ public class LocationsController : ControllerBase
     /// <summary>
     /// Gets one location owned by the current user.
     /// </summary>
-    [HttpGet("{id}")]
+    [HttpGet("{id:guid}")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(CreateUpdateLocationModel), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
@@ -93,7 +93,7 @@ public class LocationsController : ControllerBase
     /// <summary>
     /// Updates a location owned by the current user.
     /// </summary>
-    [HttpPut("{id}")]
+    [HttpPut("{id:guid}")]
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -104,7 +104,10 @@ public class LocationsController : ControllerBase
     {
         if (id != createUpdateLocation.Id)
         {
-            return this.ProblemResponse(StatusCodes.Status400BadRequest, "Route ID does not match payload ID.");
+            return this.ValidationProblemResponse(
+                "Route ID does not match payload ID.",
+                field: "id",
+                errorCode: ApiErrorCodes.RouteBodyIdMismatch);
         }
 
         var updated = await _locationService.UpdateAsync(id, createUpdateLocation, User.GetUserId()!.Value, cancellationToken);
@@ -135,7 +138,7 @@ public class LocationsController : ControllerBase
     /// <summary>
     /// Deletes a location owned by the current user.
     /// </summary>
-    [HttpDelete("{id}")]
+    [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
