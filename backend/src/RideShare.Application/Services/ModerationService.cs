@@ -264,9 +264,12 @@ public class ModerationService : IModerationService
                     throw new LockUserRollbackException(lockResult);
                 }
 
+                var now = DateTime.UtcNow;
+                await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(targetUserId, now, ct);
+
                 var cascade = await _matchLifecycleService.CancelActiveMatchesAndFutureAdsForUserAsync(
                     targetUserId,
-                    DateTime.UtcNow,
+                    now,
                     "Participant account was suspended.",
                     "the other participant's account was suspended.",
                     ct);

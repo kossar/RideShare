@@ -136,19 +136,22 @@ public class AdminController : ControllerBase
 
         var result = await _moderationService.ExecuteLockUserAsync(
             id,
-            async _ =>
+            async ct =>
             {
+                ct.ThrowIfCancellationRequested();
                 var user = await _userManager.FindByIdAsync(id.ToString());
                 if (user == null || user.IsDeleted)
                 {
                     return ServiceResult.NotFound<AdminUserModel>("User not found.");
                 }
 
+                ct.ThrowIfCancellationRequested();
                 if (await _userManager.IsInRoleAsync(user, "Admin"))
                 {
                     return ServiceResult.BadRequest<AdminUserModel>("Cannot lock an Admin account.");
                 }
 
+                ct.ThrowIfCancellationRequested();
                 user.LockoutEnabled = true;
                 user.LockoutEnd = DateTimeOffset.MaxValue;
                 user.ModifiedAt = DateTime.UtcNow;
@@ -160,6 +163,7 @@ public class AdminController : ControllerBase
                         string.Join(" ", updateResult.Errors.Select(e => e.Description)));
                 }
 
+                ct.ThrowIfCancellationRequested();
                 var stampResult = await _userManager.UpdateSecurityStampAsync(user);
                 if (!stampResult.Succeeded)
                 {
@@ -200,14 +204,16 @@ public class AdminController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<AdminUserModel>> UnlockUser(Guid id)
+    public async Task<ActionResult<AdminUserModel>> UnlockUser(Guid id, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var user = await _userManager.FindByIdAsync(id.ToString());
         if (user == null || user.IsDeleted)
         {
             return this.ProblemResponse(StatusCodes.Status404NotFound, "User not found.");
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         user.LockoutEnd = null;
         user.AccessFailedCount = 0;
         user.ModifiedAt = DateTime.UtcNow;
@@ -218,6 +224,7 @@ public class AdminController : ControllerBase
             return this.ProblemResponse(StatusCodes.Status400BadRequest, string.Join(" ", updateResult.Errors.Select(e => e.Description)));
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         var isAdmin = await _userManager.IsInRoleAsync(user, "Admin");
         _logger.LogInformation("Admin {AdminId} unlocked user {TargetUserId}", User.GetUserId()!.Value, user.Id);
 
