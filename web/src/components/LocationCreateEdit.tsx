@@ -1,4 +1,4 @@
-import { LocationOnRounded as LocationOnRoundedIcon } from "@mui/icons-material";
+import LocationOnRoundedIcon from "@mui/icons-material/LocationOnRounded";
 import {
   Box,
   Chip,

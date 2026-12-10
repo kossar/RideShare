@@ -13,6 +13,20 @@ import { AccountService } from "../../services/AccountService";
 import { TransportService } from "../../services/TransportService";
 import AdDetail from "./AdDetail";
 
+vi.mock("../../services/RealtimeService", () => ({
+  RealtimeService: {
+    getStatus: () => "connected" as const,
+    onStatusChange: vi.fn((cb: (s: "connected") => void) => {
+      cb("connected");
+      return () => {};
+    }),
+    onReconnected: vi.fn(() => () => {}),
+    subscribeMatchStatusChanged: vi.fn(() => () => {}),
+    subscribeNotifications: vi.fn(() => () => {}),
+    subscribeRideChat: vi.fn(() => () => {}),
+  },
+}));
+
 const baseOffer: TransportOfferModel = {
   id: "offer-123",
   userId: "user-1",
@@ -52,6 +66,11 @@ const baseOffer: TransportOfferModel = {
 
 describe("AdDetail page", () => {
   beforeEach(() => {
+    vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+    });
     vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
       ok: true,
       statusCode: 200,

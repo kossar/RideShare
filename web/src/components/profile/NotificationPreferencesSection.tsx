@@ -1,4 +1,4 @@
-import { NotificationsNoneOutlined as NotificationsIcon } from "@mui/icons-material";
+import NotificationsIcon from "@mui/icons-material/NotificationsNoneOutlined";
 import {
   Alert,
   Box,

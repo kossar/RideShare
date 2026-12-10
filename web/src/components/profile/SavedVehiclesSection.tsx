@@ -1,9 +1,7 @@
-import {
-  Add as AddIcon,
-  DeleteOutline as DeleteIcon,
-  DirectionsCar as DirectionsCarIcon,
-  Edit as EditIcon,
-} from "@mui/icons-material";
+import AddIcon from "@mui/icons-material/Add";
+import DeleteIcon from "@mui/icons-material/DeleteOutline";
+import DirectionsCarIcon from "@mui/icons-material/DirectionsCar";
+import EditIcon from "@mui/icons-material/Edit";
 import {
   Alert,
   Box,

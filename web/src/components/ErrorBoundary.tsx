@@ -1,9 +1,7 @@
-import {
-  ErrorOutline as ErrorOutlineIcon,
-  Home as HomeIcon,
-  Refresh as RefreshIcon,
-  SystemUpdateAlt as SystemUpdateAltIcon,
-} from "@mui/icons-material";
+import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
+import HomeIcon from "@mui/icons-material/Home";
+import RefreshIcon from "@mui/icons-material/Refresh";
+import SystemUpdateAltIcon from "@mui/icons-material/SystemUpdateAlt";
 import { Box, Button, Container, Paper, Stack, Typography } from "@mui/material";
 import { alpha } from "@mui/material/styles";
 import React, { Component, ErrorInfo } from "react";

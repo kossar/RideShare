@@ -1,4 +1,4 @@
-import { ChatBubbleOutline as ChatIcon } from "@mui/icons-material";
+import ChatIcon from "@mui/icons-material/ChatBubbleOutline";
 import { Badge, Button, Card, CardContent, Chip, Link, Stack, Typography } from "@mui/material";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";

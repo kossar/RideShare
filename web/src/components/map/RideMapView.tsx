@@ -1,4 +1,4 @@
-import { RouteRounded as RouteRoundedIcon } from "@mui/icons-material";
+import RouteRoundedIcon from "@mui/icons-material/RouteRounded";
 import { Box, Button, Paper, Stack, Typography } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import L from "leaflet";

@@ -22,6 +22,18 @@ export default tseslint.config(
     },
     rules: {
       "no-console": "error",
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@mui/icons-material",
+              message:
+                "Import MUI icons via direct subpath (e.g. `@mui/icons-material/FlagOutlined`) instead of the barrel export.",
+            },
+          ],
+        },
+      ],
       "@typescript-eslint/no-explicit-any": "warn",
       "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_" }],
       "react-hooks/rules-of-hooks": "error",

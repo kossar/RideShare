@@ -1,4 +1,5 @@
-import { DevicesOutlined as DevicesIcon, LogoutOutlined as LogoutIcon } from "@mui/icons-material";
+import DevicesIcon from "@mui/icons-material/DevicesOutlined";
+import LogoutIcon from "@mui/icons-material/LogoutOutlined";
 import {
   Alert,
   Box,
