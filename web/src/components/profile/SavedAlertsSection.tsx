@@ -1,8 +1,6 @@
-import {
-  Add as AddIcon,
-  DeleteOutline as DeleteIcon,
-  NotificationsActiveOutlined as AlertIcon,
-} from "@mui/icons-material";
+import AddIcon from "@mui/icons-material/Add";
+import DeleteIcon from "@mui/icons-material/DeleteOutline";
+import AlertIcon from "@mui/icons-material/NotificationsActiveOutlined";
 import {
   Alert,
   Box,

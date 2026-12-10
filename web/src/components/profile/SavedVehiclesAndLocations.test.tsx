@@ -10,13 +10,27 @@ import { BaseService } from "../../services/BaseService";
 import { TransportService } from "../../services/TransportService";
 import RideMatchingSection from "../ads/RideMatchingSection";
 
+vi.mock("../../services/RealtimeService", () => ({
+  RealtimeService: {
+    getStatus: () => "connected" as const,
+    onStatusChange: vi.fn((cb: (s: "connected") => void) => {
+      cb("connected");
+      return () => {};
+    }),
+    onReconnected: vi.fn(() => () => {}),
+    subscribeMatchStatusChanged: vi.fn(() => () => {}),
+    subscribeNotifications: vi.fn(() => () => {}),
+    subscribeRideChat: vi.fn(() => () => {}),
+  },
+}));
+
 describe("Saved Vehicles & Locations management and reuse (#119)", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
   it("supports listing, adding, editing, and deleting vehicles from Profile My Vehicles tab", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
 
     vi.spyOn(AccountService, "getProfile").mockResolvedValue({
       ok: true,
@@ -128,7 +142,7 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
   });
 
   it("supports listing and adding saved locations from Profile Saved Locations tab", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
 
     vi.spyOn(AccountService, "getProfile").mockResolvedValue({
       ok: true,
@@ -201,7 +215,7 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
   });
 
   it("auto-selects a saved vehicle in RideMatchingSection and submits vehicleId", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
 
     vi.spyOn(TransportService, "getForNeed").mockResolvedValue({
       ok: true,
@@ -281,7 +295,7 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
       };
     });
 
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     render(
       <MemoryRouter>
         <AppContextProvider

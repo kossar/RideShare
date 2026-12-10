@@ -1,4 +1,4 @@
-import { LocationOnRounded as LocationOnRoundedIcon } from "@mui/icons-material";
+import LocationOnRoundedIcon from "@mui/icons-material/LocationOnRounded";
 import { Autocomplete, Box, CircularProgress, TextField, Typography } from "@mui/material";
 import { useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";

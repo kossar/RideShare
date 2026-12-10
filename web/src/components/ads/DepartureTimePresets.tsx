@@ -1,4 +1,4 @@
-import { Schedule as ScheduleIcon } from "@mui/icons-material";
+import ScheduleIcon from "@mui/icons-material/Schedule";
 import { Box, Chip, Stack, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { type DepartureTimePreset, getDeparturePresetDate } from "../../helpers/adWizardHelpers";

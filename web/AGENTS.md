@@ -21,6 +21,6 @@ Applies to all changes under `/web`.
 ## 4. Testing & Verification
 - Add Vitest + `@testing-library/react` tests for new forms, flows, and state logic.
 - Add or update Playwright real-browser smoke checks in `web/e2e/smoke.spec.ts` (`npm run test:e2e`) when adding new top-level routes or navigation flows — jsdom unit tests do not catch Vite bundle/runtime interop crashes.
-- Use named ESM imports from `@mui/icons-material` (e.g. `import { Menu as MenuIcon } from "@mui/icons-material"`), not CJS subpath default imports (`@mui/icons-material/Menu`), which break under Vite 8 Rolldown.
+- Use direct subpath default imports from `@mui/icons-material/<IconName>` (e.g. `import MenuIcon from "@mui/icons-material/Menu"`), never barrel-import from `"@mui/icons-material"` (blocked by ESLint `no-restricted-imports`). `vite.config.ts` aliases icon subpaths to `@mui/icons-material/esm/*` so Vite 8 Rolldown resolves pure ESM icons without CJS interop crashes.
 - No debug `console.log` statements or dead/unused files.
 - Local verify: `.\scripts\verify.ps1 -Scope web` (includes `npm run test:e2e`).

@@ -1,9 +1,7 @@
-import {
-  Add as AddIcon,
-  DeleteOutline as DeleteIcon,
-  Edit as EditIcon,
-  LocationOn as LocationOnIcon,
-} from "@mui/icons-material";
+import AddIcon from "@mui/icons-material/Add";
+import DeleteIcon from "@mui/icons-material/DeleteOutline";
+import EditIcon from "@mui/icons-material/Edit";
+import LocationOnIcon from "@mui/icons-material/LocationOn";
 import {
   Alert,
   Box,

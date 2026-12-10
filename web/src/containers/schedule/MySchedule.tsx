@@ -1,4 +1,5 @@
-import { ChatBubbleOutline as ChatIcon, StarRounded as StarIcon } from "@mui/icons-material";
+import ChatIcon from "@mui/icons-material/ChatBubbleOutline";
+import StarIcon from "@mui/icons-material/StarRounded";
 import {
   Alert,
   Badge,

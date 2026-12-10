@@ -1,9 +1,7 @@
-import {
-  BlockOutlined as BlockIcon,
-  Close as CloseIcon,
-  Refresh as RefreshIcon,
-  Send as SendIcon,
-} from "@mui/icons-material";
+import BlockIcon from "@mui/icons-material/BlockOutlined";
+import CloseIcon from "@mui/icons-material/Close";
+import RefreshIcon from "@mui/icons-material/Refresh";
+import SendIcon from "@mui/icons-material/Send";
 import {
   Alert,
   Box,

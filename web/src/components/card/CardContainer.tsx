@@ -1,9 +1,7 @@
-import {
-  ArrowForwardRounded as ArrowForwardRoundedIcon,
-  DirectionsCarRounded as DirectionsCarRoundedIcon,
-  PersonSearchRounded as PersonSearchRoundedIcon,
-  ScheduleRounded as ScheduleRoundedIcon,
-} from "@mui/icons-material";
+import ArrowForwardRoundedIcon from "@mui/icons-material/ArrowForwardRounded";
+import DirectionsCarRoundedIcon from "@mui/icons-material/DirectionsCarRounded";
+import PersonSearchRoundedIcon from "@mui/icons-material/PersonSearchRounded";
+import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
 import { Box, Button, Card, CardContent, Chip, Divider, Stack, Typography } from "@mui/material";
 import { useContext } from "react";
 import { useTranslation } from "react-i18next";

@@ -1,12 +1,10 @@
-import {
-  Add as AddIcon,
-  CalendarMonth as CalendarMonthIcon,
-  DeleteSweep as DeleteSweepIcon,
-  DirectionsCar as DirectionsCarIcon,
-  EditCalendar as EditCalendarIcon,
-  Person as PersonIcon,
-  Repeat as RepeatIcon,
-} from "@mui/icons-material";
+import AddIcon from "@mui/icons-material/Add";
+import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
+import DeleteSweepIcon from "@mui/icons-material/DeleteSweep";
+import DirectionsCarIcon from "@mui/icons-material/DirectionsCar";
+import EditCalendarIcon from "@mui/icons-material/EditCalendar";
+import PersonIcon from "@mui/icons-material/Person";
+import RepeatIcon from "@mui/icons-material/Repeat";
 import {
   Alert,
   Box,

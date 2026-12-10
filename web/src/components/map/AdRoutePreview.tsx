@@ -1,8 +1,6 @@
-import {
-  ExpandLessRounded as ExpandLessRoundedIcon,
-  ExpandMoreRounded as ExpandMoreRoundedIcon,
-  RouteRounded as RouteRoundedIcon,
-} from "@mui/icons-material";
+import ExpandLessRoundedIcon from "@mui/icons-material/ExpandLessRounded";
+import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
+import RouteRoundedIcon from "@mui/icons-material/RouteRounded";
 import { Box, Button, Chip, Collapse, Paper, Stack, Typography } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import L from "leaflet";
