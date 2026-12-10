@@ -14,6 +14,7 @@ public class Location : DomainEntity
     public string? Description { get; set; }
     public double? Latitude { get; set; }
     public double? Longitude { get; set; }
+    public bool IsSnapshot { get; set; }
 
     public ICollection<TransportOffer>? TransportOfferStartLocations { get; set; }
     public ICollection<TransportOffer>? TransportOfferDestinationLocations { get; set; }

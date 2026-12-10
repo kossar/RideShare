@@ -11,6 +11,9 @@ public interface ILocationRepository
     Task<Location?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
     Task<Location?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
     Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
+    Task LockForUpdateAsync(Location location, CancellationToken cancellationToken = default);
+    Task<bool> IsReferencedByAdOrBookingAsync(Guid locationId, CancellationToken cancellationToken = default);
+    Task ReassignReferencesAsync(Guid fromLocationId, Guid toLocationId, CancellationToken cancellationToken = default);
     Location Add(Location location);
     void Update(Location location);
     void Remove(Location location);

@@ -205,6 +205,60 @@ public class TransportOfferService : ITransportOfferService
                     ActiveMatches: (IReadOnlyList<ActiveMatchCascadeInfo>)[]);
             }
 
+            var startResult = await AdReferenceHelper.ResolveUpdatedLocationAsync(
+                _unitOfWork,
+                userId,
+                existing.StartLocation,
+                existing.StartLocationId,
+                model.StartLocationId,
+                model.StartLocation,
+                ct);
+            if (!startResult.Found)
+            {
+                return (
+                    Result: ServiceResult.NotFound<bool>("Referenced start location was not found."),
+                    MaterialChanged: false,
+                    RouteLabel: string.Empty,
+                    ChangedFieldsSummary: string.Empty,
+                    ActiveMatches: (IReadOnlyList<ActiveMatchCascadeInfo>)[]);
+            }
+
+            var destResult = await AdReferenceHelper.ResolveUpdatedLocationAsync(
+                _unitOfWork,
+                userId,
+                existing.DestinationLocation,
+                existing.DestinationLocationId,
+                model.DestinationLocationId,
+                model.DestinationLocation,
+                ct);
+            if (!destResult.Found)
+            {
+                return (
+                    Result: ServiceResult.NotFound<bool>("Referenced destination location was not found."),
+                    MaterialChanged: false,
+                    RouteLabel: string.Empty,
+                    ChangedFieldsSummary: string.Empty,
+                    ActiveMatches: (IReadOnlyList<ActiveMatchCascadeInfo>)[]);
+            }
+
+            var vehicleResult = await AdReferenceHelper.ResolveUpdatedVehicleAsync(
+                _unitOfWork,
+                userId,
+                existing.Vehicle,
+                existing.VehicleId,
+                model.VehicleId,
+                model.Vehicle,
+                ct);
+            if (!vehicleResult.Found)
+            {
+                return (
+                    Result: ServiceResult.NotFound<bool>("Referenced vehicle was not found."),
+                    MaterialChanged: false,
+                    RouteLabel: string.Empty,
+                    ChangedFieldsSummary: string.Empty,
+                    ActiveMatches: (IReadOnlyList<ActiveMatchCascadeInfo>)[]);
+            }
+
             var normalizedStartAt = AdFilterParams.ToUtc(model.StartAt);
             var changedFields = new List<string>(5);
             if (Math.Abs((existing.StartAt - normalizedStartAt).TotalMilliseconds) >= 1)
@@ -212,14 +266,12 @@ public class TransportOfferService : ITransportOfferService
                 changedFields.Add("departure time");
             }
 
-            var startLocationChanged = model.StartLocation != null && HasLocationChanged(existing.StartLocation, model.StartLocation);
-            if (startLocationChanged)
+            if (startResult.Changed)
             {
                 changedFields.Add("origin location");
             }
 
-            var destLocationChanged = model.DestinationLocation != null && HasLocationChanged(existing.DestinationLocation, model.DestinationLocation);
-            if (destLocationChanged)
+            if (destResult.Changed)
             {
                 changedFields.Add("destination location");
             }
@@ -229,8 +281,7 @@ public class TransportOfferService : ITransportOfferService
                 changedFields.Add("price");
             }
 
-            var vehicleChanged = model.Vehicle != null && HasVehicleChanged(existing.Vehicle, model.Vehicle);
-            if (vehicleChanged)
+            if (vehicleResult.Changed)
             {
                 changedFields.Add("vehicle");
             }
@@ -254,31 +305,22 @@ public class TransportOfferService : ITransportOfferService
             existing.SmokingAllowed = model.SmokingAllowed;
             existing.FlexiblePickup = model.FlexiblePickup;
 
-            if (startLocationChanged)
+            if (startResult.Location != null)
             {
-                var clonedStartEntity = model.StartLocation!.ToEntity(userId);
-                clonedStartEntity.Id = Guid.Empty;
-                var clonedStart = _unitOfWork.Locations.Add(clonedStartEntity);
-                existing.StartLocation = clonedStart;
-                existing.StartLocationId = clonedStart.Id;
+                existing.StartLocation = startResult.Location;
+                existing.StartLocationId = startResult.Location.Id;
             }
 
-            if (destLocationChanged)
+            if (destResult.Location != null)
             {
-                var clonedDestEntity = model.DestinationLocation!.ToEntity(userId);
-                clonedDestEntity.Id = Guid.Empty;
-                var clonedDest = _unitOfWork.Locations.Add(clonedDestEntity);
-                existing.DestinationLocation = clonedDest;
-                existing.DestinationLocationId = clonedDest.Id;
+                existing.DestinationLocation = destResult.Location;
+                existing.DestinationLocationId = destResult.Location.Id;
             }
 
-            if (vehicleChanged)
+            if (vehicleResult.Vehicle != null)
             {
-                var clonedVehicleEntity = model.Vehicle!.ToEntity(userId);
-                clonedVehicleEntity.Id = Guid.Empty;
-                var clonedVehicle = _unitOfWork.Vehicles.Add(clonedVehicleEntity);
-                existing.Vehicle = clonedVehicle;
-                existing.VehicleId = clonedVehicle.Id;
+                existing.Vehicle = vehicleResult.Vehicle;
+                existing.VehicleId = vehicleResult.Vehicle.Id;
             }
 
             if (stopLocationsChanged)
@@ -333,34 +375,6 @@ public class TransportOfferService : ITransportOfferService
         }
 
         return updateState.Result;
-    }
-
-    private static bool HasLocationChanged(Location? existing, DTOs.Location.CreateUpdateLocationModel incoming)
-    {
-        if (existing == null)
-        {
-            return true;
-        }
-
-        return !string.Equals(existing.Country, incoming.Country, StringComparison.Ordinal)
-               || !string.Equals(existing.Province, incoming.Province, StringComparison.Ordinal)
-               || !string.Equals(existing.City, incoming.City, StringComparison.Ordinal)
-               || !string.Equals(existing.Address, incoming.Address, StringComparison.Ordinal)
-               || !string.Equals(existing.Description, incoming.Description, StringComparison.Ordinal)
-               || existing.Latitude != incoming.Latitude
-               || existing.Longitude != incoming.Longitude;
-    }
-
-    private static bool HasVehicleChanged(Vehicle? existing, DTOs.Vehicle.CreateUpdateVehicleModel incoming)
-    {
-        if (existing == null)
-        {
-            return true;
-        }
-
-        return !string.Equals(existing.Make, incoming.Make, StringComparison.Ordinal)
-               || !string.Equals(existing.Model, incoming.Model, StringComparison.Ordinal)
-               || !string.Equals(existing.Number, incoming.Number, StringComparison.Ordinal);
     }
 
     private static bool HasStopLocationsChanged(

@@ -211,6 +211,9 @@ public class AppDbContext : IdentityDbContext<
         builder.Entity<Vehicle>().Property(v => v.Model).HasMaxLength(128);
         builder.Entity<Vehicle>().Property(v => v.Number).HasMaxLength(32);
         builder.Entity<Vehicle>().HasIndex(v => new { v.UserId, v.IsDeleted, v.CreatedAt });
+        builder.Entity<Vehicle>().HasIndex(
+            v => new { v.UserId, v.IsDeleted, v.IsSnapshot, v.CreatedAt },
+            "IX_Vehicle_UserId_IsDeleted_IsSnapshot_CreatedAt");
 
         // Location
         builder.Entity<Location>()
@@ -224,6 +227,9 @@ public class AppDbContext : IdentityDbContext<
         builder.Entity<Location>().Property(l => l.Address).HasMaxLength(256);
         builder.Entity<Location>().Property(l => l.Description).HasMaxLength(512);
         builder.Entity<Location>().HasIndex(l => new { l.UserId, l.IsDeleted, l.CreatedAt });
+        builder.Entity<Location>().HasIndex(
+            l => new { l.UserId, l.IsDeleted, l.IsSnapshot, l.CreatedAt },
+            "IX_Location_UserId_IsDeleted_IsSnapshot_CreatedAt");
         builder.Entity<Location>()
             .HasIndex(l => new { l.Latitude, l.Longitude }, "IX_Location_Coordinates")
             .HasFilter("\"Latitude\" IS NOT NULL AND \"Longitude\" IS NOT NULL");
