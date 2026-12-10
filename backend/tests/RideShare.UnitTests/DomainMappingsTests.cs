@@ -136,4 +136,75 @@ public class DomainMappingsTests
         needDto.SmokingAllowed.Should().BeFalse();
         needDto.FlexiblePickup.Should().BeFalse();
     }
+
+    [Fact]
+    public void CreateUpdateLocationAndVehicle_ToEntity_IgnoreClientSuppliedIds()
+    {
+        var userId = Guid.NewGuid();
+        var suppliedLocationId = Guid.NewGuid();
+        var suppliedVehicleId = Guid.NewGuid();
+
+        var locationModel = new CreateUpdateLocationModel
+        {
+            Id = suppliedLocationId,
+            Country = "Estonia",
+            City = "Tallinn",
+            Address = "Viru 1"
+        };
+        var vehicleModel = new CreateUpdateVehicleModel
+        {
+            Id = suppliedVehicleId,
+            Make = "Toyota",
+            Model = "Corolla",
+            Number = "123ABC"
+        };
+
+        var locationEntity = locationModel.ToEntity(userId);
+        var vehicleEntity = vehicleModel.ToEntity(userId);
+
+        locationEntity.Id.Should().Be(Guid.Empty);
+        vehicleEntity.Id.Should().Be(Guid.Empty);
+
+        var needModel = new CreateUpdateTransportNeedModel
+        {
+            StartLocation = locationModel,
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Id = Guid.NewGuid(),
+                Country = "Estonia",
+                City = "Tartu",
+                Address = "Riia 2"
+            },
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(1)
+        };
+        var needEntity = needModel.ToEntity(userId);
+        needEntity.Id.Should().Be(Guid.Empty);
+        needEntity.StartLocation!.Id.Should().Be(Guid.Empty);
+        needEntity.DestinationLocation!.Id.Should().Be(Guid.Empty);
+
+        var offerModel = new CreateUpdateTransportOfferModel
+        {
+            StartLocation = locationModel,
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Id = Guid.NewGuid(),
+                Country = "Estonia",
+                City = "Tartu",
+                Address = "Riia 2"
+            },
+            Vehicle = vehicleModel,
+            AvailableSeatCount = 2,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(1)
+        };
+        var offerEntity = offerModel.ToEntity(userId);
+        offerEntity.Id.Should().Be(Guid.Empty);
+        offerEntity.StartLocation!.Id.Should().Be(Guid.Empty);
+        offerEntity.DestinationLocation!.Id.Should().Be(Guid.Empty);
+        offerEntity.Vehicle!.Id.Should().Be(Guid.Empty);
+    }
 }

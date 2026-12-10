@@ -23,7 +23,8 @@ public static class DomainMappings
 
     public static Location ToEntity(this CreateUpdateLocationModel dto, Guid userId) => new()
     {
-        Id = dto.Id ?? Guid.Empty,
+        // Ignore any client-supplied Id so EF Core always generates a fresh server-side PK on creation.
+        Id = Guid.Empty,
         UserId = userId,
         Country = dto.Country,
         Province = dto.Province,
@@ -53,7 +54,8 @@ public static class DomainMappings
 
     public static Vehicle ToEntity(this CreateUpdateVehicleModel dto, Guid userId) => new()
     {
-        Id = dto.Id ?? Guid.Empty,
+        // Ignore any client-supplied Id so EF Core always generates a fresh server-side PK on creation.
+        Id = Guid.Empty,
         UserId = userId,
         Make = dto.Make,
         Model = dto.Model,
