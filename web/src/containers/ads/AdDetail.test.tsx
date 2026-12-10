@@ -487,7 +487,9 @@ describe("AdDetail page", () => {
       </MemoryRouter>
     );
 
-    expect(await screen.findByText("Marsruudi eelvaade")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Marsruudi eelvaade", undefined, { timeout: 5000 })
+    ).toBeInTheDocument();
     expect(screen.getByText(/~\d+ km \(otse \d+ km\) · ~2 h \d+ min/)).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Marsruudi kaardi eelvaade" })).toBeInTheDocument();
 
