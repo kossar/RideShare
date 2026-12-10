@@ -16,8 +16,8 @@ Follow this repeatable loop for `/ticket` (auto-picks the next ready issue) or `
 2. Select the target issue:
    - If the user passed an issue number (`#<N>`), read it with `gh issue view <N> --repo kossar/RideShare`.
    - If no issue number was given, list open `status:ready` issues (`gh issue list --repo kossar/RideShare --state open --label "status:ready" --json number,title,labels,milestone --limit 50`) and pick the highest-priority issue in the earliest open milestone (`priority:P0-critical` → `priority:P1-high` → `priority:P2-medium` → `priority:P3-low`, breaking ties by lowest issue number), then read it with `gh issue view <N> --repo kossar/RideShare`.
-3. Swap label `status:ready` → `status:in-progress` and branch from updated `master`:
-   `git checkout master && git pull origin master && git checkout -b issue-<N>-<short-slug>`.
+3. Swap label `status:ready` → `status:in-progress` and branch from updated `develop`:
+   `git checkout develop && git pull origin develop && git checkout -b issue-<N>-<short-slug>`.
 
 ## Step 2: Brief Plan (Autonomous)
 - Think through key decisions, affected files, migration impact, and test plan before coding.
@@ -38,13 +38,13 @@ Run `.\scripts\verify.ps1` (or `./scripts/verify.sh`) locally.
 
 ## Step 5: Independent Pre-PR Code Review
 Activate the `code-review` skill (`.agents/skills/code-review/SKILL.md`):
-- Spawn a fresh read-only reviewer (with no author bias) to inspect `git diff master...HEAD` against `.agents/review/checklist.md`.
+- Spawn a fresh read-only reviewer (with no author bias) to inspect `git diff develop...HEAD` against `.agents/review/checklist.md`.
 - Fix all `Blocker` and `Major` findings, then re-run `.\scripts\verify.ps1`.
 
-## Step 6: Gate 2 — Open PR & Watch CI
+## Step 6: Gate 2 — Open PR
 1. Commit cleanly (no AI attribution) and push the feature branch.
-2. Open a PR targeting `master` with `Closes #<N>` and a concise summary of changes, verification results, and pre-PR review outcome.
-3. Run `gh pr checks <PR> --watch` until all CI jobs are green.
+2. Open a PR targeting `develop` (`--base develop`) with `Closes #<N>` and a concise summary of changes, verification results, and pre-PR review outcome.
+3. GitHub Actions CI only runs on milestone PRs targeting `master`; if targeting `master`, run `gh pr checks <PR> --watch` until all CI jobs are green.
 4. Swap label `status:in-progress` → `status:in-review` and hand off to the user for final **Squash and merge**.
 
 ## Splitting Work Across Google (Gemini) & Claude Quotas

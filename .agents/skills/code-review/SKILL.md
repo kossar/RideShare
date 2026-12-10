@@ -16,13 +16,13 @@ The agent that wrote the code has confirmation bias. Always delegate the review 
 ## Review Procedure
 1. **Collect inputs** (do not pass the author's rationalizations):
    - Issue acceptance criteria (`gh issue view <N>`)
-   - Changed files (`git diff --stat master...HEAD`)
-   - Full diff (`git diff master...HEAD`)
+   - Changed files (`git diff --stat develop...HEAD`)
+   - Full diff (`git diff develop...HEAD`)
    - Canonical rules (`backend/AGENTS.md`, `web/AGENTS.md`, `.agents/rules/security.md`)
    - Checklist (`.agents/review/checklist.md`)
 2. **Run fresh read-only review** with this prompt structure:
    - Role: `Pre-PR Code Reviewer`
-   - Task: Review `git diff master...HEAD` against `.agents/review/checklist.md` and the issue acceptance criteria. Read full surrounding files when needed to verify ownership checks, EF projections, or React state behavior.
+   - Task: Review `git diff develop...HEAD` against `.agents/review/checklist.md` and the issue acceptance criteria. Read full surrounding files when needed to verify ownership checks, EF projections, or React state behavior.
    - Rules for the reviewer:
      - Cite the exact checklist ID (`[SEC-02]`, `[BE-02]`, `[FE-03]`, etc.) and `file:line` for every finding.
      - Classify each finding as **Blocker** (must fix before PR), **Major** (should fix before PR), or **Minor** (optional polish).
