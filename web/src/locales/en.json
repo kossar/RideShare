@@ -343,6 +343,7 @@
       "reschedule": "Reschedule & Repost",
       "editTitle": "Edit listing",
       "contactDetails": "Contact details",
+      "contactPrivacyNotice": "Contact details, exact pickup address, and plate number are shared once accepted. Use in-app chat below to coordinate.",
       "noContactDetails": "No contact details available.",
       "name": "Name",
       "deleteDialogTitle": "Confirm listing deletion",
@@ -443,6 +444,7 @@
     "lateCancelWarningTitle": "Departure is less than 24 hours away",
     "lateCancelWarningBody": "This ride is already confirmed and departs soon. Cancelling at short notice can leave the other participant stranded — please share a reason if possible.",
     "cancellationReasonLabel": "Cancellation reason:",
+    "contactPrivacyNotice": "Contact details, exact pickup address, and plate number are shared once accepted. Use in-app chat to coordinate.",
     "offerFullNotice": "This ride offer is currently full."
   },
   "schedule": {

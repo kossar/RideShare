@@ -382,9 +382,13 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             OriginCity = t.TransportNeed.IsAd
                 ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.City : string.Empty)
                 : (t.TransportOffer!.StartLocation != null ? t.TransportOffer.StartLocation.City : string.Empty),
-            OriginAddress = t.TransportNeed.IsAd
-                ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.Address : string.Empty)
-                : (t.TransportOffer!.StartLocation != null ? t.TransportOffer.StartLocation.Address : string.Empty),
+            OriginAddress = (t.Status == ETransportStatus.Accepted
+                             || t.Status == ETransportStatus.Completed
+                             || (t.TransportNeed.IsAd ? t.TransportNeed.UserId == userId : t.TransportOffer!.UserId == userId))
+                ? (t.TransportNeed.IsAd
+                    ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.Address : string.Empty)
+                    : (t.TransportOffer!.StartLocation != null ? t.TransportOffer.StartLocation.Address : string.Empty))
+                : string.Empty,
             DestinationCity = t.TransportNeed.IsAd
                 ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.City : string.Empty)
                 : (t.TransportOffer!.DestinationLocation != null ? t.TransportOffer.DestinationLocation.City : string.Empty),
@@ -543,13 +547,16 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 ? (t.TransportOffer != null ? t.TransportOffer.Description : null)
                 : (t.TransportNeed != null ? t.TransportNeed.Description : null),
             CancellationReason = t.CancellationReason,
+            ContactUnlocked = t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed,
             Vehicle = t.TransportOffer != null && t.TransportOffer.Vehicle != null
                 ? new CreateUpdateVehicleModel
                 {
                     Id = t.TransportOffer.Vehicle.Id,
                     Make = t.TransportOffer.Vehicle.Make,
                     Model = t.TransportOffer.Vehicle.Model,
-                    Number = t.TransportOffer.Vehicle.Number
+                    Number = t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed
+                        ? t.TransportOffer.Vehicle.Number
+                        : null
                 }
                 : null,
             Submitter = t.User != null
@@ -557,8 +564,13 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 {
                     FirstName = t.User.FirstName,
                     LastName = t.User.LastName,
-                    Email = t.User.Email ?? string.Empty,
-                    PhoneNumber = t.User.PhoneNumber,
+                    Email = t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed
+                        ? t.User.Email
+                        : null,
+                    PhoneNumber = t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed
+                        ? t.User.PhoneNumber
+                        : null,
+                    ContactUnlocked = t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed,
                     EmailConfirmed = t.User.EmailConfirmed,
                     ReviewCount = t.User.ReviewsReceived != null
                         ? t.User.ReviewsReceived.Count(r => !r.IsDeleted)

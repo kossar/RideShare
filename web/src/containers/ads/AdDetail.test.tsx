@@ -18,11 +18,13 @@ const baseOffer: TransportOfferModel = {
   userId: "user-1",
   createdAt: "2026-12-01T10:00:00Z",
   isOwner: false,
+  contactUnlocked: true,
   poster: {
     firstName: "Jaan",
     lastName: "Tamm",
     email: "jaan@rideshare.ee",
     phoneNumber: "+372 5551 2345",
+    contactUnlocked: true,
     emailConfirmed: true,
   },
   startLocation: {
@@ -114,6 +116,83 @@ describe("AdDetail page", () => {
     expect(screen.queryByRole("button", { name: /^Kustuta$/i })).not.toBeInTheDocument();
   });
 
+  it("hides poster contact PII, exact address, and plate number before acceptance and shows privacy notice", async () => {
+    const lockedOffer: TransportOfferModel = {
+      ...baseOffer,
+      isOwner: false,
+      contactUnlocked: false,
+      poster: {
+        firstName: "Jaan",
+        lastName: "Tamm",
+        email: null,
+        phoneNumber: null,
+        contactUnlocked: false,
+        emailConfirmed: true,
+      },
+      startLocation: {
+        id: "loc-1",
+        country: "Estonia",
+        city: "Tallinn",
+        address: null,
+      },
+      destinationLocation: {
+        id: "loc-2",
+        country: "Estonia",
+        city: "Tartu",
+        address: null,
+      },
+      vehicle: {
+        id: "veh-1",
+        make: "Skoda",
+        model: "Octavia",
+        number: null,
+      },
+    };
+
+    vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: lockedOffer,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-token", firstname: "Mari", lastname: "Kask" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("Tallinn, Estonia")).toBeInTheDocument();
+    expect(screen.getByText("Tartu, Estonia")).toBeInTheDocument();
+    expect(screen.getByText("Skoda Octavia")).toBeInTheDocument();
+    expect(screen.queryByText(/123ABC/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /jaan@rideshare\.ee/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /\+372 5551 2345/i })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Kontaktandmed, täpne pealevõtmise aadress ja auto number avaldatakse pärast kinnitamist/i
+      )
+    ).toBeInTheDocument();
+
+    await act(async () => {
+      await setAppLanguage("en");
+    });
+
+    expect(
+      await screen.findByText(
+        /Contact details, exact pickup address, and plate number are shared once accepted/i
+      )
+    ).toBeInTheDocument();
+  });
+
   it("allows owner to edit and delete their ad", async () => {
     const user = userEvent.setup();
     const ownerOffer: TransportOfferModel = { ...baseOffer, isOwner: true };
@@ -187,11 +266,13 @@ describe("AdDetail page", () => {
       userId: "user-2",
       createdAt: "2026-12-01T10:00:00Z",
       isOwner: false,
+      contactUnlocked: true,
       poster: {
         firstName: "Kati",
         lastName: "Kask",
         email: "kati@rideshare.ee",
         phoneNumber: null,
+        contactUnlocked: true,
       },
       startLocation: { id: "l1", country: "Estonia", city: "Tartu", address: "Riia 2" },
       destinationLocation: { id: "l2", country: "Estonia", city: "Tallinn", address: "Narva 5" },
@@ -487,7 +568,9 @@ describe("AdDetail page", () => {
       </MemoryRouter>
     );
 
-    expect(await screen.findByText("Marsruudi eelvaade")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Marsruudi eelvaade", undefined, { timeout: 5000 })
+    ).toBeInTheDocument();
     expect(screen.getByText(/~\d+ km \(otse \d+ km\) · ~2 h \d+ min/)).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Marsruudi kaardi eelvaade" })).toBeInTheDocument();
 

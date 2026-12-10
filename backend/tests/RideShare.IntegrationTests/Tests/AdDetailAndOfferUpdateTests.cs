@@ -84,18 +84,30 @@ public class AdDetailAndOfferUpdateTests : IClassFixture<RideShareWebApplication
         var ownerDetail = await (await ownerClient.GetAsync($"api/v1/TransportNeeds/{created!.Id}"))
             .Content.ReadFromJsonAsync<TransportNeedModel>();
         ownerDetail!.IsOwner.Should().BeTrue();
+        ownerDetail.ContactUnlocked.Should().BeTrue();
         ownerDetail.Poster.Should().NotBeNull();
         ownerDetail.Poster!.FirstName.Should().Be("Kati");
         ownerDetail.Poster.LastName.Should().Be("Kask");
         ownerDetail.Poster.Email.Should().Be(ownerEmail);
         ownerDetail.Poster.PhoneNumber.Should().Be("+372 5111 2222");
+        ownerDetail.Poster.ContactUnlocked.Should().BeTrue();
+        ownerDetail.StartLocation!.Address.Should().Be("Viru 1");
+        ownerDetail.DestinationLocation!.Address.Should().Be("Raekoja 1");
 
         var viewerDetail = await (await viewerClient.GetAsync($"api/v1/TransportNeeds/{created.Id}"))
             .Content.ReadFromJsonAsync<TransportNeedModel>();
         viewerDetail!.IsOwner.Should().BeFalse();
+        viewerDetail.ContactUnlocked.Should().BeFalse();
         viewerDetail.Poster.Should().NotBeNull();
-        viewerDetail.Poster!.Email.Should().Be(ownerEmail);
-        viewerDetail.Poster.PhoneNumber.Should().Be("+372 5111 2222");
+        viewerDetail.Poster!.FirstName.Should().Be("Kati");
+        viewerDetail.Poster.LastName.Should().Be("Kask");
+        viewerDetail.Poster.ContactUnlocked.Should().BeFalse();
+        viewerDetail.Poster.Email.Should().BeNull();
+        viewerDetail.Poster.PhoneNumber.Should().BeNull();
+        viewerDetail.StartLocation!.City.Should().Be("Tallinn");
+        viewerDetail.StartLocation.Address.Should().BeNull();
+        viewerDetail.DestinationLocation!.City.Should().Be("Tartu");
+        viewerDetail.DestinationLocation.Address.Should().BeNull();
     }
 
     [Fact]

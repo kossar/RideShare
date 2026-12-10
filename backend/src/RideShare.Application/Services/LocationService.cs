@@ -48,7 +48,7 @@ public class LocationService : ILocationService
         existing.Country = model.Country;
         existing.Province = model.Province;
         existing.City = model.City;
-        existing.Address = model.Address;
+        existing.Address = model.Address ?? string.Empty;
         existing.Description = model.Description;
         existing.Latitude = model.Latitude;
         existing.Longitude = model.Longitude;

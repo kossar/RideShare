@@ -292,12 +292,32 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             FlexiblePickup = to.FlexiblePickup
         };
 
-    public Task<TransportOfferModel?> GetDtoByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default)
+    public async Task<TransportOfferModel?> GetDtoByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default)
     {
         var hasViewer = viewerUserId.HasValue && viewerUserId.Value != Guid.Empty;
         var viewerId = viewerUserId ?? Guid.Empty;
 
-        return ReadOnlyQueryable
+        var access = await ReadOnlyQueryable
+            .Where(to => to.Id == id && (to.IsAd || (hasViewer && to.UserId == viewerId)))
+            .Select(to => new
+            {
+                ContactUnlocked = hasViewer && (
+                    to.UserId == viewerId
+                    || (to.Transports != null && to.Transports.Any(t =>
+                        !t.IsDeleted
+                        && t.UserId == viewerId
+                        && (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed))))
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (access == null)
+        {
+            return null;
+        }
+
+        var contactUnlocked = access.ContactUnlocked;
+
+        return await ReadOnlyQueryable
             .Where(to => to.Id == id && (to.IsAd || (hasViewer && to.UserId == viewerId)))
             .Select(to => new TransportOfferModel
             {
@@ -309,14 +329,16 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                 VehicleId = to.VehicleId,
                 CreatedAt = to.CreatedAt,
                 IsOwner = hasViewer && to.UserId == viewerId,
+                ContactUnlocked = contactUnlocked,
                 Poster = to.User == null
                     ? null
                     : new PosterContactModel
                     {
                         FirstName = to.User.FirstName,
                         LastName = to.User.LastName,
-                        Email = to.User.Email ?? string.Empty,
-                        PhoneNumber = to.User.PhoneNumber,
+                        Email = contactUnlocked ? to.User.Email : null,
+                        PhoneNumber = contactUnlocked ? to.User.PhoneNumber : null,
+                        ContactUnlocked = contactUnlocked,
                         EmailConfirmed = to.User.EmailConfirmed,
                         ReviewCount = to.User.ReviewsReceived != null
                             ? to.User.ReviewsReceived.Count(r => !r.IsDeleted)
@@ -360,7 +382,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                         Country = to.StartLocation.Country,
                         Province = to.StartLocation.Province,
                         City = to.StartLocation.City,
-                        Address = to.StartLocation.Address,
+                        Address = contactUnlocked ? to.StartLocation.Address : null,
                         Description = to.StartLocation.Description,
                         Latitude = to.StartLocation.Latitude,
                         Longitude = to.StartLocation.Longitude
@@ -373,7 +395,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                         Country = to.DestinationLocation.Country,
                         Province = to.DestinationLocation.Province,
                         City = to.DestinationLocation.City,
-                        Address = to.DestinationLocation.Address,
+                        Address = contactUnlocked ? to.DestinationLocation.Address : null,
                         Description = to.DestinationLocation.Description,
                         Latitude = to.DestinationLocation.Latitude,
                         Longitude = to.DestinationLocation.Longitude
@@ -385,7 +407,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                         Id = to.Vehicle.Id,
                         Make = to.Vehicle.Make,
                         Model = to.Vehicle.Model,
-                        Number = to.Vehicle.Number
+                        Number = contactUnlocked ? to.Vehicle.Number : null
                     }
             })
             .FirstOrDefaultAsync(cancellationToken);

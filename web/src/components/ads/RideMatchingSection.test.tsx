@@ -138,19 +138,45 @@ describe("RideMatchingSection", () => {
 
   it("allows listing owner to accept an incoming request", async () => {
     const user = userEvent.setup();
-    const ownerViewMatch: TransportMatchModel = { ...submittedMatch, canDecide: true };
+    const ownerViewMatch: TransportMatchModel = {
+      ...submittedMatch,
+      canDecide: true,
+      vehicle: { make: "Skoda", model: "Octavia", number: null },
+      submitter: {
+        firstName: "Kati",
+        lastName: "Kask",
+        email: null,
+        phoneNumber: null,
+        contactUnlocked: false,
+      },
+      contactUnlocked: false,
+    };
 
     vi.spyOn(TransportService, "getForOffer")
       .mockResolvedValueOnce({ ok: true, statusCode: 200, data: [ownerViewMatch] })
       .mockResolvedValueOnce({
         ok: true,
         statusCode: 200,
-        data: [{ ...ownerViewMatch, status: "Accepted", canDecide: false }],
+        data: [
+          {
+            ...submittedMatch,
+            status: "Accepted",
+            contactUnlocked: true,
+            submitter: { ...submittedMatch.submitter, contactUnlocked: true },
+            canDecide: false,
+          },
+        ],
       });
     const acceptSpy = vi.spyOn(TransportService, "accept").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: { ...ownerViewMatch, status: "Accepted", canDecide: false },
+      data: {
+        ...submittedMatch,
+        status: "Accepted",
+        contactUnlocked: true,
+        submitter: { ...submittedMatch.submitter, contactUnlocked: true },
+        canDecide: false,
+      },
     });
 
     render(
@@ -168,12 +194,27 @@ describe("RideMatchingSection", () => {
 
     const submitterLink = await screen.findByRole("link", { name: "Kati Kask" });
     expect(submitterLink).toHaveAttribute("href", "/users/user-2");
+    expect(screen.queryByRole("link", { name: /kati@rideshare\.ee/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /\+372 5551 2345/i })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Kontaktandmed, täpne pealevõtmise aadress ja auto number avaldatakse pärast kinnitamist/i
+      )
+    ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /^Kinnita$/i }));
 
     await waitFor(() => {
       expect(acceptSpy).toHaveBeenCalledWith("match-1", "jwt-driver");
     });
     expect(await screen.findByText(/Broneering on kinnitatud/i)).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "kati@rideshare.ee" })).toHaveAttribute(
+      "href",
+      "mailto:kati@rideshare.ee"
+    );
+    expect(screen.getByRole("link", { name: "+372 5551 2345" })).toHaveAttribute(
+      "href",
+      "tel:+372 5551 2345"
+    );
   });
 
   it("allows driver to submit an offer on a need and owner to decline it", async () => {
@@ -216,12 +257,25 @@ describe("RideMatchingSection", () => {
     });
     unmount();
 
-    // Owner declines incoming offer
+    // Owner declines incoming offer (plate & contact PII stay masked before acceptance)
     vi.spyOn(TransportService, "getForNeed")
       .mockResolvedValueOnce({
         ok: true,
         statusCode: 200,
-        data: [{ ...submittedMatch, canDecide: true }],
+        data: [
+          {
+            ...submittedMatch,
+            vehicle: { make: "Skoda", model: "Octavia", number: null },
+            contactUnlocked: false,
+            submitter: {
+              ...submittedMatch.submitter,
+              email: null,
+              phoneNumber: null,
+              contactUnlocked: false,
+            },
+            canDecide: true,
+          },
+        ],
       })
       .mockResolvedValueOnce({
         ok: true,
@@ -247,7 +301,10 @@ describe("RideMatchingSection", () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole("button", { name: /^Keeldu$/i }));
+    const declineBtn = await screen.findByRole("button", { name: /^Keeldu$/i });
+    expect(screen.getByText(/Skoda Octavia/i)).toBeInTheDocument();
+    expect(screen.queryByText(/\(\s*\)/)).not.toBeInTheDocument();
+    await user.click(declineBtn);
     await waitFor(() => {
       expect(declineSpy).toHaveBeenCalledWith("match-1", "jwt-passenger");
     });

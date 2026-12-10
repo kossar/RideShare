@@ -1,5 +1,15 @@
 import { ChatBubbleOutline as ChatIcon } from "@mui/icons-material";
-import { Badge, Button, Card, CardContent, Chip, Link, Stack, Typography } from "@mui/material";
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  Chip,
+  Link,
+  Stack,
+  Typography,
+} from "@mui/material";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
@@ -59,6 +69,12 @@ export const MatchCard = ({
   const submitterName = match.submitter
     ? `${match.submitter.firstName} ${match.submitter.lastName}`.trim()
     : null;
+  const isContactUnlocked = Boolean(
+    match.contactUnlocked ||
+    match.submitter?.contactUnlocked ||
+    match.status === "Accepted" ||
+    match.status === "Completed"
+  );
 
   return (
     <Card variant="outlined">
@@ -98,13 +114,13 @@ export const MatchCard = ({
         </Stack>
 
         <Stack spacing={0.5} sx={{ mb: 1.5 }}>
-          {match.submitter?.email ? (
+          {isContactUnlocked && match.submitter?.email ? (
             <Typography variant="body2">
               <strong>{t("auth.email")}:</strong>{" "}
               <Link href={`mailto:${match.submitter.email}`}>{match.submitter.email}</Link>
             </Typography>
           ) : null}
-          {match.submitter?.phoneNumber ? (
+          {isContactUnlocked && match.submitter?.phoneNumber ? (
             <Typography variant="body2">
               <strong>{t("auth.phone")}:</strong>{" "}
               <Link href={`tel:${match.submitter.phoneNumber}`}>{match.submitter.phoneNumber}</Link>
@@ -121,14 +137,19 @@ export const MatchCard = ({
             <Typography variant="body2">
               <strong>{t("ads.fields.vehicle")}:</strong>{" "}
               {[match.vehicle.make, match.vehicle.model].filter(Boolean).join(" ") ||
-                t("common.vehicle")}{" "}
-              ({match.vehicle.number})
+                t("common.vehicle")}
+              {isContactUnlocked && match.vehicle.number ? ` (${match.vehicle.number})` : ""}
             </Typography>
           ) : null}
           {match.description ? (
             <Typography variant="body2" color="text.secondary">
               {match.description}
             </Typography>
+          ) : null}
+          {!isContactUnlocked && match.status === "Submitted" ? (
+            <Alert severity="info" sx={{ mt: 0.5 }}>
+              {t("matching.contactPrivacyNotice")}
+            </Alert>
           ) : null}
           {match.status === "Cancelled" && match.cancellationReason ? (
             <Typography variant="body2" color="text.secondary">
@@ -241,6 +262,11 @@ export const ActiveUserMatchCard = ({
           {isNeed ? match.availableSeatCount : match.personCount} &bull;{" "}
           <strong>{t("ads.fields.price")}:</strong> {match.price ?? 0} €
         </Typography>
+        {!match.contactUnlocked && match.status === "Submitted" ? (
+          <Alert severity="info" sx={{ mb: 1.5 }}>
+            {t("matching.contactPrivacyNotice")}
+          </Alert>
+        ) : null}
         <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
           {match.id ? (
             <Badge badgeContent={match.unreadMessageCount ?? 0} color="error" max={99}>

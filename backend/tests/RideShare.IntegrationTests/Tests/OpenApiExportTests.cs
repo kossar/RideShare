@@ -197,6 +197,9 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
         AssertNullable(schemas, "RideShare.Application.DTOs.Transport.OfferForNeedRequest", "vehicle", expectedNullable: true);
         AssertNullable(schemas, "RideShare.Application.DTOs.TransportNeed.TransportNeedModel", "poster", expectedNullable: true);
         AssertNullable(schemas, "RideShare.Application.DTOs.TransportOffer.TransportOfferModel", "poster", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Ad.PosterContactModel", "email", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Location.CreateUpdateLocationModel", "address", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel", "number", expectedNullable: true);
 
         // Enum serialization: string enums only (no integer enums)
         foreach (var schemaProp in schemas.EnumerateObject())
