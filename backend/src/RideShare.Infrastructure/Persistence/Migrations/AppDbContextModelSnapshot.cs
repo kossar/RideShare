@@ -249,6 +249,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsSnapshot")
+                        .HasColumnType("boolean");
+
                     b.Property<double?>("Latitude")
                         .HasColumnType("double precision");
 
@@ -268,6 +271,8 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("UserId", "IsDeleted", "CreatedAt");
+
+                    b.HasIndex(new[] { "UserId", "IsDeleted", "IsSnapshot", "CreatedAt" }, "IX_Location_UserId_IsDeleted_IsSnapshot_CreatedAt");
 
                     b.HasIndex(new[] { "Latitude", "Longitude" }, "IX_Location_Coordinates")
                         .HasFilter("\"Latitude\" IS NOT NULL AND \"Longitude\" IS NOT NULL");
@@ -1025,6 +1030,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsSnapshot")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Make")
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
@@ -1047,6 +1055,8 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("UserId", "IsDeleted", "CreatedAt");
+
+                    b.HasIndex(new[] { "UserId", "IsDeleted", "IsSnapshot", "CreatedAt" }, "IX_Vehicle_UserId_IsDeleted_IsSnapshot_CreatedAt");
 
                     b.ToTable("Vehicle");
                 });

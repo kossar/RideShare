@@ -10,6 +10,7 @@ public class Vehicle : DomainEntity
     public string? Make { get; set; }
     public string? Model { get; set; }
     public string Number { get; set; } = default!;
+    public bool IsSnapshot { get; set; }
 
     public ICollection<TransportOffer>? TransportOffers { get; set; }
 }

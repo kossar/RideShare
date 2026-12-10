@@ -1,7 +1,9 @@
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Vehicle;
+using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Application.Mappings;
+using RideShare.Domain.Entities;
 
 namespace RideShare.Application.Services;
 
@@ -37,33 +39,82 @@ public class VehicleService : IVehicleService
         return added.ToDto();
     }
 
-    public async Task<bool> UpdateAsync(Guid id, VehicleModel model, Guid userId, CancellationToken cancellationToken = default)
+    public Task<bool> UpdateAsync(Guid id, VehicleModel model, Guid userId, CancellationToken cancellationToken = default)
     {
-        var existing = await _unitOfWork.Vehicles.GetByIdForUpdateAsync(id, userId, cancellationToken);
-        if (existing == null)
+        return _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            return false;
-        }
+            var existing = await _unitOfWork.Vehicles.GetByIdForUpdateAsync(id, userId, ct);
+            if (existing == null)
+            {
+                return false;
+            }
 
+            await _unitOfWork.Vehicles.LockForUpdateAsync(existing, ct);
+            if (existing.IsDeleted || existing.IsSnapshot)
+            {
+                return false;
+            }
+
+            var isReferenced = await _unitOfWork.Vehicles.IsReferencedByAdOrBookingAsync(existing.Id, ct);
+            if (isReferenced && EntityComparisonHelper.HasVehicleChanged(existing, model))
+            {
+                var snapshot = new Vehicle
+                {
+                    UserId = existing.UserId,
+                    Make = existing.Make,
+                    Model = existing.Model,
+                    Number = existing.Number,
+                    IsSnapshot = true
+                };
+                _unitOfWork.Vehicles.Add(snapshot);
+
+                ApplyUpdate(existing, model);
+                await _unitOfWork.SaveChangesAsync(ct);
+                await _unitOfWork.Vehicles.ReassignReferencesAsync(existing.Id, snapshot.Id, ct);
+                return true;
+            }
+
+            ApplyUpdate(existing, model);
+            await _unitOfWork.SaveChangesAsync(ct);
+            return true;
+        }, cancellationToken);
+    }
+
+    public Task<VehicleModel?> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    {
+        return _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var vehicle = await _unitOfWork.Vehicles.GetByIdForDeleteAsync(id, userId, ct);
+            if (vehicle == null)
+            {
+                return null;
+            }
+
+            await _unitOfWork.Vehicles.LockForUpdateAsync(vehicle, ct);
+            if (vehicle.IsDeleted || vehicle.IsSnapshot)
+            {
+                return null;
+            }
+
+            var dto = vehicle.ToDto();
+            if (await _unitOfWork.Vehicles.IsReferencedByAdOrBookingAsync(vehicle.Id, ct))
+            {
+                vehicle.IsSnapshot = true;
+            }
+            else
+            {
+                _unitOfWork.Vehicles.Remove(vehicle);
+            }
+
+            await _unitOfWork.SaveChangesAsync(ct);
+            return dto;
+        }, cancellationToken);
+    }
+
+    private static void ApplyUpdate(Vehicle existing, VehicleModel model)
+    {
         existing.Make = model.Make;
         existing.Model = model.Model;
         existing.Number = model.Number;
-
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return true;
-    }
-
-    public async Task<VehicleModel?> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
-    {
-        var vehicle = await _unitOfWork.Vehicles.GetByIdForDeleteAsync(id, userId, cancellationToken);
-        if (vehicle == null)
-        {
-            return null;
-        }
-
-        var dto = vehicle.ToDto();
-        _unitOfWork.Vehicles.Remove(vehicle);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return dto;
     }
 }

@@ -23,7 +23,7 @@ public class VehicleRepository : BaseRepository<Vehicle>, IVehicleRepository
         var skip = PaginationParams.CalculateSkip(normalizedPage, normalizedPageSize);
 
         var query = ReadOnlyQueryable
-            .Where(v => v.UserId == userId);
+            .Where(v => v.UserId == userId && !v.IsSnapshot);
 
         var totalCount = await query.CountAsync(cancellationToken);
         if (totalCount == 0 || skip >= totalCount)
@@ -57,7 +57,7 @@ public class VehicleRepository : BaseRepository<Vehicle>, IVehicleRepository
     public Task<VehicleModel?> GetDtoByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
         return ReadOnlyQueryable
-            .Where(v => v.Id == id && v.UserId == userId)
+            .Where(v => v.Id == id && v.UserId == userId && !v.IsSnapshot)
             .Select(v => new VehicleModel
             {
                 Id = v.Id,
@@ -72,18 +72,69 @@ public class VehicleRepository : BaseRepository<Vehicle>, IVehicleRepository
     public Task<Vehicle?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
         return Queryable
-            .FirstOrDefaultAsync(v => v.Id == id && v.UserId == userId, cancellationToken);
+            .FirstOrDefaultAsync(v => v.Id == id && v.UserId == userId && !v.IsSnapshot, cancellationToken);
     }
 
     public Task<Vehicle?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
         return Queryable
-            .FirstOrDefaultAsync(v => v.Id == id && v.UserId == userId, cancellationToken);
+            .FirstOrDefaultAsync(v => v.Id == id && v.UserId == userId && !v.IsSnapshot, cancellationToken);
     }
 
     public Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
         return ReadOnlyQueryable
-            .AnyAsync(v => v.Id == id && v.UserId == userId, cancellationToken);
+            .AnyAsync(v => v.Id == id && v.UserId == userId && !v.IsSnapshot, cancellationToken);
+    }
+
+    public async Task LockForUpdateAsync(Vehicle vehicle, CancellationToken cancellationToken = default)
+    {
+        if (!DbContext.Database.IsNpgsql())
+        {
+            return;
+        }
+
+        await DbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM \"Vehicle\" WHERE \"Id\" = {vehicle.Id} FOR UPDATE",
+            cancellationToken);
+
+        await DbContext.Entry(vehicle).ReloadAsync(cancellationToken);
+    }
+
+    public Task<bool> IsReferencedByAdOrBookingAsync(Guid vehicleId, CancellationToken cancellationToken = default)
+    {
+        return ReadOnlyQueryableFor<TransportOffer>()
+            .AnyAsync(to => to.VehicleId == vehicleId, cancellationToken);
+    }
+
+    public async Task ReassignReferencesAsync(Guid fromVehicleId, Guid toVehicleId, CancellationToken cancellationToken = default)
+    {
+        if (DbContext.Database.IsRelational())
+        {
+            var modifiedAtUtc = DateTime.UtcNow;
+
+            await DbContext.Set<TransportOffer>()
+                .Where(to => !to.IsDeleted && to.VehicleId == fromVehicleId)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(to => to.VehicleId, toVehicleId)
+                        .SetProperty(to => to.ModifiedAt, modifiedAtUtc),
+                    cancellationToken);
+
+            return;
+        }
+
+        var offers = await QueryableFor<TransportOffer>()
+            .Where(to => to.VehicleId == fromVehicleId)
+            .ToListAsync(cancellationToken);
+        foreach (var offer in offers)
+        {
+            offer.VehicleId = toVehicleId;
+        }
+
+        if (offers.Count > 0)
+        {
+            await DbContext.SaveChangesAsync(cancellationToken);
+        }
     }
 }

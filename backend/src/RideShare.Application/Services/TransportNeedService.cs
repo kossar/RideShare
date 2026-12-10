@@ -157,7 +157,7 @@ public class TransportNeedService : ITransportNeedService
         return dto;
     }
 
-    public async Task<bool> UpdateAsync(Guid id, TransportNeedModel model, Guid userId, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult<bool>> UpdateAsync(Guid id, TransportNeedModel model, Guid userId, CancellationToken cancellationToken = default)
     {
         var updateState = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
@@ -165,7 +165,43 @@ public class TransportNeedService : ITransportNeedService
             if (existing == null)
             {
                 return (
-                    Found: false,
+                    Result: ServiceResult.NotFound<bool>("Cannot update. Cannot find id: " + id),
+                    MaterialChanged: false,
+                    RouteLabel: string.Empty,
+                    ChangedFieldsSummary: string.Empty,
+                    ActiveMatches: (IReadOnlyList<ActiveMatchCascadeInfo>)[]);
+            }
+
+            var startResult = await AdReferenceHelper.ResolveUpdatedLocationAsync(
+                _unitOfWork,
+                userId,
+                existing.StartLocation,
+                existing.StartLocationId,
+                model.StartLocationId,
+                model.StartLocation,
+                ct);
+            if (!startResult.Found)
+            {
+                return (
+                    Result: ServiceResult.NotFound<bool>("Referenced start location was not found."),
+                    MaterialChanged: false,
+                    RouteLabel: string.Empty,
+                    ChangedFieldsSummary: string.Empty,
+                    ActiveMatches: (IReadOnlyList<ActiveMatchCascadeInfo>)[]);
+            }
+
+            var destResult = await AdReferenceHelper.ResolveUpdatedLocationAsync(
+                _unitOfWork,
+                userId,
+                existing.DestinationLocation,
+                existing.DestinationLocationId,
+                model.DestinationLocationId,
+                model.DestinationLocation,
+                ct);
+            if (!destResult.Found)
+            {
+                return (
+                    Result: ServiceResult.NotFound<bool>("Referenced destination location was not found."),
                     MaterialChanged: false,
                     RouteLabel: string.Empty,
                     ChangedFieldsSummary: string.Empty,
@@ -179,14 +215,12 @@ public class TransportNeedService : ITransportNeedService
                 changedFields.Add("departure time");
             }
 
-            var startLocationChanged = model.StartLocation != null && HasLocationChanged(existing.StartLocation, model.StartLocation);
-            if (startLocationChanged)
+            if (startResult.Changed)
             {
                 changedFields.Add("origin location");
             }
 
-            var destLocationChanged = model.DestinationLocation != null && HasLocationChanged(existing.DestinationLocation, model.DestinationLocation);
-            if (destLocationChanged)
+            if (destResult.Changed)
             {
                 changedFields.Add("destination location");
             }
@@ -210,22 +244,16 @@ public class TransportNeedService : ITransportNeedService
             existing.SmokingAllowed = model.SmokingAllowed;
             existing.FlexiblePickup = model.FlexiblePickup;
 
-            if (startLocationChanged)
+            if (startResult.Location != null)
             {
-                var clonedStartEntity = model.StartLocation!.ToEntity(userId);
-                clonedStartEntity.Id = Guid.Empty;
-                var clonedStart = _unitOfWork.Locations.Add(clonedStartEntity);
-                existing.StartLocation = clonedStart;
-                existing.StartLocationId = clonedStart.Id;
+                existing.StartLocation = startResult.Location;
+                existing.StartLocationId = startResult.Location.Id;
             }
 
-            if (destLocationChanged)
+            if (destResult.Location != null)
             {
-                var clonedDestEntity = model.DestinationLocation!.ToEntity(userId);
-                clonedDestEntity.Id = Guid.Empty;
-                var clonedDest = _unitOfWork.Locations.Add(clonedDestEntity);
-                existing.DestinationLocation = clonedDest;
-                existing.DestinationLocationId = clonedDest.Id;
+                existing.DestinationLocation = destResult.Location;
+                existing.DestinationLocationId = destResult.Location.Id;
             }
 
             await _unitOfWork.SaveChangesAsync(ct);
@@ -241,16 +269,16 @@ public class TransportNeedService : ITransportNeedService
                 : "your ride";
 
             return (
-                Found: true,
+                Result: ServiceResult.Ok(true),
                 MaterialChanged: changedFields.Count > 0,
                 RouteLabel: routeLabel,
                 ChangedFieldsSummary: string.Join(", ", changedFields),
                 ActiveMatches: activeMatches);
         }, cancellationToken);
 
-        if (!updateState.Found)
+        if (updateState.Result.Outcome != ServiceOutcome.Success)
         {
-            return false;
+            return updateState.Result;
         }
 
         if (updateState.MaterialChanged && updateState.ActiveMatches.Count > 0)
@@ -264,23 +292,7 @@ public class TransportNeedService : ITransportNeedService
                 cancellationToken);
         }
 
-        return true;
-    }
-
-    private static bool HasLocationChanged(Location? existing, DTOs.Location.CreateUpdateLocationModel incoming)
-    {
-        if (existing == null)
-        {
-            return true;
-        }
-
-        return !string.Equals(existing.Country, incoming.Country, StringComparison.Ordinal)
-               || !string.Equals(existing.Province, incoming.Province, StringComparison.Ordinal)
-               || !string.Equals(existing.City, incoming.City, StringComparison.Ordinal)
-               || !string.Equals(existing.Address, incoming.Address, StringComparison.Ordinal)
-               || !string.Equals(existing.Description, incoming.Description, StringComparison.Ordinal)
-               || existing.Latitude != incoming.Latitude
-               || existing.Longitude != incoming.Longitude;
+        return updateState.Result;
     }
 
     public async Task<bool> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)

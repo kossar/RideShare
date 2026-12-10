@@ -42,7 +42,7 @@ public sealed class AccountDataExportRepository : IAccountDataExportRepository
 
         var vehicles = await _dbContext.Vehicle
             .AsNoTracking()
-            .Where(v => !v.IsDeleted && v.UserId == userId)
+            .Where(v => !v.IsDeleted && !v.IsSnapshot && v.UserId == userId)
             .OrderByDescending(v => v.CreatedAt)
             .ThenByDescending(v => v.Id)
             .Take(MaxExportItems)
@@ -59,7 +59,7 @@ public sealed class AccountDataExportRepository : IAccountDataExportRepository
 
         var locations = await _dbContext.Location
             .AsNoTracking()
-            .Where(l => !l.IsDeleted && l.UserId == userId)
+            .Where(l => !l.IsDeleted && !l.IsSnapshot && l.UserId == userId)
             .OrderByDescending(l => l.CreatedAt)
             .ThenByDescending(l => l.Id)
             .Take(MaxExportItems)

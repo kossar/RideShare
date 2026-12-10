@@ -102,13 +102,10 @@ public class TransportNeedsController : ControllerBase
             return this.ProblemResponse(StatusCodes.Status400BadRequest, "Route ID does not match payload ID.");
         }
 
-        var updated = await _transportNeedService.UpdateAsync(id, transportNeed, User.GetUserId()!.Value, cancellationToken);
-        if (!updated)
-        {
-            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot update. Cannot find id: " + id);
-        }
-
-        return NoContent();
+        var result = await _transportNeedService.UpdateAsync(id, transportNeed, User.GetUserId()!.Value, cancellationToken);
+        return result.Outcome == ServiceOutcome.Success
+            ? NoContent()
+            : this.ToProblemActionResult(result);
     }
 
     /// <summary>
