@@ -486,7 +486,13 @@
     "emptyActive": "Sul ei ole hetkel ühtegi aktiivset kuulutust.",
     "emptyPast": "Sul ei ole veel ühtegi aegunud kuulutust.",
     "addNeed": "Lisa soov",
-    "addOffer": "Lisa pakkumine"
+    "addOffer": "Lisa pakkumine",
+    "recurringSeries": "Korduv sari",
+    "deleteSeries": "Kustuta kogu sari",
+    "deleteSeriesDialogTitle": "Kustutada kogu korduv sari?",
+    "deleteSeriesDialogDescription": "See kustutab kõik sarja \"{{name}}\" tulevased kuulutused. Varasemad kuulutused jäävad ajalukku. Seda toimingut ei saa tagasi võtta.",
+    "deleteSeriesSuccess": "Kõik sarja tulevased kuulutused on kustutatud.",
+    "deleteSeriesFailed": "Korduva sarja kustutamine ebaõnnestus."
   },
   "wizard": {
     "steps": {

@@ -151,4 +151,23 @@ public class TransportNeedsController : ControllerBase
 
         return NoContent();
     }
+
+    /// <summary>
+    /// Soft-deletes all future TransportNeed occurrences in a recurring schedule owned by the current user.
+    /// </summary>
+    [HttpDelete("schedule/{scheduleId:guid}")]
+    [Produces("application/json")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeleteTransportNeedSchedule(Guid scheduleId, CancellationToken cancellationToken)
+    {
+        var deleted = await _transportNeedService.DeleteScheduleAsync(scheduleId, User.GetUserId()!.Value, cancellationToken);
+        if (!deleted)
+        {
+            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot delete. Cannot find future occurrences for schedule id: " + scheduleId);
+        }
+
+        return NoContent();
+    }
 }

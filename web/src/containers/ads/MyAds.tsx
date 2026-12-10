@@ -1,9 +1,11 @@
 import {
   Add as AddIcon,
   CalendarMonth as CalendarMonthIcon,
+  DeleteSweep as DeleteSweepIcon,
   DirectionsCar as DirectionsCarIcon,
   EditCalendar as EditCalendarIcon,
   Person as PersonIcon,
+  Repeat as RepeatIcon,
 } from "@mui/icons-material";
 import {
   Alert,
@@ -15,6 +17,11 @@ import {
   Chip,
   CircularProgress,
   Container,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
   Grid,
   Skeleton,
   Stack,
@@ -90,6 +97,14 @@ const MyAds = () => {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
+  const [deleteSeriesTarget, setDeleteSeriesTarget] = useState<{
+    scheduleId: string;
+    scheduleName: string;
+    isTransportNeed: boolean;
+  } | null>(null);
+  const [deletingSeries, setDeletingSeries] = useState(false);
+  const [deleteSeriesSuccess, setDeleteSeriesSuccess] = useState(false);
+  const [deleteSeriesError, setDeleteSeriesError] = useState<string | null>(null);
   const loadMoreControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -175,6 +190,7 @@ const MyAds = () => {
   }, [needs, offers, typeFilter, statusTab]);
 
   const handleStatusChange = (_event: React.SyntheticEvent, nextStatus: StatusTab) => {
+    setDeleteSeriesError(null);
     const next = new URLSearchParams(searchParams);
     if (nextStatus === "active") {
       next.delete("status");
@@ -182,6 +198,33 @@ const MyAds = () => {
       next.set("status", nextStatus);
     }
     setSearchParams(next);
+  };
+
+  const getSeriesLabel = (ad: TransportAdListModel): string =>
+    ad.scheduleName?.trim() || t("myAds.recurringSeries");
+
+  const handleConfirmDeleteSeries = async () => {
+    if (!deleteSeriesTarget || !auth.token) return;
+    setDeletingSeries(true);
+    setDeleteSeriesError(null);
+    setDeleteSeriesSuccess(false);
+
+    const baseEndpoint = deleteSeriesTarget.isTransportNeed ? CTransportNeeds : CTransportOffers;
+    const res = await BaseService.deleteResource<void>(
+      `${baseEndpoint}/schedule/${deleteSeriesTarget.scheduleId}`,
+      auth.token
+    );
+
+    setDeletingSeries(false);
+    setDeleteSeriesTarget(null);
+    if (res.ok) {
+      setDeleteSeriesSuccess(true);
+      setReloadTick((n) => n + 1);
+    } else {
+      setDeleteSeriesError(
+        res.messages?.filter(Boolean).join(" ") || t("myAds.deleteSeriesFailed")
+      );
+    }
   };
 
   const handleTypeChange = (_event: React.MouseEvent<HTMLElement>, nextType: TypeFilter | null) => {
@@ -332,6 +375,17 @@ const MyAds = () => {
         </ToggleButtonGroup>
       </Stack>
 
+      {deleteSeriesSuccess ? (
+        <Alert severity="success" onClose={() => setDeleteSeriesSuccess(false)} sx={{ mb: 2 }}>
+          {t("myAds.deleteSeriesSuccess")}
+        </Alert>
+      ) : null}
+      {deleteSeriesError ? (
+        <Alert severity="error" onClose={() => setDeleteSeriesError(null)} sx={{ mb: 2 }}>
+          {deleteSeriesError}
+        </Alert>
+      ) : null}
+
       {loading ? (
         <Grid container spacing={2}>
           {[0, 1, 2].map((i) => (
@@ -419,6 +473,15 @@ const MyAds = () => {
                           color={ad.isTransportNeed ? "primary" : "info"}
                           variant="outlined"
                         />
+                        {ad.scheduleId ? (
+                          <Chip
+                            size="small"
+                            icon={<RepeatIcon fontSize="small" />}
+                            label={getSeriesLabel(ad)}
+                            color="secondary"
+                            variant="outlined"
+                          />
+                        ) : null}
                         {expired ? (
                           <Chip size="small" label={t("myAds.expired")} color="warning" />
                         ) : null}
@@ -458,7 +521,36 @@ const MyAds = () => {
                     </Stack>
                   </CardContent>
 
-                  <CardActions sx={{ px: 2, pb: 2, pt: 0, justifyContent: "flex-end", gap: 1 }}>
+                  <CardActions
+                    sx={{
+                      px: 2,
+                      pb: 2,
+                      pt: 0,
+                      justifyContent: "flex-end",
+                      gap: 1,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    {ad.scheduleId && !expired ? (
+                      <Button
+                        type="button"
+                        size="small"
+                        color="error"
+                        variant="text"
+                        startIcon={<DeleteSweepIcon fontSize="small" />}
+                        onClick={() => {
+                          setDeleteSeriesError(null);
+                          setDeleteSeriesSuccess(false);
+                          setDeleteSeriesTarget({
+                            scheduleId: ad.scheduleId!,
+                            scheduleName: getSeriesLabel(ad),
+                            isTransportNeed: Boolean(ad.isTransportNeed),
+                          });
+                        }}
+                      >
+                        {t("myAds.deleteSeries")}
+                      </Button>
+                    ) : null}
                     <Button
                       component={RouterLink}
                       to={getAdDetailPath(ad, false)}
@@ -514,6 +606,37 @@ const MyAds = () => {
           ) : null}
         </>
       ) : null}
+
+      <Dialog
+        open={Boolean(deleteSeriesTarget)}
+        onClose={() => (deletingSeries ? undefined : setDeleteSeriesTarget(null))}
+        aria-labelledby="delete-series-dialog-title"
+      >
+        <DialogTitle id="delete-series-dialog-title">
+          {t("myAds.deleteSeriesDialogTitle")}
+        </DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            {t("myAds.deleteSeriesDialogDescription", {
+              name: deleteSeriesTarget?.scheduleName ?? "",
+            })}
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDeleteSeriesTarget(null)} disabled={deletingSeries}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            onClick={() => void handleConfirmDeleteSeries()}
+            color="error"
+            variant="contained"
+            disabled={deletingSeries}
+            startIcon={deletingSeries ? <CircularProgress size={16} color="inherit" /> : null}
+          >
+            {t("common.delete")}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Container>
   );
 };

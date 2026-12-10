@@ -18,6 +18,8 @@ public class TransportAdListModel
     public bool IsTransportNeed { get; set; }
     public DateTime StartAt { get; set; }
     public DateTime CreatedAt { get; set; }
+    public Guid? ScheduleId { get; set; }
+    public string? ScheduleName { get; set; }
     public bool UserCanView { get; set; }
     public bool PosterEmailConfirmed { get; set; }
     public double? PosterAverageRating { get; set; }

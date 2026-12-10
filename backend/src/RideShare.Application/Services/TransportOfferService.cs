@@ -251,4 +251,26 @@ public class TransportOfferService : ITransportOfferService
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         return true;
     }
+
+    public async Task<bool> DeleteScheduleAsync(Guid scheduleId, Guid userId, CancellationToken cancellationToken = default)
+    {
+        if (scheduleId == Guid.Empty)
+        {
+            return false;
+        }
+
+        var offers = await _unitOfWork.TransportOffers.GetFutureByScheduleForDeleteAsync(
+            scheduleId,
+            userId,
+            DateTime.UtcNow,
+            cancellationToken);
+        if (offers.Count == 0)
+        {
+            return false;
+        }
+
+        _unitOfWork.TransportOffers.RemoveRange(offers);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        return true;
+    }
 }

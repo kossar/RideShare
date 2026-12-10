@@ -3311,6 +3311,51 @@
         }
       }
     },
+    "/api/v1/TransportNeeds/schedule/{scheduleId}": {
+      "delete": {
+        "tags": [
+          "TransportNeeds"
+        ],
+        "summary": "Soft-deletes all future TransportNeed occurrences in a recurring schedule owned by the current user.",
+        "operationId": "TransportNeeds_DeleteTransportNeedSchedule",
+        "parameters": [
+          {
+            "name": "scheduleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/TransportOffers": {
       "get": {
         "tags": [
@@ -3756,6 +3801,51 @@
         "parameters": [
           {
             "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/TransportOffers/schedule/{scheduleId}": {
+      "delete": {
+        "tags": [
+          "TransportOffers"
+        ],
+        "summary": "Soft-deletes all future TransportOffer occurrences in a recurring schedule owned by the current user.",
+        "operationId": "TransportOffers_DeleteTransportOfferSchedule",
+        "parameters": [
+          {
+            "name": "scheduleId",
             "in": "path",
             "required": true,
             "schema": {
@@ -5159,6 +5249,15 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "scheduleId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "scheduleName": {
+            "type": "string",
+            "nullable": true
           },
           "userCanView": {
             "type": "boolean"

@@ -14,8 +14,10 @@ public interface ITransportOfferRepository
     Task<TransportOffer?> GetActiveEntityByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<TransportOffer?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
     Task<TransportOffer?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<TransportOffer>> GetFutureByScheduleForDeleteAsync(Guid scheduleId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default);
     Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
     TransportOffer Add(TransportOffer transportOffer);
     void Update(TransportOffer transportOffer);
     void Remove(TransportOffer transportOffer);
+    void RemoveRange(IEnumerable<TransportOffer> transportOffers);
 }

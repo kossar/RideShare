@@ -486,7 +486,13 @@
     "emptyActive": "You currently have no active listings.",
     "emptyPast": "You do not have any past or expired listings yet.",
     "addNeed": "Post a request",
-    "addOffer": "Post an offer"
+    "addOffer": "Post an offer",
+    "recurringSeries": "Recurring series",
+    "deleteSeries": "Delete entire series",
+    "deleteSeriesDialogTitle": "Delete entire recurring series?",
+    "deleteSeriesDialogDescription": "This will delete all upcoming listings in the series \"{{name}}\". Past listings will remain in your history. This action cannot be undone.",
+    "deleteSeriesSuccess": "All upcoming occurrences in the series have been deleted.",
+    "deleteSeriesFailed": "Failed to delete the recurring series."
   },
   "wizard": {
     "steps": {
