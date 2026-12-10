@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.Interfaces;
 
 namespace RideShare.API.Configuration;
@@ -46,7 +47,6 @@ public sealed class IdempotentAttribute : Attribute, IFilterFactory
 /// </summary>
 public sealed class IdempotencyFilter : IAsyncResourceFilter
 {
-    private const string ProblemJsonMediaType = "application/problem+json";
     private readonly IIdempotencyStore _store;
 
     /// <summary>
@@ -69,9 +69,8 @@ public sealed class IdempotencyFilter : IAsyncResourceFilter
 
         if (rawHeaderValues.Count > 1)
         {
-            await WriteProblemAsync(
+            await WriteValidationProblemAsync(
                 httpContext,
-                StatusCodes.Status400BadRequest,
                 "Multiple Idempotency-Key headers are not supported.");
             return;
         }
@@ -79,18 +78,16 @@ public sealed class IdempotencyFilter : IAsyncResourceFilter
         var key = rawHeaderValues[0]?.Trim() ?? string.Empty;
         if (key.Length == 0)
         {
-            await WriteProblemAsync(
+            await WriteValidationProblemAsync(
                 httpContext,
-                StatusCodes.Status400BadRequest,
                 "Idempotency-Key header cannot be empty.");
             return;
         }
 
         if (key.Length > IdempotencyHeaders.MaxKeyLength)
         {
-            await WriteProblemAsync(
+            await WriteValidationProblemAsync(
                 httpContext,
-                StatusCodes.Status400BadRequest,
                 $"Idempotency-Key header cannot exceed {IdempotencyHeaders.MaxKeyLength} characters.");
             return;
         }
@@ -120,7 +117,7 @@ public sealed class IdempotencyFilter : IAsyncResourceFilter
                     httpContext,
                     StatusCodes.Status409Conflict,
                     "Idempotency-Key was already used with a different request payload.",
-                    errorCode: "idempotency_key_payload_mismatch");
+                    errorCode: ApiErrorCodes.IdempotencyKeyPayloadMismatch);
                 return;
 
             case IdempotencyAcquireStatus.InProgress:
@@ -128,7 +125,7 @@ public sealed class IdempotencyFilter : IAsyncResourceFilter
                     httpContext,
                     StatusCodes.Status409Conflict,
                     "A request with this Idempotency-Key is currently in progress. Please retry shortly.",
-                    errorCode: "idempotency_key_in_progress");
+                    errorCode: ApiErrorCodes.IdempotencyKeyInProgress);
                 return;
 
             case IdempotencyAcquireStatus.Replay when acquireResult.Replay != null:
@@ -232,28 +229,35 @@ public sealed class IdempotencyFilter : IAsyncResourceFilter
         }
     }
 
+    private static Task WriteValidationProblemAsync(
+        HttpContext httpContext,
+        string title)
+    {
+        var errors = new Dictionary<string, string[]>
+        {
+            [IdempotencyHeaders.Key] = [title]
+        };
+        var problem = ApiProblemDetails.CreateValidation(
+            httpContext,
+            errors,
+            title: title,
+            errorCode: ApiErrorCodes.InvalidIdempotencyKey);
+
+        return ApiProblemDetails.WriteProblemAsync(
+            httpContext,
+            problem,
+            httpContext.RequestAborted);
+    }
+
     private static Task WriteProblemAsync(
         HttpContext httpContext,
         int statusCode,
         string title,
-        string? errorCode = null)
-    {
-        httpContext.Response.StatusCode = statusCode;
-        var problem = new ProblemDetails
-        {
-            Status = statusCode,
-            Title = title,
-            Instance = httpContext.Request.Path.Value
-        };
-        if (!string.IsNullOrWhiteSpace(errorCode))
-        {
-            problem.Extensions["code"] = errorCode;
-        }
-
-        return httpContext.Response.WriteAsJsonAsync(
-            problem,
-            options: null,
-            contentType: ProblemJsonMediaType,
+        string? errorCode = null) =>
+        ApiProblemDetails.WriteProblemAsync(
+            httpContext,
+            statusCode,
+            title,
+            errorCode,
             cancellationToken: httpContext.RequestAborted);
-    }
 }

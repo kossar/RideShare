@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Localization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -26,6 +27,7 @@ using RideShare.API.Hubs;
 using RideShare.API.Middleware;
 using RideShare.API.Services;
 using RideShare.Application;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.Interfaces;
 using RideShare.Application.Services;
 using RideShare.Domain.Identity;
@@ -174,18 +176,12 @@ builder.Services
                     return;
                 }
 
-                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 context.Response.Headers.WWWAuthenticate = "Bearer";
-                var problem = new ProblemDetails
-                {
-                    Status = StatusCodes.Status401Unauthorized,
-                    Title = "Authentication is required to access this resource.",
-                    Instance = context.Request.Path
-                };
-                await context.Response.WriteAsJsonAsync(
-                    problem,
-                    options: null,
-                    contentType: "application/problem+json",
+                await ApiProblemDetails.WriteProblemAsync(
+                    context.HttpContext,
+                    StatusCodes.Status401Unauthorized,
+                    "Authentication is required to access this resource.",
+                    ApiErrorCodes.Unauthorized,
                     cancellationToken: context.HttpContext.RequestAborted);
             },
             OnForbidden = async context =>
@@ -195,17 +191,11 @@ builder.Services
                     return;
                 }
 
-                context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                var problem = new ProblemDetails
-                {
-                    Status = StatusCodes.Status403Forbidden,
-                    Title = "You do not have permission to access this resource.",
-                    Instance = context.Request.Path
-                };
-                await context.Response.WriteAsJsonAsync(
-                    problem,
-                    options: null,
-                    contentType: "application/problem+json",
+                await ApiProblemDetails.WriteProblemAsync(
+                    context.HttpContext,
+                    StatusCodes.Status403Forbidden,
+                    "You do not have permission to access this resource.",
+                    ApiErrorCodes.Forbidden,
                     cancellationToken: context.HttpContext.RequestAborted);
             }
         };
@@ -256,19 +246,13 @@ builder.Services.AddRateLimiter(options =>
             ? Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
             : 60;
 
-        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
         context.HttpContext.Response.Headers.RetryAfter = retryAfterSeconds.ToString(CultureInfo.InvariantCulture);
 
-        var problem = new ProblemDetails
-        {
-            Status = StatusCodes.Status429TooManyRequests,
-            Title = "Too many requests. Please try again later.",
-            Instance = context.HttpContext.Request.Path
-        };
-        await context.HttpContext.Response.WriteAsJsonAsync(
-            problem,
-            options: null,
-            contentType: "application/problem+json",
+        await ApiProblemDetails.WriteProblemAsync(
+            context.HttpContext,
+            StatusCodes.Status429TooManyRequests,
+            "Too many requests. Please try again later.",
+            ApiErrorCodes.RateLimitExceeded,
             cancellationToken: cancellationToken);
     };
 
@@ -299,9 +283,31 @@ builder.Services.AddRateLimiter(options =>
     }
 });
 
+builder.Services.AddProblemDetails(options =>
+{
+    options.CustomizeProblemDetails = context =>
+    {
+        ApiProblemDetails.Enrich(context.ProblemDetails, context.HttpContext);
+    };
+});
+builder.Services.AddSingleton<ProblemDetailsFactory, RideShareProblemDetailsFactory>();
+
 builder.Services.AddControllers(options =>
 {
     options.Filters.Add<FluentValidationActionFilter>();
+}).ConfigureApiBehaviorOptions(options =>
+{
+    options.InvalidModelStateResponseFactory = context =>
+    {
+        var factory = context.HttpContext.RequestServices.GetRequiredService<ProblemDetailsFactory>();
+        var problemDetails = factory.CreateValidationProblemDetails(
+            context.HttpContext,
+            context.ModelState,
+            statusCode: StatusCodes.Status400BadRequest,
+            title: "One or more validation errors occurred.");
+
+        return ApiProblemDetails.ToActionResult(problemDetails);
+    };
 }).AddJsonOptions(options =>
 {
     options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
@@ -474,19 +480,34 @@ app.UseExceptionHandler(exceptionApp =>
 {
     exceptionApp.Run(async context =>
     {
-        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
-        context.Response.ContentType = "application/problem+json";
-
-        var problem = new ProblemDetails
-        {
-            Status = StatusCodes.Status500InternalServerError,
-            Title = "An unexpected error occurred.",
-            Instance = context.Request.Path
-        };
-        problem.Extensions["traceId"] = context.TraceIdentifier;
-
-        await context.Response.WriteAsJsonAsync(problem);
+        await ApiProblemDetails.WriteProblemAsync(
+            context,
+            StatusCodes.Status500InternalServerError,
+            "An unexpected error occurred.",
+            ApiErrorCodes.InternalError,
+            cancellationToken: context.RequestAborted);
     });
+});
+
+app.UseStatusCodePages(async statusCodeContext =>
+{
+    var httpContext = statusCodeContext.HttpContext;
+    var problemDetailsService = httpContext.RequestServices.GetService<IProblemDetailsService>();
+    var problem = ApiProblemDetails.Create(httpContext, httpContext.Response.StatusCode);
+
+    if (problemDetailsService != null)
+    {
+        await problemDetailsService.TryWriteAsync(new ProblemDetailsContext
+        {
+            HttpContext = httpContext,
+            ProblemDetails = problem
+        });
+    }
+
+    if (!httpContext.Response.HasStarted)
+    {
+        await ApiProblemDetails.WriteProblemAsync(httpContext, problem, httpContext.RequestAborted);
+    }
 });
 
 if (app.Environment.IsDevelopment())

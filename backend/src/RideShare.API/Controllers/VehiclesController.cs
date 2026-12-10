@@ -47,7 +47,7 @@ public class VehiclesController : ControllerBase
     /// <summary>
     /// Gets a vehicle by ID owned by the current user.
     /// </summary>
-    [HttpGet("{id}")]
+    [HttpGet("{id:guid}")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(VehicleModel), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
@@ -66,7 +66,7 @@ public class VehiclesController : ControllerBase
     /// <summary>
     /// Updates a vehicle owned by the current user.
     /// </summary>
-    [HttpPut("{id}")]
+    [HttpPut("{id:guid}")]
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -77,7 +77,10 @@ public class VehiclesController : ControllerBase
     {
         if (id != vehicle.Id)
         {
-            return this.ProblemResponse(StatusCodes.Status400BadRequest, "Route ID does not match payload ID.");
+            return this.ValidationProblemResponse(
+                "Route ID does not match payload ID.",
+                field: "id",
+                errorCode: ApiErrorCodes.RouteBodyIdMismatch);
         }
 
         var updated = await _vehicleService.UpdateAsync(id, vehicle, User.GetUserId()!.Value, cancellationToken);
@@ -108,7 +111,7 @@ public class VehiclesController : ControllerBase
     /// <summary>
     /// Deletes a vehicle owned by the current user.
     /// </summary>
-    [HttpDelete("{id}")]
+    [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]

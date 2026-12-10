@@ -164,6 +164,19 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
                     allowedErrorSchemas.Should().Contain(
                         schemaRef,
                         $"{methodProp.Name.ToUpperInvariant()} {pathProp.Name} ({respProp.Name}) must use RFC 7807 ProblemDetails");
+
+                    if (respProp.Name == "400")
+                    {
+                        schemaRef.Should().Be(
+                            "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails",
+                            $"{methodProp.Name.ToUpperInvariant()} {pathProp.Name} (400) must declare ValidationProblemDetails");
+                    }
+                    else
+                    {
+                        schemaRef.Should().Be(
+                            "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails",
+                            $"{methodProp.Name.ToUpperInvariant()} {pathProp.Name} ({respProp.Name}) must declare ProblemDetails");
+                    }
                 }
             }
         }

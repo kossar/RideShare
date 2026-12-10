@@ -84,7 +84,7 @@ public class AdminController : ControllerBase
     [HttpDelete("ads/{adType}/{id:guid}")]
     [Produces("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -122,7 +122,7 @@ public class AdminController : ControllerBase
     [HttpPost("users/{id:guid}/lock")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(AdminUserModel), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -131,7 +131,9 @@ public class AdminController : ControllerBase
         var adminUserId = User.GetUserId()!.Value;
         if (id == adminUserId)
         {
-            return this.ProblemResponse(StatusCodes.Status400BadRequest, "You cannot lock your own account.");
+            return this.ValidationProblemResponse(
+                "You cannot lock your own account.",
+                errorCode: ApiErrorCodes.BadRequest);
         }
 
         var result = await _moderationService.ExecuteLockUserAsync(
@@ -200,7 +202,7 @@ public class AdminController : ControllerBase
     [HttpPost("users/{id:guid}/unlock")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(AdminUserModel), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -221,7 +223,10 @@ public class AdminController : ControllerBase
         var updateResult = await _userManager.UpdateAsync(user);
         if (!updateResult.Succeeded)
         {
-            return this.ProblemResponse(StatusCodes.Status400BadRequest, string.Join(" ", updateResult.Errors.Select(e => e.Description)));
+            return this.ValidationProblemResponse(
+                updateResult.Errors.Select(e => e.Description).ToArray(),
+                fallbackTitle: "Failed to unlock user.",
+                errorCode: ApiErrorCodes.BadRequest);
         }
 
         cancellationToken.ThrowIfCancellationRequested();

@@ -20,9 +20,12 @@ public class ServiceResult<T>
 public static class ServiceResult
 {
     public static ServiceResult<T> Ok<T>(T data) => new() { Outcome = ServiceOutcome.Success, Data = data };
-    public static ServiceResult<T> NotFound<T>(string message) => new() { Outcome = ServiceOutcome.NotFound, ErrorMessage = message };
-    public static ServiceResult<T> Forbidden<T>(string message) => new() { Outcome = ServiceOutcome.Forbidden, ErrorMessage = message };
-    public static ServiceResult<T> BadRequest<T>(string message) => new() { Outcome = ServiceOutcome.BadRequest, ErrorMessage = message };
+    public static ServiceResult<T> NotFound<T>(string message, string? errorCode = null) =>
+        new() { Outcome = ServiceOutcome.NotFound, ErrorMessage = message, ErrorCode = errorCode };
+    public static ServiceResult<T> Forbidden<T>(string message, string? errorCode = null) =>
+        new() { Outcome = ServiceOutcome.Forbidden, ErrorMessage = message, ErrorCode = errorCode };
+    public static ServiceResult<T> BadRequest<T>(string message, string? errorCode = null) =>
+        new() { Outcome = ServiceOutcome.BadRequest, ErrorMessage = message, ErrorCode = errorCode };
     public static ServiceResult<T> Conflict<T>(string message, string? errorCode = null) =>
         new() { Outcome = ServiceOutcome.Conflict, ErrorMessage = message, ErrorCode = errorCode };
 }
