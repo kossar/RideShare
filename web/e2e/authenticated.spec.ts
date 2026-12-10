@@ -300,6 +300,41 @@ async function setupAuthenticatedMockApi(page: Page) {
       });
     }
 
+    const publicProfileMatch = path.match(/^\/Users\/([^/]+)\/public-profile$/);
+    if (publicProfileMatch && method === "GET") {
+      const targetId = publicProfileMatch[1];
+      if (targetId === OTHER_USER_ID) {
+        return json(200, {
+          id: OTHER_USER_ID,
+          firstName: "Ott",
+          memberSince: "2025-11-15T10:00:00Z",
+          emailConfirmed: true,
+          completedRidesCount: 5,
+          averageRating: 4.7,
+          reviewCount: 2,
+          recentReviews: {
+            items: [
+              {
+                id: "rev-e2e-1",
+                transportId: "tr-e2e-1",
+                reviewerId: CURRENT_USER_ID,
+                reviewerName: "Mari Tamm",
+                revieweeId: OTHER_USER_ID,
+                rating: 5,
+                comment: "Väga usaldusväärne kaasreisija.",
+                createdAt: "2026-12-01T12:00:00Z",
+              },
+            ],
+            page: 1,
+            pageSize: 10,
+            totalCount: 1,
+            totalPages: 1,
+          },
+        });
+      }
+      return json(404, { status: 404, title: "User not found." });
+    }
+
     if (path === "/Account/Sessions" && method === "GET") {
       return json(200, { items: [], page: 1, pageSize: 20, totalCount: 0, totalPages: 1 });
     }
@@ -875,6 +910,27 @@ test.describe("Authenticated RideShare user journeys", () => {
     expect(state.offers).toHaveLength(2);
     expect(state.offers.some((o) => o.startLocation.city === "Tartu" && o.destinationLocation.city === "Tallinn")).toBe(true);
     expect(state.offers.some((o) => o.startLocation.city === "Tallinn" && o.destinationLocation.city === "Tartu")).toBe(true);
+
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
+    expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);
+  });
+
+  test("poster name on AdDetail navigates to public user trust profile (/users/:id)", async ({
+    page,
+  }) => {
+    const { pageErrors, consoleErrors } = attachErrorTrackers(page);
+    await setupAuthenticatedMockApi(page);
+    await seedAuthInBrowser(page);
+
+    await page.goto("/transportneeds/22222222-2222-2222-2222-222222222222");
+    await page.getByRole("link", { name: "Ott Kask" }).click();
+
+    await expect(page).toHaveURL(new RegExp(`/users/${OTHER_USER_ID}$`));
+    await expect(page.getByRole("heading", { name: "Ott" })).toBeVisible();
+    await expect(page.getByText("15.11.2025")).toBeVisible();
+    await expect(page.getByText("5", { exact: true })).toBeVisible();
+    await expect(page.getByText("Väga usaldusväärne kaasreisija.")).toBeVisible();
+    await expect(page.getByText("ott@rideshare.ee")).toHaveCount(0);
 
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
     expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);

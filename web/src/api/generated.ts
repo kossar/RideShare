@@ -929,6 +929,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/Users/{id}/public-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gets a non-PII public trust profile and paginated reviews for an active user. */
+        get: operations["Users_GetPublicProfile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/Vehicles": {
         parameters: {
             query?: never;
@@ -1133,6 +1150,17 @@ export interface components {
         };
         "RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Location.CreateUpdateLocationModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
             items?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            pageSize?: number;
+            /** Format: int32 */
+            totalCount?: number;
+            /** Format: int32 */
+            readonly totalPages?: number;
+        };
+        "RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Review.ReviewModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+            items?: components["schemas"]["RideShare.Application.DTOs.Review.ReviewModel"][];
             /** Format: int32 */
             page?: number;
             /** Format: int32 */
@@ -1385,6 +1413,21 @@ export interface components {
         };
         "RideShare.Application.DTOs.Identity.LogoutRequest": {
             refreshToken?: string | null;
+        };
+        "RideShare.Application.DTOs.Identity.PublicUserProfileModel": {
+            /** Format: uuid */
+            id?: string;
+            firstName?: string;
+            /** Format: date-time */
+            memberSince?: string;
+            emailConfirmed?: boolean;
+            /** Format: int32 */
+            completedRidesCount?: number;
+            /** Format: double */
+            averageRating?: number | null;
+            /** Format: int32 */
+            reviewCount?: number;
+            recentReviews?: components["schemas"]["RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Review.ReviewModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
         };
         "RideShare.Application.DTOs.Identity.RefreshTokenRequest": {
             refreshToken?: string;
@@ -5159,6 +5202,49 @@ export interface operations {
             };
             /** @description Too Many Requests */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+        };
+    };
+    Users_GetPublicProfile: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.PublicUserProfileModel"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

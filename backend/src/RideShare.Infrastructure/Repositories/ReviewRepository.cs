@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Review;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
@@ -33,21 +34,7 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
 
     public Task<ReviewModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        return ReadOnlyQueryable
-            .Where(r => r.Id == id)
-            .Select(r => new ReviewModel
-            {
-                Id = r.Id,
-                TransportId = r.TransportId,
-                ReviewerId = r.ReviewerId,
-                ReviewerName = r.Reviewer != null
-                    ? (r.Reviewer.FirstName + " " + r.Reviewer.LastName).Trim()
-                    : string.Empty,
-                RevieweeId = r.RevieweeId,
-                Rating = r.Rating,
-                Comment = r.Comment,
-                CreatedAt = r.CreatedAt
-            })
+        return ProjectToModel(ReadOnlyQueryable.Where(r => r.Id == id))
             .FirstOrDefaultAsync(cancellationToken);
     }
 
@@ -74,24 +61,12 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
             };
         }
 
-        var recent = await ReadOnlyQueryable
-            .Where(r => r.RevieweeId == revieweeUserId)
-            .OrderByDescending(r => r.CreatedAt)
-            .ThenByDescending(r => r.Id)
-            .Take(recentLimit)
-            .Select(r => new ReviewModel
-            {
-                Id = r.Id,
-                TransportId = r.TransportId,
-                ReviewerId = r.ReviewerId,
-                ReviewerName = r.Reviewer != null
-                    ? (r.Reviewer.FirstName + " " + r.Reviewer.LastName).Trim()
-                    : string.Empty,
-                RevieweeId = r.RevieweeId,
-                Rating = r.Rating,
-                Comment = r.Comment,
-                CreatedAt = r.CreatedAt
-            })
+        var recent = await ProjectToModel(
+                ReadOnlyQueryable
+                    .Where(r => r.RevieweeId == revieweeUserId)
+                    .OrderByDescending(r => r.CreatedAt)
+                    .ThenByDescending(r => r.Id)
+                    .Take(recentLimit))
             .ToListAsync(cancellationToken);
 
         return new UserRatingSummaryModel
@@ -102,6 +77,57 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
             RecentReviews = recent
         };
     }
+
+    public async Task<PagedResult<ReviewModel>> GetPagedForUserAsync(
+        Guid revieweeUserId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var query = ReadOnlyQueryable.Where(r => r.RevieweeId == revieweeUserId);
+        var totalCount = await query.CountAsync(cancellationToken);
+        if (totalCount == 0)
+        {
+            return new PagedResult<ReviewModel>
+            {
+                Items = Array.Empty<ReviewModel>(),
+                Page = page,
+                PageSize = pageSize,
+                TotalCount = 0
+            };
+        }
+
+        var items = await ProjectToModel(
+                query
+                    .OrderByDescending(r => r.CreatedAt)
+                    .ThenByDescending(r => r.Id)
+                    .Skip((page - 1) * pageSize)
+                    .Take(pageSize))
+            .ToListAsync(cancellationToken);
+
+        return new PagedResult<ReviewModel>
+        {
+            Items = items,
+            Page = page,
+            PageSize = pageSize,
+            TotalCount = totalCount
+        };
+    }
+
+    private static IQueryable<ReviewModel> ProjectToModel(IQueryable<Review> query) =>
+        query.Select(r => new ReviewModel
+        {
+            Id = r.Id,
+            TransportId = r.TransportId,
+            ReviewerId = r.ReviewerId,
+            ReviewerName = r.Reviewer != null
+                ? (r.Reviewer.FirstName + " " + r.Reviewer.LastName).Trim()
+                : string.Empty,
+            RevieweeId = r.RevieweeId,
+            Rating = r.Rating,
+            Comment = r.Comment,
+            CreatedAt = r.CreatedAt
+        });
 
     public async Task<(double? AverageRating, int ReviewCount)> GetRatingStatsForUserAsync(
         Guid revieweeUserId,

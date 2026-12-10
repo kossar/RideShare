@@ -2,6 +2,7 @@ import { ChatBubbleOutline as ChatIcon } from "@mui/icons-material";
 import { Badge, Button, Card, CardContent, Chip, Link, Stack, Typography } from "@mui/material";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
+import { Link as RouterLink } from "react-router-dom";
 import type { TransportMatchModel } from "../../api/types";
 import RatingBadge from "../reviews/RatingBadge";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
@@ -71,7 +72,17 @@ export const MatchCard = ({
         >
           <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
             <Typography variant="subtitle1" fontWeight={600}>
-              {submitterName || t("common.user")}
+              {match.submitterUserId && submitterName ? (
+                <Link
+                  component={RouterLink}
+                  to={`/users/${match.submitterUserId}`}
+                  underline="hover"
+                >
+                  {submitterName}
+                </Link>
+              ) : (
+                submitterName || t("common.user")
+              )}
             </Typography>
             {match.submitter ? (
               <>

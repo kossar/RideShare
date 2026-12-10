@@ -886,6 +886,7 @@ public class AccountServiceTests
         public ISavedAlertRepository SavedAlerts => SavedAlertRepo;
         public IUserBlockRepository UserBlocks => UserBlockRepo;
         public IRefreshTokenRepository RefreshTokens => RefreshTokenRepo;
+        public IUserRepository Users => throw new NotSupportedException();
         public Schedule AddSchedule(Schedule schedule) => throw new NotSupportedException();
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(1);
         public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) =>

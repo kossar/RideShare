@@ -1,0 +1,139 @@
+using FluentAssertions;
+using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Review;
+using RideShare.Application.DTOs.Transport;
+using RideShare.Application.Interfaces;
+using RideShare.Application.Services;
+using RideShare.Domain.Entities;
+using Xunit;
+
+namespace RideShare.UnitTests;
+
+public class UserProfileServiceTests
+{
+    [Fact]
+    public async Task GetPublicProfileAsync_ReturnsNotFound_WhenIdIsEmptyOrUserMissing()
+    {
+        var uow = new StubUnitOfWork();
+        var service = new UserProfileService(uow);
+
+        var emptyResult = await service.GetPublicProfileAsync(Guid.Empty);
+        emptyResult.Outcome.Should().Be(ServiceOutcome.NotFound);
+
+        var missingResult = await service.GetPublicProfileAsync(Guid.NewGuid());
+        missingResult.Outcome.Should().Be(ServiceOutcome.NotFound);
+    }
+
+    [Fact]
+    public async Task GetPublicProfileAsync_NormalizesPagination_AndSkipsPagedReviewQueryWhenReviewCountIsZero()
+    {
+        var userId = Guid.NewGuid();
+        var createdAt = new DateTime(2025, 11, 1, 10, 0, 0, DateTimeKind.Utc);
+        var uow = new StubUnitOfWork
+        {
+            UserInfo = new PublicUserBasicInfo(userId, "Mari", createdAt, true),
+            CompletedRides = 4,
+            RatingStats = (null, 0)
+        };
+        var service = new UserProfileService(uow);
+
+        var result = await service.GetPublicProfileAsync(userId, page: -3, pageSize: 500);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        result.Data!.FirstName.Should().Be("Mari");
+        result.Data.MemberSince.Should().Be(createdAt);
+        result.Data.EmailConfirmed.Should().BeTrue();
+        result.Data.CompletedRidesCount.Should().Be(4);
+        result.Data.AverageRating.Should().BeNull();
+        result.Data.ReviewCount.Should().Be(0);
+        result.Data.RecentReviews.Page.Should().Be(1);
+        result.Data.RecentReviews.PageSize.Should().Be(PaginationParams.MaxPageSize);
+        result.Data.RecentReviews.Items.Should().BeEmpty();
+        uow.ReviewRepo.PagedCalls.Should().Be(0);
+    }
+
+    private sealed class StubUnitOfWork : IUnitOfWork
+    {
+        public PublicUserBasicInfo? UserInfo { get; set; }
+        public int CompletedRides { get; set; }
+        public (double? AverageRating, int ReviewCount) RatingStats { get; set; }
+        public StubReviewRepository ReviewRepo { get; } = new();
+
+        public IUserRepository Users => new StubUserRepository(UserInfo);
+        public ITransportRepository Transports => new StubTransportRepository(CompletedRides);
+        public IReviewRepository Reviews => ReviewRepo.WithStats(RatingStats);
+
+        public ILocationRepository Locations => throw new NotSupportedException();
+        public IVehicleRepository Vehicles => throw new NotSupportedException();
+        public ITransportNeedRepository TransportNeeds => throw new NotSupportedException();
+        public ITransportOfferRepository TransportOffers => throw new NotSupportedException();
+        public IChatMessageRepository ChatMessages => throw new NotSupportedException();
+        public INotificationRepository Notifications => throw new NotSupportedException();
+        public INotificationPreferenceRepository NotificationPreferences => throw new NotSupportedException();
+        public IUserDeviceRepository UserDevices => throw new NotSupportedException();
+        public IReportRepository Reports => throw new NotSupportedException();
+        public IFaqRepository Faqs => throw new NotSupportedException();
+        public ISavedAlertRepository SavedAlerts => throw new NotSupportedException();
+        public IUserBlockRepository UserBlocks => throw new NotSupportedException();
+        public IRefreshTokenRepository RefreshTokens => throw new NotSupportedException();
+        public Schedule AddSchedule(Schedule schedule) => throw new NotSupportedException();
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) =>
+            action(cancellationToken);
+    }
+
+    private sealed class StubUserRepository(PublicUserBasicInfo? info) : IUserRepository
+    {
+        public Task<PublicUserBasicInfo?> GetPublicProfileInfoAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(info != null && info.Id == userId ? info : null);
+    }
+
+    private sealed class StubTransportRepository(int completedRides) : ITransportRepository
+    {
+        public Task<int> GetCompletedRidesCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(completedRides);
+
+        public Task<IReadOnlyList<TransportMatchModel>> GetMatchesForNeedAsync(Guid needId, Guid? onlySubmitterUserId, Guid viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TransportMatchModel>> GetMatchesForOfferAsync(Guid offerId, Guid? onlySubmitterUserId, Guid viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportMatchModel?> GetMatchDtoByIdAsync(Guid id, Guid viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Transport?> GetByIdForDecisionAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task LockParentListingForDecisionAsync(Transport transport, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportChatAccessInfo?> GetChatAccessInfoAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportReviewAccessInfo?> GetReviewAccessInfoAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> HasActiveSubmissionForOfferAsync(Guid offerId, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> GetAcceptedSeatCountForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ScheduleItemModel>> GetScheduleAsync(Guid userId, int limit, bool includePast = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<DueRideCompletionInfo>> GetDueForCompletionAsync(DateTime cutoffUtc, int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TryMarkAsCompletedAsync(Guid transportId, DateTime completedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Transport Add(Transport transport) => throw new NotSupportedException();
+    }
+
+    private sealed class StubReviewRepository : IReviewRepository
+    {
+        private (double? AverageRating, int ReviewCount) _stats;
+        public int PagedCalls { get; private set; }
+
+        public StubReviewRepository WithStats((double? AverageRating, int ReviewCount) stats)
+        {
+            _stats = stats;
+            return this;
+        }
+
+        public Task<(double? AverageRating, int ReviewCount)> GetRatingStatsForUserAsync(Guid revieweeUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_stats);
+
+        public Task<PagedResult<ReviewModel>> GetPagedForUserAsync(Guid revieweeUserId, int page, int pageSize, CancellationToken cancellationToken = default)
+        {
+            PagedCalls++;
+            return Task.FromResult(new PagedResult<ReviewModel> { Page = page, PageSize = pageSize });
+        }
+
+        public Task<bool> ExistsAsync(Guid reviewerId, Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<HashSet<Guid>> GetReviewerIdsForTransportAsync(Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ReviewModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<UserRatingSummaryModel> GetSummaryForUserAsync(Guid revieweeUserId, int recentLimit, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Review Add(Review review) => throw new NotSupportedException();
+    }
+}

@@ -39,6 +39,7 @@ const PrivacyPolicy = lazy(() => import("./containers/legal/PrivacyPolicy"));
 const TermsOfUse = lazy(() => import("./containers/legal/TermsOfUse"));
 const MySchedule = lazy(() => import("./containers/schedule/MySchedule"));
 const AdminDashboard = lazy(() => import("./containers/admin/AdminDashboard"));
+const PublicProfile = lazy(() => import("./containers/users/PublicProfile"));
 
 function App() {
   const { t } = useTranslation();
@@ -152,6 +153,14 @@ function App() {
                   element={
                     <ProtectedRoute>
                       <AdminDashboard />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/users/:id"
+                  element={
+                    <ProtectedRoute>
+                      <PublicProfile />
                     </ProtectedRoute>
                   }
                 />

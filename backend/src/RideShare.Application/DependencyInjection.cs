@@ -30,6 +30,7 @@ public static class DependencyInjection
         services.AddScoped<IModerationService, ModerationService>();
         services.AddScoped<IFaqService, FaqService>();
         services.AddScoped<IUserBlockService, UserBlockService>();
+        services.AddScoped<IUserProfileService, UserProfileService>();
 
         return services;
     }

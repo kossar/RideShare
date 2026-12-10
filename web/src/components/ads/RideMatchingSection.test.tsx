@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NotificationModel, TransportMatchModel } from "../../api/types";
 import type { MatchStatusChangedEvent } from "../../services/RealtimeService";
@@ -102,14 +103,16 @@ describe("RideMatchingSection", () => {
     });
 
     render(
-      <RideMatchingSection
-        type="offer"
-        adId="offer-1"
-        isOwner={false}
-        defaultCount={3}
-        defaultPrice={15}
-        jwt="jwt-passenger"
-      />
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={false}
+          defaultCount={3}
+          defaultPrice={15}
+          jwt="jwt-passenger"
+        />
+      </MemoryRouter>
     );
 
     await user.click(await screen.findByRole("button", { name: /^Esita soov$/i }));
@@ -151,17 +154,20 @@ describe("RideMatchingSection", () => {
     });
 
     render(
-      <RideMatchingSection
-        type="offer"
-        adId="offer-1"
-        isOwner={true}
-        defaultCount={3}
-        defaultPrice={15}
-        jwt="jwt-driver"
-      />
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={true}
+          defaultCount={3}
+          defaultPrice={15}
+          jwt="jwt-driver"
+        />
+      </MemoryRouter>
     );
 
-    expect(await screen.findByText(/Kati Kask/i)).toBeInTheDocument();
+    const submitterLink = await screen.findByRole("link", { name: "Kati Kask" });
+    expect(submitterLink).toHaveAttribute("href", "/users/user-2");
     await user.click(screen.getByRole("button", { name: /^Kinnita$/i }));
 
     await waitFor(() => {
@@ -181,14 +187,16 @@ describe("RideMatchingSection", () => {
       .mockResolvedValue({ ok: true, statusCode: 201, data: submittedMatch });
 
     const { unmount } = render(
-      <RideMatchingSection
-        type="need"
-        adId="need-1"
-        isOwner={false}
-        defaultCount={2}
-        defaultPrice={15}
-        jwt="jwt-driver"
-      />
+      <MemoryRouter>
+        <RideMatchingSection
+          type="need"
+          adId="need-1"
+          isOwner={false}
+          defaultCount={2}
+          defaultPrice={15}
+          jwt="jwt-driver"
+        />
+      </MemoryRouter>
     );
 
     await user.click(await screen.findByRole("button", { name: /^Tee pakkumine$/i }));
@@ -227,14 +235,16 @@ describe("RideMatchingSection", () => {
     });
 
     render(
-      <RideMatchingSection
-        type="need"
-        adId="need-1"
-        isOwner={true}
-        defaultCount={2}
-        defaultPrice={15}
-        jwt="jwt-passenger"
-      />
+      <MemoryRouter>
+        <RideMatchingSection
+          type="need"
+          adId="need-1"
+          isOwner={true}
+          defaultCount={2}
+          defaultPrice={15}
+          jwt="jwt-passenger"
+        />
+      </MemoryRouter>
     );
 
     await user.click(await screen.findByRole("button", { name: /^Keeldu$/i }));
@@ -253,15 +263,17 @@ describe("RideMatchingSection", () => {
     });
 
     const { unmount } = render(
-      <RideMatchingSection
-        type="offer"
-        adId="offer-1"
-        isOwner={false}
-        defaultCount={3}
-        remainingSeats={0}
-        defaultPrice={15}
-        jwt="jwt-passenger"
-      />
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={false}
+          defaultCount={3}
+          remainingSeats={0}
+          defaultPrice={15}
+          jwt="jwt-passenger"
+        />
+      </MemoryRouter>
     );
 
     expect(await screen.findByText(/See sõidupakkumine on hetkel täis/i)).toBeInTheDocument();
@@ -276,16 +288,18 @@ describe("RideMatchingSection", () => {
     });
 
     render(
-      <RideMatchingSection
-        type="offer"
-        adId="offer-1"
-        isOwner={false}
-        defaultCount={3}
-        remainingSeats={1}
-        defaultPrice={15}
-        jwt="jwt-passenger"
-        onMatchesChanged={onMatchesChanged}
-      />
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={false}
+          defaultCount={3}
+          remainingSeats={1}
+          defaultPrice={15}
+          jwt="jwt-passenger"
+          onMatchesChanged={onMatchesChanged}
+        />
+      </MemoryRouter>
     );
 
     await user.click(await screen.findByRole("button", { name: /^Esita soov$/i }));
@@ -309,15 +323,17 @@ describe("RideMatchingSection", () => {
       });
 
     render(
-      <RideMatchingSection
-        type="offer"
-        adId="offer-1"
-        isOwner={false}
-        defaultCount={3}
-        defaultPrice={15}
-        jwt="jwt-passenger"
-        onMatchesChanged={onMatchesChanged}
-      />
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={false}
+          defaultCount={3}
+          defaultPrice={15}
+          jwt="jwt-passenger"
+          onMatchesChanged={onMatchesChanged}
+        />
+      </MemoryRouter>
     );
 
     expect(await screen.findByText(/Ootel/i)).toBeInTheDocument();

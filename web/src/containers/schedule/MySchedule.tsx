@@ -7,6 +7,7 @@ import {
   CardContent,
   Chip,
   Container,
+  Link,
   Paper,
   Skeleton,
   Stack,
@@ -319,7 +320,21 @@ const MySchedule = () => {
                         {item.startAt ? ToTextHelper.dateToText(item.startAt, lang) : "-"}
                       </TableCell>
                       <TableCell>
-                        {item.counterpartName ?? t("schedule.waitingForCounterpart")}
+                        {item.counterpartName ? (
+                          item.counterpartUserId ? (
+                            <Link
+                              component={RouterLink}
+                              to={`/users/${item.counterpartUserId}`}
+                              underline="hover"
+                            >
+                              {item.counterpartName}
+                            </Link>
+                          ) : (
+                            item.counterpartName
+                          )
+                        ) : (
+                          t("schedule.waitingForCounterpart")
+                        )}
                       </TableCell>
                       <TableCell>
                         <Stack
@@ -483,7 +498,21 @@ const MySchedule = () => {
                     </Typography>
                     <Typography variant="body2">
                       <strong>{t("schedule.colCounterpart")}:</strong>{" "}
-                      {item.counterpartName ?? t("schedule.waitingForCounterpart")}
+                      {item.counterpartName ? (
+                        item.counterpartUserId ? (
+                          <Link
+                            component={RouterLink}
+                            to={`/users/${item.counterpartUserId}`}
+                            underline="hover"
+                          >
+                            {item.counterpartName}
+                          </Link>
+                        ) : (
+                          item.counterpartName
+                        )
+                      ) : (
+                        t("schedule.waitingForCounterpart")
+                      )}
                     </Typography>
                     <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1.5 }}>
                       {item.canReview && item.id ? (

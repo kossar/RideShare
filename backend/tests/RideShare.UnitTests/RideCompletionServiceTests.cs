@@ -269,6 +269,7 @@ public class RideCompletionServiceTests
         public ISavedAlertRepository SavedAlerts => throw new NotSupportedException();
         public IUserBlockRepository UserBlocks => throw new NotSupportedException();
         public IRefreshTokenRepository RefreshTokens => throw new NotSupportedException();
+        public IUserRepository Users => throw new NotSupportedException();
         public Schedule AddSchedule(Schedule schedule) => throw new NotSupportedException();
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
         public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) =>
@@ -321,6 +322,7 @@ public class RideCompletionServiceTests
         public Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> GetAcceptedSeatCountForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ScheduleItemModel>> GetScheduleAsync(Guid userId, int limit, bool includePast = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> GetCompletedRidesCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Transport Add(Transport transport) => throw new NotSupportedException();
     }
 
@@ -364,6 +366,7 @@ public class RideCompletionServiceTests
         public Task<bool> ExistsAsync(Guid reviewerId, Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ReviewModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<UserRatingSummaryModel> GetSummaryForUserAsync(Guid revieweeUserId, int recentLimit, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<ReviewModel>> GetPagedForUserAsync(Guid revieweeUserId, int page, int pageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<(double? AverageRating, int ReviewCount)> GetRatingStatsForUserAsync(Guid revieweeUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Review Add(Review review) => throw new NotSupportedException();
     }

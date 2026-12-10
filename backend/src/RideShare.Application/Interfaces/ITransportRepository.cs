@@ -78,5 +78,9 @@ public interface ITransportRepository
         DateTime completedAtUtc,
         CancellationToken cancellationToken = default);
 
+    Task<int> GetCompletedRidesCountForUserAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
     Transport Add(Transport transport);
 }

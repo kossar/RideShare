@@ -1,0 +1,193 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { vi } from "vitest";
+import type { PublicUserProfileModel } from "../../api/types";
+import { AppContextProvider } from "../../context/AppContext";
+import { UserService } from "../../services/UserService";
+import PublicProfile from "./PublicProfile";
+
+const sampleProfile: PublicUserProfileModel = {
+  id: "user-42",
+  firstName: "Marten",
+  memberSince: "2025-11-15T10:00:00Z",
+  emailConfirmed: true,
+  completedRidesCount: 7,
+  averageRating: 4.8,
+  reviewCount: 2,
+  recentReviews: {
+    items: [
+      {
+        id: "rev-1",
+        transportId: "tr-1",
+        reviewerId: "user-1",
+        reviewerName: "Liis Lepp",
+        revieweeId: "user-42",
+        rating: 5,
+        comment: "Väga täpne ja sõbralik juht.",
+        createdAt: "2026-12-01T14:30:00Z",
+      },
+      {
+        id: "rev-2",
+        transportId: "tr-2",
+        reviewerId: "user-2",
+        reviewerName: "Rasmus Rand",
+        revieweeId: "user-42",
+        rating: 4,
+        comment: null,
+        createdAt: "2026-11-20T09:00:00Z",
+      },
+    ],
+    page: 1,
+    pageSize: 10,
+    totalCount: 2,
+    totalPages: 1,
+  },
+};
+
+function renderPublicProfile(initialEntry = "/users/user-42") {
+  return render(
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <AppContextProvider
+        value={{
+          auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
+          setState: vi.fn(),
+        }}
+      >
+        <Routes>
+          <Route path="/users/:id" element={<PublicProfile />} />
+        </Routes>
+      </AppContextProvider>
+    </MemoryRouter>
+  );
+}
+
+describe("PublicProfile page", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("renders non-PII trust stats, verified badge, and reviews", async () => {
+    const spy = vi.spyOn(UserService, "getPublicProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: sampleProfile,
+    });
+
+    renderPublicProfile();
+
+    expect(await screen.findByRole("heading", { name: "Marten" })).toBeInTheDocument();
+    expect(spy).toHaveBeenCalledWith("user-42", "jwt-123", 1, 10, expect.any(AbortSignal));
+
+    expect(screen.getByText(/4\.8 \(2\)/)).toBeInTheDocument();
+    expect(screen.getByText(/E-mail kinnitatud/i)).toBeInTheDocument();
+    expect(screen.getByText("15.11.2025")).toBeInTheDocument();
+    expect(screen.getByText("7")).toBeInTheDocument();
+    expect(screen.getByText(/Hinnangud \(2\)/i)).toBeInTheDocument();
+    expect(screen.getByText("Liis Lepp")).toBeInTheDocument();
+    expect(screen.getByText("Väga täpne ja sõbralik juht.")).toBeInTheDocument();
+    expect(screen.getByText("Rasmus Rand")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /mailto:/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /tel:/i })).not.toBeInTheDocument();
+  });
+
+  it("shows empty reviews state when user has no reviews", async () => {
+    vi.spyOn(UserService, "getPublicProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        ...sampleProfile,
+        averageRating: null,
+        reviewCount: 0,
+        recentReviews: {
+          items: [],
+          page: 1,
+          pageSize: 10,
+          totalCount: 0,
+          totalPages: 0,
+        },
+      },
+    });
+
+    renderPublicProfile();
+
+    expect(await screen.findByRole("heading", { name: "Marten" })).toBeInTheDocument();
+    expect(screen.getByText(/Hinnanguid pole veel/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Sellel kasutajal pole veel kirjalikke hinnanguid\./i)
+    ).toBeInTheDocument();
+  });
+
+  it("paginates reviews across pages", async () => {
+    const user = userEvent.setup();
+    const spy = vi
+      .spyOn(UserService, "getPublicProfile")
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          ...sampleProfile,
+          recentReviews: {
+            items: [sampleProfile.recentReviews!.items![0]],
+            page: 1,
+            pageSize: 10,
+            totalCount: 2,
+            totalPages: 2,
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          ...sampleProfile,
+          recentReviews: {
+            items: [sampleProfile.recentReviews!.items![1]],
+            page: 2,
+            pageSize: 10,
+            totalCount: 2,
+            totalPages: 2,
+          },
+        },
+      });
+
+    renderPublicProfile();
+
+    expect(await screen.findByText("Väga täpne ja sõbralik juht.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Go to page 2/i }));
+
+    await waitFor(() => {
+      expect(spy).toHaveBeenLastCalledWith("user-42", "jwt-123", 2, 10, expect.any(AbortSignal));
+    });
+    expect(await screen.findByText("Rasmus Rand")).toBeInTheDocument();
+  });
+
+  it("shows not-found alert on 404 and retryable error alert on server failure", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(UserService, "getPublicProfile")
+      .mockResolvedValueOnce({
+        ok: false,
+        statusCode: 404,
+        messages: ["User not found."],
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        statusCode: 500,
+        messages: ["Server error"],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: sampleProfile,
+      });
+
+    const { unmount } = renderPublicProfile("/users/deleted-user");
+    expect(await screen.findByText(/Kasutaja profiili ei leitud\./i)).toBeInTheDocument();
+    unmount();
+
+    renderPublicProfile();
+    expect(await screen.findByText("Server error")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Proovi uuesti/i }));
+    expect(await screen.findByRole("heading", { name: "Marten" })).toBeInTheDocument();
+  });
+});
