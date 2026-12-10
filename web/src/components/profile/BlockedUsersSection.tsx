@@ -23,6 +23,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { BlockedUserModel } from "../../api/types";
 import { AppContext } from "../../context/AppContext";
+import { getUserIdFromToken } from "../../helpers/authStorage";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { AccountService } from "../../services/AccountService";
@@ -52,9 +53,14 @@ const BlockedUsersSection = () => {
   const [unblocking, setUnblocking] = useState(false);
 
   const controllerRef = useRef<AbortController | null>(null);
+  const tokenRef = useRef(auth.token);
+  tokenRef.current = auth.token;
+  const hasToken = Boolean(auth.token);
+  const currentUserId = getUserIdFromToken(auth.token);
 
   const loadBlocks = useCallback(async () => {
-    if (!auth.token) {
+    const token = tokenRef.current;
+    if (!hasToken || !token || getUserIdFromToken(token) !== currentUserId) {
       setLoading(false);
       return;
     }
@@ -64,7 +70,7 @@ const BlockedUsersSection = () => {
 
     setLoading(true);
     setLoadError(null);
-    const res = await AccountService.getBlocks(auth.token, page, PAGE_SIZE, controller.signal);
+    const res = await AccountService.getBlocks(token, page, PAGE_SIZE, controller.signal);
     if (controller.signal.aborted || res.aborted) {
       return;
     }
@@ -75,7 +81,7 @@ const BlockedUsersSection = () => {
       setLoadError(res.messages?.filter(Boolean).join(" ") || "");
     }
     setLoading(false);
-  }, [auth.token, page]);
+  }, [currentUserId, hasToken, page]);
 
   useEffect(() => {
     void loadBlocks();
@@ -85,11 +91,12 @@ const BlockedUsersSection = () => {
   }, [loadBlocks, connectivityRetryTick]);
 
   const handleConfirmUnblock = async () => {
-    if (!auth.token || !unblockTarget?.blockedUserId) return;
+    const token = tokenRef.current;
+    if (!token || !unblockTarget?.blockedUserId) return;
     setUnblocking(true);
     setFeedback(null);
     setActionErrors([]);
-    const res = await AccountService.unblockUser(unblockTarget.blockedUserId, auth.token);
+    const res = await AccountService.unblockUser(unblockTarget.blockedUserId, token);
     setUnblocking(false);
     setUnblockTarget(null);
 

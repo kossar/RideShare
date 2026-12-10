@@ -393,7 +393,6 @@ class RealtimeServiceImpl {
       return;
     }
 
-    const token = this.currentJwt;
     this.retryTimer = window.setTimeout(() => {
       this.retryTimer = null;
       if (
@@ -403,7 +402,7 @@ class RealtimeServiceImpl {
       ) {
         return;
       }
-      void this.ensureConnected(token).then(async (connected) => {
+      void this.ensureConnected(this.currentJwt).then(async (connected) => {
         if (connected && activeGeneration === this.generation) {
           if (this.connection) {
             await this.rejoinActiveRides(this.connection, activeGeneration);

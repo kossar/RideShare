@@ -572,4 +572,146 @@ describe("RideMatchingSection", () => {
       within(submittedDialog).queryByText(/Väljumiseni on jäänud vähem kui 24 tundi/i)
     ).not.toBeInTheDocument();
   });
+
+  it("preserves open OfferForNeedForm, RequestForOfferForm, and RideChatDrawer state across silent JWT refresh", async () => {
+    const user = userEvent.setup();
+    const makeJwt = (userId: string, jti: string) =>
+      `hdr.${window.btoa(JSON.stringify({ nameid: userId, jti }))}.sig`;
+    const jwtInitial = makeJwt("u-user", "1");
+    const jwtRefreshed = makeJwt("u-user", "2");
+
+    const getForNeedSpy = vi
+      .spyOn(TransportService, "getForNeed")
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: [] })
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: [submittedMatch] });
+    const offerSpy = vi
+      .spyOn(TransportService, "offerForNeed")
+      .mockResolvedValue({ ok: true, statusCode: 201, data: submittedMatch });
+
+    const { rerender, unmount } = render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="need"
+          adId="need-1"
+          isOwner={false}
+          defaultCount={2}
+          defaultPrice={15}
+          jwt={jwtInitial}
+        />
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole("button", { name: /^Tee pakkumine$/i }));
+    await user.type(screen.getByLabelText(/Registrinumber/i), "999XYZ");
+
+    rerender(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="need"
+          adId="need-1"
+          isOwner={false}
+          defaultCount={2}
+          defaultPrice={15}
+          jwt={jwtRefreshed}
+        />
+      </MemoryRouter>
+    );
+
+    expect(getForNeedSpy).toHaveBeenCalledTimes(1);
+    expect(BaseService.getPaged).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText(/Registrinumber/i)).toHaveValue("999XYZ");
+
+    await user.click(screen.getByRole("button", { name: /^Saada pakkumine$/i }));
+    await waitFor(() => {
+      expect(offerSpy).toHaveBeenCalledWith(
+        "need-1",
+        expect.objectContaining({ vehicle: expect.objectContaining({ number: "999XYZ" }) }),
+        jwtRefreshed
+      );
+    });
+    unmount();
+
+    const getForOfferSpy = vi
+      .spyOn(TransportService, "getForOffer")
+      .mockResolvedValue({ ok: true, statusCode: 200, data: [] });
+
+    const offerView = render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={false}
+          defaultCount={3}
+          defaultPrice={15}
+          jwt={jwtInitial}
+        />
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole("button", { name: /^Esita soov$/i }));
+    offerView.rerender(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={false}
+          defaultCount={3}
+          defaultPrice={15}
+          jwt={jwtRefreshed}
+        />
+      </MemoryRouter>
+    );
+
+    expect(getForOfferSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: /^Saada soov$/i })).toBeInTheDocument();
+    offerView.unmount();
+
+    const acceptedMatch: TransportMatchModel = {
+      ...submittedMatch,
+      status: "Accepted",
+      canDecide: false,
+      canCancel: true,
+    };
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [acceptedMatch],
+    });
+    const getMessagesSpy = vi
+      .spyOn(TransportService, "getMessages")
+      .mockResolvedValue({ ok: true, statusCode: 200, data: [] });
+
+    const chatView = render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={false}
+          defaultCount={3}
+          defaultPrice={15}
+          jwt={jwtInitial}
+        />
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole("button", { name: /^Vestlus$/i }));
+    const chatInput = await screen.findByPlaceholderText(/Kirjuta sõnum/i);
+    await user.type(chatInput, "Mustand enne värskendust");
+
+    chatView.rerender(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={false}
+          defaultCount={3}
+          defaultPrice={15}
+          jwt={jwtRefreshed}
+        />
+      </MemoryRouter>
+    );
+
+    expect(getMessagesSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByPlaceholderText(/Kirjuta sõnum/i)).toHaveValue("Mustand enne värskendust");
+  });
 });
