@@ -823,4 +823,143 @@ describe("RideMatchingSection", () => {
     });
     expect(await screen.findByText(/Mitteilmumine on registreeritud\./i)).toBeInTheDocument();
   });
+
+  it("keeps ActiveUserMatchCard visible across Completed and NoShow transitions with read-only chat and supports Expired status", async () => {
+    const user = userEvent.setup();
+    const pastAccepted: TransportMatchModel = {
+      ...submittedMatch,
+      id: "match-nonowner-past",
+      status: "Accepted",
+      canDecide: false,
+      canCancel: false,
+      canComplete: true,
+      canReportNoShow: true,
+    };
+
+    const getSpy = vi
+      .spyOn(TransportService, "getForOffer")
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: [pastAccepted],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: [{ ...pastAccepted, status: "Completed", canComplete: false, canReportNoShow: true }],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: [
+          {
+            ...pastAccepted,
+            status: "NoShow",
+            noShowReason: "Juht ei ilmunud kokkulepitud kohta",
+            canComplete: false,
+            canReportNoShow: false,
+          },
+        ],
+      });
+
+    vi.spyOn(TransportService, "getMessages").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], hasMore: false },
+    });
+
+    const completeSpy = vi.spyOn(TransportService, "complete").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { ...pastAccepted, status: "Completed", canComplete: false, canReportNoShow: true },
+    });
+    const noShowSpy = vi.spyOn(TransportService, "reportNoShow").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        ...pastAccepted,
+        status: "NoShow",
+        noShowReason: "Juht ei ilmunud kokkulepitud kohta",
+        canComplete: false,
+        canReportNoShow: false,
+      },
+    });
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          adOwnerUserId="user-driver"
+          isOwner={false}
+          defaultCount={3}
+          defaultPrice={15}
+          jwt="jwt-passenger"
+        />
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole("button", { name: /^Kinnita sõit tehtuks$/i }));
+    await waitFor(() => {
+      expect(completeSpy).toHaveBeenCalledWith("match-nonowner-past", "jwt-passenger");
+      expect(getSpy).toHaveBeenCalledTimes(2);
+    });
+
+    // ActiveUserMatchCard remains rendered with Completed status and post-completion Report no-show action
+    expect(await screen.findByText(/^Lõpetatud$/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Esita soov$/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Teata mitteilmumisest$/i }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(
+      within(dialog).getByLabelText(/Lisainfo \(valikuline\)/i),
+      "Juht ei ilmunud kokkulepitud kohta"
+    );
+    await user.click(within(dialog).getByRole("button", { name: /^Esita mitteilmumise teade$/i }));
+
+    await waitFor(() => {
+      expect(noShowSpy).toHaveBeenCalledWith(
+        "match-nonowner-past",
+        "jwt-passenger",
+        "Juht ei ilmunud kokkulepitud kohta"
+      );
+      expect(getSpy).toHaveBeenCalledTimes(3);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    // ActiveUserMatchCard remains rendered with NoShow badge, note, and read-only chat
+    expect(await screen.findByText(/^Ei ilmunud kohale$/i)).toBeInTheDocument();
+    expect(screen.getByText(/Juht ei ilmunud kokkulepitud kohta/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Esita soov$/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Vestlus$/i }));
+    expect(
+      await screen.findByText(/See sobivus on suletud — uusi sõnumeid ei saa enam saata\./i)
+    ).toBeInTheDocument();
+    unmount();
+
+    // Non-owner Expired match renders Expired badge and read-only chat without falling back to submit button
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValueOnce({
+      ok: true,
+      statusCode: 200,
+      data: [{ ...submittedMatch, id: "match-nonowner-exp", status: "Expired", canCancel: false }],
+    });
+
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          adOwnerUserId="user-driver"
+          isOwner={false}
+          defaultCount={3}
+          defaultPrice={15}
+          jwt="jwt-passenger"
+        />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/^Aegunud$/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Esita soov$/i })).not.toBeInTheDocument();
+  });
 });

@@ -210,7 +210,11 @@ const RideMatchingSection = ({
   }, [currentUserId, hasToken, isNeed, isOwner]);
 
   const activeUserMatch = useMemo(
-    () => matches.find((m) => m.status === "Submitted" || m.status === "Accepted"),
+    () =>
+      matches.find((m) => m.status === "Submitted" || m.status === "Accepted") ??
+      matches.find(
+        (m) => m.status === "Completed" || m.status === "NoShow" || m.status === "Expired"
+      ),
     [matches]
   );
 

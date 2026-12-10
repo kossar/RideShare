@@ -316,6 +316,11 @@ export const ActiveUserMatchCard = ({
             {t("matching.contactPrivacyNotice")}
           </Alert>
         ) : null}
+        {match.status === "NoShow" && match.noShowReason ? (
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+            <strong>{t("matching.noShowNoteLabel")}</strong> {match.noShowReason}
+          </Typography>
+        ) : null}
         <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
           {match.id ? (
             <Badge badgeContent={match.unreadMessageCount ?? 0} color="error" max={99}>
