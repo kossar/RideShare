@@ -1,17 +1,6 @@
 name: Contracts CI
 
 on:
-  push:
-    branches: [master]
-    paths:
-      - "backend/**"
-      - "web/src/api/**"
-      - "web/package.json"
-      - "web/package-lock.json"
-      - "contracts/**"
-      - "scripts/generate-contracts.*"
-      - "scripts/check-openapi-contract.mjs"
-      - ".github/workflows/contracts-ci.yml"
   pull_request:
     branches: [master]
     paths:

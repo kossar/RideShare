@@ -11,5 +11,6 @@ public class TransportOfferModel : CreateUpdateTransportOfferModel
     public bool IsOwner { get; set; }
     public bool ContactUnlocked { get; set; }
     public int RemainingSeatCount { get; set; }
+    public int ActiveMatchCount { get; set; }
     public PosterContactModel? Poster { get; set; }
 }

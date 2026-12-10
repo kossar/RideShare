@@ -1362,7 +1362,7 @@ export interface components {
             /** Format: uuid */
             id?: string;
             /** @enum {string} */
-            type?: "OfferReceived" | "RequestReceived" | "MatchAccepted" | "MatchDeclined" | "MatchCancelled" | "ChatMessageReceived" | "AlertMatched" | "ReviewReminder";
+            type?: "OfferReceived" | "RequestReceived" | "MatchAccepted" | "MatchDeclined" | "MatchCancelled" | "ChatMessageReceived" | "AlertMatched" | "ReviewReminder" | "RideUpdated";
             title?: string;
             body?: string;
             linkUrl?: string | null;
@@ -1542,6 +1542,8 @@ export interface components {
             averageRating?: number | null;
             /** Format: int32 */
             reviewCount?: number;
+            /** Format: int32 */
+            upcomingMatchCount?: number;
         };
         "RideShare.Application.DTOs.Location.CreateUpdateLocationModel": {
             /** Format: uuid */
@@ -1623,7 +1625,7 @@ export interface components {
             /** Format: uuid */
             id?: string;
             /** @enum {string} */
-            type?: "OfferReceived" | "RequestReceived" | "MatchAccepted" | "MatchDeclined" | "MatchCancelled" | "ChatMessageReceived" | "AlertMatched" | "ReviewReminder";
+            type?: "OfferReceived" | "RequestReceived" | "MatchAccepted" | "MatchDeclined" | "MatchCancelled" | "ChatMessageReceived" | "AlertMatched" | "ReviewReminder" | "RideUpdated";
             title?: string;
             body?: string;
             linkUrl?: string | null;
@@ -1637,14 +1639,14 @@ export interface components {
         };
         "RideShare.Application.DTOs.Notification.NotificationPreferenceItemRequest": {
             /** @enum {string} */
-            type?: "OfferReceived" | "RequestReceived" | "MatchAccepted" | "MatchDeclined" | "MatchCancelled" | "ChatMessageReceived" | "AlertMatched" | "ReviewReminder";
+            type?: "OfferReceived" | "RequestReceived" | "MatchAccepted" | "MatchDeclined" | "MatchCancelled" | "ChatMessageReceived" | "AlertMatched" | "ReviewReminder" | "RideUpdated";
             emailEnabled?: boolean;
             pushEnabled?: boolean;
             inAppEnabled?: boolean;
         };
         "RideShare.Application.DTOs.Notification.NotificationPreferenceModel": {
             /** @enum {string} */
-            type?: "OfferReceived" | "RequestReceived" | "MatchAccepted" | "MatchDeclined" | "MatchCancelled" | "ChatMessageReceived" | "AlertMatched" | "ReviewReminder";
+            type?: "OfferReceived" | "RequestReceived" | "MatchAccepted" | "MatchDeclined" | "MatchCancelled" | "ChatMessageReceived" | "AlertMatched" | "ReviewReminder" | "RideUpdated";
             emailEnabled?: boolean;
             pushEnabled?: boolean;
             inAppEnabled?: boolean;
@@ -1841,6 +1843,8 @@ export interface components {
             createdAt?: string;
             isOwner?: boolean;
             contactUnlocked?: boolean;
+            /** Format: int32 */
+            activeMatchCount?: number;
             poster?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"] | null;
         };
         "RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel": {
@@ -1906,6 +1910,8 @@ export interface components {
             contactUnlocked?: boolean;
             /** Format: int32 */
             remainingSeatCount?: number;
+            /** Format: int32 */
+            activeMatchCount?: number;
             poster?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"] | null;
         };
         "RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel": {
@@ -4694,6 +4700,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -16,6 +16,7 @@ import {
   DialogTitle,
   Skeleton,
   Stack,
+  Typography,
 } from "@mui/material";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -26,7 +27,7 @@ import type {
   TransportOfferModel,
 } from "../../api/types";
 import AdDetailView from "../../components/ads/AdDetailView";
-import AdEditForm from "../../components/ads/AdEditForm";
+import AdEditForm, { toDateTimeLocalValue } from "../../components/ads/AdEditForm";
 import Errors from "../../components/Errors";
 import BlockUserDialog from "../../components/moderation/BlockUserDialog";
 import ReportDialog from "../../components/moderation/ReportDialog";
@@ -42,6 +43,53 @@ export type AdDetailType = "need" | "offer";
 
 export interface AdDetailProps {
   type: AdDetailType;
+}
+
+function hasMaterialChanges(
+  ad: TransportNeedModel | TransportOfferModel,
+  values: EditAdFormValues,
+  isNeed: boolean
+): boolean {
+  const trimOrEmpty = (v?: string | null) => v?.trim() ?? "";
+  if (toDateTimeLocalValue(ad.startAt) !== values.startAt) {
+    return true;
+  }
+
+  if (
+    trimOrEmpty(values.startCountry) !== trimOrEmpty(ad.startLocation?.country) ||
+    trimOrEmpty(values.startProvince) !== trimOrEmpty(ad.startLocation?.province) ||
+    trimOrEmpty(values.startCity) !== trimOrEmpty(ad.startLocation?.city) ||
+    trimOrEmpty(values.startAddress) !== trimOrEmpty(ad.startLocation?.address) ||
+    trimOrEmpty(values.startDescription) !== trimOrEmpty(ad.startLocation?.description)
+  ) {
+    return true;
+  }
+
+  if (
+    trimOrEmpty(values.destCountry) !== trimOrEmpty(ad.destinationLocation?.country) ||
+    trimOrEmpty(values.destProvince) !== trimOrEmpty(ad.destinationLocation?.province) ||
+    trimOrEmpty(values.destCity) !== trimOrEmpty(ad.destinationLocation?.city) ||
+    trimOrEmpty(values.destAddress) !== trimOrEmpty(ad.destinationLocation?.address) ||
+    trimOrEmpty(values.destDescription) !== trimOrEmpty(ad.destinationLocation?.description)
+  ) {
+    return true;
+  }
+
+  if (Number(values.price) !== Number(ad.price ?? 0)) {
+    return true;
+  }
+
+  if (isNeed) {
+    return Number(values.count) !== Number((ad as TransportNeedModel).personCount ?? 0);
+  }
+
+  const offer = ad as TransportOfferModel;
+  return (
+    Number(values.count) !== Number(offer.availableSeatCount ?? 0) ||
+    trimOrEmpty(values.vehicleMake) !== trimOrEmpty(offer.vehicle?.make) ||
+    trimOrEmpty(values.vehicleModel) !== trimOrEmpty(offer.vehicle?.model) ||
+    trimOrEmpty(values.vehicleNumber) !== trimOrEmpty(offer.vehicle?.number)
+  );
 }
 
 const AdDetail = ({ type }: AdDetailProps) => {
@@ -66,6 +114,11 @@ const AdDetail = ({ type }: AdDetailProps) => {
   const [actionErrors, setActionErrors] = useState<string[]>([]);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [pendingEditPayload, setPendingEditPayload] = useState<
+    TransportNeedModel | TransportOfferModel | null
+  >(null);
+  const [savingConfirmedEdit, setSavingConfirmedEdit] = useState(false);
+  const [liveActiveMatchCount, setLiveActiveMatchCount] = useState<number | null>(null);
   const [reportDialogOpen, setReportDialogOpen] = useState(false);
   const [reportSuccess, setReportSuccess] = useState(false);
   const [blockDialogOpen, setBlockDialogOpen] = useState(false);
@@ -117,12 +170,28 @@ const AdDetail = ({ type }: AdDetailProps) => {
     autoEditHandledRef.current = false;
     setIsEditing(false);
     setActionErrors([]);
+    setPendingEditPayload(null);
+    setLiveActiveMatchCount(null);
     void loadAd();
     return () => {
       requestIdRef.current += 1;
       loadControllerRef.current?.abort();
     };
   }, [loadAd]);
+
+  const submitEditPayload = async (payload: TransportNeedModel | TransportOfferModel) => {
+    const token = appState.auth.token;
+    if (!id || !token) return;
+
+    const result = await BaseService.put(endpoint, id, payload, token);
+    if (result.ok) {
+      setIsEditing(false);
+      showSnackbar(t("ads.detail.updatedSuccess"), "success");
+      await loadAd();
+    } else {
+      setActionErrors(result.messages ?? [t("ads.detail.updateFailed")]);
+    }
+  };
 
   const onSaveEdit = async (values: EditAdFormValues) => {
     const token = appState.auth.token;
@@ -210,14 +279,22 @@ const AdDetail = ({ type }: AdDetailProps) => {
           flexiblePickup: values.flexiblePickup ?? null,
         } as TransportOfferModel);
 
-    const result = await BaseService.put(endpoint, id, payload, token);
-    if (result.ok) {
-      setIsEditing(false);
-      showSnackbar(t("ads.detail.updatedSuccess"), "success");
-      await loadAd();
-    } else {
-      setActionErrors(result.messages ?? [t("ads.detail.updateFailed")]);
+    if (affectedUpcomingMatchCount > 0 && hasMaterialChanges(ad, values, isNeed)) {
+      setPendingEditPayload(payload);
+      return;
     }
+
+    await submitEditPayload(payload);
+  };
+
+  const handleConfirmEdit = async () => {
+    if (!pendingEditPayload) return;
+    const payload = pendingEditPayload;
+    setSavingConfirmedEdit(true);
+    setActionErrors([]);
+    await submitEditPayload(payload);
+    setSavingConfirmedEdit(false);
+    setPendingEditPayload(null);
   };
 
   const handleConfirmDelete = async () => {
@@ -302,6 +379,8 @@ const AdDetail = ({ type }: AdDetailProps) => {
     !Number.isNaN(new Date(ad.startAt).getTime()) &&
     new Date(ad.startAt).getTime() <= Date.now()
   );
+  const activeMatchCount = liveActiveMatchCount ?? ad?.activeMatchCount ?? 0;
+  const affectedUpcomingMatchCount = !isExpired ? activeMatchCount : 0;
 
   return (
     <Container maxWidth="md" sx={{ my: 4 }}>
@@ -433,6 +512,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
                 onDismissReportSuccess={() => setReportSuccess(false)}
                 onDismissBlockSuccess={() => setBlockSuccess(false)}
                 onMatchesChanged={() => void loadAd({ silent: true })}
+                onActiveMatchCountChange={setLiveActiveMatchCount}
               />
             )}
           </CardContent>
@@ -447,6 +527,15 @@ const AdDetail = ({ type }: AdDetailProps) => {
         <DialogTitle id="delete-ad-dialog-title">{t("ads.detail.deleteDialogTitle")}</DialogTitle>
         <DialogContent>
           <DialogContentText>{t("ads.detail.deleteDialogDescription")}</DialogContentText>
+          {affectedUpcomingMatchCount > 0 ? (
+            <Alert severity="warning" sx={{ mt: 2 }}>
+              {t("ads.detail.deleteAffectedMatchesWarning", { count: affectedUpcomingMatchCount })}
+            </Alert>
+          ) : (
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
+              {t("ads.detail.affectedMatchesCount", { count: 0 })}
+            </Typography>
+          )}
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setDeleteDialogOpen(false)} disabled={deleting}>
@@ -460,6 +549,34 @@ const AdDetail = ({ type }: AdDetailProps) => {
             startIcon={deleting ? <CircularProgress size={16} color="inherit" /> : null}
           >
             {t("common.delete")}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(pendingEditPayload)}
+        onClose={() => (savingConfirmedEdit ? undefined : setPendingEditPayload(null))}
+        aria-labelledby="edit-ad-dialog-title"
+      >
+        <DialogTitle id="edit-ad-dialog-title">{t("ads.detail.editDialogTitle")}</DialogTitle>
+        <DialogContent>
+          <DialogContentText>{t("ads.detail.editDialogDescription")}</DialogContentText>
+          <Alert severity="warning" sx={{ mt: 2 }}>
+            {t("ads.detail.editAffectedMatchesWarning", { count: affectedUpcomingMatchCount })}
+          </Alert>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setPendingEditPayload(null)} disabled={savingConfirmedEdit}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            onClick={() => void handleConfirmEdit()}
+            color="primary"
+            variant="contained"
+            disabled={savingConfirmedEdit}
+            startIcon={savingConfirmedEdit ? <CircularProgress size={16} color="inherit" /> : null}
+          >
+            {t("common.saveChanges")}
           </Button>
         </DialogActions>
       </Dialog>

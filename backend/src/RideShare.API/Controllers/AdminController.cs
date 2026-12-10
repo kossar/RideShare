@@ -126,7 +126,7 @@ public class AdminController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<AdminUserModel>> LockUser(Guid id)
+    public async Task<ActionResult<AdminUserModel>> LockUser(Guid id, CancellationToken cancellationToken = default)
     {
         var adminUserId = User.GetUserId()!.Value;
         if (id == adminUserId)
@@ -134,41 +134,60 @@ public class AdminController : ControllerBase
             return this.ProblemResponse(StatusCodes.Status400BadRequest, "You cannot lock your own account.");
         }
 
-        var user = await _userManager.FindByIdAsync(id.ToString());
-        if (user == null || user.IsDeleted)
+        var result = await _moderationService.ExecuteLockUserAsync(
+            id,
+            async _ =>
+            {
+                var user = await _userManager.FindByIdAsync(id.ToString());
+                if (user == null || user.IsDeleted)
+                {
+                    return ServiceResult.NotFound<AdminUserModel>("User not found.");
+                }
+
+                if (await _userManager.IsInRoleAsync(user, "Admin"))
+                {
+                    return ServiceResult.BadRequest<AdminUserModel>("Cannot lock an Admin account.");
+                }
+
+                user.LockoutEnabled = true;
+                user.LockoutEnd = DateTimeOffset.MaxValue;
+                user.ModifiedAt = DateTime.UtcNow;
+
+                var updateResult = await _userManager.UpdateAsync(user);
+                if (!updateResult.Succeeded)
+                {
+                    return ServiceResult.BadRequest<AdminUserModel>(
+                        string.Join(" ", updateResult.Errors.Select(e => e.Description)));
+                }
+
+                var stampResult = await _userManager.UpdateSecurityStampAsync(user);
+                if (!stampResult.Succeeded)
+                {
+                    return ServiceResult.BadRequest<AdminUserModel>(
+                        string.Join(" ", stampResult.Errors.Select(e => e.Description)));
+                }
+
+                return ServiceResult.Ok(new AdminUserModel
+                {
+                    Id = user.Id,
+                    FirstName = user.FirstName,
+                    LastName = user.LastName,
+                    Email = user.Email ?? string.Empty,
+                    PhoneNumber = user.PhoneNumber,
+                    IsLockedOut = true,
+                    IsAdmin = false,
+                    CreatedAt = user.CreatedAt
+                });
+            },
+            cancellationToken);
+
+        if (result.Outcome != ServiceOutcome.Success)
         {
-            return this.ProblemResponse(StatusCodes.Status404NotFound, "User not found.");
+            return this.ToProblemActionResult(result);
         }
 
-        if (await _userManager.IsInRoleAsync(user, "Admin"))
-        {
-            return this.ProblemResponse(StatusCodes.Status400BadRequest, "Cannot lock an Admin account.");
-        }
-
-        user.LockoutEnabled = true;
-        user.LockoutEnd = DateTimeOffset.MaxValue;
-        user.ModifiedAt = DateTime.UtcNow;
-
-        var updateResult = await _userManager.UpdateAsync(user);
-        if (!updateResult.Succeeded)
-        {
-            return this.ProblemResponse(StatusCodes.Status400BadRequest, string.Join(" ", updateResult.Errors.Select(e => e.Description)));
-        }
-
-        await _userManager.UpdateSecurityStampAsync(user);
-        _logger.LogInformation("Admin {AdminId} locked user {TargetUserId}", adminUserId, user.Id);
-
-        return Ok(new AdminUserModel
-        {
-            Id = user.Id,
-            FirstName = user.FirstName,
-            LastName = user.LastName,
-            Email = user.Email ?? string.Empty,
-            PhoneNumber = user.PhoneNumber,
-            IsLockedOut = true,
-            IsAdmin = false,
-            CreatedAt = user.CreatedAt
-        });
+        _logger.LogInformation("Admin {AdminId} locked user {TargetUserId}", adminUserId, id);
+        return Ok(result.Data);
     }
 
     /// <summary>

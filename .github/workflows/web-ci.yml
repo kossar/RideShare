@@ -1,13 +1,6 @@
 name: Web CI
 
 on:
-  push:
-    branches: [master]
-    paths:
-      - "web/**"
-      - "contracts/**"
-      - "docker-compose.yml"
-      - ".github/workflows/web-ci.yml"
   pull_request:
     branches: [master]
     paths:

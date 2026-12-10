@@ -4044,6 +4044,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6377,7 +6387,8 @@
               "MatchCancelled",
               "ChatMessageReceived",
               "AlertMatched",
-              "ReviewReminder"
+              "ReviewReminder",
+              "RideUpdated"
             ],
             "type": "string"
           },
@@ -6882,6 +6893,10 @@
           "reviewCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "upcomingMatchCount": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "additionalProperties": false
@@ -7121,7 +7136,8 @@
               "MatchCancelled",
               "ChatMessageReceived",
               "AlertMatched",
-              "ReviewReminder"
+              "ReviewReminder",
+              "RideUpdated"
             ],
             "type": "string"
           },
@@ -7167,7 +7183,8 @@
               "MatchCancelled",
               "ChatMessageReceived",
               "AlertMatched",
-              "ReviewReminder"
+              "ReviewReminder",
+              "RideUpdated"
             ],
             "type": "string"
           },
@@ -7195,7 +7212,8 @@
               "MatchCancelled",
               "ChatMessageReceived",
               "AlertMatched",
-              "ReviewReminder"
+              "ReviewReminder",
+              "RideUpdated"
             ],
             "type": "string"
           },
@@ -7789,6 +7807,10 @@
           "contactUnlocked": {
             "type": "boolean"
           },
+          "activeMatchCount": {
+            "type": "integer",
+            "format": "int32"
+          },
           "poster": {
             "allOf": [
               {
@@ -8017,6 +8039,10 @@
             "type": "boolean"
           },
           "remainingSeatCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "activeMatchCount": {
             "type": "integer",
             "format": "int32"
           },

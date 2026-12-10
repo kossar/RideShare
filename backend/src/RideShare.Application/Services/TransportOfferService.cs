@@ -14,15 +14,18 @@ public class TransportOfferService : ITransportOfferService
 {
     private readonly IUnitOfWork _unitOfWork;
     private readonly ISavedAlertService _savedAlertService;
+    private readonly IMatchLifecycleService _matchLifecycleService;
     private readonly ILogger<TransportOfferService> _logger;
 
     public TransportOfferService(
         IUnitOfWork unitOfWork,
         ISavedAlertService savedAlertService,
+        IMatchLifecycleService matchLifecycleService,
         ILogger<TransportOfferService> logger)
     {
         _unitOfWork = unitOfWork;
         _savedAlertService = savedAlertService;
+        _matchLifecycleService = matchLifecycleService;
         _logger = logger;
     }
 
@@ -163,52 +166,147 @@ public class TransportOfferService : ITransportOfferService
         return dto;
     }
 
-    public async Task<bool> UpdateAsync(Guid id, TransportOfferModel model, Guid userId, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult<bool>> UpdateAsync(Guid id, TransportOfferModel model, Guid userId, CancellationToken cancellationToken = default)
     {
-        var existing = await _unitOfWork.TransportOffers.GetByIdForUpdateAsync(id, userId, cancellationToken);
-        if (existing == null)
+        var updateState = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            return false;
+            var existing = await _unitOfWork.TransportOffers.GetByIdForUpdateAsync(id, userId, ct);
+            if (existing == null)
+            {
+                return (
+                    Result: ServiceResult.NotFound<bool>("Cannot update. Cannot find id: " + id),
+                    MaterialChanged: false,
+                    RouteLabel: string.Empty,
+                    ChangedFieldsSummary: string.Empty,
+                    ActiveMatches: (IReadOnlyList<ActiveMatchCascadeInfo>)[]);
+            }
+
+            await _unitOfWork.TransportOffers.LockForUpdateAsync(existing, ct);
+            if (existing.IsDeleted)
+            {
+                return (
+                    Result: ServiceResult.NotFound<bool>("Cannot update. Cannot find id: " + id),
+                    MaterialChanged: false,
+                    RouteLabel: string.Empty,
+                    ChangedFieldsSummary: string.Empty,
+                    ActiveMatches: (IReadOnlyList<ActiveMatchCascadeInfo>)[]);
+            }
+
+            var acceptedSeats = await _unitOfWork.Transports.GetAcceptedSeatCountForOfferAsync(existing.Id, ct);
+            if (model.AvailableSeatCount < acceptedSeats)
+            {
+                return (
+                    Result: ServiceResult.Conflict<bool>(
+                        $"Available seat count cannot be reduced below currently accepted seats ({acceptedSeats})."),
+                    MaterialChanged: false,
+                    RouteLabel: string.Empty,
+                    ChangedFieldsSummary: string.Empty,
+                    ActiveMatches: (IReadOnlyList<ActiveMatchCascadeInfo>)[]);
+            }
+
+            var normalizedStartAt = AdFilterParams.ToUtc(model.StartAt);
+            var changedFields = new List<string>(5);
+            if (Math.Abs((existing.StartAt - normalizedStartAt).TotalMilliseconds) >= 1)
+            {
+                changedFields.Add("departure time");
+            }
+
+            var startLocationChanged = model.StartLocation != null && HasLocationChanged(existing.StartLocation, model.StartLocation);
+            if (startLocationChanged)
+            {
+                changedFields.Add("origin location");
+            }
+
+            var destLocationChanged = model.DestinationLocation != null && HasLocationChanged(existing.DestinationLocation, model.DestinationLocation);
+            if (destLocationChanged)
+            {
+                changedFields.Add("destination location");
+            }
+
+            if (existing.Price != model.Price)
+            {
+                changedFields.Add("price");
+            }
+
+            var vehicleChanged = model.Vehicle != null && HasVehicleChanged(existing.Vehicle, model.Vehicle);
+            if (vehicleChanged)
+            {
+                changedFields.Add("vehicle");
+            }
+
+            existing.AvailableSeatCount = model.AvailableSeatCount;
+            existing.Price = model.Price;
+            existing.Description = model.Description;
+            existing.StartAt = normalizedStartAt;
+            existing.LuggageSize = RidePreferenceHelper.ParseNullableLuggageSize(model.LuggageSize);
+            existing.PetsAllowed = model.PetsAllowed;
+            existing.SmokingAllowed = model.SmokingAllowed;
+            existing.FlexiblePickup = model.FlexiblePickup;
+
+            if (startLocationChanged)
+            {
+                var clonedStartEntity = model.StartLocation!.ToEntity(userId);
+                clonedStartEntity.Id = Guid.Empty;
+                var clonedStart = _unitOfWork.Locations.Add(clonedStartEntity);
+                existing.StartLocation = clonedStart;
+                existing.StartLocationId = clonedStart.Id;
+            }
+
+            if (destLocationChanged)
+            {
+                var clonedDestEntity = model.DestinationLocation!.ToEntity(userId);
+                clonedDestEntity.Id = Guid.Empty;
+                var clonedDest = _unitOfWork.Locations.Add(clonedDestEntity);
+                existing.DestinationLocation = clonedDest;
+                existing.DestinationLocationId = clonedDest.Id;
+            }
+
+            if (vehicleChanged)
+            {
+                var clonedVehicleEntity = model.Vehicle!.ToEntity(userId);
+                clonedVehicleEntity.Id = Guid.Empty;
+                var clonedVehicle = _unitOfWork.Vehicles.Add(clonedVehicleEntity);
+                existing.Vehicle = clonedVehicle;
+                existing.VehicleId = clonedVehicle.Id;
+            }
+
+            await _unitOfWork.SaveChangesAsync(ct);
+
+            var activeMatches = changedFields.Count > 0
+                ? await _unitOfWork.Transports.GetActiveMatchInfosForOfferAsync(existing.Id, ct)
+                : (IReadOnlyList<ActiveMatchCascadeInfo>)[];
+
+            var originCity = existing.StartLocation?.City?.Trim() ?? string.Empty;
+            var destCity = existing.DestinationLocation?.City?.Trim() ?? string.Empty;
+            var routeLabel = !string.IsNullOrWhiteSpace(originCity) && !string.IsNullOrWhiteSpace(destCity)
+                ? $"{originCity} → {destCity}"
+                : "your ride";
+
+            return (
+                Result: ServiceResult.Ok(true),
+                MaterialChanged: changedFields.Count > 0,
+                RouteLabel: routeLabel,
+                ChangedFieldsSummary: string.Join(", ", changedFields),
+                ActiveMatches: activeMatches);
+        }, cancellationToken);
+
+        if (updateState.Result.Outcome != ServiceOutcome.Success)
+        {
+            return updateState.Result;
         }
 
-        existing.AvailableSeatCount = model.AvailableSeatCount;
-        existing.Price = model.Price;
-        existing.Description = model.Description;
-        existing.StartAt = AdFilterParams.ToUtc(model.StartAt);
-        existing.LuggageSize = RidePreferenceHelper.ParseNullableLuggageSize(model.LuggageSize);
-        existing.PetsAllowed = model.PetsAllowed;
-        existing.SmokingAllowed = model.SmokingAllowed;
-        existing.FlexiblePickup = model.FlexiblePickup;
-
-        if (model.StartLocation != null && HasLocationChanged(existing.StartLocation, model.StartLocation))
+        if (updateState.MaterialChanged && updateState.ActiveMatches.Count > 0)
         {
-            var clonedStartEntity = model.StartLocation.ToEntity(userId);
-            clonedStartEntity.Id = Guid.Empty;
-            var clonedStart = _unitOfWork.Locations.Add(clonedStartEntity);
-            existing.StartLocation = clonedStart;
-            existing.StartLocationId = clonedStart.Id;
+            await _matchLifecycleService.NotifyMaterialRideUpdateAsync(
+                updateState.ActiveMatches,
+                userId,
+                $"/transportoffers/{id}",
+                updateState.RouteLabel,
+                updateState.ChangedFieldsSummary,
+                cancellationToken);
         }
 
-        if (model.DestinationLocation != null && HasLocationChanged(existing.DestinationLocation, model.DestinationLocation))
-        {
-            var clonedDestEntity = model.DestinationLocation.ToEntity(userId);
-            clonedDestEntity.Id = Guid.Empty;
-            var clonedDest = _unitOfWork.Locations.Add(clonedDestEntity);
-            existing.DestinationLocation = clonedDest;
-            existing.DestinationLocationId = clonedDest.Id;
-        }
-
-        if (model.Vehicle != null && HasVehicleChanged(existing.Vehicle, model.Vehicle))
-        {
-            var clonedVehicleEntity = model.Vehicle.ToEntity(userId);
-            clonedVehicleEntity.Id = Guid.Empty;
-            var clonedVehicle = _unitOfWork.Vehicles.Add(clonedVehicleEntity);
-            existing.Vehicle = clonedVehicle;
-            existing.VehicleId = clonedVehicle.Id;
-        }
-
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return true;
+        return updateState.Result;
     }
 
     private static bool HasLocationChanged(Location? existing, DTOs.Location.CreateUpdateLocationModel incoming)
@@ -241,14 +339,33 @@ public class TransportOfferService : ITransportOfferService
 
     public async Task<bool> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        var offer = await _unitOfWork.TransportOffers.GetByIdForDeleteAsync(id, userId, cancellationToken);
-        if (offer == null)
+        var cascadeState = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var offer = await _unitOfWork.TransportOffers.GetByIdForDeleteAsync(id, userId, ct);
+            if (offer == null)
+            {
+                return (Found: false, Cascade: MatchCascadeResult.Empty);
+            }
+
+            var activeMatches = await _unitOfWork.Transports.GetActiveMatchInfosForOfferAsync(offer.Id, ct);
+            var cascade = await _matchLifecycleService.CancelMatchesForDeletedAdAsync(
+                activeMatches,
+                offer.UserId,
+                "Ride listing was deleted by its owner.",
+                "the listing was deleted by its owner.",
+                ct);
+
+            _unitOfWork.TransportOffers.Remove(offer);
+            await _unitOfWork.SaveChangesAsync(ct);
+            return (Found: true, Cascade: cascade);
+        }, cancellationToken);
+
+        if (!cascadeState.Found)
         {
             return false;
         }
 
-        _unitOfWork.TransportOffers.Remove(offer);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        await _matchLifecycleService.DispatchCancellationNotificationsAsync(cascadeState.Cascade, cancellationToken);
         return true;
     }
 
@@ -259,18 +376,38 @@ public class TransportOfferService : ITransportOfferService
             return false;
         }
 
-        var offers = await _unitOfWork.TransportOffers.GetFutureByScheduleForDeleteAsync(
-            scheduleId,
-            userId,
-            DateTime.UtcNow,
-            cancellationToken);
-        if (offers.Count == 0)
+        var cascadeState = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var offers = await _unitOfWork.TransportOffers.GetFutureByScheduleForDeleteAsync(
+                scheduleId,
+                userId,
+                DateTime.UtcNow,
+                ct);
+            if (offers.Count == 0)
+            {
+                return (Found: false, Cascade: MatchCascadeResult.Empty);
+            }
+
+            var offerIds = offers.Select(o => o.Id).ToArray();
+            var activeMatches = await _unitOfWork.Transports.GetActiveMatchInfosForOffersAsync(offerIds, ct);
+            var cascade = await _matchLifecycleService.CancelMatchesForDeletedAdAsync(
+                activeMatches,
+                userId,
+                "Recurring ride listing was deleted by its owner.",
+                "the listing was deleted by its owner.",
+                ct);
+
+            _unitOfWork.TransportOffers.RemoveRange(offers);
+            await _unitOfWork.SaveChangesAsync(ct);
+            return (Found: true, Cascade: cascade);
+        }, cancellationToken);
+
+        if (!cascadeState.Found)
         {
             return false;
         }
 
-        _unitOfWork.TransportOffers.RemoveRange(offers);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        await _matchLifecycleService.DispatchCancellationNotificationsAsync(cascadeState.Cascade, cancellationToken);
         return true;
     }
 }

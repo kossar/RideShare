@@ -31,4 +31,9 @@ public interface IModerationService
         string? search = null,
         int limit = 50,
         CancellationToken cancellationToken = default);
+
+    Task<ServiceResult<AdminUserModel>> ExecuteLockUserAsync(
+        Guid targetUserId,
+        Func<CancellationToken, Task<ServiceResult<AdminUserModel>>> lockIdentityAsync,
+        CancellationToken cancellationToken = default);
 }

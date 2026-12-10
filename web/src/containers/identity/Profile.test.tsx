@@ -629,4 +629,39 @@ describe("Profile page", () => {
     });
     expect(await screen.findByText(/Teavituste eelistused on salvestatud/i)).toBeInTheDocument();
   });
+
+  it("displays affected upcoming match count in Delete Account confirmation dialog", async () => {
+    const user = userEvent.setup();
+
+    vi.spyOn(AccountService, "getProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        upcomingMatchCount: 2,
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <Profile />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByLabelText(/Eesnimi/i);
+    await user.click(screen.getByRole("button", { name: /^Kustuta konto$/i }));
+
+    expect(
+      await screen.findByText(/Sul on 2 eelseisvat aktiivset sõidubroneeringut, mis tühistatakse/i)
+    ).toBeInTheDocument();
+  });
 });

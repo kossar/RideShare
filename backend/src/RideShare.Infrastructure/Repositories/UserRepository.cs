@@ -27,4 +27,18 @@ public class UserRepository : IUserRepository
                 u.EmailConfirmed))
             .FirstOrDefaultAsync(cancellationToken);
     }
+
+    public Task<bool> IsActiveAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var nowOffset = DateTimeOffset.UtcNow;
+        return _dbContext.Users
+            .AsNoTracking()
+            .AnyAsync(
+                u => u.Id == userId
+                     && !u.IsDeleted
+                     && (!u.LockoutEnabled || u.LockoutEnd == null || u.LockoutEnd <= nowOffset),
+                cancellationToken);
+    }
 }

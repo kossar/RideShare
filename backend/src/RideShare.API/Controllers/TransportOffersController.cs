@@ -95,6 +95,7 @@ public class TransportOffersController : ControllerBase
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> PutTransportOffer(Guid id, TransportOfferModel transportOffer, CancellationToken cancellationToken)
     {
         if (id != transportOffer.Id)
@@ -102,13 +103,10 @@ public class TransportOffersController : ControllerBase
             return this.ProblemResponse(StatusCodes.Status400BadRequest, "Route ID does not match payload ID.");
         }
 
-        var updated = await _transportOfferService.UpdateAsync(id, transportOffer, User.GetUserId()!.Value, cancellationToken);
-        if (!updated)
-        {
-            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot update. Cannot find id: " + id);
-        }
-
-        return NoContent();
+        var result = await _transportOfferService.UpdateAsync(id, transportOffer, User.GetUserId()!.Value, cancellationToken);
+        return result.Outcome == ServiceOutcome.Success
+            ? NoContent()
+            : this.ToProblemActionResult(result);
     }
 
     /// <summary>
