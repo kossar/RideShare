@@ -312,7 +312,17 @@
       "ariaLabel": "Rides map",
       "listView": "List",
       "mapView": "Map",
-      "noCoordinatesHint": "Rides with saved coordinates are displayed on the map."
+      "noCoordinatesHint": "Rides with saved coordinates are displayed on the map.",
+      "durationMinutes": "~{{minutes}} min",
+      "durationHours": "~{{hours}} h",
+      "durationHoursMinutes": "~{{hours}} h {{minutes}} min",
+      "routeSummary": "~{{drivingKm}} ({{directKm}} direct) · {{duration}}",
+      "fitAllRoutes": "Show all",
+      "routePreviewTitle": "Route preview",
+      "routePreviewAriaLabel": "Route map preview",
+      "showMap": "Show map",
+      "hideMap": "Hide map",
+      "estimateDisclaimer": "Estimated driving and straight-line distance"
     },
     "detail": {
       "backToList": "Back to list",

@@ -156,11 +156,21 @@ test.describe("RideShare browser click-through smoke suite", () => {
     await page.getByRole("button", { name: "Otsing ja filtrid" }).click();
     await expect(page.getByText(/Marsruudi koridori otsing/i)).toBeVisible();
 
-    // Browse Offers + Map
+    // Browse Offers + Map + Route polyline & card selection in Light and Dark mode
     await page.getByRole("link", { name: "Pakkumised" }).click();
     await expect(page.getByRole("heading", { name: "Pakkumised" })).toBeVisible();
     await expect(page.getByText("Tallinn")).toBeVisible();
-    await expect(page.getByRole("region", { name: "Sõitude kaart" })).toBeVisible();
+    const offersMap = page.getByRole("region", { name: "Sõitude kaart" });
+    await expect(offersMap).toBeVisible();
+    await expect(offersMap.locator(".leaflet-overlay-pane svg path").first()).toBeVisible();
+
+    await page.getByText("Tallinn").click();
+    await expect(page.getByText("Tallinn → Tartu")).toBeVisible();
+    await expect(page.getByText(/~\d+ km \(otse \d+ km\) · ~2 h \d+ min/)).toBeVisible();
+
+    await page.getByRole("button", { name: "Lülitu tumedale režiimile" }).click();
+    await expect(page.getByText("Tallinn → Tartu")).toBeVisible();
+    await page.getByRole("button", { name: "Lülitu heledale režiimile" }).click();
 
     // FAQ
     await page.getByRole("link", { name: "KKK" }).click();

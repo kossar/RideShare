@@ -312,7 +312,17 @@
       "ariaLabel": "Sõitude kaart",
       "listView": "Nimekiri",
       "mapView": "Kaart",
-      "noCoordinatesHint": "Kaardil kuvatakse sõidud, millel on salvestatud koordinaadid."
+      "noCoordinatesHint": "Kaardil kuvatakse sõidud, millel on salvestatud koordinaadid.",
+      "durationMinutes": "~{{minutes}} min",
+      "durationHours": "~{{hours}} h",
+      "durationHoursMinutes": "~{{hours}} h {{minutes}} min",
+      "routeSummary": "~{{drivingKm}} (otse {{directKm}}) · {{duration}}",
+      "fitAllRoutes": "Kuva kõik",
+      "routePreviewTitle": "Marsruudi eelvaade",
+      "routePreviewAriaLabel": "Marsruudi kaardi eelvaade",
+      "showMap": "Näita kaarti",
+      "hideMap": "Peida kaart",
+      "estimateDisclaimer": "Hinnanguline autosõidu- ja linnulennuvahemaa"
     },
     "detail": {
       "backToList": "Tagasi nimekirja",

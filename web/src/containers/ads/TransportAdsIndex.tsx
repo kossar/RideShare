@@ -13,7 +13,10 @@ import {
   ToggleButton,
   ToggleButtonGroup,
   Typography,
+  useMediaQuery,
 } from "@mui/material";
+import { useTheme, type Theme } from "@mui/material/styles";
+import type { SystemStyleObject } from "@mui/system";
 import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -38,6 +41,24 @@ const RideMapView = lazy(() => import("../../components/map/RideMapView"));
 
 const PAGE_SIZE = 10;
 
+function getMobilePanelTransitionSx(active: boolean, theme: Theme): SystemStyleObject<Theme> {
+  return {
+    opacity: { xs: active ? 1 : 0, md: 1 },
+    transform: { xs: active ? "translateY(0)" : "translateY(8px)", md: "none" },
+    height: { xs: active ? "auto" : 0, md: "auto" },
+    overflow: { xs: active ? "visible" : "hidden", md: "visible" },
+    visibility: { xs: active ? "visible" : "hidden", md: "visible" },
+    pointerEvents: { xs: active ? "auto" : "none", md: "auto" },
+    pt: { xs: active ? undefined : "0 !important", md: undefined },
+    transition: theme.transitions.create(["opacity", "transform"], {
+      duration: theme.transitions.duration.short,
+    }),
+    "@media (prefers-reduced-motion: reduce)": {
+      transition: "none",
+    },
+  };
+}
+
 export interface TransportAdsIndexProps {
   type: "need" | "offer";
 }
@@ -45,6 +66,8 @@ export interface TransportAdsIndexProps {
 const TransportAdsIndex = ({ type }: TransportAdsIndexProps) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const theme = useTheme();
+  const isDesktop = useMediaQuery(theme.breakpoints.up("md"));
   const { auth, serverUnreachable = false, connectivityRetryTick = 0 } = useContext(AppContext);
   const [searchParams, setSearchParams] = useSearchParams();
   const [ads, setAds] = useState<TransportAdListModel[]>([]);
@@ -54,6 +77,8 @@ const TransportAdsIndex = ({ type }: TransportAdsIndexProps) => {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const [selectedAdId, setSelectedAdId] = useState<string | null>(null);
+  const [hoveredAdId, setHoveredAdId] = useState<string | null>(null);
+  const [focusTick, setFocusTick] = useState(0);
   const [mobileView, setMobileView] = useState<"list" | "map">("list");
 
   const isNeed = type === "need";
@@ -109,6 +134,7 @@ const TransportAdsIndex = ({ type }: TransportAdsIndexProps) => {
           return;
         }
         setAds(result.data.items);
+        setHoveredAdId(null);
         setTotalPages(nextTotalPages);
         setTotalCount(result.data.totalCount);
       } else {
@@ -164,12 +190,7 @@ const TransportAdsIndex = ({ type }: TransportAdsIndexProps) => {
       </Box>
 
       <Grid container spacing={3} alignItems="flex-start">
-        <Grid
-          item
-          xs={12}
-          md={5}
-          sx={{ display: { xs: mobileView === "list" ? "block" : "none", md: "block" } }}
-        >
+        <Grid item xs={12} md={5} sx={getMobilePanelTransitionSx(mobileView === "list", theme)}>
           {loading ? (
             <Box sx={{ mt: 2, display: "flex", flexDirection: "column", gap: 2 }}>
               <Skeleton variant="rounded" height={120} />
@@ -200,7 +221,14 @@ const TransportAdsIndex = ({ type }: TransportAdsIndexProps) => {
                   key={ad.id}
                   transportAd={ad}
                   selected={selectedAdId === ad.id}
-                  onSelect={() => ad.id && setSelectedAdId(ad.id)}
+                  hovered={hoveredAdId === ad.id}
+                  onSelect={() => {
+                    if (!ad.id) return;
+                    setSelectedAdId(ad.id);
+                    setFocusTick((n) => n + 1);
+                  }}
+                  onHoverStart={() => ad.id && setHoveredAdId(ad.id)}
+                  onHoverEnd={() => setHoveredAdId((curr) => (curr === ad.id ? null : curr))}
                 />
               ))}
               {totalPages > 1 && (
@@ -222,7 +250,7 @@ const TransportAdsIndex = ({ type }: TransportAdsIndexProps) => {
           xs={12}
           md={7}
           sx={{
-            display: { xs: mobileView === "map" ? "block" : "none", md: "block" },
+            ...getMobilePanelTransitionSx(mobileView === "map", theme),
             position: { md: "sticky" },
             top: { md: 84 },
           }}
@@ -231,11 +259,13 @@ const TransportAdsIndex = ({ type }: TransportAdsIndexProps) => {
             <RideMapView
               items={ads}
               selectedAdId={selectedAdId}
+              hoveredAdId={hoveredAdId}
+              focusTick={focusTick}
               onSelectAd={setSelectedAdId}
               onOpenAd={(item) => navigate(`${basePath}/${item.id}`)}
               isAuthenticated={Boolean(auth.token)}
               corridor={corridor}
-              visible={mobileView === "map"}
+              visible={isDesktop || mobileView === "map"}
             />
           </Suspense>
         </Grid>
