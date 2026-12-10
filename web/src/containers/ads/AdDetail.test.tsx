@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor, waitForElementToBeRemoved } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { vi } from "vitest";
 import type { TransportNeedModel, TransportOfferModel } from "../../api/types";
@@ -872,6 +873,76 @@ describe("AdDetail page", () => {
           ],
         }),
         "jwt-owner"
+      );
+    });
+  });
+
+  it("preserves active AdEditForm edits and uses refreshed token across silent JWT refresh", async () => {
+    const user = userEvent.setup();
+    const makeJwt = (userId: string, jti: string) =>
+      `hdr.${window.btoa(JSON.stringify({ nameid: userId, jti }))}.sig`;
+    const jwtInitial = makeJwt("user-1", "1");
+    const jwtRefreshed = makeJwt("user-1", "2");
+
+    const ownerOffer: TransportOfferModel = {
+      ...baseOffer,
+      isOwner: true,
+      startAt: "2099-12-20T12:00:00Z",
+    };
+
+    const getSpy = vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: ownerOffer,
+    });
+    const putSpy = vi.spyOn(BaseService, "put").mockResolvedValue({
+      ok: true,
+      statusCode: 204,
+    });
+
+    const StatefulHarness = () => {
+      const [token, setToken] = useState(jwtInitial);
+      return (
+        <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+          <AppContextProvider
+            value={{
+              auth: { token, firstname: "Jaan", lastname: "Tamm" },
+              setState: vi.fn(),
+            }}
+          >
+            <SnackbarProvider>
+              <button type="button" onClick={() => setToken(jwtRefreshed)}>
+                Refresh Token
+              </button>
+              <Routes>
+                <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+              </Routes>
+            </SnackbarProvider>
+          </AppContextProvider>
+        </MemoryRouter>
+      );
+    };
+
+    render(<StatefulHarness />);
+
+    await user.click(await screen.findByRole("button", { name: /^Muuda$/i }));
+    const priceInput = screen.getByLabelText(/Hind/i);
+    await user.clear(priceInput);
+    await user.type(priceInput, "33");
+
+    await user.click(screen.getByRole("button", { name: "Refresh Token" }));
+
+    expect(getSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText(/Hind/i)).toHaveValue(33);
+
+    await user.click(screen.getByRole("button", { name: /^Salvesta$/i }));
+
+    await waitFor(() => {
+      expect(putSpy).toHaveBeenCalledWith(
+        CTransportOffers,
+        "offer-123",
+        expect.objectContaining({ id: "offer-123", price: 33 }),
+        jwtRefreshed
       );
     });
   });

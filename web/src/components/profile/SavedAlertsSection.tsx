@@ -33,6 +33,7 @@ import { Controller, useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import type { SavedAlertModel } from "../../api/types";
 import { AppContext } from "../../context/AppContext";
+import { getUserIdFromToken } from "../../helpers/authStorage";
 import { AlertService } from "../../services/AlertService";
 import { createSavedAlertSchema, type SavedAlertFormValues } from "../../validation/schemas";
 import Errors from "../Errors";
@@ -77,6 +78,10 @@ const SavedAlertsSection = () => {
   const [deleting, setDeleting] = useState(false);
 
   const controllerRef = useRef<AbortController | null>(null);
+  const tokenRef = useRef(auth.token);
+  tokenRef.current = auth.token;
+  const hasToken = Boolean(auth.token);
+  const currentUserId = getUserIdFromToken(auth.token);
 
   const schema = useMemo(() => createSavedAlertSchema(t), [t]);
   const {
@@ -109,7 +114,8 @@ const SavedAlertsSection = () => {
   }, [i18n.language, trigger]);
 
   const loadAlerts = useCallback(async () => {
-    if (!auth.token) {
+    const token = tokenRef.current;
+    if (!hasToken || !token || getUserIdFromToken(token) !== currentUserId) {
       setLoading(false);
       return;
     }
@@ -119,7 +125,7 @@ const SavedAlertsSection = () => {
 
     setLoading(true);
     setLoadError(null);
-    const res = await AlertService.getAll(auth.token, 1, 50, controller.signal);
+    const res = await AlertService.getAll(token, 1, 50, controller.signal);
     if (controller.signal.aborted || res.aborted) {
       return;
     }
@@ -129,7 +135,7 @@ const SavedAlertsSection = () => {
       setLoadError(res.messages?.filter(Boolean).join(" ") || "");
     }
     setLoading(false);
-  }, [auth.token]);
+  }, [currentUserId, hasToken]);
 
   useEffect(() => {
     void loadAlerts();
@@ -155,7 +161,8 @@ const SavedAlertsSection = () => {
   };
 
   const onSave = async (values: SavedAlertFormValues) => {
-    if (!auth.token) return;
+    const token = tokenRef.current;
+    if (!token) return;
     setDialogErrors([]);
 
     const parsedMaxPrice = values.maxPrice?.trim() ? Number(values.maxPrice.trim()) : null;
@@ -173,7 +180,7 @@ const SavedAlertsSection = () => {
         maxPrice: parsedMaxPrice,
         minSeats: parsedMinSeats,
       },
-      auth.token
+      token
     );
 
     if (res.ok) {
@@ -188,11 +195,12 @@ const SavedAlertsSection = () => {
   };
 
   const handleConfirmDelete = async () => {
-    if (!auth.token || !deleteTarget?.id) return;
+    const token = tokenRef.current;
+    if (!token || !deleteTarget?.id) return;
     setDeleting(true);
     setFeedback(null);
     setActionErrors([]);
-    const res = await AlertService.remove(deleteTarget.id, auth.token);
+    const res = await AlertService.remove(deleteTarget.id, token);
     setDeleting(false);
     setDeleteTarget(null);
 

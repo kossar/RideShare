@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TransportMatchModel, VehicleModel } from "../../api/types";
 import { CVehicles } from "../../configuration";
+import { getUserIdFromToken } from "../../helpers/authStorage";
 import { BaseService } from "../../services/BaseService";
 import { RealtimeService } from "../../services/RealtimeService";
 import { TransportService } from "../../services/TransportService";
@@ -58,6 +59,10 @@ const RideMatchingSection = ({
   const [cancelTargetId, setCancelTargetId] = useState<string | null>(null);
   const [chatTarget, setChatTarget] = useState<ChatTarget | null>(null);
   const requestIdRef = useRef(0);
+  const tokenRef = useRef(jwt);
+  tokenRef.current = jwt;
+  const hasToken = Boolean(jwt);
+  const currentUserId = getUserIdFromToken(jwt);
   const chatTargetRef = useRef(chatTarget);
   chatTargetRef.current = chatTarget;
   const onMatchesChangedRef = useRef(onMatchesChanged);
@@ -73,6 +78,13 @@ const RideMatchingSection = ({
 
   const loadMatches = useCallback(
     async (options?: { silent?: boolean }) => {
+      const token = tokenRef.current;
+      if (!adId || !hasToken || !token || getUserIdFromToken(token) !== currentUserId) {
+        if (!options?.silent) {
+          setLoading(false);
+        }
+        return;
+      }
       const reqId = ++requestIdRef.current;
       if (!options?.silent) {
         setLoading(true);
@@ -80,8 +92,8 @@ const RideMatchingSection = ({
       }
 
       const res = isNeed
-        ? await TransportService.getForNeed(adId, jwt)
-        : await TransportService.getForOffer(adId, jwt);
+        ? await TransportService.getForNeed(adId, token)
+        : await TransportService.getForOffer(adId, token);
 
       if (reqId !== requestIdRef.current) return;
 
@@ -99,7 +111,7 @@ const RideMatchingSection = ({
         setLoading(false);
       }
     },
-    [adId, isNeed, jwt]
+    [adId, currentUserId, hasToken, isNeed]
   );
 
   useEffect(() => {
@@ -112,11 +124,12 @@ const RideMatchingSection = ({
   }, [loadMatches]);
 
   useEffect(() => {
-    if (!adId || !jwt) {
+    const token = tokenRef.current;
+    if (!adId || !hasToken || !token) {
       return;
     }
 
-    const unsubMatchStatus = RealtimeService.subscribeMatchStatusChanged(jwt, (event) => {
+    const unsubMatchStatus = RealtimeService.subscribeMatchStatusChanged(token, (event) => {
       const isForThisAd = isNeed ? event.transportNeedId === adId : event.transportOfferId === adId;
       if (!isForThisAd) {
         return;
@@ -133,7 +146,7 @@ const RideMatchingSection = ({
       onMatchesChangedRef.current?.();
     });
 
-    const unsubNotifs = RealtimeService.subscribeNotifications(jwt, (notification) => {
+    const unsubNotifs = RealtimeService.subscribeNotifications(token, (notification) => {
       if (notification.type !== "ChatMessageReceived" || !notification.relatedTransportId) {
         return;
       }
@@ -159,10 +172,11 @@ const RideMatchingSection = ({
       unsubNotifs();
       unsubReconnect();
     };
-  }, [adId, isNeed, jwt, loadMatches]);
+  }, [adId, currentUserId, hasToken, isNeed, loadMatches]);
 
   useEffect(() => {
-    if (!isNeed || isOwner || !jwt) {
+    const token = tokenRef.current;
+    if (!isNeed || isOwner || !hasToken || !token) {
       setSavedVehicles([]);
       setSelectedVehicleId("");
       return;
@@ -171,7 +185,7 @@ const RideMatchingSection = ({
     const loadSavedVehicles = async () => {
       const res = await BaseService.getPaged<VehicleModel>(
         `${CVehicles}?page=1&pageSize=50`,
-        jwt,
+        token,
         controller.signal
       );
       if (controller.signal.aborted || res.aborted) {
@@ -190,7 +204,7 @@ const RideMatchingSection = ({
     return () => {
       controller.abort();
     };
-  }, [isNeed, isOwner, jwt]);
+  }, [currentUserId, hasToken, isNeed, isOwner]);
 
   const activeUserMatch = useMemo(
     () => matches.find((m) => m.status === "Submitted" || m.status === "Accepted"),
@@ -203,6 +217,8 @@ const RideMatchingSection = ({
   );
 
   const handleSubmitOffer = async (values: OfferFormValues) => {
+    const token = tokenRef.current;
+    if (!token) return;
     setActionErrors([]);
     setActionMessage(null);
     const res = await TransportService.offerForNeed(
@@ -221,7 +237,7 @@ const RideMatchingSection = ({
         price: values.price,
         description: values.description?.trim() || null,
       },
-      jwt
+      token
     );
     if (res.ok) {
       setShowSubmitForm(false);
@@ -233,6 +249,8 @@ const RideMatchingSection = ({
   };
 
   const handleSubmitRequest = async (values: RequestFormValues) => {
+    const token = tokenRef.current;
+    if (!token) return;
     setActionErrors([]);
     setActionMessage(null);
     const res = await TransportService.requestForOffer(
@@ -242,7 +260,7 @@ const RideMatchingSection = ({
         price: values.price,
         description: values.description?.trim() || null,
       },
-      jwt
+      token
     );
     if (res.ok) {
       setShowSubmitForm(false);
@@ -255,13 +273,15 @@ const RideMatchingSection = ({
   };
 
   const handleDecision = async (matchId: string, action: "accept" | "decline") => {
+    const token = tokenRef.current;
+    if (!token) return;
     setBusyId(matchId);
     setActionErrors([]);
     setActionMessage(null);
     const res =
       action === "accept"
-        ? await TransportService.accept(matchId, jwt)
-        : await TransportService.decline(matchId, jwt);
+        ? await TransportService.accept(matchId, token)
+        : await TransportService.decline(matchId, token);
     setBusyId(null);
 
     if (res.ok) {
@@ -276,13 +296,14 @@ const RideMatchingSection = ({
   };
 
   const handleConfirmCancel = async (reason?: string) => {
-    if (!cancelTargetId) return;
+    const token = tokenRef.current;
+    if (!cancelTargetId || !token) return;
     setBusyId(cancelTargetId);
     setActionErrors([]);
     setActionMessage(null);
     const res = reason
-      ? await TransportService.cancel(cancelTargetId, jwt, reason)
-      : await TransportService.cancel(cancelTargetId, jwt);
+      ? await TransportService.cancel(cancelTargetId, token, reason)
+      : await TransportService.cancel(cancelTargetId, token);
     setBusyId(null);
     setCancelTargetId(null);
 

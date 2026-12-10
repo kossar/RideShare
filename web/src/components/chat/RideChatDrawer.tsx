@@ -70,6 +70,9 @@ const RideChatDrawer = ({
   );
   const [rideJoined, setRideJoined] = useState(false);
 
+  const tokenRef = useRef(jwt);
+  tokenRef.current = jwt;
+  const hasToken = Boolean(jwt);
   const currentUserId = useMemo(() => getUserIdFromToken(jwt), [jwt]);
   const effectiveReadOnly = readOnly || liveReadOnly;
 
@@ -82,14 +85,20 @@ const RideChatDrawer = ({
 
   const markMessagesRead = useCallback(
     async (targetTransportId: string) => {
-      if (!jwt || markReadInFlightRef.current === targetTransportId) {
+      const token = tokenRef.current;
+      if (
+        !hasToken ||
+        !token ||
+        getUserIdFromToken(token) !== currentUserId ||
+        markReadInFlightRef.current === targetTransportId
+      ) {
         return;
       }
 
       const activeSessionId = sessionIdRef.current;
       markReadInFlightRef.current = targetTransportId;
       try {
-        const res = await TransportService.markMessagesRead(targetTransportId, jwt);
+        const res = await TransportService.markMessagesRead(targetTransportId, token);
         if (activeSessionId !== sessionIdRef.current) {
           return;
         }
@@ -102,19 +111,20 @@ const RideChatDrawer = ({
         }
       }
     },
-    [jwt]
+    [currentUserId, hasToken]
   );
 
   const fetchMessages = useCallback(
     async (silent = false) => {
-      if (!transportId || !jwt) return;
+      const token = tokenRef.current;
+      if (!transportId || !hasToken || !token) return;
       const reqId = ++requestIdRef.current;
       if (!silent) {
         setLoading(true);
         setLoadError(null);
       }
 
-      const res = await TransportService.getMessages(transportId, jwt);
+      const res = await TransportService.getMessages(transportId, token);
       if (reqId !== requestIdRef.current) return;
 
       if (res.ok && res.data) {
@@ -134,7 +144,7 @@ const RideChatDrawer = ({
         setLoading(false);
       }
     },
-    [jwt, markMessagesRead, transportId]
+    [hasToken, markMessagesRead, transportId]
   );
 
   useEffect(() => {
@@ -155,7 +165,8 @@ const RideChatDrawer = ({
 
     void fetchMessages(false);
 
-    if (!jwt) {
+    const token = tokenRef.current;
+    if (!hasToken || !token) {
       return () => {
         sessionIdRef.current += 1;
         requestIdRef.current += 1;
@@ -166,7 +177,7 @@ const RideChatDrawer = ({
       setRealtimeConnected(status === "connected");
     });
     const unsubChat = RealtimeService.subscribeRideChat(
-      jwt,
+      token,
       transportId,
       (incoming) => {
         const isOwn = currentUserId
@@ -183,7 +194,7 @@ const RideChatDrawer = ({
       },
       setRideJoined
     );
-    const unsubMatchStatus = RealtimeService.subscribeMatchStatusChanged(jwt, (event) => {
+    const unsubMatchStatus = RealtimeService.subscribeMatchStatusChanged(token, (event) => {
       if (
         event.transportId === transportId &&
         (event.status === "Denied" || event.status === "Cancelled")
@@ -203,12 +214,12 @@ const RideChatDrawer = ({
       unsubMatchStatus();
       unsubReconnect();
     };
-  }, [currentUserId, fetchMessages, jwt, markMessagesRead, open, transportId]);
+  }, [currentUserId, fetchMessages, hasToken, markMessagesRead, open, transportId]);
 
   const isRealtimeLive = realtimeConnected && rideJoined;
 
   useEffect(() => {
-    if (!open || !transportId || !jwt || isRealtimeLive) {
+    if (!open || !transportId || !hasToken || isRealtimeLive) {
       return;
     }
 
@@ -221,7 +232,7 @@ const RideChatDrawer = ({
     return () => {
       window.clearInterval(intervalId);
     };
-  }, [fetchMessages, isRealtimeLive, jwt, open, transportId]);
+  }, [fetchMessages, hasToken, isRealtimeLive, open, transportId]);
 
   useEffect(() => {
     if (open && messages.length > 0 && typeof bottomRef.current?.scrollIntoView === "function") {
@@ -230,7 +241,8 @@ const RideChatDrawer = ({
   }, [messages.length, open]);
 
   const submitMessage = async () => {
-    if (!transportId || !jwt || effectiveReadOnly || sending) return;
+    const token = tokenRef.current;
+    if (!transportId || !token || effectiveReadOnly || sending) return;
     const trimmed = draft.trim();
     if (!trimmed || trimmed.length > MAX_MESSAGE_LENGTH) return;
 
@@ -238,7 +250,7 @@ const RideChatDrawer = ({
     setSending(true);
     setSendError(null);
 
-    const res = await TransportService.sendMessage(transportId, { content: trimmed }, jwt);
+    const res = await TransportService.sendMessage(transportId, { content: trimmed }, token);
     if (activeSessionId !== sessionIdRef.current) return;
 
     setSending(false);

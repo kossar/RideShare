@@ -30,6 +30,7 @@ import { useTranslation } from "react-i18next";
 import type { CreateUpdateLocationModel, GeocodeSuggestionModel } from "../../api/types";
 import { CLocations } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
+import { getUserIdFromToken } from "../../helpers/authStorage";
 import { BaseService } from "../../services/BaseService";
 import { createLocationSchema, type LocationFormValues } from "../../validation/schemas";
 import Errors from "../Errors";
@@ -53,6 +54,10 @@ const SavedLocationsSection = () => {
   const [deleting, setDeleting] = useState(false);
 
   const controllerRef = useRef<AbortController | null>(null);
+  const tokenRef = useRef(auth.token);
+  tokenRef.current = auth.token;
+  const hasToken = Boolean(auth.token);
+  const currentUserId = getUserIdFromToken(auth.token);
 
   const schema = useMemo(() => createLocationSchema(t), [t]);
   const {
@@ -86,7 +91,8 @@ const SavedLocationsSection = () => {
   }, [i18n.language, trigger]);
 
   const loadLocations = useCallback(async () => {
-    if (!auth.token) {
+    const token = tokenRef.current;
+    if (!hasToken || !token || getUserIdFromToken(token) !== currentUserId) {
       setLoading(false);
       return;
     }
@@ -98,7 +104,7 @@ const SavedLocationsSection = () => {
     setLoadError(null);
     const res = await BaseService.getPaged<CreateUpdateLocationModel>(
       `${CLocations}?page=1&pageSize=50`,
-      auth.token,
+      token,
       controller.signal
     );
     if (controller.signal.aborted || res.aborted) {
@@ -110,7 +116,7 @@ const SavedLocationsSection = () => {
       setLoadError(res.messages?.filter(Boolean).join(" ") || "");
     }
     setLoading(false);
-  }, [auth.token]);
+  }, [currentUserId, hasToken]);
 
   useEffect(() => {
     void loadLocations();
@@ -169,7 +175,8 @@ const SavedLocationsSection = () => {
   };
 
   const onSave = async (values: LocationFormValues) => {
-    if (!auth.token) return;
+    const token = tokenRef.current;
+    if (!token) return;
     setDialogErrors([]);
 
     const payload: CreateUpdateLocationModel = {
@@ -184,8 +191,8 @@ const SavedLocationsSection = () => {
     };
 
     const res = editingId
-      ? await BaseService.put(CLocations, editingId, payload, auth.token)
-      : await BaseService.post<CreateUpdateLocationModel>(payload, CLocations, auth.token);
+      ? await BaseService.put(CLocations, editingId, payload, token)
+      : await BaseService.post<CreateUpdateLocationModel>(payload, CLocations, token);
 
     if (res.ok) {
       setDialogOpen(false);
@@ -199,11 +206,12 @@ const SavedLocationsSection = () => {
   };
 
   const handleConfirmDelete = async () => {
-    if (!auth.token || !deleteTarget?.id) return;
+    const token = tokenRef.current;
+    if (!token || !deleteTarget?.id) return;
     setDeleting(true);
     setFeedback(null);
     setActionErrors([]);
-    const res = await BaseService.delete(CLocations, deleteTarget.id, auth.token);
+    const res = await BaseService.delete(CLocations, deleteTarget.id, token);
     setDeleting(false);
     setDeleteTarget(null);
 

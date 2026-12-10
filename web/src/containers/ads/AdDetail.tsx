@@ -35,6 +35,7 @@ import { CTransportNeeds, CTransportOffers } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
 import { useSnackbar } from "../../context/SnackbarContext";
 import { toStopLocationPayloads } from "../../helpers/adWizardHelpers";
+import { getUserIdFromToken } from "../../helpers/authStorage";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { BaseService } from "../../services/BaseService";
@@ -144,11 +145,15 @@ const AdDetail = ({ type }: AdDetailProps) => {
   const [blockSuccess, setBlockSuccess] = useState(false);
   const requestIdRef = useRef(0);
   const loadControllerRef = useRef<AbortController | null>(null);
+  const tokenRef = useRef(appState.auth.token);
+  tokenRef.current = appState.auth.token;
+  const hasToken = Boolean(appState.auth.token);
+  const currentUserId = getUserIdFromToken(appState.auth.token);
 
   const loadAd = useCallback(
     async (options?: { silent?: boolean }) => {
-      const token = appState.auth.token;
-      if (!id || !token) {
+      const token = tokenRef.current;
+      if (!id || !hasToken || !token || getUserIdFromToken(token) !== currentUserId) {
         setLoading(false);
         return;
       }
@@ -182,7 +187,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
       }
       setLoading(false);
     },
-    [appState.auth.token, autoEditRequested, endpoint, id]
+    [autoEditRequested, currentUserId, endpoint, hasToken, id]
   );
 
   useEffect(() => {
@@ -199,7 +204,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
   }, [loadAd]);
 
   const submitEditPayload = async (payload: TransportNeedModel | TransportOfferModel) => {
-    const token = appState.auth.token;
+    const token = tokenRef.current;
     if (!id || !token) return;
 
     const result = await BaseService.put(endpoint, id, payload, token);
@@ -213,7 +218,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
   };
 
   const onSaveEdit = async (values: EditAdFormValues) => {
-    const token = appState.auth.token;
+    const token = tokenRef.current;
     if (!id || !token || !ad) return;
 
     setActionErrors([]);
@@ -318,7 +323,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
   };
 
   const handleConfirmDelete = async () => {
-    const token = appState.auth.token;
+    const token = tokenRef.current;
     if (!id || !token) return;
 
     setDeleting(true);

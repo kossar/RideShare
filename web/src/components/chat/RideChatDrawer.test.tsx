@@ -487,4 +487,110 @@ describe("RideChatDrawer", () => {
     });
     expect(onMessagesRead).not.toHaveBeenCalled();
   });
+
+  it("preserves open drawer, draft, liveReadOnly, and in-flight submitMessage completion across silent JWT refresh", async () => {
+    const user = userEvent.setup();
+    const makeJwt = (userId: string, jti: string) =>
+      `hdr.${window.btoa(JSON.stringify({ nameid: userId, jti }))}.sig`;
+    const jwtInitial = makeJwt("u-me", "1");
+    const jwtRefreshed = makeJwt("u-me", "2");
+    const jwtThird = makeJwt("u-me", "3");
+
+    vi.mocked(TransportService.getMessages).mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [],
+    });
+
+    let resolveSend!: (value: Awaited<ReturnType<typeof TransportService.sendMessage>>) => void;
+    const pendingSend = new Promise<Awaited<ReturnType<typeof TransportService.sendMessage>>>(
+      (resolve) => {
+        resolveSend = resolve;
+      }
+    );
+    vi.mocked(TransportService.sendMessage).mockReturnValueOnce(pendingSend);
+
+    const { rerender } = render(
+      <RideChatDrawer
+        open
+        transportId="tr-refresh"
+        counterpartName="Kalle Kivi"
+        jwt={jwtInitial}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(await screen.findByText(/Sõnumeid pole veel/i)).toBeInTheDocument();
+
+    const input = screen.getByPlaceholderText(/Kirjuta sõnum/i);
+    await user.type(input, "Saadetav sõnum");
+    await user.click(screen.getByRole("button", { name: /^Saada$/i }));
+
+    await waitFor(() => {
+      expect(TransportService.sendMessage).toHaveBeenCalledWith(
+        "tr-refresh",
+        { content: "Saadetav sõnum" },
+        jwtInitial
+      );
+    });
+
+    rerender(
+      <RideChatDrawer
+        open
+        transportId="tr-refresh"
+        counterpartName="Kalle Kivi"
+        jwt={jwtRefreshed}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(TransportService.getMessages).toHaveBeenCalledTimes(1);
+    expect(mockRealtime.service.subscribeRideChat).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveSend({
+        ok: true,
+        statusCode: 201,
+        data: {
+          id: "msg-inflight",
+          transportId: "tr-refresh",
+          senderId: "u-me",
+          senderName: "Mari Mets",
+          content: "Saadetav sõnum",
+          createdAt: "2026-12-08T10:10:00Z",
+          readAt: null,
+          isOwnMessage: true,
+        },
+      });
+      await pendingSend;
+    });
+
+    expect(await screen.findByText("Saadetav sõnum")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/Kirjuta sõnum/i)).toHaveValue("");
+    expect(screen.getByPlaceholderText(/Kirjuta sõnum/i)).toBeEnabled();
+
+    act(() => {
+      mockRealtime.emitMatchStatus({
+        transportId: "tr-refresh",
+        transportNeedId: "n-1",
+        transportOfferId: "o-1",
+        status: "Cancelled",
+        occurredAtUtc: "2026-12-08T10:12:00Z",
+      });
+    });
+
+    expect(await screen.findByText(/sobivus on suletud/i)).toBeInTheDocument();
+
+    rerender(
+      <RideChatDrawer
+        open
+        transportId="tr-refresh"
+        counterpartName="Kalle Kivi"
+        jwt={jwtThird}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText(/sobivus on suletud/i)).toBeInTheDocument();
+  });
 });

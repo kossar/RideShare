@@ -30,6 +30,7 @@ import { useTranslation } from "react-i18next";
 import type { CreateUpdateVehicleModel, VehicleModel } from "../../api/types";
 import { CVehicles } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
+import { getUserIdFromToken } from "../../helpers/authStorage";
 import { BaseService } from "../../services/BaseService";
 import { createVehicleSchema, type VehicleFormValues } from "../../validation/schemas";
 import Errors from "../Errors";
@@ -52,6 +53,10 @@ const SavedVehiclesSection = () => {
   const [deleting, setDeleting] = useState(false);
 
   const controllerRef = useRef<AbortController | null>(null);
+  const tokenRef = useRef(auth.token);
+  tokenRef.current = auth.token;
+  const hasToken = Boolean(auth.token);
+  const currentUserId = getUserIdFromToken(auth.token);
 
   const schema = useMemo(() => createVehicleSchema(t), [t]);
   const {
@@ -75,7 +80,8 @@ const SavedVehiclesSection = () => {
   }, [i18n.language, trigger]);
 
   const loadVehicles = useCallback(async () => {
-    if (!auth.token) {
+    const token = tokenRef.current;
+    if (!hasToken || !token || getUserIdFromToken(token) !== currentUserId) {
       setLoading(false);
       return;
     }
@@ -87,7 +93,7 @@ const SavedVehiclesSection = () => {
     setLoadError(null);
     const res = await BaseService.getPaged<VehicleModel>(
       `${CVehicles}?page=1&pageSize=50`,
-      auth.token,
+      token,
       controller.signal
     );
     if (controller.signal.aborted || res.aborted) {
@@ -99,7 +105,7 @@ const SavedVehiclesSection = () => {
       setLoadError(res.messages?.filter(Boolean).join(" ") || "");
     }
     setLoading(false);
-  }, [auth.token]);
+  }, [currentUserId, hasToken]);
 
   useEffect(() => {
     void loadVehicles();
@@ -131,7 +137,8 @@ const SavedVehiclesSection = () => {
   };
 
   const onSave = async (values: VehicleFormValues) => {
-    if (!auth.token) return;
+    const token = tokenRef.current;
+    if (!token) return;
     setDialogErrors([]);
 
     const payload: CreateUpdateVehicleModel = {
@@ -142,8 +149,8 @@ const SavedVehiclesSection = () => {
     };
 
     const res = editingId
-      ? await BaseService.put(CVehicles, editingId, payload, auth.token)
-      : await BaseService.post<VehicleModel>(payload, CVehicles, auth.token);
+      ? await BaseService.put(CVehicles, editingId, payload, token)
+      : await BaseService.post<VehicleModel>(payload, CVehicles, token);
 
     if (res.ok) {
       setDialogOpen(false);
@@ -157,11 +164,12 @@ const SavedVehiclesSection = () => {
   };
 
   const handleConfirmDelete = async () => {
-    if (!auth.token || !deleteTarget?.id) return;
+    const token = tokenRef.current;
+    if (!token || !deleteTarget?.id) return;
     setDeleting(true);
     setFeedback(null);
     setActionErrors([]);
-    const res = await BaseService.delete(CVehicles, deleteTarget.id, auth.token);
+    const res = await BaseService.delete(CVehicles, deleteTarget.id, token);
     setDeleting(false);
     setDeleteTarget(null);
 

@@ -204,4 +204,35 @@ describe("RealtimeService", () => {
     unsubNotif();
     unsubStatus();
   });
+
+  it("reads the latest currentJwt when scheduleRetry timer executes instead of reusing a stale token", async () => {
+    vi.useFakeTimers();
+
+    const makeJwt = (userId: string, jti: string) =>
+      `hdr.${window.btoa(JSON.stringify({ nameid: userId, jti }))}.sig`;
+    const jwtStale = makeJwt("u-1", "stale");
+    const jwtFresh = makeJwt("u-1", "fresh");
+
+    const ensureConnectedSpy = vi.spyOn(RealtimeService, "ensureConnected");
+    const unsubNotif = RealtimeService.subscribeNotifications(jwtStale, () => {});
+
+    await vi.waitFor(() => {
+      expect(mockHub.connection.start).toHaveBeenCalledTimes(1);
+    });
+
+    ensureConnectedSpy.mockClear();
+    mockHub.triggerClose();
+
+    (RealtimeService as unknown as { currentJwt: string }).currentJwt = jwtFresh;
+
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    expect(ensureConnectedSpy).toHaveBeenCalledWith(jwtFresh);
+    expect(ensureConnectedSpy).not.toHaveBeenCalledWith(jwtStale);
+    const urlOptions = mockHub.withUrl.mock.calls[mockHub.withUrl.mock.calls.length - 1]?.[1] as
+      { accessTokenFactory?: () => string } | undefined;
+    expect(urlOptions?.accessTokenFactory?.()).toBe(jwtFresh);
+
+    unsubNotif();
+  });
 });
