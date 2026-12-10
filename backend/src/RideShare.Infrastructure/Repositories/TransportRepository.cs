@@ -542,6 +542,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             Description = t.TransportNeed != null && t.TransportNeed.IsAd
                 ? (t.TransportOffer != null ? t.TransportOffer.Description : null)
                 : (t.TransportNeed != null ? t.TransportNeed.Description : null),
+            CancellationReason = t.CancellationReason,
             Vehicle = t.TransportOffer != null && t.TransportOffer.Vehicle != null
                 ? new CreateUpdateVehicleModel
                 {

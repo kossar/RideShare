@@ -72,6 +72,8 @@ public class AppDbContext : IdentityDbContext<
         builder.Entity<Role>().Property(r => r.DisplayName).HasMaxLength(64);
 
         // Transport
+        builder.Entity<Transport>().Property(t => t.CancellationReason).HasMaxLength(300);
+
         builder.Entity<Transport>()
             .HasOne(t => t.TransportNeed)
             .WithMany(n => n.Transports)

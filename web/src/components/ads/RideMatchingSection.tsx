@@ -1,16 +1,4 @@
-import {
-  Alert,
-  Box,
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogContentText,
-  DialogTitle,
-  Skeleton,
-  Stack,
-  Typography,
-} from "@mui/material";
+import { Alert, Box, Button, Skeleton, Stack, Typography } from "@mui/material";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TransportMatchModel, VehicleModel } from "../../api/types";
@@ -21,6 +9,7 @@ import { TransportService } from "../../services/TransportService";
 import type { OfferFormValues, RequestFormValues } from "../../validation/schemas";
 import RideChatDrawer from "../chat/RideChatDrawer";
 import Errors from "../Errors";
+import CancelMatchDialog from "./CancelMatchDialog";
 import { ActiveUserMatchCard, type ChatTarget, MatchCard } from "./MatchCard";
 import OfferForNeedForm from "./OfferForNeedForm";
 import RequestForOfferForm from "./RequestForOfferForm";
@@ -33,6 +22,7 @@ export interface RideMatchingSectionProps {
   defaultCount: number;
   remainingSeats?: number;
   defaultPrice: number;
+  startAt?: string | null;
   jwt: string;
   onMatchesChanged?: () => void;
 }
@@ -45,6 +35,7 @@ const RideMatchingSection = ({
   defaultCount,
   remainingSeats,
   defaultPrice,
+  startAt,
   jwt,
   onMatchesChanged,
 }: RideMatchingSectionProps) => {
@@ -198,6 +189,11 @@ const RideMatchingSection = ({
     [matches]
   );
 
+  const cancelTarget = useMemo(
+    () => matches.find((m) => m.id === cancelTargetId) ?? null,
+    [matches, cancelTargetId]
+  );
+
   const handleSubmitOffer = async (values: OfferFormValues) => {
     setActionErrors([]);
     setActionMessage(null);
@@ -271,12 +267,14 @@ const RideMatchingSection = ({
     }
   };
 
-  const handleConfirmCancel = async () => {
+  const handleConfirmCancel = async (reason?: string) => {
     if (!cancelTargetId) return;
     setBusyId(cancelTargetId);
     setActionErrors([]);
     setActionMessage(null);
-    const res = await TransportService.cancel(cancelTargetId, jwt);
+    const res = reason
+      ? await TransportService.cancel(cancelTargetId, jwt, reason)
+      : await TransportService.cancel(cancelTargetId, jwt);
     setBusyId(null);
     setCancelTargetId(null);
 
@@ -378,29 +376,14 @@ const RideMatchingSection = ({
         />
       )}
 
-      <Dialog
+      <CancelMatchDialog
         open={Boolean(cancelTargetId)}
-        onClose={() => (busyId ? undefined : setCancelTargetId(null))}
-        aria-labelledby="cancel-match-dialog-title"
-      >
-        <DialogTitle id="cancel-match-dialog-title">{t("matching.cancelDialogTitle")}</DialogTitle>
-        <DialogContent>
-          <DialogContentText>{t("matching.cancelDialogDescription")}</DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setCancelTargetId(null)} disabled={Boolean(busyId)}>
-            {t("common.back")}
-          </Button>
-          <Button
-            color="error"
-            variant="contained"
-            disabled={Boolean(busyId)}
-            onClick={() => void handleConfirmCancel()}
-          >
-            {t("matching.cancelConfirm")}
-          </Button>
-        </DialogActions>
-      </Dialog>
+        busy={Boolean(busyId)}
+        matchStatus={cancelTarget?.status}
+        startAt={startAt}
+        onClose={() => setCancelTargetId(null)}
+        onConfirm={handleConfirmCancel}
+      />
 
       <RideChatDrawer
         open={Boolean(chatTarget)}

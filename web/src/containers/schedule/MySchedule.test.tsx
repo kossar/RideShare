@@ -331,4 +331,89 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
     expect(screen.getByText("Kuvatakse 8 / 58")).toBeInTheDocument();
     expect(pagedSpy).toHaveBeenCalledWith("jwt-123", 2, 50, true, expect.any(AbortSignal));
   });
+
+  it("allows cancelling an accepted ride from MySchedule with <24h warning and optional reason", async () => {
+    const user = userEvent.setup();
+    const soonStartAt = new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString();
+    const acceptedSoon: ScheduleItemModel = {
+      id: "match-soon-1",
+      targetAdId: "offer-soon-1",
+      targetAdType: "Offer",
+      role: "Passenger",
+      status: "Accepted",
+      originCity: "Tallinn",
+      originAddress: "Viru 1",
+      destinationCity: "Tartu",
+      startAt: soonStartAt,
+      price: 15,
+      seatCount: 1,
+      counterpartUserId: "user-drv",
+      counterpartName: "Jaan Tamm",
+    };
+
+    const pagedSpy = vi
+      .spyOn(TransportService, "getSchedulePaged")
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          items: [acceptedSoon],
+          page: 1,
+          pageSize: 50,
+          totalCount: 1,
+          totalPages: 1,
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          items: [],
+          page: 1,
+          pageSize: 50,
+          totalCount: 0,
+          totalPages: 0,
+        },
+      });
+
+    const cancelSpy = vi.spyOn(TransportService, "cancel").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        id: "match-soon-1",
+        status: "Cancelled",
+        cancellationReason: "Sõit jäi ära",
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/my-schedule"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Kati", lastname: "Kask" },
+            setState: vi.fn(),
+          }}
+        >
+          <MySchedule />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const cancelButtons = await screen.findAllByRole("button", { name: /^Tühista$/i });
+    await user.click(cancelButtons[0]);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(/Väljumiseni on jäänud vähem kui 24 tundi/i)
+    ).toBeInTheDocument();
+
+    await user.type(within(dialog).getByLabelText(/Tühistamise põhjus/i), "Sõit jäi ära");
+    await user.click(within(dialog).getByRole("button", { name: /^Tühista taotlus$/i }));
+
+    await waitFor(() => {
+      expect(cancelSpy).toHaveBeenCalledWith("match-soon-1", "jwt-123", "Sõit jäi ära");
+      expect(pagedSpy).toHaveBeenCalledTimes(2);
+    });
+    expect(await screen.findByText(/Taotlus on tühistatud/i)).toBeInTheDocument();
+  });
 });

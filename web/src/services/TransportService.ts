@@ -1,4 +1,5 @@
 import type {
+  CancelTransportRequest,
   ChatMessageModel,
   OfferForNeedRequest,
   RequestForOfferRequest,
@@ -60,8 +61,13 @@ export abstract class TransportService {
     return BaseService.post<TransportMatchModel>({}, `${CTransports}/${id}/decline`, jwt);
   }
 
-  static async cancel(id: string, jwt: string): Promise<IFetchResponse<TransportMatchModel>> {
-    return BaseService.post<TransportMatchModel>({}, `${CTransports}/${id}/cancel`, jwt);
+  static async cancel(
+    id: string,
+    jwt: string,
+    reason?: string | null
+  ): Promise<IFetchResponse<TransportMatchModel>> {
+    const payload: CancelTransportRequest = reason?.trim() ? { reason: reason.trim() } : {};
+    return BaseService.post<TransportMatchModel>(payload, `${CTransports}/${id}/cancel`, jwt);
   }
 
   static async getSchedule(

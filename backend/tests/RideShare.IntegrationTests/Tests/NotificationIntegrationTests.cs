@@ -176,14 +176,23 @@ public class NotificationIntegrationTests : IClassFixture<RideShareWebApplicatio
         (await passenger.PostAsync($"api/v1/Transports/{match.Id}/accept", null)).StatusCode
             .Should().Be(HttpStatusCode.OK);
 
-        // 4. Passenger cancels the accepted match -> notifies driver + sends email
-        (await passenger.PostAsync($"api/v1/Transports/{match.Id}/cancel", null)).StatusCode
+        // 4. Passenger cancels the accepted match with a reason -> notifies driver + sends email containing reason
+        const string cancellationReason = "Flight was delayed until tomorrow";
+        (await passenger.PostAsJsonAsync(
+            $"api/v1/Transports/{match.Id}/cancel",
+            new CancelTransportRequest { Reason = cancellationReason })).StatusCode
             .Should().Be(HttpStatusCode.OK);
 
         var driverNotifs = await (await driver.GetAsync("api/v1/Notifications"))
             .Content.ReadFromJsonAsync<NotificationsResponse>();
         driverNotifs!.UnreadCount.Should().Be(2);
         driverNotifs.Items.Select(n => n.Type).Should().Contain("MatchAccepted").And.Contain("MatchCancelled");
-        emailRecorder.Sent.Where(e => e.ToEmail == driverEmail && !e.Body.Contains("/identity/confirm-email?", StringComparison.Ordinal)).Should().HaveCount(2);
+        driverNotifs.Items.First(n => n.Type == "MatchCancelled").Body.Should().Contain(cancellationReason);
+
+        var driverNonVerifyEmails = emailRecorder.Sent
+            .Where(e => e.ToEmail == driverEmail && !e.Body.Contains("/identity/confirm-email?", StringComparison.Ordinal))
+            .ToList();
+        driverNonVerifyEmails.Should().HaveCount(2);
+        driverNonVerifyEmails.Should().Contain(e => e.Body.Contains(cancellationReason, StringComparison.Ordinal));
     }
 }

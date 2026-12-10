@@ -13,6 +13,7 @@ public class Transport : DomainEntity
     public Guid TransportOfferId { get; set; }
     public TransportOffer? TransportOffer { get; set; }
     public ETransportStatus Status { get; set; }
+    public string? CancellationReason { get; set; }
 
     public ICollection<ChatMessage>? ChatMessages { get; set; }
     public ICollection<Review>? Reviews { get; set; }
