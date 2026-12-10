@@ -75,6 +75,7 @@ public class AppDbContext : IdentityDbContext<
 
         // Transport
         builder.Entity<Transport>().Property(t => t.CancellationReason).HasMaxLength(300);
+        builder.Entity<Transport>().Property(t => t.NoShowReason).HasMaxLength(300);
 
         builder.Entity<Transport>()
             .HasOne(t => t.TransportNeed)
@@ -115,6 +116,10 @@ public class AppDbContext : IdentityDbContext<
 
         builder.Entity<Transport>()
             .HasIndex(t => new { t.IsDeleted, t.Status }, "IX_Transports_IsDeleted_Status");
+
+        builder.Entity<Transport>()
+            .HasIndex(t => t.NoShowReportedByUserId, "IX_Transports_NoShowReportedByUserId")
+            .HasFilter("\"IsDeleted\" = false AND \"Status\" = 60");
 
         // TransportNeed
         builder.Entity<TransportNeed>()

@@ -894,6 +894,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/Transports/{id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Participant confirms completion of an accepted ride after its departure time has passed. */
+        post: operations["Transports_Complete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/Transports/{id}/no-show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Participant reports a counterpart no-show within the post-departure reporting window. */
+        post: operations["Transports_ReportNoShow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/Transports/for-need/{needId}": {
         parameters: {
             query?: never;
@@ -1349,7 +1383,7 @@ export interface components {
             /** @enum {string} */
             role?: "Passenger" | "Driver";
             /** @enum {string} */
-            status?: "Submitted" | "Accepted" | "Denied" | "Completed" | "Cancelled";
+            status?: "Submitted" | "Accepted" | "Denied" | "Completed" | "Cancelled" | "NoShow" | "Expired";
             /** @enum {string} */
             targetAdType?: "Need" | "Offer";
             /** Format: uuid */
@@ -1516,6 +1550,8 @@ export interface components {
             emailConfirmed?: boolean;
             /** Format: int32 */
             completedRidesCount?: number;
+            /** Format: int32 */
+            noShowCount?: number;
             /** Format: double */
             averageRating?: number | null;
             /** Format: int32 */
@@ -1606,6 +1642,8 @@ export interface components {
             phoneNumber?: string | null;
             isLockedOut?: boolean;
             isAdmin?: boolean;
+            /** Format: int32 */
+            noShowCount?: number;
             /** Format: date-time */
             createdAt?: string;
         };
@@ -1779,6 +1817,9 @@ export interface components {
             price?: number;
             description?: string | null;
         };
+        "RideShare.Application.DTOs.Transport.ReportNoShowRequest": {
+            reason?: string | null;
+        };
         "RideShare.Application.DTOs.Transport.RequestForOfferRequest": {
             /** Format: int32 */
             personCount?: number;
@@ -1796,7 +1837,7 @@ export interface components {
             /** @enum {string} */
             role?: "Passenger" | "Driver";
             /** @enum {string} */
-            status?: "Open" | "Submitted" | "Accepted" | "Denied" | "Completed" | "Cancelled";
+            status?: "Open" | "Submitted" | "Accepted" | "Denied" | "Completed" | "Cancelled" | "NoShow" | "Expired";
             originCity?: string;
             originAddress?: string;
             destinationCity?: string;
@@ -1813,6 +1854,8 @@ export interface components {
             unreadMessageCount?: number;
             canReview?: boolean;
             hasReviewed?: boolean;
+            canComplete?: boolean;
+            canReportNoShow?: boolean;
         };
         "RideShare.Application.DTOs.Transport.SendChatMessageRequest": {
             content?: string;
@@ -1827,7 +1870,7 @@ export interface components {
             /** Format: uuid */
             submitterUserId?: string;
             /** @enum {string} */
-            status?: "Submitted" | "Accepted" | "Denied" | "Completed" | "Cancelled";
+            status?: "Submitted" | "Accepted" | "Denied" | "Completed" | "Cancelled" | "NoShow" | "Expired";
             /** Format: date-time */
             createdAt?: string;
             /** Format: int32 */
@@ -1838,11 +1881,14 @@ export interface components {
             price?: number;
             description?: string | null;
             cancellationReason?: string | null;
+            noShowReason?: string | null;
             vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"] | null;
             submitter?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"] | null;
             contactUnlocked?: boolean;
             canDecide?: boolean;
             canCancel?: boolean;
+            canComplete?: boolean;
+            canReportNoShow?: boolean;
             /** Format: int32 */
             unreadMessageCount?: number;
         };
@@ -5234,6 +5280,143 @@ export interface operations {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.CancelTransportRequest"];
                 "text/json": components["schemas"]["RideShare.Application.DTOs.Transport.CancelTransportRequest"];
                 "application/*+json": components["schemas"]["RideShare.Application.DTOs.Transport.CancelTransportRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.TransportMatchModel"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+        };
+    };
+    Transports_Complete: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests. */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.TransportMatchModel"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+        };
+    };
+    Transports_ReportNoShow: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests. */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.ReportNoShowRequest"];
+                "text/json": components["schemas"]["RideShare.Application.DTOs.Transport.ReportNoShowRequest"];
+                "application/*+json": components["schemas"]["RideShare.Application.DTOs.Transport.ReportNoShowRequest"];
             };
         };
         responses: {

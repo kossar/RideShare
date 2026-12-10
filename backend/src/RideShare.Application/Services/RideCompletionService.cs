@@ -42,6 +42,26 @@ public class RideCompletionService : IRideCompletionService
         var effectiveBatchSize = batchSize <= 0 ? DefaultBatchSize : Math.Min(batchSize, MaxBatchSize);
         var cutoffUtc = nowUtc - effectiveGrace;
 
+        var totalCompleted = await CompleteDueAcceptedRidesAsync(
+            cutoffUtc,
+            nowUtc,
+            effectiveBatchSize,
+            cancellationToken);
+
+        var totalExpired = await ExpireOverdueSubmittedMatchesAsync(
+            nowUtc,
+            effectiveBatchSize,
+            cancellationToken);
+
+        return totalCompleted + totalExpired;
+    }
+
+    private async Task<int> CompleteDueAcceptedRidesAsync(
+        DateTime cutoffUtc,
+        DateTime nowUtc,
+        int effectiveBatchSize,
+        CancellationToken cancellationToken)
+    {
         var totalCompleted = 0;
 
         for (var batchIndex = 0; batchIndex < MaxBatchesPerSweep; batchIndex++)
@@ -91,7 +111,12 @@ public class RideCompletionService : IRideCompletionService
                     continue;
                 }
 
-                await SendReviewRemindersSafelyAsync(ride, cancellationToken);
+                await ReviewReminderHelper.SendReviewRemindersSafelyAsync(
+                    _unitOfWork,
+                    _notificationService,
+                    _logger,
+                    ride,
+                    cancellationToken);
             }
 
             if (dueRides.Count < effectiveBatchSize || transitionedInBatch == 0)
@@ -111,68 +136,107 @@ public class RideCompletionService : IRideCompletionService
         return totalCompleted;
     }
 
-    private async Task SendReviewRemindersSafelyAsync(
-        DueRideCompletionInfo ride,
+    private async Task<int> ExpireOverdueSubmittedMatchesAsync(
+        DateTime nowUtc,
+        int effectiveBatchSize,
         CancellationToken cancellationToken)
     {
+        var totalExpired = 0;
+
+        for (var batchIndex = 0; batchIndex < MaxBatchesPerSweep; batchIndex++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var overdueMatches = await _unitOfWork.Transports.GetOverdueSubmittedAsync(
+                nowUtc,
+                effectiveBatchSize,
+                cancellationToken);
+
+            if (overdueMatches.Count == 0)
+            {
+                break;
+            }
+
+            var transitionedInBatch = 0;
+            foreach (var match in overdueMatches)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var transitioned = await _unitOfWork.Transports.TryMarkAsExpiredAsync(
+                    match.TransportId,
+                    nowUtc,
+                    cancellationToken);
+
+                if (!transitioned)
+                {
+                    continue;
+                }
+
+                transitionedInBatch++;
+                totalExpired++;
+
+                await _realtimeNotifier.NotifyMatchStatusChangedAsync(
+                    [match.NeedUserId, match.OfferUserId],
+                    new MatchStatusChangedEvent(
+                        match.TransportId,
+                        match.TransportNeedId,
+                        match.TransportOfferId,
+                        ETransportStatus.Expired.ToString(),
+                        nowUtc),
+                    cancellationToken);
+
+                await SendExpirationNotificationSafelyAsync(match, cancellationToken);
+            }
+
+            if (overdueMatches.Count < effectiveBatchSize || transitionedInBatch == 0)
+            {
+                break;
+            }
+        }
+
+        if (totalExpired > 0)
+        {
+            _logger.LogInformation(
+                "Automatically expired {ExpiredCount} overdue submitted match(es) at {UtcNow}.",
+                totalExpired,
+                nowUtc);
+        }
+
+        return totalExpired;
+    }
+
+    private async Task SendExpirationNotificationSafelyAsync(
+        OverdueSubmittedMatchInfo match,
+        CancellationToken cancellationToken)
+    {
+        if (match.SubmitterIsDeleted)
+        {
+            return;
+        }
+
         try
         {
-            var alreadyNotified = await _unitOfWork.Notifications.GetNotifiedUserIdsForTransportAsync(
-                ride.TransportId,
-                ride.PassengerUserId,
-                ride.DriverUserId,
-                ENotificationType.ReviewReminder,
-                cancellationToken);
-
-            var alreadyReviewed = await _unitOfWork.Reviews.GetReviewerIdsForTransportAsync(
-                ride.TransportId,
-                cancellationToken);
-
-            var hasRoute = !string.IsNullOrWhiteSpace(ride.OriginCity)
-                           && !string.IsNullOrWhiteSpace(ride.DestinationCity);
+            var hasRoute = !string.IsNullOrWhiteSpace(match.OriginCity)
+                           && !string.IsNullOrWhiteSpace(match.DestinationCity);
             var routeLabel = hasRoute
-                ? $"{ride.OriginCity.Trim()} → {ride.DestinationCity.Trim()}"
-                : "your recent ride";
-            var title = $"Rate your ride: {routeLabel}";
-            var linkUrl = $"/my-schedule?reviewTransportId={ride.TransportId}";
+                ? $"{match.OriginCity.Trim()} → {match.DestinationCity.Trim()}"
+                : "your ride";
+            var isDriverOffer = match.SubmitterUserId == match.OfferUserId;
+            var title = isDriverOffer
+                ? $"Ride offer expired: {routeLabel}"
+                : $"Ride request expired: {routeLabel}";
+            var body = isDriverOffer
+                ? $"Your pending ride offer ({routeLabel}) expired because the departure time passed without confirmation."
+                : $"Your pending seat request ({routeLabel}) expired because the departure time passed without confirmation.";
 
-            var recipients = new List<NotificationRecipientPayload>(2);
-
-            if (!ride.PassengerIsDeleted
-                && !alreadyNotified.Contains(ride.PassengerUserId)
-                && !alreadyReviewed.Contains(ride.PassengerUserId))
-            {
-                recipients.Add(new NotificationRecipientPayload(
-                    ride.PassengerUserId,
-                    ride.PassengerEmail,
-                    ride.PassengerFullName,
-                    title,
-                    BuildReminderBody(routeLabel, ride.DriverFullName),
-                    linkUrl,
-                    ride.TransportId));
-            }
-
-            if (!ride.DriverIsDeleted
-                && !alreadyNotified.Contains(ride.DriverUserId)
-                && !alreadyReviewed.Contains(ride.DriverUserId))
-            {
-                recipients.Add(new NotificationRecipientPayload(
-                    ride.DriverUserId,
-                    ride.DriverEmail,
-                    ride.DriverFullName,
-                    title,
-                    BuildReminderBody(routeLabel, ride.PassengerFullName),
-                    linkUrl,
-                    ride.TransportId));
-            }
-
-            if (recipients.Count > 0)
-            {
-                await _notificationService.NotifyManyAsync(
-                    ENotificationType.ReviewReminder,
-                    recipients,
-                    cancellationToken);
-            }
+            await _notificationService.NotifyAsync(
+                match.SubmitterUserId,
+                ENotificationType.RideUpdated,
+                title,
+                body,
+                "/my-schedule",
+                match.TransportId,
+                cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -182,15 +246,8 @@ public class RideCompletionService : IRideCompletionService
         {
             _logger.LogWarning(
                 ex,
-                "Failed to enqueue review reminder notifications for completed transport {TransportId}.",
-                ride.TransportId);
+                "Failed to send expiration notification for submitted transport {TransportId}.",
+                match.TransportId);
         }
-    }
-
-    private static string BuildReminderBody(string routeLabel, string counterpartName)
-    {
-        return string.IsNullOrWhiteSpace(counterpartName)
-            ? $"Your ride ({routeLabel}) is complete. Leave a rating and review to help the community."
-            : $"Your ride ({routeLabel}) with {counterpartName.Trim()} is complete. Leave a rating and review to help the community.";
     }
 }

@@ -714,4 +714,113 @@ describe("RideMatchingSection", () => {
     expect(getMessagesSpy).toHaveBeenCalledTimes(1);
     expect(screen.getByPlaceholderText(/Kirjuta sõnum/i)).toHaveValue("Mustand enne värskendust");
   });
+
+  it("renders Expired/NoShow badges and supports completion and no-show actions on MatchCard", async () => {
+    const user = userEvent.setup();
+    const pastAccepted: TransportMatchModel = {
+      ...submittedMatch,
+      id: "match-accepted-past",
+      status: "Accepted",
+      canDecide: false,
+      canCancel: false,
+      canComplete: true,
+      canReportNoShow: true,
+    };
+    const expiredMatch: TransportMatchModel = {
+      ...submittedMatch,
+      id: "match-expired",
+      status: "Expired",
+      canDecide: false,
+      canCancel: false,
+    };
+    const noShowMatch: TransportMatchModel = {
+      ...submittedMatch,
+      id: "match-noshow",
+      status: "NoShow",
+      noShowReason: "Ei tulnud kokkulepitud kohta",
+      canDecide: false,
+      canCancel: false,
+    };
+
+    const getSpy = vi
+      .spyOn(TransportService, "getForOffer")
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: [pastAccepted, expiredMatch, noShowMatch],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: [
+          { ...pastAccepted, status: "Completed", canComplete: false, canReportNoShow: true },
+          expiredMatch,
+          noShowMatch,
+        ],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: [
+          { ...pastAccepted, status: "NoShow", canComplete: false, canReportNoShow: false },
+          expiredMatch,
+          noShowMatch,
+        ],
+      });
+
+    const completeSpy = vi.spyOn(TransportService, "complete").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { ...pastAccepted, status: "Completed" },
+    });
+    const noShowSpy = vi.spyOn(TransportService, "reportNoShow").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { ...pastAccepted, status: "NoShow" },
+    });
+
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={true}
+          defaultCount={3}
+          defaultPrice={15}
+          jwt="jwt-driver"
+        />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/^Aegunud$/i)).toBeInTheDocument();
+    expect(screen.getByText(/^Ei ilmunud kohale$/i)).toBeInTheDocument();
+    expect(screen.getByText(/Ei tulnud kokkulepitud kohta/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Kinnita sõit tehtuks$/i }));
+    await waitFor(() => {
+      expect(completeSpy).toHaveBeenCalledWith("match-accepted-past", "jwt-driver");
+      expect(getSpy).toHaveBeenCalledTimes(2);
+    });
+    expect(
+      await screen.findByText(/Sõit on märgitud lõpetatuks\. Saad nüüd kaaslasele hinnangu anda\./i)
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Teata mitteilmumisest$/i }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(
+      within(dialog).getByLabelText(/Lisainfo \(valikuline\)/i),
+      "Reisija ei ilmunud"
+    );
+    await user.click(within(dialog).getByRole("button", { name: /^Esita mitteilmumise teade$/i }));
+
+    await waitFor(() => {
+      expect(noShowSpy).toHaveBeenCalledWith(
+        "match-accepted-past",
+        "jwt-driver",
+        "Reisija ei ilmunud"
+      );
+      expect(getSpy).toHaveBeenCalledTimes(3);
+    });
+    expect(await screen.findByText(/Mitteilmumine on registreeritud\./i)).toBeInTheDocument();
+  });
 });

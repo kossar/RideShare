@@ -194,6 +194,98 @@ public class RideCompletionServiceTests
         entry.Event.Status.Should().Be("Completed");
     }
 
+    [Fact]
+    public async Task CompleteDueRidesAsync_ExpiresOverdueSubmittedMatches_AndNotifiesSubmitterOnly()
+    {
+        var overdueId = Guid.NewGuid();
+        var futureId = Guid.NewGuid();
+        var needId = Guid.NewGuid();
+        var offerId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+
+        var uow = new StubUnitOfWork();
+        uow.TransportRepo.OverdueSubmitted.Add(new OverdueSubmittedMatchInfo(
+            overdueId,
+            passengerId,
+            "passenger@rideshare.ee",
+            "Liis Lepp",
+            false,
+            passengerId,
+            driverId,
+            "Tallinn",
+            "Tartu",
+            FixedNow.AddMinutes(-5),
+            needId,
+            offerId));
+        uow.TransportRepo.OverdueSubmitted.Add(new OverdueSubmittedMatchInfo(
+            futureId,
+            passengerId,
+            "passenger@rideshare.ee",
+            "Liis Lepp",
+            false,
+            passengerId,
+            driverId,
+            "Tallinn",
+            "Pärnu",
+            FixedNow.AddMinutes(30),
+            needId,
+            offerId));
+
+        var notifier = new RecordingNotificationService();
+        var realtime = new RecordingRealtimeNotifier();
+        var service = new RideCompletionService(uow, notifier, NullLogger<RideCompletionService>.Instance, realtime);
+
+        var count = await service.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100, FixedNow);
+
+        count.Should().Be(1);
+        uow.TransportRepo.ExpiredIds.Should().ContainSingle().Which.Should().Be(overdueId);
+        realtime.StatusEvents.Should().ContainSingle();
+        realtime.StatusEvents[0].Participants.Should().BeEquivalentTo([passengerId, driverId]);
+        realtime.StatusEvents[0].Event.TransportId.Should().Be(overdueId);
+        realtime.StatusEvents[0].Event.Status.Should().Be("Expired");
+
+        notifier.Singles.Should().ContainSingle();
+        notifier.Singles[0].RecipientUserId.Should().Be(passengerId);
+        notifier.Singles[0].Type.Should().Be(ENotificationType.RideUpdated);
+        notifier.Singles[0].RelatedTransportId.Should().Be(overdueId);
+        notifier.Singles[0].LinkUrl.Should().Be("/my-schedule");
+    }
+
+    [Fact]
+    public async Task CompleteDueRidesAsync_IsIdempotent_WhenExpiredTransitionAlreadyOccurred()
+    {
+        var overdueId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+
+        var uow = new StubUnitOfWork();
+        uow.TransportRepo.OverdueSubmitted.Add(new OverdueSubmittedMatchInfo(
+            overdueId,
+            driverId,
+            "driver@rideshare.ee",
+            "Marten Mägi",
+            false,
+            passengerId,
+            driverId,
+            "Tartu",
+            "Narva",
+            FixedNow.AddHours(-1),
+            Guid.NewGuid(),
+            Guid.NewGuid()));
+        uow.TransportRepo.RejectTransitionIds.Add(overdueId);
+
+        var notifier = new RecordingNotificationService();
+        var realtime = new RecordingRealtimeNotifier();
+        var service = new RideCompletionService(uow, notifier, NullLogger<RideCompletionService>.Instance, realtime);
+
+        var count = await service.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100, FixedNow);
+
+        count.Should().Be(0);
+        notifier.Singles.Should().BeEmpty();
+        realtime.StatusEvents.Should().BeEmpty();
+    }
+
     private sealed class RecordingRealtimeNotifier : IRealtimeNotifier
     {
         public List<(IReadOnlyCollection<Guid> Participants, MatchStatusChangedEvent Event)> StatusEvents { get; } = [];
@@ -216,6 +308,7 @@ public class RideCompletionServiceTests
         public bool FailFirstCall { get; set; }
         private int _calls;
         public List<(ENotificationType Type, IReadOnlyList<NotificationRecipientPayload> Recipients)> Batches { get; } = [];
+        public List<(Guid RecipientUserId, ENotificationType Type, string Title, string Body, string? LinkUrl, Guid? RelatedTransportId)> Singles { get; } = [];
 
         public Task<NotificationsResponse> GetForUserAsync(Guid userId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, bool unreadOnly = false, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
@@ -232,8 +325,11 @@ public class RideCompletionServiceTests
         public Task<NotificationPreferencesResponse> UpdatePreferencesAsync(Guid userId, UpdateNotificationPreferencesRequest request, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task NotifyAsync(Guid recipientUserId, ENotificationType type, string title, string body, string? linkUrl = null, Guid? relatedTransportId = null, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
+        public Task NotifyAsync(Guid recipientUserId, ENotificationType type, string title, string body, string? linkUrl = null, Guid? relatedTransportId = null, CancellationToken cancellationToken = default)
+        {
+            Singles.Add((recipientUserId, type, title, body, linkUrl, relatedTransportId));
+            return Task.CompletedTask;
+        }
 
         public Task NotifyManyAsync(ENotificationType type, IReadOnlyList<NotificationRecipientPayload> recipients, CancellationToken cancellationToken = default)
         {
@@ -309,6 +405,44 @@ public class RideCompletionServiceTests
             CompletedIds.Add(transportId);
             return Task.FromResult(true);
         }
+
+        public List<OverdueSubmittedMatchInfo> OverdueSubmitted { get; } = [];
+        public List<Guid> ExpiredIds { get; } = [];
+
+        public Task<DueRideCompletionInfo?> GetDueCompletionInfoByIdAsync(Guid transportId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<DueRideCompletionInfo?>(DueRides.FirstOrDefault(r => r.TransportId == transportId));
+
+        public Task<bool> TryReportNoShowAsync(Transport transport, ETransportStatus expectedStatus, Guid reportedByUserId, DateTime reportedAtUtc, string? reason, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<OverdueSubmittedMatchInfo>> GetOverdueSubmittedAsync(
+            DateTime utcNow,
+            int batchSize,
+            CancellationToken cancellationToken = default)
+        {
+            IReadOnlyList<OverdueSubmittedMatchInfo> result = OverdueSubmitted
+                .Where(m => m.StartAtUtc <= utcNow && !ExpiredIds.Contains(m.TransportId))
+                .Take(batchSize)
+                .ToList();
+            return Task.FromResult(result);
+        }
+
+        public Task<bool> TryMarkAsExpiredAsync(
+            Guid transportId,
+            DateTime expiredAtUtc,
+            CancellationToken cancellationToken = default)
+        {
+            if (RejectTransitionIds.Contains(transportId) || ExpiredIds.Contains(transportId))
+            {
+                return Task.FromResult(false);
+            }
+
+            ExpiredIds.Add(transportId);
+            return Task.FromResult(true);
+        }
+
+        public Task<int> GetNoShowCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
 
         public Task<IReadOnlyList<TransportMatchModel>> GetMatchesForNeedAsync(Guid needId, Guid? onlySubmitterUserId, Guid viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<TransportMatchModel>> GetMatchesForOfferAsync(Guid offerId, Guid? onlySubmitterUserId, Guid viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();

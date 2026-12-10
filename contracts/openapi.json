@@ -4826,6 +4826,219 @@
         ]
       }
     },
+    "/api/v1/Transports/{id}/complete": {
+      "post": {
+        "tags": [
+          "Transports"
+        ],
+        "summary": "Participant confirms completion of an accepted ride after its departure time has passed.",
+        "operationId": "Transports_Complete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests.",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.TransportMatchModel"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/Transports/{id}/no-show": {
+      "post": {
+        "tags": [
+          "Transports"
+        ],
+        "summary": "Participant reports a counterpart no-show within the post-departure reporting window.",
+        "operationId": "Transports_ReportNoShow",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests.",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.ReportNoShowRequest"
+                  }
+                ]
+              }
+            },
+            "text/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.ReportNoShowRequest"
+                  }
+                ]
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.ReportNoShowRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.TransportMatchModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/Transports/for-need/{needId}": {
       "get": {
         "tags": [
@@ -6604,7 +6817,9 @@
               "Accepted",
               "Denied",
               "Completed",
-              "Cancelled"
+              "Cancelled",
+              "NoShow",
+              "Expired"
             ],
             "type": "string"
           },
@@ -7067,6 +7282,10 @@
             "type": "integer",
             "format": "int32"
           },
+          "noShowCount": {
+            "type": "integer",
+            "format": "int32"
+          },
           "averageRating": {
             "type": "number",
             "format": "double",
@@ -7330,6 +7549,10 @@
           },
           "isAdmin": {
             "type": "boolean"
+          },
+          "noShowCount": {
+            "type": "integer",
+            "format": "int32"
           },
           "createdAt": {
             "type": "string",
@@ -7837,6 +8060,16 @@
         },
         "additionalProperties": false
       },
+      "RideShare.Application.DTOs.Transport.ReportNoShowRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "RideShare.Application.DTOs.Transport.RequestForOfferRequest": {
         "type": "object",
         "properties": {
@@ -7888,7 +8121,9 @@
               "Accepted",
               "Denied",
               "Completed",
-              "Cancelled"
+              "Cancelled",
+              "NoShow",
+              "Expired"
             ],
             "type": "string"
           },
@@ -7931,6 +8166,12 @@
           },
           "hasReviewed": {
             "type": "boolean"
+          },
+          "canComplete": {
+            "type": "boolean"
+          },
+          "canReportNoShow": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -7969,7 +8210,9 @@
               "Accepted",
               "Denied",
               "Completed",
-              "Cancelled"
+              "Cancelled",
+              "NoShow",
+              "Expired"
             ],
             "type": "string"
           },
@@ -7997,6 +8240,10 @@
             "type": "string",
             "nullable": true
           },
+          "noShowReason": {
+            "type": "string",
+            "nullable": true
+          },
           "vehicle": {
             "allOf": [
               {
@@ -8020,6 +8267,12 @@
             "type": "boolean"
           },
           "canCancel": {
+            "type": "boolean"
+          },
+          "canComplete": {
+            "type": "boolean"
+          },
+          "canReportNoShow": {
             "type": "boolean"
           },
           "unreadMessageCount": {

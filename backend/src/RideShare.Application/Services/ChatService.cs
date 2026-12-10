@@ -129,7 +129,10 @@ public class ChatService : IChatService
             return ServiceResult.Forbidden<ChatMessageModel>("You cannot send messages to a user you have blocked.");
         }
 
-        if (access.Status == ETransportStatus.Denied || access.Status == ETransportStatus.Cancelled)
+        if (access.Status == ETransportStatus.Denied
+            || access.Status == ETransportStatus.Cancelled
+            || access.Status == ETransportStatus.Expired
+            || access.Status == ETransportStatus.NoShow)
         {
             return ServiceResult.Conflict<ChatMessageModel>(
                 $"Cannot send messages on a match in status '{access.Status}'.");

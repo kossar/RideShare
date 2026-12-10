@@ -3,21 +3,26 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
+using RideShare.Application.DTOs.Moderation;
 using RideShare.Application.DTOs.Notification;
+using RideShare.Application.DTOs.Review;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Enums;
+using RideShare.Domain.Identity;
 using RideShare.Infrastructure.Persistence;
 using RideShare.Infrastructure.Services;
 using RideShare.IntegrationTests.Factories;
@@ -154,7 +159,7 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
         (await passenger.PutAsJsonAsync($"api/v1/TransportNeeds/{recentNeed.Id}", recentNeed))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        // 3. Overdue Submitted ride (not accepted -> should stay Submitted)
+        // 3. Overdue Submitted ride (not accepted, StartAt passed -> should transition to Expired and notify submitter)
         var submittedOfferResp = await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
         {
             StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Narva", Address = "Tallinna mnt 1" },
@@ -181,7 +186,7 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
             .Single();
 
         var firstSweepCount = await backgroundService.RunSweepOnceAsync();
-        firstSweepCount.Should().Be(1);
+        firstSweepCount.Should().Be(2);
 
         // Verify database statuses
         using (var scope = factory.Services.CreateScope())
@@ -193,7 +198,7 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
 
             overdueEntity.Status.Should().Be(ETransportStatus.Completed);
             recentEntity.Status.Should().Be(ETransportStatus.Accepted);
-            submittedEntity.Status.Should().Be(ETransportStatus.Submitted);
+            submittedEntity.Status.Should().Be(ETransportStatus.Expired);
         }
 
         // Verify both participants received review reminder in-app notifications with deep link
@@ -213,19 +218,33 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
             && n.RelatedTransportId == overdueMatch.Id
             && n.LinkUrl == expectedDeepLink);
 
+        passengerNotifs.Items.Should().ContainSingle(n =>
+            n.Type == "RideUpdated"
+            && n.RelatedTransportId == submittedMatch!.Id
+            && n.Title.Contains("expired", StringComparison.OrdinalIgnoreCase));
+
+        driverNotifs.Items.Should().NotContain(n =>
+            n.Type == "RideUpdated"
+            && n.RelatedTransportId == submittedMatch!.Id);
+
         // Verify review reminder emails were enqueued for both participants
         emailRecorder.Sent.Where(e => e.ToEmail == driverEmail && e.Subject.Contains("Rate your ride", StringComparison.Ordinal))
             .Should().ContainSingle();
         emailRecorder.Sent.Where(e => e.ToEmail == passengerEmail && e.Subject.Contains("Rate your ride", StringComparison.Ordinal))
             .Should().ContainSingle();
 
-        // Schedule reflects Completed status and CanReview=true
+        // Schedule reflects Completed status and CanReview=true, plus Expired status with CanReview=false
         var passengerSchedule = await (await passenger.GetAsync("api/v1/Transports/schedule?includePast=true"))
             .Content.ReadFromJsonAsync<RideShare.Application.DTOs.Common.PagedResult<ScheduleItemModel>>();
         passengerSchedule!.Items.Should().ContainSingle(s =>
             s.Id == overdueMatch.Id
             && s.Status == "Completed"
             && s.CanReview
+            && !s.HasReviewed);
+        passengerSchedule.Items.Should().ContainSingle(s =>
+            s.Id == submittedMatch!.Id
+            && s.Status == "Expired"
+            && !s.CanReview
             && !s.HasReviewed);
 
         // Running sweep again is idempotent (no additional transitions or notifications)
@@ -295,5 +314,233 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
             .OfType<RideCompletionBackgroundService>()
             .Single();
         await backgroundService.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ParticipantCompleteEndpoint_CompletesRideImmediatelyAndSendsReviewReminders()
+    {
+        var (factory, emailRecorder) = CreateFactoryWithEmailRecorder();
+        using var _f = factory;
+        using var anon = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var driver = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passenger = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var bystander = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var driverEmail = $"pc-drv-{Guid.NewGuid():N}@rideshare.ee";
+        var passengerEmail = $"pc-pas-{Guid.NewGuid():N}@rideshare.ee";
+
+        var driverToken = await RegisterAsync(driver, driverEmail, "Marten", "Mägi");
+        var passengerToken = await RegisterAsync(passenger, passengerEmail, "Liis", "Lepp");
+        var bystanderToken = await RegisterAsync(bystander, $"pc-bys-{Guid.NewGuid():N}@rideshare.ee", "Kalle", "Kask");
+
+        driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+        bystander.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bystanderToken);
+
+        var offer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111PAR" },
+            AvailableSeatCount = 2,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddHours(2)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var match = await (await passenger.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer!.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 12m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        (await driver.PostAsync($"api/v1/Transports/{match!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Unauthenticated -> 401; bystander -> 403; before StartAt -> 409
+        (await anon.PostAsync($"api/v1/Transports/{match.Id}/complete", null)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await bystander.PostAsync($"api/v1/Transports/{match.Id}/complete", null)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await passenger.PostAsync($"api/v1/Transports/{match.Id}/complete", null)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // Move StartAt just 10 minutes into the past (well inside 6h grace period)
+        offer.StartAt = DateTime.UtcNow.AddMinutes(-10);
+        (await driver.PutAsJsonAsync($"api/v1/TransportOffers/{offer.Id}", offer))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // Passenger confirms completion immediately
+        var completeResp = await passenger.PostAsync($"api/v1/Transports/{match.Id}/complete", null);
+        completeResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var completed = await completeResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+        completed!.Status.Should().Be("Completed");
+        completed.CanComplete.Should().BeFalse();
+        completed.CanReportNoShow.Should().BeTrue();
+
+        // Both participants receive ReviewReminder notifications & emails immediately
+        var driverNotifs = await (await driver.GetAsync("api/v1/Notifications")).Content.ReadFromJsonAsync<NotificationsResponse>();
+        var passengerNotifs = await (await passenger.GetAsync("api/v1/Notifications")).Content.ReadFromJsonAsync<NotificationsResponse>();
+        driverNotifs!.Items.Should().ContainSingle(n => n.Type == "ReviewReminder" && n.RelatedTransportId == match.Id);
+        passengerNotifs!.Items.Should().ContainSingle(n => n.Type == "ReviewReminder" && n.RelatedTransportId == match.Id);
+        emailRecorder.Sent.Where(e => e.ToEmail == driverEmail && e.Subject.Contains("Rate your ride", StringComparison.Ordinal)).Should().ContainSingle();
+        emailRecorder.Sent.Where(e => e.ToEmail == passengerEmail && e.Subject.Contains("Rate your ride", StringComparison.Ordinal)).Should().ContainSingle();
+
+        // Duplicate complete returns 409 Conflict
+        (await driver.PostAsync($"api/v1/Transports/{match.Id}/complete", null)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task NoShowEndpoint_ReportsCounterpartWithinWindow_PreventsAutoCompletion_SuppressesCredit_AndSurfacesModerationSignal()
+    {
+        var (factory, _) = CreateFactoryWithEmailRecorder();
+        using var _f = factory;
+        using var anon = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var driver = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passenger = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var bystander = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var admin = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var driverEmail = $"ns-drv-{Guid.NewGuid():N}@rideshare.ee";
+        var passengerEmail = $"ns-pas-{Guid.NewGuid():N}@rideshare.ee";
+        var adminEmail = $"ns-adm-{Guid.NewGuid():N}@rideshare.ee";
+
+        var driverToken = await RegisterAsync(driver, driverEmail, "Marten", "Mägi");
+        var passengerToken = await RegisterAsync(passenger, passengerEmail, "Liis", "Lepp");
+        var bystanderToken = await RegisterAsync(bystander, $"ns-bys-{Guid.NewGuid():N}@rideshare.ee", "Kalle", "Kask");
+        await RegisterAsync(admin, adminEmail, "Admin", "Mod");
+
+        Guid driverId;
+        Guid passengerId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<Role>>();
+            if (!await roleManager.RoleExistsAsync("Admin"))
+            {
+                await roleManager.CreateAsync(new Role { Name = "Admin", DisplayName = "Admin" });
+            }
+
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+            var adminUser = await userManager.FindByEmailAsync(adminEmail);
+            await userManager.AddToRoleAsync(adminUser!, "Admin");
+            driverId = (await userManager.FindByEmailAsync(driverEmail))!.Id;
+            passengerId = (await userManager.FindByEmailAsync(passengerEmail))!.Id;
+        }
+
+        var adminLoginResp = await admin.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = adminEmail,
+            Password = "Password1!"
+        });
+        var adminToken = (await adminLoginResp.Content.ReadFromJsonAsync<JwtResponse>())!.Token;
+
+        driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+        bystander.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bystanderToken);
+        admin.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+
+        var offer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "222NSH" },
+            AvailableSeatCount = 2,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddHours(2)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var match = await (await passenger.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer!.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 10m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await driver.PostAsync($"api/v1/Transports/{match!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Unauthenticated -> 401; bystander -> 403; before StartAt -> 409
+        (await anon.PostAsync($"api/v1/Transports/{match.Id}/no-show", null)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await bystander.PostAsync($"api/v1/Transports/{match.Id}/no-show", null)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await passenger.PostAsync($"api/v1/Transports/{match.Id}/no-show", null)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // Move StartAt 25h into the past (outside 24h window) -> 409 Conflict
+        offer.StartAt = DateTime.UtcNow.AddHours(-25);
+        (await driver.PutAsJsonAsync($"api/v1/TransportOffers/{offer.Id}", offer))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await passenger.PostAsync($"api/v1/Transports/{match.Id}/no-show", null)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // Move StartAt 8h into the past (inside 24h window, past 6h grace period)
+        offer.StartAt = DateTime.UtcNow.AddHours(-8);
+        (await driver.PutAsJsonAsync($"api/v1/TransportOffers/{offer.Id}", offer))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // Overlong reason (>300) -> 400
+        (await passenger.PostAsJsonAsync($"api/v1/Transports/{match.Id}/no-show", new ReportNoShowRequest { Reason = new string('x', 301) }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Valid no-show report within 24h window -> 200 OK
+        var noShowResp = await passenger.PostAsJsonAsync(
+            $"api/v1/Transports/{match.Id}/no-show",
+            new ReportNoShowRequest { Reason = "  Driver never arrived at pickup point  " });
+        noShowResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var noShowMatch = await noShowResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+        noShowMatch!.Status.Should().Be("NoShow");
+        noShowMatch.NoShowReason.Should().Be("Driver never arrived at pickup point");
+        noShowMatch.CanComplete.Should().BeFalse();
+        noShowMatch.CanReportNoShow.Should().BeFalse();
+
+        // Background sweep does NOT auto-complete the NoShow ride
+        var backgroundService = factory.Services.GetServices<IHostedService>()
+            .OfType<RideCompletionBackgroundService>()
+            .Single();
+        await backgroundService.RunSweepOnceAsync();
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var entity = await db.Transports.AsNoTracking().SingleAsync(t => t.Id == match.Id);
+            entity.Status.Should().Be(ETransportStatus.NoShow);
+        }
+
+        // Completed-ride credit is suppressed; NoShowCount increments for counterpart (driver), not reporter (passenger)
+        var driverProfile = await (await passenger.GetAsync($"api/v1/Users/{driverId}/public-profile"))
+            .Content.ReadFromJsonAsync<PublicUserProfileModel>();
+        driverProfile!.CompletedRidesCount.Should().Be(0);
+        driverProfile.NoShowCount.Should().Be(1);
+
+        var passengerProfile = await (await driver.GetAsync($"api/v1/Users/{passengerId}/public-profile"))
+            .Content.ReadFromJsonAsync<PublicUserProfileModel>();
+        passengerProfile!.CompletedRidesCount.Should().Be(0);
+        passengerProfile.NoShowCount.Should().Be(0);
+
+        // Moderation signal: Open report + AdminUserModel.NoShowCount
+        var reports = await (await admin.GetAsync("api/v1/Admin/reports?status=Open"))
+            .Content.ReadFromJsonAsync<List<ReportModel>>();
+        reports!.Should().ContainSingle(r =>
+            r.TargetUserId == driverId
+            && r.ReporterId == passengerId
+            && r.Reason.Contains("Driver never arrived at pickup point", StringComparison.Ordinal));
+
+        var adminUsers = await (await admin.GetAsync($"api/v1/Admin/users?search={Uri.EscapeDataString(driverEmail)}"))
+            .Content.ReadFromJsonAsync<List<AdminUserModel>>();
+        adminUsers!.Should().ContainSingle(u => u.Id == driverId && u.NoShowCount == 1);
+
+        // Schedule displays NoShow badge with CanReview=false; Reviews & Chat are blocked
+        var passengerSchedule = await (await passenger.GetAsync("api/v1/Transports/schedule?includePast=true"))
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        passengerSchedule!.Items.Should().ContainSingle(s =>
+            s.Id == match.Id
+            && s.Status == "NoShow"
+            && !s.CanReview
+            && !s.CanComplete
+            && !s.CanReportNoShow);
+
+        (await passenger.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
+        {
+            TransportId = match.Id,
+            Rating = 1,
+            Comment = "No show"
+        })).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        (await passenger.PostAsJsonAsync($"api/v1/Transports/{match.Id}/messages", new SendChatMessageRequest
+        {
+            Content = "Where were you?"
+        })).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // Duplicate no-show returns 409 Conflict
+        (await driver.PostAsync($"api/v1/Transports/{match.Id}/no-show", null)).StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 }

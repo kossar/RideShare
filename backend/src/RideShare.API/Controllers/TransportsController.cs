@@ -151,6 +151,46 @@ public class TransportsController : ControllerBase
     }
 
     /// <summary>
+    /// Participant confirms completion of an accepted ride after its departure time has passed.
+    /// </summary>
+    [HttpPost("{id:guid}/complete")]
+    [Idempotent]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<TransportMatchModel>> Complete(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _transportService.CompleteAsync(id, User.GetUserId()!.Value, cancellationToken);
+        return ToOkOrError(result);
+    }
+
+    /// <summary>
+    /// Participant reports a counterpart no-show within the post-departure reporting window.
+    /// </summary>
+    [HttpPost("{id:guid}/no-show")]
+    [Idempotent]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<TransportMatchModel>> ReportNoShow(
+        Guid id,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ReportNoShowRequest? request = null,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _transportService.ReportNoShowAsync(id, request, User.GetUserId()!.Value, cancellationToken);
+        return ToOkOrError(result);
+    }
+
+    /// <summary>
     /// Lists ride offers submitted for a TransportNeed (all for owner, own only for non-owners).
     /// </summary>
     [HttpGet("for-need/{needId:guid}")]

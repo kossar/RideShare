@@ -371,6 +371,14 @@ export function createCancelMatchSchema(t: TFunction = defaultT) {
 
 export type CancelMatchFormValues = z.infer<ReturnType<typeof createCancelMatchSchema>>;
 
+export function createReportNoShowSchema(t: TFunction = defaultT) {
+  return z.object({
+    reason: z.string().max(300, t("validation.noShowReasonTooLong")).optional(),
+  });
+}
+
+export type ReportNoShowFormValues = z.infer<ReturnType<typeof createReportNoShowSchema>>;
+
 export const locationValidation = (location: LocationDraft): ILocationValidationProps => {
   const state = ValidationInitializer.initialLocationValidationState();
   const result = createLocationSchema().safeParse({

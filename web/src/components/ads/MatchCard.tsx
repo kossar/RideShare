@@ -42,9 +42,19 @@ export function getMatchStatusBadge(
       return { label: t("common.status.cancelled"), color: "warning" };
     case "Completed":
       return { label: t("common.status.completed"), color: "default" };
+    case "NoShow":
+      return { label: t("common.status.noShow"), color: "error" };
+    case "Expired":
+      return { label: t("common.status.expired"), color: "warning" };
     default:
       return { label: status ?? "-", color: "default" };
   }
+}
+
+export function isMatchChatReadOnly(status?: string | null): boolean {
+  return (
+    status === "Denied" || status === "Cancelled" || status === "Expired" || status === "NoShow"
+  );
 }
 
 export interface MatchCardProps {
@@ -54,6 +64,8 @@ export interface MatchCardProps {
   onOpenChat: (target: ChatTarget) => void;
   onDecision: (matchId: string, action: "accept" | "decline") => void;
   onRequestCancel: (matchId: string) => void;
+  onComplete?: (matchId: string) => void;
+  onReportNoShow?: (matchId: string) => void;
 }
 
 export const MatchCard = ({
@@ -63,6 +75,8 @@ export const MatchCard = ({
   onOpenChat,
   onDecision,
   onRequestCancel,
+  onComplete,
+  onReportNoShow,
 }: MatchCardProps) => {
   const { t } = useTranslation();
   const badge = getMatchStatusBadge(match.status, t);
@@ -156,6 +170,11 @@ export const MatchCard = ({
               <strong>{t("matching.cancellationReasonLabel")}</strong> {match.cancellationReason}
             </Typography>
           ) : null}
+          {match.status === "NoShow" && match.noShowReason ? (
+            <Typography variant="body2" color="text.secondary">
+              <strong>{t("matching.noShowNoteLabel")}</strong> {match.noShowReason}
+            </Typography>
+          ) : null}
         </Stack>
 
         <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
@@ -167,7 +186,7 @@ export const MatchCard = ({
                 startIcon={<ChatIcon fontSize="small" />}
                 aria-label={
                   (match.unreadMessageCount ?? 0) > 0
-                    ? `${t("chat.openChat")} (${t("chat.unreadAria", { count: match.unreadMessageCount })})`
+                    ? `${t("chat.openChat")} (${t("chat.unreadAria", { count: itemUnreadCount(match.unreadMessageCount) })})`
                     : undefined
                 }
                 onClick={() =>
@@ -175,7 +194,7 @@ export const MatchCard = ({
                     transportId: match.id!,
                     counterpartUserId: match.submitterUserId ?? null,
                     counterpartName: submitterName,
-                    readOnly: match.status === "Denied" || match.status === "Cancelled",
+                    readOnly: isMatchChatReadOnly(match.status),
                   })
                 }
               >
@@ -216,11 +235,37 @@ export const MatchCard = ({
               {t("common.cancel")}
             </Button>
           ) : null}
+          {match.canComplete && onComplete && match.id ? (
+            <Button
+              size="small"
+              variant="contained"
+              color="success"
+              disabled={isBusy}
+              onClick={() => onComplete(match.id!)}
+            >
+              {t("matching.confirmComplete")}
+            </Button>
+          ) : null}
+          {match.canReportNoShow && onReportNoShow && match.id ? (
+            <Button
+              size="small"
+              variant="outlined"
+              color="error"
+              disabled={isBusy}
+              onClick={() => onReportNoShow(match.id!)}
+            >
+              {t("matching.reportNoShow")}
+            </Button>
+          ) : null}
         </Stack>
       </CardContent>
     </Card>
   );
 };
+
+function itemUnreadCount(count?: number): number {
+  return count ?? 0;
+}
 
 export interface ActiveUserMatchCardProps {
   match: TransportMatchModel;
@@ -229,6 +274,8 @@ export interface ActiveUserMatchCardProps {
   adOwnerUserId?: string;
   onOpenChat: (target: ChatTarget) => void;
   onRequestCancel: (matchId: string) => void;
+  onComplete?: (matchId: string) => void;
+  onReportNoShow?: (matchId: string) => void;
 }
 
 export const ActiveUserMatchCard = ({
@@ -238,6 +285,8 @@ export const ActiveUserMatchCard = ({
   adOwnerUserId,
   onOpenChat,
   onRequestCancel,
+  onComplete,
+  onReportNoShow,
 }: ActiveUserMatchCardProps) => {
   const { t } = useTranslation();
   const badge = getMatchStatusBadge(match.status, t);
@@ -284,7 +333,7 @@ export const ActiveUserMatchCard = ({
                     transportId: match.id!,
                     counterpartUserId: adOwnerUserId ?? null,
                     counterpartName: null,
-                    readOnly: match.status === "Denied" || match.status === "Cancelled",
+                    readOnly: isMatchChatReadOnly(match.status),
                   })
                 }
               >
@@ -301,6 +350,28 @@ export const ActiveUserMatchCard = ({
               onClick={() => onRequestCancel(match.id!)}
             >
               {t("common.cancel")}
+            </Button>
+          ) : null}
+          {match.canComplete && onComplete && match.id ? (
+            <Button
+              variant="contained"
+              color="success"
+              size="small"
+              disabled={isBusy}
+              onClick={() => onComplete(match.id!)}
+            >
+              {t("matching.confirmComplete")}
+            </Button>
+          ) : null}
+          {match.canReportNoShow && onReportNoShow && match.id ? (
+            <Button
+              variant="outlined"
+              color="error"
+              size="small"
+              disabled={isBusy}
+              onClick={() => onReportNoShow(match.id!)}
+            >
+              {t("matching.reportNoShow")}
             </Button>
           ) : null}
         </Stack>

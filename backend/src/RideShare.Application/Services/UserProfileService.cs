@@ -38,6 +38,9 @@ public class UserProfileService : IUserProfileService
         var completedRidesCount = await _unitOfWork.Transports.GetCompletedRidesCountForUserAsync(
             userId,
             cancellationToken);
+        var noShowCount = await _unitOfWork.Transports.GetNoShowCountForUserAsync(
+            userId,
+            cancellationToken);
         var (averageRating, reviewCount) = await _unitOfWork.Reviews.GetRatingStatsForUserAsync(
             userId,
             cancellationToken);
@@ -63,6 +66,7 @@ public class UserProfileService : IUserProfileService
             MemberSince = userInfo.CreatedAt,
             EmailConfirmed = userInfo.EmailConfirmed,
             CompletedRidesCount = completedRidesCount,
+            NoShowCount = noShowCount,
             AverageRating = averageRating,
             ReviewCount = reviewCount,
             RecentReviews = recentReviews

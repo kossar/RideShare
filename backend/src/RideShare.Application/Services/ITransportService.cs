@@ -33,6 +33,17 @@ public interface ITransportService
         Guid actingUserId,
         CancellationToken cancellationToken = default);
 
+    Task<ServiceResult<TransportMatchModel>> CompleteAsync(
+        Guid transportId,
+        Guid actingUserId,
+        CancellationToken cancellationToken = default);
+
+    Task<ServiceResult<TransportMatchModel>> ReportNoShowAsync(
+        Guid transportId,
+        ReportNoShowRequest? request,
+        Guid actingUserId,
+        CancellationToken cancellationToken = default);
+
     Task<ServiceResult<IReadOnlyList<TransportMatchModel>>> GetForNeedAsync(
         Guid needId,
         Guid viewerUserId,

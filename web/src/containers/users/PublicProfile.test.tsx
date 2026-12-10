@@ -81,6 +81,7 @@ describe("PublicProfile page", () => {
 
     expect(screen.getByText(/4\.8 \(2\)/)).toBeInTheDocument();
     expect(screen.getByText(/E-mail kinnitatud/i)).toBeInTheDocument();
+    expect(screen.queryByText(/mitteilmum/i)).not.toBeInTheDocument();
     expect(screen.getByText("15.11.2025")).toBeInTheDocument();
     expect(screen.getByText("7")).toBeInTheDocument();
     expect(screen.getByText(/Hinnangud \(2\)/i)).toBeInTheDocument();
@@ -189,5 +190,20 @@ describe("PublicProfile page", () => {
     expect(await screen.findByText("Server error")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Proovi uuesti/i }));
     expect(await screen.findByRole("heading", { name: "Marten" })).toBeInTheDocument();
+  });
+
+  it("displays no-show reliability badge when user has reported no-shows", async () => {
+    vi.spyOn(UserService, "getPublicProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        ...sampleProfile,
+        noShowCount: 2,
+      },
+    });
+
+    renderPublicProfile();
+
+    expect(await screen.findByText("2 mitteilmumist")).toBeInTheDocument();
   });
 });

@@ -11,8 +11,9 @@ import type { OfferFormValues, RequestFormValues } from "../../validation/schema
 import RideChatDrawer from "../chat/RideChatDrawer";
 import Errors from "../Errors";
 import CancelMatchDialog from "./CancelMatchDialog";
-import { ActiveUserMatchCard, type ChatTarget, MatchCard } from "./MatchCard";
+import { ActiveUserMatchCard, type ChatTarget, isMatchChatReadOnly, MatchCard } from "./MatchCard";
 import OfferForNeedForm from "./OfferForNeedForm";
+import ReportNoShowDialog from "./ReportNoShowDialog";
 import RequestForOfferForm from "./RequestForOfferForm";
 
 export interface RideMatchingSectionProps {
@@ -57,6 +58,7 @@ const RideMatchingSection = ({
   const [selectedVehicleId, setSelectedVehicleId] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [cancelTargetId, setCancelTargetId] = useState<string | null>(null);
+  const [noShowTargetId, setNoShowTargetId] = useState<string | null>(null);
   const [chatTarget, setChatTarget] = useState<ChatTarget | null>(null);
   const requestIdRef = useRef(0);
   const tokenRef = useRef(jwt);
@@ -117,6 +119,7 @@ const RideMatchingSection = ({
   useEffect(() => {
     setShowSubmitForm(false);
     setCancelTargetId(null);
+    setNoShowTargetId(null);
     setChatTarget(null);
     setActionErrors([]);
     setActionMessage(null);
@@ -137,7 +140,7 @@ const RideMatchingSection = ({
 
       if (
         chatTargetRef.current?.transportId === event.transportId &&
-        (event.status === "Denied" || event.status === "Cancelled")
+        isMatchChatReadOnly(event.status)
       ) {
         setChatTarget((prev) => (prev ? { ...prev, readOnly: true } : prev));
       }
@@ -316,6 +319,45 @@ const RideMatchingSection = ({
     }
   };
 
+  const handleComplete = async (matchId: string) => {
+    const token = tokenRef.current;
+    if (!token) return;
+    setBusyId(matchId);
+    setActionErrors([]);
+    setActionMessage(null);
+    const res = await TransportService.complete(matchId, token);
+    setBusyId(null);
+
+    if (res.ok) {
+      setActionMessage(t("matching.completeSuccess"));
+      await loadMatches();
+      onMatchesChanged?.();
+    } else {
+      setActionErrors(res.messages ?? [t("matching.completeFailed")]);
+    }
+  };
+
+  const handleConfirmNoShow = async (reason?: string) => {
+    const token = tokenRef.current;
+    if (!noShowTargetId || !token) return;
+    setBusyId(noShowTargetId);
+    setActionErrors([]);
+    setActionMessage(null);
+    const res = reason
+      ? await TransportService.reportNoShow(noShowTargetId, token, reason)
+      : await TransportService.reportNoShow(noShowTargetId, token);
+    setBusyId(null);
+    setNoShowTargetId(null);
+
+    if (res.ok) {
+      setActionMessage(t("matching.noShowSuccess"));
+      await loadMatches();
+      onMatchesChanged?.();
+    } else {
+      setActionErrors(res.messages ?? [t("matching.noShowFailed")]);
+    }
+  };
+
   return (
     <Box sx={{ mt: 3 }}>
       <Typography variant="h6" gutterBottom>
@@ -367,6 +409,8 @@ const RideMatchingSection = ({
                 onOpenChat={setChatTarget}
                 onDecision={(matchId, action) => void handleDecision(matchId, action)}
                 onRequestCancel={setCancelTargetId}
+                onComplete={(matchId) => void handleComplete(matchId)}
+                onReportNoShow={setNoShowTargetId}
               />
             ))}
           </Stack>
@@ -379,6 +423,8 @@ const RideMatchingSection = ({
           adOwnerUserId={adOwnerUserId}
           onOpenChat={setChatTarget}
           onRequestCancel={setCancelTargetId}
+          onComplete={(matchId) => void handleComplete(matchId)}
+          onReportNoShow={setNoShowTargetId}
         />
       ) : isOfferFull ? (
         <Alert severity="info">{t("matching.offerFullNotice")}</Alert>
@@ -412,6 +458,13 @@ const RideMatchingSection = ({
         startAt={startAt}
         onClose={() => setCancelTargetId(null)}
         onConfirm={handleConfirmCancel}
+      />
+
+      <ReportNoShowDialog
+        open={Boolean(noShowTargetId)}
+        busy={Boolean(busyId)}
+        onClose={() => setNoShowTargetId(null)}
+        onConfirm={handleConfirmNoShow}
       />
 
       <RideChatDrawer

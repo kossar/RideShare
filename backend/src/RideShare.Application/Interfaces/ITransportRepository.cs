@@ -36,6 +36,20 @@ public sealed record DueRideCompletionInfo(
     Guid TransportNeedId = default,
     Guid TransportOfferId = default);
 
+public sealed record OverdueSubmittedMatchInfo(
+    Guid TransportId,
+    Guid SubmitterUserId,
+    string? SubmitterEmail,
+    string SubmitterFullName,
+    bool SubmitterIsDeleted,
+    Guid NeedUserId,
+    Guid OfferUserId,
+    string OriginCity,
+    string DestinationCity,
+    DateTime StartAtUtc,
+    Guid TransportNeedId,
+    Guid TransportOfferId);
+
 public sealed record ActiveMatchParticipantInfo(
     Guid UserId,
     string? Email,
@@ -103,7 +117,33 @@ public interface ITransportRepository
         DateTime completedAtUtc,
         CancellationToken cancellationToken = default);
 
+    Task<DueRideCompletionInfo?> GetDueCompletionInfoByIdAsync(
+        Guid transportId,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> TryReportNoShowAsync(
+        Transport transport,
+        ETransportStatus expectedStatus,
+        Guid reportedByUserId,
+        DateTime reportedAtUtc,
+        string? reason,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<OverdueSubmittedMatchInfo>> GetOverdueSubmittedAsync(
+        DateTime utcNow,
+        int batchSize,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> TryMarkAsExpiredAsync(
+        Guid transportId,
+        DateTime expiredAtUtc,
+        CancellationToken cancellationToken = default);
+
     Task<int> GetCompletedRidesCountForUserAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
+    Task<int> GetNoShowCountForUserAsync(
         Guid userId,
         CancellationToken cancellationToken = default);
 

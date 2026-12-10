@@ -639,6 +639,16 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("ModifiedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("NoShowReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateTime?>("NoShowReportedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("NoShowReportedByUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
@@ -670,6 +680,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.HasIndex(new[] { "IsDeleted", "Status" }, "IX_Transports_IsDeleted_Status");
 
                     b.HasIndex(new[] { "TransportNeedId", "IsDeleted", "Status" }, "IX_Transports_Need_IsDeleted_Status");
+
+                    b.HasIndex(new[] { "NoShowReportedByUserId" }, "IX_Transports_NoShowReportedByUserId")
+                        .HasFilter("\"IsDeleted\" = false AND \"Status\" = 60");
 
                     b.HasIndex(new[] { "TransportOfferId", "IsDeleted", "Status" }, "IX_Transports_Offer_IsDeleted_Status");
 
