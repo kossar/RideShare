@@ -78,6 +78,26 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
             .GetProperty("Bearer");
         bearerScheme.GetProperty("type").GetString().Should().Be("http");
         bearerScheme.GetProperty("scheme").GetString().Should().Be("bearer");
+        bearerScheme.GetProperty("bearerFormat").GetString().Should().Be("JWT");
+
+        root.TryGetProperty("security", out _).Should().BeFalse(
+            "global security must not be set when endpoints include [AllowAnonymous] routes");
+
+        var anonymousOperations = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "POST /api/v1/Account/Login",
+            "POST /api/v1/Account/Register",
+            "POST /api/v1/Account/Refresh",
+            "POST /api/v1/Account/Logout",
+            "POST /api/v1/Account/ForgotPassword",
+            "POST /api/v1/Account/ResetPassword",
+            "POST /api/v1/Account/ConfirmEmail",
+            "GET /api/v1/Faq",
+            "GET /api/v1/Reviews/user/{userId}",
+            "GET /api/v1/TransportNeeds",
+            "GET /api/v1/TransportOffers",
+            "GET /api/v1/Transports/Latest"
+        };
 
         var operationIds = new HashSet<string>(StringComparer.Ordinal);
         var httpMethods = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -114,6 +134,21 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
                 op.TryGetProperty("summary", out var summaryProp).Should().BeTrue();
                 summaryProp.GetString().Should().NotBeNullOrWhiteSpace();
 
+                var operationKey = $"{methodProp.Name.ToUpperInvariant()} {pathProp.Name}";
+                if (anonymousOperations.Contains(operationKey))
+                {
+                    op.TryGetProperty("security", out _).Should().BeFalse(
+                        $"{operationKey} is anonymous and must not declare Bearer security");
+                }
+                else
+                {
+                    op.TryGetProperty("security", out var securityProp).Should().BeTrue(
+                        $"{operationKey} requires [Authorize] and must declare Bearer security");
+                    securityProp.GetArrayLength().Should().BeGreaterThan(0);
+                    securityProp[0].TryGetProperty("Bearer", out _).Should().BeTrue(
+                        $"{operationKey} security must reference Bearer");
+                }
+
                 foreach (var respProp in op.GetProperty("responses").EnumerateObject())
                 {
                     if (!respProp.Name.StartsWith('4') && !respProp.Name.StartsWith('5'))
@@ -134,6 +169,14 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
         }
 
         var schemas = root.GetProperty("components").GetProperty("schemas");
+        foreach (var schemaProp in schemas.EnumerateObject())
+        {
+            Regex.IsMatch(schemaProp.Name, "^[a-zA-Z0-9\\.\\-_]+$").Should().BeTrue(
+                $"component schema key '{schemaProp.Name}' must match OpenAPI 3.0 key pattern");
+        }
+
+        schemas.TryGetProperty("RideShare.Application.DTOs.Common.PagedResult_TransportAdListModel", out _)
+            .Should().BeTrue("generic PagedResult<TransportAdListModel> schema must use deterministic OpenAPI-valid key");
 
         // Non-nullable reference properties (primitive & $ref) must not emit nullable: true
         AssertNullable(schemas, "RideShare.Application.DTOs.Identity.JwtResponse", "token", expectedNullable: false);

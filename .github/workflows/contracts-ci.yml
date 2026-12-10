@@ -72,3 +72,6 @@ jobs:
           else
             node ./scripts/check-openapi-contract.mjs
           fi
+
+      - name: Validate OpenAPI 3.0 specification (Redocly)
+        run: npx --yes @redocly/cli@2 lint contracts/openapi.json --extends=spec --skip-rule=nullable-type-sibling

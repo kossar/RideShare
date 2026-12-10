@@ -69,6 +69,34 @@ function resolveSchema(spec, schemaOrRef) {
   return schemaOrRef;
 }
 
+const COMPONENT_KEY_REGEX = /^[a-zA-Z0-9.\-_]+$/;
+
+const ANONYMOUS_OPERATIONS = new Set([
+  "POST /api/v1/Account/Login",
+  "POST /api/v1/Account/Register",
+  "POST /api/v1/Account/Refresh",
+  "POST /api/v1/Account/Logout",
+  "POST /api/v1/Account/ForgotPassword",
+  "POST /api/v1/Account/ResetPassword",
+  "POST /api/v1/Account/ConfirmEmail",
+  "GET /api/v1/Faq",
+  "GET /api/v1/Reviews/user/{userId}",
+  "GET /api/v1/TransportNeeds",
+  "GET /api/v1/TransportOffers",
+  "GET /api/v1/Transports/Latest",
+]);
+
+function normalizeLegacySchemaKey(schemaName) {
+  const genericMatch = schemaName.match(/^([^`]+)`\d+\[\[([^\]]+)\]\]$/);
+  if (!genericMatch) {
+    return schemaName;
+  }
+  const baseName = genericMatch[1];
+  const argFullType = genericMatch[2].split(",")[0].trim();
+  const argShortName = argFullType.split(".").pop();
+  return `${baseName}_${argShortName}`;
+}
+
 function validateHardeningInvariants(spec) {
   const errors = [];
 
@@ -82,9 +110,13 @@ function validateHardeningInvariants(spec) {
     errors.push("OpenAPI spec contains no paths.");
   }
 
+  if (Array.isArray(spec.security) && spec.security.length > 0) {
+    errors.push("Top-level global 'security' must not be set when [AllowAnonymous] routes exist.");
+  }
+
   const bearer = spec.components?.securitySchemes?.Bearer;
-  if (!bearer || bearer.type !== "http" || bearer.scheme !== "bearer") {
-    errors.push("components.securitySchemes.Bearer must use type 'http' with scheme 'bearer'.");
+  if (!bearer || bearer.type !== "http" || bearer.scheme !== "bearer" || bearer.bearerFormat !== "JWT") {
+    errors.push("components.securitySchemes.Bearer must use type 'http', scheme 'bearer', and bearerFormat 'JWT'.");
   }
 
   const seenOperationIds = new Map();
@@ -112,6 +144,19 @@ function validateHardeningInvariants(spec) {
       }
       if (typeof operation?.summary !== "string" || operation.summary.trim().length === 0) {
         errors.push(`${label}: missing OpenAPI summary.`);
+      }
+
+      if (ANONYMOUS_OPERATIONS.has(label)) {
+        if (Array.isArray(operation?.security) && operation.security.length > 0) {
+          errors.push(`${label}: anonymous operation must not declare Bearer security.`);
+        }
+      } else {
+        const hasBearer =
+          Array.isArray(operation?.security) &&
+          operation.security.some((req) => Object.prototype.hasOwnProperty.call(req, "Bearer"));
+        if (!hasBearer) {
+          errors.push(`${label}: authenticated operation must declare Bearer security.`);
+        }
       }
 
       for (const [statusCode, response] of Object.entries(operation?.responses ?? {})) {
@@ -146,6 +191,11 @@ function validateHardeningInvariants(spec) {
 
   const schemas = spec.components?.schemas ?? {};
   for (const [schemaName, schema] of Object.entries(schemas)) {
+    if (!COMPONENT_KEY_REGEX.test(schemaName)) {
+      errors.push(
+        `Schema key '${schemaName}' violates OpenAPI 3.0 component key pattern ^[a-zA-Z0-9.\\-_]+$.`
+      );
+    }
     if (Array.isArray(schema?.enum) && schema.type !== "string") {
       errors.push(`Schema '${schemaName}' uses non-string enum type '${schema.type}'.`);
     }
@@ -280,7 +330,8 @@ function checkBreakingRegressions(baseSpec, currentSpec) {
   const curSchemas = currentSpec.components?.schemas ?? {};
 
   for (const [schemaName, baseSchema] of Object.entries(baseSchemas)) {
-    const curSchema = curSchemas[schemaName];
+    const normalizedName = normalizeLegacySchemaKey(schemaName);
+    const curSchema = curSchemas[schemaName] ?? curSchemas[normalizedName];
     if (!curSchema) {
       errors.push(`Breaking change: removed component schema '${schemaName}'.`);
       continue;

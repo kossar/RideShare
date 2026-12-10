@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.RegularExpressions;
 using Asp.Versioning.ApiExplorer;
 using Microsoft.Extensions.Options;
 using Microsoft.OpenApi.Models;
@@ -9,7 +10,7 @@ namespace RideShare.API.Configuration;
 /// <summary>
 /// Swagger configuration options.
 /// </summary>
-public class ConfigureSwaggerOptions : IConfigureOptions<SwaggerGenOptions>
+public partial class ConfigureSwaggerOptions : IConfigureOptions<SwaggerGenOptions>
 {
     private readonly IApiVersionDescriptionProvider _provider;
 
@@ -47,7 +48,7 @@ public class ConfigureSwaggerOptions : IConfigureOptions<SwaggerGenOptions>
             options.IncludeXmlComments(xmlPath);
         }
 
-        options.CustomSchemaIds(type => type.FullName);
+        options.CustomSchemaIds(FormatSchemaId);
         options.SupportNonNullableReferenceTypes();
         options.UseAllOfToExtendReferenceSchemas();
         options.UseInlineDefinitionsForEnums();
@@ -66,6 +67,7 @@ public class ConfigureSwaggerOptions : IConfigureOptions<SwaggerGenOptions>
         options.SchemaFilter<OpenApiStringEnumFilter>();
         options.ParameterFilter<OpenApiStringEnumFilter>();
         options.OperationFilter<ProblemDetailsResponseFilter>();
+        options.OperationFilter<BearerSecurityOperationFilter>();
 
         options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
         {
@@ -78,20 +80,46 @@ public class ConfigureSwaggerOptions : IConfigureOptions<SwaggerGenOptions>
             Scheme = "bearer",
             BearerFormat = "JWT"
         });
-
-        options.AddSecurityRequirement(new OpenApiSecurityRequirement
-        {
-            {
-                new OpenApiSecurityScheme
-                {
-                    Reference = new OpenApiReference
-                    {
-                        Type = ReferenceType.SecurityScheme,
-                        Id = "Bearer"
-                    }
-                },
-                new List<string>()
-            }
-        });
     }
+
+    internal static string FormatSchemaId(Type type)
+    {
+        var formatted = FormatTypeName(type, includeNamespace: true);
+        return InvalidSchemaIdCharsRegex().Replace(formatted, "_");
+    }
+
+    private static string FormatTypeName(Type type, bool includeNamespace)
+    {
+        if (type.IsArray)
+        {
+            var elementType = type.GetElementType() ?? typeof(object);
+            return $"{FormatTypeName(elementType, includeNamespace)}_Array";
+        }
+
+        if (!type.IsGenericType)
+        {
+            var rawName = includeNamespace ? (type.FullName ?? type.Name) : type.Name;
+            return rawName.Replace('+', '.');
+        }
+
+        var genericDef = type.GetGenericTypeDefinition();
+        var baseName = includeNamespace
+            ? (genericDef.FullName ?? genericDef.Name)
+            : genericDef.Name;
+
+        var backtickIndex = baseName.IndexOf('`');
+        if (backtickIndex >= 0)
+        {
+            baseName = baseName[..backtickIndex];
+        }
+
+        baseName = baseName.Replace('+', '.');
+        var typeArgs = type.GetGenericArguments()
+            .Select(arg => FormatTypeName(arg, includeNamespace: false));
+
+        return $"{baseName}_{string.Join("_", typeArgs)}";
+    }
+
+    [GeneratedRegex("[^a-zA-Z0-9\\.\\-_]", RegexOptions.CultureInvariant)]
+    private static partial Regex InvalidSchemaIdCharsRegex();
 }
