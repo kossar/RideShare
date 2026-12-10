@@ -176,8 +176,13 @@ const Profile = () => {
     if (result.ok && result.data) {
       const updatedFirstName = result.data.firstName ?? values.firstName.trim();
       const updatedLastName = result.data.lastName ?? values.lastName.trim();
+      const refreshedJwt = result.data.jwtResponse;
+      const nextToken = refreshedJwt?.token || appState.auth.token;
+      const nextRefreshToken = refreshedJwt?.refreshToken || appState.auth.refreshToken;
       appState.setState({
         ...appState.auth,
+        token: nextToken,
+        ...(nextRefreshToken ? { refreshToken: nextRefreshToken } : {}),
         firstname: updatedFirstName,
         lastname: updatedLastName,
       });

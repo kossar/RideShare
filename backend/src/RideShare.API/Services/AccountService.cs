@@ -318,22 +318,24 @@ internal sealed class AccountService : IAccountService
     public async Task<AccountResult<UserProfile>> UpdateProfileAsync(
         Guid userId,
         UpdateProfileRequest dto,
+        string? userAgent = null,
         CancellationToken cancellationToken = default)
     {
         var trimmedEmail = dto.Email.Trim();
         List<string>? identityErrors = null;
-        User? updatedUser;
+        (User? User, JwtResponse? JwtResponse) updateOutcome;
 
         try
         {
-            updatedUser = await _unitOfWork.ExecuteInTransactionAsync(async _ =>
+            updateOutcome = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
             {
                 var appUser = await _userManager.FindByIdAsync(userId.ToString());
                 if (appUser == null || appUser.IsDeleted)
                 {
-                    return (User?)null;
+                    return ((User?)null, (JwtResponse?)null);
                 }
 
+                var initialSecurityStamp = appUser.SecurityStamp;
                 var emailChanged = !string.Equals(appUser.Email, trimmedEmail, StringComparison.OrdinalIgnoreCase);
                 if (emailChanged)
                 {
@@ -371,7 +373,18 @@ internal sealed class AccountService : IAccountService
                     throw new IdentityRollbackException();
                 }
 
-                return appUser;
+                JwtResponse? refreshedJwt = null;
+                var securityStampRotated = !string.Equals(initialSecurityStamp, appUser.SecurityStamp, StringComparison.Ordinal);
+                if (emailChanged || securityStampRotated)
+                {
+                    await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(appUser.Id, DateTime.UtcNow, ct);
+                    refreshedJwt = await CreateSessionAndJwtResponseAsync(
+                        appUser,
+                        ResolveDeviceName(null, userAgent),
+                        ct);
+                }
+
+                return (appUser, refreshedJwt);
             }, cancellationToken);
         }
         catch (IdentityRollbackException)
@@ -379,16 +392,21 @@ internal sealed class AccountService : IAccountService
             return AccountResult.BadRequest<UserProfile>(identityErrors ?? ["Failed to update profile."]);
         }
 
-        if (updatedUser == null)
+        if (updateOutcome.User == null)
         {
             return AccountResult.NotFound<UserProfile>("User profile not found.");
         }
 
-        var (averageRating, reviewCount) = await _reviewService.GetRatingStatsForUserAsync(updatedUser.Id, cancellationToken);
+        var (averageRating, reviewCount) = await _reviewService.GetRatingStatsForUserAsync(updateOutcome.User.Id, cancellationToken);
         var upcomingMatchCount = _matchLifecycleService != null
-            ? await _unitOfWork.Transports.GetActiveUpcomingMatchCountForUserAsync(updatedUser.Id, DateTime.UtcNow, cancellationToken)
+            ? await _unitOfWork.Transports.GetActiveUpcomingMatchCountForUserAsync(updateOutcome.User.Id, DateTime.UtcNow, cancellationToken)
             : 0;
-        return AccountResult.Ok(MapToUserProfile(updatedUser, averageRating, reviewCount, upcomingMatchCount));
+        return AccountResult.Ok(MapToUserProfile(
+            updateOutcome.User,
+            averageRating,
+            reviewCount,
+            upcomingMatchCount,
+            updateOutcome.JwtResponse));
     }
 
     public async Task<AccountResult<JwtResponse>> ChangePasswordAsync(
@@ -802,18 +820,27 @@ internal sealed class AccountService : IAccountService
         UserInactive
     }
 
-    private static UserProfile MapToUserProfile(User user, double? averageRating, int reviewCount, int upcomingMatchCount) => new()
+    private static UserProfile MapToUserProfile(
+        User user,
+        double? averageRating,
+        int reviewCount,
+        int upcomingMatchCount,
+        JwtResponse? jwtResponse = null)
     {
-        FirstName = user.FirstName,
-        LastName = user.LastName,
-        Email = user.Email ?? string.Empty,
-        PhoneNumber = user.PhoneNumber,
-        CreatedAt = user.CreatedAt,
-        EmailConfirmed = user.EmailConfirmed,
-        AverageRating = averageRating,
-        ReviewCount = reviewCount,
-        UpcomingMatchCount = upcomingMatchCount
-    };
+        return new()
+        {
+            FirstName = user.FirstName,
+            LastName = user.LastName,
+            Email = user.Email ?? string.Empty,
+            PhoneNumber = user.PhoneNumber,
+            CreatedAt = user.CreatedAt,
+            EmailConfirmed = user.EmailConfirmed,
+            AverageRating = averageRating,
+            ReviewCount = reviewCount,
+            UpcomingMatchCount = upcomingMatchCount,
+            JwtResponse = jwtResponse
+        };
+    }
 
     private async Task SendVerificationEmailAsync(User appUser, CancellationToken cancellationToken)
     {

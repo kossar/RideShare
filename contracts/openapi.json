@@ -426,7 +426,7 @@
         "tags": [
           "Account"
         ],
-        "summary": "Updates the authenticated user's profile.",
+        "summary": "Updates the authenticated user's profile and returns a refreshed JWT when the email changes.",
         "operationId": "Account_UpdateProfile",
         "requestBody": {
           "content": {
@@ -6893,6 +6893,14 @@
           "upcomingMatchCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "jwtResponse": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.JwtResponse"
+              }
+            ],
+            "nullable": true
           }
         },
         "additionalProperties": false

@@ -415,19 +415,45 @@ public class AccountServiceTests
         duplicateResult.Outcome.Should().Be(AccountOutcome.BadRequest);
         duplicateResult.Errors.Should().ContainSingle().Which.Should().Be("Email address is already in use.");
 
-        var successResult = await harness.Service.UpdateProfileAsync(user.Id, new UpdateProfileRequest
+        var sameEmailResult = await harness.Service.UpdateProfileAsync(user.Id, new UpdateProfileRequest
         {
             FirstName = "  Updated ",
             LastName = " User ",
-            Email = " updated@rideshare.ee ",
+            Email = "user@rideshare.ee",
             PhoneNumber = " +372 5551 2345 "
         });
-        successResult.Outcome.Should().Be(AccountOutcome.Success);
-        successResult.Data!.FirstName.Should().Be("Updated");
-        successResult.Data.LastName.Should().Be("User");
-        successResult.Data.Email.Should().Be("updated@rideshare.ee");
-        successResult.Data.PhoneNumber.Should().Be("+372 5551 2345");
-        successResult.Data.ReviewCount.Should().Be(2);
+        sameEmailResult.Outcome.Should().Be(AccountOutcome.Success);
+        sameEmailResult.Data!.FirstName.Should().Be("Updated");
+        sameEmailResult.Data.LastName.Should().Be("User");
+        sameEmailResult.Data.Email.Should().Be("user@rideshare.ee");
+        sameEmailResult.Data.PhoneNumber.Should().Be("+372 5551 2345");
+        sameEmailResult.Data.ReviewCount.Should().Be(2);
+        sameEmailResult.Data.JwtResponse.Should().BeNull();
+        harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().BeEmpty();
+
+        var emailChangedResult = await harness.Service.UpdateProfileAsync(
+            user.Id,
+            new UpdateProfileRequest
+            {
+                FirstName = "Updated",
+                LastName = "User",
+                Email = " updated@rideshare.ee ",
+                PhoneNumber = "+372 5551 2345"
+            },
+            userAgent: "Mozilla/5.0 (Windows NT 10.0) Chrome/130.0.0.0");
+        emailChangedResult.Outcome.Should().Be(AccountOutcome.Success);
+        emailChangedResult.Data!.Email.Should().Be("updated@rideshare.ee");
+        emailChangedResult.Data.JwtResponse.Should().NotBeNull();
+        emailChangedResult.Data.JwtResponse!.Token.Should().NotBeNullOrWhiteSpace();
+        emailChangedResult.Data.JwtResponse.RefreshToken.Should().NotBeNullOrWhiteSpace();
+        emailChangedResult.Data.JwtResponse.Firstname.Should().Be("Updated");
+        emailChangedResult.Data.JwtResponse.Lastname.Should().Be("User");
+        harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().ContainSingle().Which.Should().Be(user.Id);
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Should().ContainSingle()
+            .Which.DeviceName.Should().Be("Chrome on Windows");
+        var refreshedJwt = new JwtSecurityTokenHandler().ReadJwtToken(emailChangedResult.Data.JwtResponse.Token);
+        refreshedJwt.Claims.Should().Contain(c =>
+            c.Type == "AspNet.Identity.SecurityStamp" && c.Value == user.SecurityStamp);
     }
 
     [Fact]
@@ -720,12 +746,14 @@ public class AccountServiceTests
         public override Task<IdentityResult> SetEmailAsync(User user, string? email)
         {
             user.Email = email;
+            user.SecurityStamp = Guid.NewGuid().ToString("N");
             return Task.FromResult(IdentityResult.Success);
         }
 
         public override Task<IdentityResult> SetUserNameAsync(User user, string? userName)
         {
             user.UserName = userName;
+            user.SecurityStamp = Guid.NewGuid().ToString("N");
             return Task.FromResult(IdentityResult.Success);
         }
 
@@ -785,12 +813,17 @@ public class AccountServiceTests
 
         public override Task<ClaimsPrincipal> CreateUserPrincipalAsync(User user)
         {
-            var identity = new ClaimsIdentity(
-                [
-                    new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
-                    new Claim(ClaimTypes.Email, user.Email ?? string.Empty)
-                ],
-                IdentityConstants.ApplicationScheme);
+            var claims = new List<Claim>
+            {
+                new(ClaimTypes.NameIdentifier, user.Id.ToString()),
+                new(ClaimTypes.Email, user.Email ?? string.Empty)
+            };
+            if (!string.IsNullOrEmpty(user.SecurityStamp))
+            {
+                claims.Add(new Claim("AspNet.Identity.SecurityStamp", user.SecurityStamp));
+            }
+
+            var identity = new ClaimsIdentity(claims, IdentityConstants.ApplicationScheme);
             return Task.FromResult(new ClaimsPrincipal(identity));
         }
     }
