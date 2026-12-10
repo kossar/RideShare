@@ -28,6 +28,19 @@ const TransportOfferCreateEditSummary = (props: {
         mainText={ToTextHelper.locationToText(props.transportOffer.startLocation)}
         subText={props.transportOffer.startLocation.description}
       />
+      {props.transportOffer.stopLocations.length > 0 ? (
+        <SummaryLine
+          itemName={`${t("ads.stops.detailTitle")}:`}
+          mainText={props.transportOffer.stopLocations
+            .map((s) => {
+              const label = [s.city, s.address].filter(Boolean).join(", ");
+              return typeof s.estimatedOffsetMinutes === "number"
+                ? `${label} (${t("ads.stops.offsetShort", { minutes: s.estimatedOffsetMinutes })})`
+                : label;
+            })
+            .join(" → ")}
+        />
+      ) : null}
       <SummaryLine
         itemName={`${t("ads.fields.destinationLocation")}:`}
         mainText={ToTextHelper.locationToText(props.transportOffer.destinationLocation)}

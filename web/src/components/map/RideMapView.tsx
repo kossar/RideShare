@@ -105,13 +105,25 @@ const RideMapView = ({
     return null;
   }, [hoveredAdId, plottedItems, selectedAdId]);
 
+  const getValidWaypoints = (item: TransportAdListModel) =>
+    [...(item.stopLocations ?? [])]
+      .sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0))
+      .filter(
+        (s): s is { latitude: number; longitude: number } =>
+          typeof s.latitude === "number" &&
+          typeof s.longitude === "number" &&
+          Number.isFinite(s.latitude) &&
+          Number.isFinite(s.longitude)
+      );
+
   const highlightedSummary = useMemo(() => {
     if (!highlightedItem) return null;
     const metrics = estimateRouteMetrics(
       highlightedItem.startLatitude!,
       highlightedItem.startLongitude!,
       highlightedItem.destinationLatitude!,
-      highlightedItem.destinationLongitude!
+      highlightedItem.destinationLongitude!,
+      getValidWaypoints(highlightedItem)
     );
     return formatRouteSummary(metrics, t);
   }, [highlightedItem, t]);
@@ -199,17 +211,23 @@ const RideMapView = ({
     for (const item of plottedItems) {
       const start: [number, number] = [item.startLatitude!, item.startLongitude!];
       const dest: [number, number] = [item.destinationLatitude!, item.destinationLongitude!];
+      const waypoints = getValidWaypoints(item);
+      const routePath: Array<[number, number]> = [
+        start,
+        ...waypoints.map((w): [number, number] => [w.latitude, w.longitude]),
+        dest,
+      ];
       const isSelected = item.id === selectedAdIdRef.current;
       const isHovered = !isSelected && item.id === hoveredAdIdRef.current;
       const color = item.isTransportNeed ? needColor : offerColor;
       const contrastText = item.isTransportNeed ? needContrast : offerContrast;
-      const routeBounds = L.latLngBounds([start, dest]);
+      const routeBounds = L.latLngBounds(routePath);
       if (item.id) {
         adBoundsRef.current.set(item.id, routeBounds);
       }
 
       if (canRenderVectors) {
-        const metrics = estimateRouteMetrics(start[0], start[1], dest[0], dest[1]);
+        const metrics = estimateRouteMetrics(start[0], start[1], dest[0], dest[1], waypoints);
         const routeSummaryText = formatRouteSummary(metrics, t);
 
         const buildPopupContent = (): HTMLElement => {
@@ -265,7 +283,7 @@ const RideMapView = ({
           onSelectRef.current(item.id);
         };
 
-        const line = L.polyline([start, dest], {
+        const line = L.polyline(routePath, {
           color,
           weight: isSelected ? 6 : isHovered ? 5 : 3,
           opacity: isSelected ? 1 : isHovered ? 0.9 : 0.6,
@@ -306,7 +324,7 @@ const RideMapView = ({
         }
       }
 
-      boundsPoints.push(start, dest);
+      boundsPoints.push(...routePath);
     }
 
     if (boundsPoints.length > 0) {

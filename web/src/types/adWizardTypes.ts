@@ -33,10 +33,20 @@ export interface TransportNeedDraft {
   flexiblePickup?: boolean | null;
 }
 
+export interface StopLocationDraft {
+  id?: string;
+  city: string;
+  address: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  estimatedOffsetMinutes?: number | null;
+}
+
 export interface TransportOfferDraft {
   id: string;
   startLocation: LocationDraft;
   destinationLocation: LocationDraft;
+  stopLocations: StopLocationDraft[];
   vehicle: VehicleDraft;
   availableSeatCount: number;
   price: number | undefined;

@@ -1,4 +1,5 @@
 using RideShare.Application.Common;
+using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Domain.Enums;
 
 namespace RideShare.Application.DTOs.Ad;
@@ -12,6 +13,7 @@ public class TransportAdListModel
     public double? StartLongitude { get; set; }
     public double? DestinationLatitude { get; set; }
     public double? DestinationLongitude { get; set; }
+    public List<StopLocationModel>? StopLocations { get; set; }
     public int PersonSeatCount { get; set; }
     public int? RemainingSeatCount { get; set; }
     public decimal Price { get; set; }

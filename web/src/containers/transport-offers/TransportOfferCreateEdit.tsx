@@ -11,6 +11,7 @@ import LocationCreateEdit from "../../components/LocationCreateEdit";
 import RecurrenceDatePicker from "../../components/ads/RecurrenceDatePicker";
 import ReturnTripSection from "../../components/ads/ReturnTripSection";
 import RouteSwapBar from "../../components/ads/RouteSwapBar";
+import StopLocationsEditor, { type StopRowError } from "../../components/ads/StopLocationsEditor";
 import AddStepper from "../../components/stepper/AddStepper";
 import TransportOfferCreateEditSummary from "../../components/TransportOfferCreateEditSummary";
 import TransportOfferMainCreateEdit from "../../components/TransportOfferMainCreateEdit";
@@ -20,7 +21,9 @@ import { AppContext } from "../../context/AppContext";
 import { useSnackbar } from "../../context/SnackbarContext";
 import {
   resolveReturnLocationIds,
+  reverseStopLocations,
   toCreateLocationPayload,
+  toStopLocationPayloads,
   validateReturnTrip,
 } from "../../helpers/adWizardHelpers";
 import { CreateInitialObjects } from "../../helpers/CreateInitialObjects";
@@ -31,6 +34,7 @@ import type { LocationDraft, TransportOfferDraft, VehicleDraft } from "../../typ
 import {
   locationValidation,
   transportOfferValidation,
+  validateStopLocations,
   vehicleValidation,
 } from "../../validation/schemas";
 
@@ -81,6 +85,7 @@ const TransportOfferCreateEdit = () => {
   const [returnTripEnabled, setReturnTripEnabled] = useState(false);
   const [returnStartAt, setReturnStartAt] = useState<Date | null>(null);
   const [returnStartAtError, setReturnStartAtError] = useState<string | undefined>(undefined);
+  const [stopLocationsErrors, setStopLocationsErrors] = useState<StopRowError[]>([]);
   const [outboundCreated, setOutboundCreated] = useState<TransportOfferModel | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -112,6 +117,7 @@ const TransportOfferCreateEdit = () => {
       ...curr,
       startLocation: curr.destinationLocation,
       destinationLocation: curr.startLocation,
+      stopLocations: reverseStopLocations(curr.stopLocations),
     }));
     setStartLocationErrors(ValidationInitializer.initialLocationValidationState());
     setDestinationLocationErrors(ValidationInitializer.initialLocationValidationState());
@@ -239,9 +245,11 @@ const TransportOfferCreateEdit = () => {
             returnStartAt,
             transportOffer.startAt
           );
+          const stopsCheck = validateStopLocations(transportOffer.stopLocations, t);
           setTransportOfferErrors(transportOfferValidationResult);
           setReturnStartAtError(returnCheck.errorKey ? t(returnCheck.errorKey) : undefined);
-          if (!transportOfferValidationResult.anyError && returnCheck.valid) {
+          setStopLocationsErrors(stopsCheck.rowErrors);
+          if (!transportOfferValidationResult.anyError && returnCheck.valid && stopsCheck.valid) {
             setActiveStep(step);
           }
           return;
@@ -297,6 +305,14 @@ const TransportOfferCreateEdit = () => {
               errors={transportOfferErrors}
               transportOffer={transportOffer}
               setTransportOffer={editTransportOffer}
+            />
+            <StopLocationsEditor
+              stops={transportOffer.stopLocations}
+              errors={stopLocationsErrors}
+              onChange={(nextStops) => {
+                setStopLocationsErrors([]);
+                setTransportOffer((prev) => ({ ...prev, stopLocations: nextStops }));
+              }}
             />
             <ReturnTripSection
               enabled={returnTripEnabled}
@@ -363,6 +379,7 @@ const TransportOfferCreateEdit = () => {
         };
 
     let createdOutbound = outboundCreated;
+    const outboundStops = toStopLocationPayloads(transportOffer.stopLocations);
     if (!createdOutbound) {
       const outboundPayload: CreateUpdateTransportOfferModel = {
         startLocationId: selectedStartLocationId || null,
@@ -374,6 +391,7 @@ const TransportOfferCreateEdit = () => {
         destinationLocation: selectedDestLocationId
           ? undefined
           : toCreateLocationPayload(transportOffer.destinationLocation, defaultCountry),
+        stopLocations: outboundStops.length > 0 ? outboundStops : null,
         vehicle: vehiclePayload,
         availableSeatCount: transportOffer.availableSeatCount,
         price: transportOffer.price,
@@ -411,6 +429,9 @@ const TransportOfferCreateEdit = () => {
         selectedDestLocationId,
         createdOutbound
       );
+      const returnStops = toStopLocationPayloads(
+        reverseStopLocations(transportOffer.stopLocations)
+      );
       const returnPayload: CreateUpdateTransportOfferModel = {
         startLocationId: returnStartLocationId,
         destinationLocationId: returnDestLocationId,
@@ -421,6 +442,7 @@ const TransportOfferCreateEdit = () => {
         destinationLocation: returnDestLocationId
           ? undefined
           : toCreateLocationPayload(transportOffer.startLocation, defaultCountry),
+        stopLocations: returnStops.length > 0 ? returnStops : null,
         vehicle: returnVehicleId ? undefined : vehiclePayload,
         availableSeatCount: transportOffer.availableSeatCount,
         price: transportOffer.price,

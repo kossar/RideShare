@@ -832,6 +832,58 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.ToTable("TransportOffer");
                 });
 
+            modelBuilder.Entity("RideShare.Domain.Entities.TransportOfferStop", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Address")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("City")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("EstimatedOffsetMinutes")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<double?>("Latitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("Longitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("OrderIndex")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TransportOfferId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "Latitude", "Longitude" }, "IX_TransportOfferStops_Coordinates")
+                        .HasFilter("\"Latitude\" IS NOT NULL AND \"Longitude\" IS NOT NULL");
+
+                    b.HasIndex(new[] { "TransportOfferId", "IsDeleted", "OrderIndex" }, "IX_TransportOfferStops_Offer_IsDeleted_OrderIndex");
+
+                    b.ToTable("TransportOfferStops");
+                });
+
             modelBuilder.Entity("RideShare.Domain.Entities.UserBlock", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1413,6 +1465,17 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Navigation("Vehicle");
                 });
 
+            modelBuilder.Entity("RideShare.Domain.Entities.TransportOfferStop", b =>
+                {
+                    b.HasOne("RideShare.Domain.Entities.TransportOffer", "TransportOffer")
+                        .WithMany("StopLocations")
+                        .HasForeignKey("TransportOfferId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("TransportOffer");
+                });
+
             modelBuilder.Entity("RideShare.Domain.Entities.UserBlock", b =>
                 {
                     b.HasOne("RideShare.Domain.Identity.User", "BlockedUser")
@@ -1516,6 +1579,8 @@ namespace RideShare.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("RideShare.Domain.Entities.TransportOffer", b =>
                 {
+                    b.Navigation("StopLocations");
+
                     b.Navigation("Transports");
                 });
 

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -458,5 +458,104 @@ describe("Faster ad posting wizard UX", () => {
     expect(returnPayload.vehicleId).toBe("created-veh-1");
     expect(returnPayload.vehicle).toBeUndefined();
     expect(mockNavigate).toHaveBeenCalledWith("/transportoffers");
+  });
+
+  it("supports adding, reordering, and submitting ordered intermediate stopLocations on offer creation", async () => {
+    mockWizardDataEndpoints();
+    vi.spyOn(BaseService, "getAll").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [
+        {
+          displayName: "Paide Keskväljak, Paide, Estonia",
+          country: "Estonia",
+          city: "Paide",
+          address: "Keskväljak 1",
+          latitude: 58.8856,
+          longitude: 25.5572,
+        },
+      ],
+    });
+    const postSpy = vi.spyOn(BaseService, "post").mockResolvedValue({
+      ok: true,
+      statusCode: 201,
+      data: { id: "offer-with-stops", vehicleId: "veh-1" },
+    });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-1", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <TransportOfferCreateEdit />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByDisplayValue("Tallinn");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+    await screen.findByDisplayValue("Tartu");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+    await screen.findByDisplayValue("123ABC");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    // Step 4: Details + intermediate stops
+    const seatInput = await screen.findByLabelText(/Vabu kohti/i);
+    await user.clear(seatInput);
+    await user.type(seatInput, "3");
+    await user.click(screen.getByRole("button", { name: /Homme hommikul/i }));
+
+    // Add first stop via geocode autocomplete + offset
+    await user.click(screen.getByRole("button", { name: /Lisa peatus/i }));
+    const stopSearch = screen.getByLabelText(/Otsi peatuse aadressi või asulat/i);
+    fireEvent.change(stopSearch, { target: { value: "Paide" } });
+    await user.click(await screen.findByText("Paide Keskväljak, Paide, Estonia"));
+
+    const offsetInput = screen.getByLabelText(/Hinnanguline nihe/i);
+    await user.type(offsetInput, "60");
+
+    // Add second stop manually and move it up to verify ordering
+    await user.click(screen.getByRole("button", { name: /Lisa peatus/i }));
+    const cityInputs = screen.getAllByLabelText(/Peatuse linn/i);
+    await user.type(cityInputs[1], "Mäo");
+    const moveUpButtons = screen.getAllByRole("button", { name: /Liiguta peatus üles/i });
+    await user.click(moveUpButtons[1]);
+
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    // Review step shows ordered stops
+    expect(await screen.findByText(/Vahepeatused:/i)).toBeInTheDocument();
+    expect(screen.getByText(/Mäo → Paide, Keskväljak 1 \(\+60 min\)/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Lõpeta ja salvesta/i }));
+
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledTimes(1);
+    });
+    const payload = postSpy.mock.calls[0][0] as { stopLocations?: Array<Record<string, unknown>> };
+    expect(payload.stopLocations).toEqual([
+      {
+        id: undefined,
+        orderIndex: 0,
+        city: "Mäo",
+        address: null,
+        latitude: null,
+        longitude: null,
+        estimatedOffsetMinutes: null,
+      },
+      {
+        id: undefined,
+        orderIndex: 1,
+        city: "Paide",
+        address: "Keskväljak 1",
+        latitude: 58.8856,
+        longitude: 25.5572,
+        estimatedOffsetMinutes: 60,
+      },
+    ]);
   });
 });

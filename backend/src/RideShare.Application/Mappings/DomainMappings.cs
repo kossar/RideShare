@@ -127,6 +127,41 @@ public static class DomainMappings
         FlexiblePickup = dto.FlexiblePickup
     };
 
+    public static StopLocationModel ToDto(this TransportOfferStop entity) => new()
+    {
+        Id = entity.Id,
+        OrderIndex = entity.OrderIndex,
+        City = entity.City,
+        Address = entity.Address,
+        Latitude = entity.Latitude,
+        Longitude = entity.Longitude,
+        EstimatedOffsetMinutes = entity.EstimatedOffsetMinutes
+    };
+
+    public static TransportOfferStop ToEntity(this StopLocationModel dto, int orderIndex) => new()
+    {
+        Id = Guid.Empty,
+        OrderIndex = orderIndex,
+        City = dto.City.Trim(),
+        Address = string.IsNullOrWhiteSpace(dto.Address) ? null : dto.Address.Trim(),
+        Latitude = dto.Latitude,
+        Longitude = dto.Longitude,
+        EstimatedOffsetMinutes = dto.EstimatedOffsetMinutes
+    };
+
+    public static List<TransportOfferStop> BuildStopEntities(IEnumerable<StopLocationModel>? stops)
+    {
+        if (stops == null)
+        {
+            return new List<TransportOfferStop>();
+        }
+
+        return stops
+            .OrderBy(s => s.OrderIndex)
+            .Select((s, idx) => s.ToEntity(idx))
+            .ToList();
+    }
+
     public static TransportOfferModel ToDto(this TransportOffer entity) => new()
     {
         Id = entity.Id,
@@ -137,6 +172,11 @@ public static class DomainMappings
         VehicleId = entity.VehicleId == Guid.Empty ? null : entity.VehicleId,
         StartLocation = entity.StartLocation?.ToDto(),
         DestinationLocation = entity.DestinationLocation?.ToDto(),
+        StopLocations = entity.StopLocations?
+            .Where(s => !s.IsDeleted)
+            .OrderBy(s => s.OrderIndex)
+            .Select(s => s.ToDto())
+            .ToList() ?? new List<StopLocationModel>(),
         Vehicle = entity.Vehicle?.ToCreateUpdateDto(),
         AvailableSeatCount = entity.AvailableSeatCount,
         RemainingSeatCount = entity.AvailableSeatCount,
@@ -159,6 +199,7 @@ public static class DomainMappings
         VehicleId = dto.VehicleId ?? Guid.Empty,
         StartLocation = dto.StartLocationId.HasValue ? null : dto.StartLocation?.ToEntity(userId),
         DestinationLocation = dto.DestinationLocationId.HasValue ? null : dto.DestinationLocation?.ToEntity(userId),
+        StopLocations = BuildStopEntities(dto.StopLocations),
         Vehicle = dto.VehicleId.HasValue ? null : dto.Vehicle?.ToEntity(userId),
         AvailableSeatCount = dto.AvailableSeatCount,
         Price = dto.Price,
@@ -177,6 +218,7 @@ public static class DomainMappings
         UserId = userId,
         StartLocation = dto.StartLocation?.ToEntity(userId),
         DestinationLocation = dto.DestinationLocation?.ToEntity(userId),
+        StopLocations = BuildStopEntities(dto.StopLocations),
         Vehicle = dto.Vehicle?.ToEntity(userId),
         AvailableSeatCount = dto.AvailableSeatCount,
         Price = dto.Price,

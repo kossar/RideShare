@@ -62,12 +62,31 @@ export function estimateRouteMetrics(
   startLat: number,
   startLng: number,
   destLat: number,
-  destLng: number
+  destLng: number,
+  waypoints: ReadonlyArray<{ latitude: number; longitude: number }> = []
 ): RouteMetrics {
   const straightLineKm = haversineDistanceKm(startLat, startLng, destLat, destLng);
-  const estimatedDrivingKm = straightLineKm * ESTIMATED_ROAD_FACTOR;
+  let polylineKm = 0;
+  if (waypoints.length === 0) {
+    polylineKm = straightLineKm;
+  } else {
+    const points: Array<[number, number]> = [
+      [startLat, startLng],
+      ...waypoints.map((w): [number, number] => [w.latitude, w.longitude]),
+      [destLat, destLng],
+    ];
+    for (let i = 0; i < points.length - 1; i += 1) {
+      polylineKm += haversineDistanceKm(
+        points[i][0],
+        points[i][1],
+        points[i + 1][0],
+        points[i + 1][1]
+      );
+    }
+  }
+  const estimatedDrivingKm = polylineKm * ESTIMATED_ROAD_FACTOR;
   const estimatedMinutes =
-    straightLineKm <= 0.05
+    polylineKm <= 0.05
       ? 0
       : Math.max(1, Math.round((estimatedDrivingKm / AVERAGE_INTERCITY_SPEED_KMH) * 60));
 

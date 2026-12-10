@@ -5824,6 +5824,13 @@
             "format": "double",
             "nullable": true
           },
+          "stopLocations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportOffer.StopLocationModel"
+            },
+            "nullable": true
+          },
           "personSeatCount": {
             "type": "integer",
             "format": "int32"
@@ -8103,6 +8110,13 @@
             ],
             "nullable": true
           },
+          "stopLocations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportOffer.StopLocationModel"
+            },
+            "nullable": true
+          },
           "vehicle": {
             "allOf": [
               {
@@ -8167,6 +8181,43 @@
         },
         "additionalProperties": false
       },
+      "RideShare.Application.DTOs.TransportOffer.StopLocationModel": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "orderIndex": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "city": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string",
+            "nullable": true
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "estimatedOffsetMinutes": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "RideShare.Application.DTOs.TransportOffer.TransportOfferModel": {
         "type": "object",
         "properties": {
@@ -8199,6 +8250,13 @@
                 "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
               }
             ],
+            "nullable": true
+          },
+          "stopLocations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportOffer.StopLocationModel"
+            },
             "nullable": true
           },
           "vehicle": {

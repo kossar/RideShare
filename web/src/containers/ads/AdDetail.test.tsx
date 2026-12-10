@@ -787,4 +787,92 @@ describe("AdDetail page", () => {
       );
     });
   });
+
+  it("displays ordered intermediate stopLocations on detail view and allows editing them", async () => {
+    const user = userEvent.setup();
+    const offerWithStops: TransportOfferModel = {
+      ...baseOffer,
+      isOwner: true,
+      contactUnlocked: true,
+      startAt: "2099-12-20T12:00:00Z",
+      stopLocations: [
+        {
+          id: "stop-2",
+          orderIndex: 1,
+          city: "Põltsamaa",
+          address: "Kesk 2",
+          latitude: 58.6525,
+          longitude: 25.9706,
+          estimatedOffsetMinutes: 95,
+        },
+        {
+          id: "stop-1",
+          orderIndex: 0,
+          city: "Paide",
+          address: "Keskväljak 1",
+          latitude: 58.8856,
+          longitude: 25.5572,
+          estimatedOffsetMinutes: 60,
+        },
+      ],
+    };
+
+    vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: offerWithStops,
+    });
+    const putSpy = vi.spyOn(BaseService, "put").mockResolvedValue({
+      ok: true,
+      statusCode: 204,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-owner", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <SnackbarProvider>
+            <Routes>
+              <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+            </Routes>
+          </SnackbarProvider>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/Vahepeatused/i)).toBeInTheDocument();
+    expect(screen.getByText(/Keskväljak 1, Paide/i)).toBeInTheDocument();
+    expect(screen.getByText(/\+60 min/i)).toBeInTheDocument();
+    expect(screen.getByText(/Kesk 2, Põltsamaa/i)).toBeInTheDocument();
+    expect(screen.getByText(/\+95 min/i)).toBeInTheDocument();
+
+    // Edit and remove the second stop, then save
+    await user.click(screen.getByRole("button", { name: /^Muuda$/i }));
+    const removeButtons = screen.getAllByRole("button", { name: /Eemalda peatus/i });
+    await user.click(removeButtons[1]);
+    await user.click(screen.getByRole("button", { name: /^Salvesta$/i }));
+
+    await waitFor(() => {
+      expect(putSpy).toHaveBeenCalledWith(
+        CTransportOffers,
+        "offer-123",
+        expect.objectContaining({
+          id: "offer-123",
+          stopLocations: [
+            expect.objectContaining({
+              orderIndex: 0,
+              city: "Paide",
+              address: "Keskväljak 1",
+              estimatedOffsetMinutes: 60,
+            }),
+          ],
+        }),
+        "jwt-owner"
+      );
+    });
+  });
 });

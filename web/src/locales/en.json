@@ -305,6 +305,9 @@
       "corridorOrigin": "Corridor start",
       "corridorDestination": "Corridor end",
       "corridorSelectCity": "Select city",
+      "corridorAutocompletePlaceholder": "Search city, village, or street…",
+      "corridorQuickCities": "Quick cities",
+      "corridorGeocodeSignInHint": "Log in to search any village or street, or pick a quick city below",
       "corridorMaxDetour": "Max detour (km)",
       "saveAlert": "Save alert for this search",
       "alertSaved": "Route alert saved! You will be notified when a matching ride is posted.",
@@ -415,6 +418,21 @@
       "pickupLabel": "Pickup",
       "flexiblePickup": "Flexible pickup",
       "fixedPickup": "Fixed pickup"
+    },
+    "stops": {
+      "sectionTitle": "Intermediate stops (optional)",
+      "detailTitle": "Intermediate stops",
+      "addStop": "Add stop",
+      "emptyHint": "Add towns or pickup points along your route so passengers on sub-segments can find your ride.",
+      "stopNumber": "Stop #{{index}}",
+      "searchLabel": "Search stop address or town",
+      "cityLabel": "Stop city / town",
+      "addressLabel": "Stop street / pickup point (optional)",
+      "offsetLabel": "Est. offset (min)",
+      "offsetShort": "+{{minutes}} min",
+      "moveUp": "Move stop up",
+      "moveDown": "Move stop down",
+      "removeStop": "Remove stop"
     }
   },
   "matching": {
@@ -604,6 +622,7 @@
     "latitudeRange": "Latitude must be between -90 and 90",
     "longitudeRange": "Longitude must be between -180 and 180",
     "coordinatesPairRequired": "Latitude and longitude must both be provided or both be omitted",
+    "stopOffsetRange": "Estimated offset must be between 0 and 10080 minutes",
     "currentPasswordRequired": "Current password is required",
     "newPasswordMustDiffer": "New password must be different from the current password",
     "alertCityRequired": "Enter at least an origin or destination city",

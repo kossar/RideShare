@@ -7,6 +7,7 @@ namespace RideShare.Application.Validators;
 public class CreateUpdateTransportOfferModelValidator : AbstractValidator<CreateUpdateTransportOfferModel>
 {
     public const int MaxAdditionalRecurrenceDates = 11;
+    public const int MaxStopLocations = 10;
 
     public CreateUpdateTransportOfferModelValidator()
     {
@@ -25,6 +26,15 @@ public class CreateUpdateTransportOfferModelValidator : AbstractValidator<Create
         RuleFor(x => x.DestinationLocation!)
             .SetValidator(new CreateUpdateLocationModelValidator())
             .When(x => x.DestinationLocation != null);
+
+        RuleFor(x => x.StopLocations)
+            .Must(stops => stops!.Count <= MaxStopLocations)
+            .WithMessage($"At most {MaxStopLocations} intermediate stop locations are allowed.")
+            .When(x => x.StopLocations != null);
+
+        RuleForEach(x => x.StopLocations!)
+            .SetValidator(new StopLocationModelValidator())
+            .When(x => x.StopLocations != null);
 
         RuleFor(x => x.Vehicle)
             .NotNull()
@@ -71,5 +81,44 @@ public class TransportOfferModelValidator : AbstractValidator<TransportOfferMode
     public TransportOfferModelValidator()
     {
         Include(new CreateUpdateTransportOfferModelValidator());
+    }
+}
+
+public class StopLocationModelValidator : AbstractValidator<StopLocationModel>
+{
+    public const int MaxEstimatedOffsetMinutes = 10080;
+
+    public StopLocationModelValidator()
+    {
+        RuleFor(x => x.OrderIndex)
+            .GreaterThanOrEqualTo(0);
+
+        RuleFor(x => x.City)
+            .NotEmpty()
+            .MaximumLength(128);
+
+        RuleFor(x => x.Address)
+            .MaximumLength(256)
+            .When(x => x.Address != null);
+
+        RuleFor(x => x.EstimatedOffsetMinutes)
+            .InclusiveBetween(0, MaxEstimatedOffsetMinutes)
+            .When(x => x.EstimatedOffsetMinutes.HasValue);
+
+        RuleFor(x => x.Latitude)
+            .Must(v => double.IsFinite(v!.Value))
+            .WithMessage("Latitude must be a finite number.")
+            .InclusiveBetween(-90.0, 90.0)
+            .When(x => x.Latitude.HasValue);
+
+        RuleFor(x => x.Longitude)
+            .Must(v => double.IsFinite(v!.Value))
+            .WithMessage("Longitude must be a finite number.")
+            .InclusiveBetween(-180.0, 180.0)
+            .When(x => x.Longitude.HasValue);
+
+        RuleFor(x => x)
+            .Must(x => x.Latitude.HasValue == x.Longitude.HasValue)
+            .WithMessage("Latitude and Longitude must both be provided or both be omitted.");
     }
 }

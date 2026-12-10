@@ -23,4 +23,5 @@ public interface ITransportOfferRepository
     void Update(TransportOffer transportOffer);
     void Remove(TransportOffer transportOffer);
     void RemoveRange(IEnumerable<TransportOffer> transportOffers);
+    void RemoveStopLocations(IEnumerable<TransportOfferStop> stopLocations);
 }

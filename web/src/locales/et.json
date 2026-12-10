@@ -305,6 +305,9 @@
       "corridorOrigin": "Koridori algus",
       "corridorDestination": "Koridori lõpp",
       "corridorSelectCity": "Vali linn",
+      "corridorAutocompletePlaceholder": "Otsi linna, küla või tänavat…",
+      "corridorQuickCities": "Kiirvalik linnadest",
+      "corridorGeocodeSignInHint": "Logi sisse küla või tänava otsimiseks või vali kiirvalikust linn",
       "corridorMaxDetour": "Maks. kõrvalepõige (km)",
       "saveAlert": "Salvesta otsingu teavitus",
       "alertSaved": "Marsruudi teavitus salvestatud! Saad teavituse, kui sobiv sõit lisatakse.",
@@ -415,6 +418,21 @@
       "pickupLabel": "Pealevõtmine",
       "flexiblePickup": "Paindlik pealevõtmine",
       "fixedPickup": "Kindel pealevõtmine"
+    },
+    "stops": {
+      "sectionTitle": "Vahepeatused (valikuline)",
+      "detailTitle": "Vahepeatused",
+      "addStop": "Lisa peatus",
+      "emptyHint": "Lisa marsruudil asuvad linnad või peatuskohad, et vahepealsete lõikude reisijad leiaksid sinu sõidu.",
+      "stopNumber": "Peatus #{{index}}",
+      "searchLabel": "Otsi peatuse aadressi või asulat",
+      "cityLabel": "Peatuse linn / asula",
+      "addressLabel": "Tänav / peatuskoht (valikuline)",
+      "offsetLabel": "Hinnanguline nihe (min)",
+      "offsetShort": "+{{minutes}} min",
+      "moveUp": "Liiguta peatus üles",
+      "moveDown": "Liiguta peatus alla",
+      "removeStop": "Eemalda peatus"
     }
   },
   "matching": {
@@ -604,6 +622,7 @@
     "latitudeRange": "Laiuskraad peab olema vahemikus -90 kuni 90",
     "longitudeRange": "Pikkuskraad peab olema vahemikus -180 kuni 180",
     "coordinatesPairRequired": "Laius- ja pikkuskraad peavad olema mõlemad määratud või mõlemad tühjad",
+    "stopOffsetRange": "Hinnanguline nihe peab olema vahemikus 0 kuni 10080 minutit",
     "currentPasswordRequired": "Praegune parool on kohustuslik",
     "newPasswordMustDiffer": "Uus parool peab erinema praegusest paroolist",
     "alertCityRequired": "Sisesta vähemalt algus- või sihtkoht",

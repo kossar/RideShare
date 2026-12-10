@@ -38,6 +38,7 @@ export class CreateInitialObjects {
       id: "",
       startLocation: this.initLocation(),
       destinationLocation: this.initLocation(),
+      stopLocations: [],
       vehicle: this.initVehicle(),
       description: undefined,
       startAt: null,

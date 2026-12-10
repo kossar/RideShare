@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { vi } from "vitest";
@@ -194,5 +194,73 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
     });
 
     expect(await screen.findByText(/Marsruudi teavitus salvestatud!/i)).toBeInTheDocument();
+  });
+
+  it("supports quick city presets and LocationAutocomplete for corridor search", async () => {
+    const user = userEvent.setup();
+    const getPagedSpy = vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 10, totalCount: 1, totalPages: 1 },
+    });
+    const getAllSpy = vi.spyOn(BaseService, "getAll").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [
+        {
+          displayName: "Mäo, Järva maakond, Estonia",
+          country: "Estonia",
+          city: "Mäo",
+          address: "Mäo liiklussõlm",
+          latitude: 58.9114,
+          longitude: 25.6186,
+        },
+      ],
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers" element={<TransportOffersIndex />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole("button", { name: /Otsing ja filtrid/i }));
+
+    // Autocomplete corridor origin with a village/junction
+    const corridorOriginInput = screen.getByLabelText("Koridori algus");
+    fireEvent.change(corridorOriginInput, { target: { value: "Mäo" } });
+    await waitFor(() => {
+      expect(getAllSpy).toHaveBeenCalledWith(
+        "Locations/geocode?q=M%C3%A4o&limit=5",
+        "jwt-123",
+        expect.any(AbortSignal)
+      );
+    });
+    await user.click(await screen.findByText("Mäo, Järva maakond, Estonia"));
+
+    // Quick city preset for corridor destination (Tartu)
+    const destPresetGroup = screen.getByRole("group", {
+      name: /Koridori lõpp — Kiirvalik linnadest/i,
+    });
+    await user.click(within(destPresetGroup).getByRole("button", { name: "Tartu" }));
+
+    await user.click(screen.getByRole("button", { name: /^Otsi$/i }));
+
+    await waitFor(() => {
+      const lastCallUrl = getPagedSpy.mock.calls[getPagedSpy.mock.calls.length - 1][0];
+      expect(lastCallUrl).toContain("originLat=58.9114");
+      expect(lastCallUrl).toContain("originLng=25.6186");
+      expect(lastCallUrl).toContain("destLat=58.378");
+      expect(lastCallUrl).toContain("destLng=26.729");
+    });
   });
 });

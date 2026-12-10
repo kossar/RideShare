@@ -4,6 +4,7 @@ import {
   Alert,
   Box,
   Button,
+  Chip,
   Divider,
   Grid,
   Link,
@@ -77,6 +78,11 @@ const AdDetailView = ({
   const lang = normalizeLanguage(i18n.language);
   const isNeed = type === "need";
   const offerVehicle = !isNeed ? (ad as TransportOfferModel).vehicle : null;
+  const offerStops = !isNeed
+    ? [...((ad as TransportOfferModel).stopLocations ?? [])].sort(
+        (a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0)
+      )
+    : [];
   const remainingSeatCount = !isNeed ? (ad as TransportOfferModel).remainingSeatCount : undefined;
   const hasRemaining = !isNeed && typeof remainingSeatCount === "number";
   const hasRouteCoords = hasValidRouteCoordinates(
@@ -120,6 +126,42 @@ const AdDetailView = ({
             </Typography>
           ) : null}
         </Grid>
+
+        {offerStops.length > 0 ? (
+          <Grid item xs={12}>
+            <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.75 }}>
+              {t("ads.stops.detailTitle")}
+            </Typography>
+            <Stack spacing={0.75}>
+              {offerStops.map((stop, idx) => {
+                const stopLabel = [isContactUnlocked ? stop.address : null, stop.city]
+                  .filter(Boolean)
+                  .join(", ");
+                return (
+                  <Stack
+                    key={stop.id ?? `stop-${idx}`}
+                    direction="row"
+                    spacing={1}
+                    alignItems="center"
+                    flexWrap="wrap"
+                    useFlexGap
+                  >
+                    <Typography variant="body2">
+                      <strong>{idx + 1}.</strong> {stopLabel}
+                    </Typography>
+                    {typeof stop.estimatedOffsetMinutes === "number" ? (
+                      <Chip
+                        size="small"
+                        variant="outlined"
+                        label={t("ads.stops.offsetShort", { minutes: stop.estimatedOffsetMinutes })}
+                      />
+                    ) : null}
+                  </Stack>
+                );
+              })}
+            </Stack>
+          </Grid>
+        ) : null}
 
         <Grid item xs={12} sm={4}>
           <Typography variant="subtitle2" color="text.secondary">
@@ -187,6 +229,7 @@ const AdDetailView = ({
           <AdRoutePreview
             startLocation={ad.startLocation}
             destinationLocation={ad.destinationLocation}
+            stopLocations={offerStops}
             isNeed={isNeed}
           />
         </Suspense>

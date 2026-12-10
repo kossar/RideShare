@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   CardContent,
+  Chip,
   CircularProgress,
   Collapse,
   Divider,
@@ -17,12 +18,14 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { FormEvent, useContext, useEffect, useState } from "react";
+import { FormEvent, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
+import type { GeocodeSuggestionModel } from "../../api/types";
 import { AppContext } from "../../context/AppContext";
 import { ESTONIAN_CITIES, findCityNameByCoords } from "../../helpers/estonianCities";
 import { AlertService } from "../../services/AlertService";
+import LocationAutocomplete from "../LocationAutocomplete";
 
 export type AdSortOption = "newest" | "startAtAsc" | "priceAsc" | "priceDesc";
 
@@ -48,6 +51,7 @@ export interface AdFilterState {
 
 const VALID_SORTS: readonly AdSortOption[] = ["newest", "startAtAsc", "priceAsc", "priceDesc"];
 const VALID_LUGGAGE_SIZES = ["None", "Small", "Medium", "Large"] as const;
+const QUICK_CITY_PRESETS = ESTONIAN_CITIES.slice(0, 8);
 
 export const EMPTY_AD_FILTERS: AdFilterState = {
   originCity: "",
@@ -202,6 +206,23 @@ const AdFilterBar = ({
   const { auth } = useContext(AppContext);
   const [open, setOpen] = useState(() => hasActiveAdFilters(filters));
   const [draft, setDraft] = useState<AdFilterState>(filters);
+  const labelByCoordsRef = useRef<Map<string, { label: string; city: string }>>(new Map());
+  const resolveCoordLabel = (latStr?: string, lngStr?: string): string => {
+    const lat = latStr?.trim() ?? "";
+    const lng = lngStr?.trim() ?? "";
+    if (!lat || !lng) return "";
+    return (
+      labelByCoordsRef.current.get(`${lat},${lng}`)?.label ||
+      findCityNameByCoords(lat, lng) ||
+      `${lat}, ${lng}`
+    );
+  };
+  const [corridorOriginLabel, setCorridorOriginLabel] = useState(() =>
+    resolveCoordLabel(filters.originLat, filters.originLng)
+  );
+  const [corridorDestLabel, setCorridorDestLabel] = useState(() =>
+    resolveCoordLabel(filters.destLat, filters.destLng)
+  );
   const [savingAlert, setSavingAlert] = useState(false);
   const [alertFeedback, setAlertFeedback] = useState<{
     severity: "success" | "warning" | "error";
@@ -210,6 +231,8 @@ const AdFilterBar = ({
 
   useEffect(() => {
     setDraft(filters);
+    setCorridorOriginLabel(resolveCoordLabel(filters.originLat, filters.originLng));
+    setCorridorDestLabel(resolveCoordLabel(filters.destLat, filters.destLng));
   }, [filters]);
 
   const handleSubmit = (event: FormEvent) => {
@@ -219,8 +242,20 @@ const AdFilterBar = ({
 
   const handleReset = () => {
     setDraft({ ...EMPTY_AD_FILTERS, sortBy: filters.sortBy });
+    setCorridorOriginLabel("");
+    setCorridorDestLabel("");
     setAlertFeedback(null);
     onReset();
+  };
+
+  const resolveCityForAlert = (cityText: string, latStr?: string, lngStr?: string): string => {
+    if (cityText.trim()) return cityText.trim();
+    const lat = latStr?.trim() ?? "";
+    const lng = lngStr?.trim() ?? "";
+    if (!lat || !lng) return "";
+    return (
+      labelByCoordsRef.current.get(`${lat},${lng}`)?.city || findCityNameByCoords(lat, lng) || ""
+    );
   };
 
   const handleSaveAlert = async () => {
@@ -229,11 +264,12 @@ const AdFilterBar = ({
       return;
     }
 
-    const originCity =
-      draft.originCity.trim() || findCityNameByCoords(draft.originLat ?? "", draft.originLng ?? "");
-    const destinationCity =
-      draft.destinationCity.trim() ||
-      findCityNameByCoords(draft.destLat ?? "", draft.destLng ?? "");
+    const originCity = resolveCityForAlert(draft.originCity, draft.originLat, draft.originLng);
+    const destinationCity = resolveCityForAlert(
+      draft.destinationCity,
+      draft.destLat,
+      draft.destLng
+    );
 
     if (!originCity && !destinationCity) {
       setAlertFeedback({ severity: "warning", message: t("ads.filter.alertRequiresCity") });
@@ -274,22 +310,68 @@ const AdFilterBar = ({
   const selectedCorridorOrigin = findCityNameByCoords(draft.originLat ?? "", draft.originLng ?? "");
   const selectedCorridorDest = findCityNameByCoords(draft.destLat ?? "", draft.destLng ?? "");
 
-  const handleCorridorOriginChange = (cityName: string) => {
+  const applyCorridorPreset = (side: "origin" | "dest", cityName: string) => {
     const found = ESTONIAN_CITIES.find((c) => c.name === cityName);
-    setDraft((prev) => ({
-      ...prev,
-      originLat: found ? String(found.lat) : "",
-      originLng: found ? String(found.lng) : "",
-    }));
+    const currentlySelected =
+      side === "origin" ? selectedCorridorOrigin === cityName : selectedCorridorDest === cityName;
+
+    if (side === "origin") {
+      if (currentlySelected || !found) {
+        setDraft((prev) => ({ ...prev, originLat: "", originLng: "" }));
+        setCorridorOriginLabel("");
+      } else {
+        const lat = String(found.lat);
+        const lng = String(found.lng);
+        labelByCoordsRef.current.set(`${lat},${lng}`, { label: found.name, city: found.name });
+        setDraft((prev) => ({ ...prev, originLat: lat, originLng: lng }));
+        setCorridorOriginLabel(found.name);
+      }
+      return;
+    }
+
+    if (currentlySelected || !found) {
+      setDraft((prev) => ({ ...prev, destLat: "", destLng: "" }));
+      setCorridorDestLabel("");
+    } else {
+      const lat = String(found.lat);
+      const lng = String(found.lng);
+      labelByCoordsRef.current.set(`${lat},${lng}`, { label: found.name, city: found.name });
+      setDraft((prev) => ({ ...prev, destLat: lat, destLng: lng }));
+      setCorridorDestLabel(found.name);
+    }
   };
 
-  const handleCorridorDestChange = (cityName: string) => {
-    const found = ESTONIAN_CITIES.find((c) => c.name === cityName);
-    setDraft((prev) => ({
-      ...prev,
-      destLat: found ? String(found.lat) : "",
-      destLng: found ? String(found.lng) : "",
-    }));
+  const handleCorridorSuggestion = (
+    side: "origin" | "dest",
+    suggestion: GeocodeSuggestionModel
+  ) => {
+    if (suggestion.latitude == null || suggestion.longitude == null) {
+      return;
+    }
+    const lat = String(suggestion.latitude);
+    const lng = String(suggestion.longitude);
+    const label =
+      suggestion.displayName || suggestion.city || suggestion.address || `${lat}, ${lng}`;
+    const city = suggestion.city || suggestion.displayName || "";
+    labelByCoordsRef.current.set(`${lat},${lng}`, { label, city });
+
+    if (side === "origin") {
+      setDraft((prev) => ({ ...prev, originLat: lat, originLng: lng }));
+      setCorridorOriginLabel(label);
+    } else {
+      setDraft((prev) => ({ ...prev, destLat: lat, destLng: lng }));
+      setCorridorDestLabel(label);
+    }
+  };
+
+  const clearCorridorSide = (side: "origin" | "dest") => {
+    if (side === "origin") {
+      setDraft((prev) => ({ ...prev, originLat: "", originLng: "" }));
+      setCorridorOriginLabel("");
+    } else {
+      setDraft((prev) => ({ ...prev, destLat: "", destLng: "" }));
+      setCorridorDestLabel("");
+    }
   };
 
   const resultUnit = t("common.result", { count: totalCount });
@@ -336,7 +418,7 @@ const AdFilterBar = ({
         </FormControl>
       </Stack>
 
-      <Collapse in={open}>
+      <Collapse in={open} unmountOnExit>
         <Card variant="outlined" sx={{ mb: 2 }}>
           <CardContent>
             <Box component="form" onSubmit={handleSubmit}>
@@ -509,53 +591,93 @@ const AdFilterBar = ({
                 {t("ads.filter.corridorTitle")}
               </Typography>
               <Grid container spacing={2}>
-                <Grid item xs={12} sm={4}>
-                  <FormControl size="small" fullWidth>
-                    <InputLabel id="corridor-origin-label">
-                      {t("ads.filter.corridorOrigin")}
-                    </InputLabel>
-                    <Select
-                      labelId="corridor-origin-label"
-                      id="corridor-origin-select"
-                      label={t("ads.filter.corridorOrigin")}
-                      value={selectedCorridorOrigin}
-                      onChange={(e) => handleCorridorOriginChange(e.target.value)}
-                    >
-                      <MenuItem value="">
-                        <em>{t("ads.filter.corridorSelectCity")}</em>
-                      </MenuItem>
-                      {ESTONIAN_CITIES.map((city) => (
-                        <MenuItem key={city.name} value={city.name}>
-                          {city.name}
-                        </MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
+                <Grid item xs={12} sm={5}>
+                  <LocationAutocomplete
+                    id="corridor-origin-autocomplete"
+                    label={t("ads.filter.corridorOrigin")}
+                    placeholder={t("ads.filter.corridorAutocompletePlaceholder")}
+                    noOptionsText={
+                      auth.token
+                        ? t("wizard.locationAutocompleteNoOptions")
+                        : t("ads.filter.corridorGeocodeSignInHint")
+                    }
+                    value={corridorOriginLabel}
+                    onSelectSuggestion={(s) => handleCorridorSuggestion("origin", s)}
+                    onClear={() => clearCorridorSide("origin")}
+                    sx={{ mb: 0.75 }}
+                  />
+                  <Stack
+                    direction="row"
+                    flexWrap="wrap"
+                    gap={0.5}
+                    alignItems="center"
+                    role="group"
+                    aria-label={`${t("ads.filter.corridorOrigin")} — ${t("ads.filter.corridorQuickCities")}`}
+                  >
+                    <Typography variant="caption" color="text.secondary" sx={{ mr: 0.5 }}>
+                      {t("ads.filter.corridorQuickCities")}:
+                    </Typography>
+                    {QUICK_CITY_PRESETS.map((city) => {
+                      const active = selectedCorridorOrigin === city.name;
+                      return (
+                        <Chip
+                          key={`origin-${city.name}`}
+                          label={city.name}
+                          size="small"
+                          clickable
+                          color={active ? "primary" : "default"}
+                          variant={active ? "filled" : "outlined"}
+                          aria-pressed={active}
+                          onClick={() => applyCorridorPreset("origin", city.name)}
+                        />
+                      );
+                    })}
+                  </Stack>
                 </Grid>
-                <Grid item xs={12} sm={4}>
-                  <FormControl size="small" fullWidth>
-                    <InputLabel id="corridor-dest-label">
-                      {t("ads.filter.corridorDestination")}
-                    </InputLabel>
-                    <Select
-                      labelId="corridor-dest-label"
-                      id="corridor-dest-select"
-                      label={t("ads.filter.corridorDestination")}
-                      value={selectedCorridorDest}
-                      onChange={(e) => handleCorridorDestChange(e.target.value)}
-                    >
-                      <MenuItem value="">
-                        <em>{t("ads.filter.corridorSelectCity")}</em>
-                      </MenuItem>
-                      {ESTONIAN_CITIES.map((city) => (
-                        <MenuItem key={city.name} value={city.name}>
-                          {city.name}
-                        </MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
+                <Grid item xs={12} sm={5}>
+                  <LocationAutocomplete
+                    id="corridor-dest-autocomplete"
+                    label={t("ads.filter.corridorDestination")}
+                    placeholder={t("ads.filter.corridorAutocompletePlaceholder")}
+                    noOptionsText={
+                      auth.token
+                        ? t("wizard.locationAutocompleteNoOptions")
+                        : t("ads.filter.corridorGeocodeSignInHint")
+                    }
+                    value={corridorDestLabel}
+                    onSelectSuggestion={(s) => handleCorridorSuggestion("dest", s)}
+                    onClear={() => clearCorridorSide("dest")}
+                    sx={{ mb: 0.75 }}
+                  />
+                  <Stack
+                    direction="row"
+                    flexWrap="wrap"
+                    gap={0.5}
+                    alignItems="center"
+                    role="group"
+                    aria-label={`${t("ads.filter.corridorDestination")} — ${t("ads.filter.corridorQuickCities")}`}
+                  >
+                    <Typography variant="caption" color="text.secondary" sx={{ mr: 0.5 }}>
+                      {t("ads.filter.corridorQuickCities")}:
+                    </Typography>
+                    {QUICK_CITY_PRESETS.map((city) => {
+                      const active = selectedCorridorDest === city.name;
+                      return (
+                        <Chip
+                          key={`dest-${city.name}`}
+                          label={city.name}
+                          size="small"
+                          clickable
+                          color={active ? "primary" : "default"}
+                          variant={active ? "filled" : "outlined"}
+                          aria-pressed={active}
+                          onClick={() => applyCorridorPreset("dest", city.name)}
+                        />
+                      );
+                    })}
+                  </Stack>
                 </Grid>
-                <Grid item xs={12} sm={4}>
+                <Grid item xs={12} sm={2}>
                   <TextField
                     label={t("ads.filter.corridorMaxDetour")}
                     type="number"

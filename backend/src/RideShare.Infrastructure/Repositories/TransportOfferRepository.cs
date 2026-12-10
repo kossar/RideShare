@@ -137,26 +137,43 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                     && to.StartLocation.Longitude != null
                     && to.DestinationLocation.Latitude != null
                     && to.DestinationLocation.Longitude != null
-                    && to.StartLocation.Latitude >= minLat
-                    && to.StartLocation.Latitude <= maxLat
-                    && to.StartLocation.Longitude >= minLon
-                    && to.StartLocation.Longitude <= maxLon
-                    && to.DestinationLocation.Latitude >= minLat
-                    && to.DestinationLocation.Latitude <= maxLat
-                    && to.DestinationLocation.Longitude >= minLon
-                    && to.DestinationLocation.Longitude <= maxLon)
+                    && (to.StartLocation.Latitude >= minLat
+                        || to.DestinationLocation.Latitude >= minLat
+                        || (to.StopLocations != null && to.StopLocations.Any(s => !s.IsDeleted && s.Latitude != null && s.Latitude >= minLat)))
+                    && (to.StartLocation.Latitude <= maxLat
+                        || to.DestinationLocation.Latitude <= maxLat
+                        || (to.StopLocations != null && to.StopLocations.Any(s => !s.IsDeleted && s.Latitude != null && s.Latitude <= maxLat)))
+                    && (to.StartLocation.Longitude >= minLon
+                        || to.DestinationLocation.Longitude >= minLon
+                        || (to.StopLocations != null && to.StopLocations.Any(s => !s.IsDeleted && s.Longitude != null && s.Longitude >= minLon)))
+                    && (to.StartLocation.Longitude <= maxLon
+                        || to.DestinationLocation.Longitude <= maxLon
+                        || (to.StopLocations != null && to.StopLocations.Any(s => !s.IsDeleted && s.Longitude != null && s.Longitude <= maxLon))))
                 .Take(TransportAdQueryHelper.MaxCorridorCandidates)
-                .Select(to => new CorridorCandidate(
-                    to.Id,
-                    to.StartLocation!.Latitude,
-                    to.StartLocation.Longitude,
-                    to.DestinationLocation!.Latitude,
-                    to.DestinationLocation.Longitude))
+                .Select(to => new CorridorCandidate
+                {
+                    Id = to.Id,
+                    StartLat = to.StartLocation!.Latitude,
+                    StartLng = to.StartLocation.Longitude,
+                    DestLat = to.DestinationLocation!.Latitude,
+                    DestLng = to.DestinationLocation.Longitude,
+                    StopPoints = to.StopLocations != null
+                        ? to.StopLocations
+                            .Where(s => !s.IsDeleted && s.Latitude != null && s.Longitude != null)
+                            .OrderBy(s => s.OrderIndex)
+                            .Select(s => new CorridorStopPoint
+                            {
+                                Latitude = s.Latitude!.Value,
+                                Longitude = s.Longitude!.Value
+                            })
+                            .ToList()
+                        : new List<CorridorStopPoint>()
+                })
                 .ToListAsync(cancellationToken);
 
             var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
             var (pageIds, matchedTotalCount) = TransportAdQueryHelper.FilterAndPageCorridorCandidates(
-                candidates, filter, normalizedPage, normalizedPageSize);
+                candidates, filter, normalizedPage, normalizedPageSize, isOfferCorridor: true);
             if (pageIds.Count == 0)
             {
                 return PaginationParams.EmptyResult<TransportAdListModel>(normalizedPage, normalizedPageSize, matchedTotalCount);
@@ -270,6 +287,22 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             StartLongitude = to.StartLocation != null ? to.StartLocation.Longitude : null,
             DestinationLatitude = to.DestinationLocation != null ? to.DestinationLocation.Latitude : null,
             DestinationLongitude = to.DestinationLocation != null ? to.DestinationLocation.Longitude : null,
+            StopLocations = to.StopLocations != null
+                ? to.StopLocations
+                    .Where(s => !s.IsDeleted)
+                    .OrderBy(s => s.OrderIndex)
+                    .Select(s => new StopLocationModel
+                    {
+                        Id = s.Id,
+                        OrderIndex = s.OrderIndex,
+                        City = s.City,
+                        Address = null,
+                        Latitude = s.Latitude,
+                        Longitude = s.Longitude,
+                        EstimatedOffsetMinutes = s.EstimatedOffsetMinutes
+                    })
+                    .ToList()
+                : new List<StopLocationModel>(),
             PersonSeatCount = to.AvailableSeatCount,
             RemainingSeatCount = Math.Max(
                 0,
@@ -432,6 +465,22 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                         Latitude = to.DestinationLocation.Latitude,
                         Longitude = to.DestinationLocation.Longitude
                     },
+                StopLocations = to.StopLocations != null
+                    ? to.StopLocations
+                        .Where(s => !s.IsDeleted)
+                        .OrderBy(s => s.OrderIndex)
+                        .Select(s => new StopLocationModel
+                        {
+                            Id = s.Id,
+                            OrderIndex = s.OrderIndex,
+                            City = s.City,
+                            Address = contactUnlocked ? s.Address : null,
+                            Latitude = s.Latitude,
+                            Longitude = s.Longitude,
+                            EstimatedOffsetMinutes = s.EstimatedOffsetMinutes
+                        })
+                        .ToList()
+                    : new List<StopLocationModel>(),
                 Vehicle = to.Vehicle == null
                     ? null!
                     : new CreateUpdateVehicleModel
@@ -456,6 +505,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         return Queryable
             .Include(to => to.StartLocation)
             .Include(to => to.DestinationLocation)
+            .Include(to => to.StopLocations!.Where(s => !s.IsDeleted))
             .FirstOrDefaultAsync(to => to.Id == id, cancellationToken);
     }
 
@@ -465,6 +515,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             .Include(to => to.StartLocation)
             .Include(to => to.DestinationLocation)
             .Include(to => to.Vehicle)
+            .Include(to => to.StopLocations!.Where(s => !s.IsDeleted))
             .FirstOrDefaultAsync(to => to.IsAd && to.Id == id && to.UserId == userId, cancellationToken);
     }
 
@@ -487,6 +538,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         return Queryable
             .Include(to => to.StartLocation)
             .Include(to => to.DestinationLocation)
+            .Include(to => to.StopLocations!.Where(s => !s.IsDeleted))
             .FirstOrDefaultAsync(to => to.IsAd && to.Id == id && to.UserId == userId, cancellationToken);
     }
 
@@ -499,6 +551,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         return await Queryable
             .Include(to => to.StartLocation)
             .Include(to => to.DestinationLocation)
+            .Include(to => to.StopLocations!.Where(s => !s.IsDeleted))
             .Where(to => to.IsAd
                          && to.ScheduleId == scheduleId
                          && to.UserId == userId
@@ -522,5 +575,10 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
     {
         return ReadOnlyQueryable
             .AnyAsync(to => to.Id == id && to.UserId == userId, cancellationToken);
+    }
+
+    public void RemoveStopLocations(IEnumerable<TransportOfferStop> stopLocations)
+    {
+        DbContext.Set<TransportOfferStop>().RemoveRange(stopLocations);
     }
 }

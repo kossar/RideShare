@@ -20,6 +20,7 @@ public class AppDbContext : IdentityDbContext<
     public DbSet<Transport> Transports { get; set; } = default!;
     public DbSet<TransportNeed> TransportNeed { get; set; } = default!;
     public DbSet<TransportOffer> TransportOffer { get; set; } = default!;
+    public DbSet<TransportOfferStop> TransportOfferStops { get; set; } = default!;
     public DbSet<Location> Location { get; set; } = default!;
     public DbSet<Vehicle> Vehicle { get; set; } = default!;
     public DbSet<Schedule> Schedule { get; set; } = default!;
@@ -181,6 +182,21 @@ public class AppDbContext : IdentityDbContext<
             o.StartAt
         });
         builder.Entity<TransportOffer>().HasIndex(o => new { o.UserId, o.IsDeleted });
+
+        // TransportOfferStop
+        builder.Entity<TransportOfferStop>()
+            .HasOne(s => s.TransportOffer)
+            .WithMany(o => o.StopLocations)
+            .HasForeignKey(s => s.TransportOfferId);
+
+        builder.Entity<TransportOfferStop>().Property(s => s.City).HasMaxLength(128).IsRequired();
+        builder.Entity<TransportOfferStop>().Property(s => s.Address).HasMaxLength(256);
+        builder.Entity<TransportOfferStop>().HasIndex(
+            s => new { s.TransportOfferId, s.IsDeleted, s.OrderIndex },
+            "IX_TransportOfferStops_Offer_IsDeleted_OrderIndex");
+        builder.Entity<TransportOfferStop>()
+            .HasIndex(s => new { s.Latitude, s.Longitude }, "IX_TransportOfferStops_Coordinates")
+            .HasFilter("\"Latitude\" IS NOT NULL AND \"Longitude\" IS NOT NULL");
 
         // Schedule
         builder.Entity<Schedule>().Property(s => s.Name).HasMaxLength(128);

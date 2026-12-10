@@ -1,5 +1,9 @@
-import type { CreateUpdateLocationModel, TransportAdListModel } from "../api/types";
-import type { LocationDraft } from "../types/adWizardTypes";
+import type {
+  CreateUpdateLocationModel,
+  StopLocationModel,
+  TransportAdListModel,
+} from "../api/types";
+import type { LocationDraft, StopLocationDraft } from "../types/adWizardTypes";
 
 export type DepartureTimePreset = "todayEvening" | "tomorrowMorning" | "thisFriday";
 
@@ -237,4 +241,34 @@ export function validateReturnTrip(
     }
   }
   return { valid: true };
+}
+
+/**
+ * Converts wizard/edit StopLocationDraft entries into ordered API StopLocationModel payloads.
+ */
+export function toStopLocationPayloads(stops: StopLocationDraft[]): StopLocationModel[] {
+  return stops
+    .filter((s) => Boolean(s.city.trim()))
+    .map((s, index) => ({
+      id: s.id || undefined,
+      orderIndex: index,
+      city: s.city.trim(),
+      address: s.address.trim() || null,
+      latitude: s.latitude ?? null,
+      longitude: s.longitude ?? null,
+      estimatedOffsetMinutes:
+        typeof s.estimatedOffsetMinutes === "number" && Number.isFinite(s.estimatedOffsetMinutes)
+          ? s.estimatedOffsetMinutes
+          : null,
+    }));
+}
+
+/**
+ * Reverses intermediate stops for a return trip, clearing departure time offsets.
+ */
+export function reverseStopLocations(stops: StopLocationDraft[]): StopLocationDraft[] {
+  return [...stops].reverse().map((s) => ({
+    ...s,
+    estimatedOffsetMinutes: null,
+  }));
 }

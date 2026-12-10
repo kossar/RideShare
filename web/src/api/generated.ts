@@ -1103,6 +1103,7 @@ export interface components {
             destinationLatitude?: number | null;
             /** Format: double */
             destinationLongitude?: number | null;
+            stopLocations?: components["schemas"]["RideShare.Application.DTOs.TransportOffer.StopLocationModel"][] | null;
             /** Format: int32 */
             personSeatCount?: number;
             /** Format: int32 */
@@ -1878,6 +1879,7 @@ export interface components {
             vehicleId?: string | null;
             startLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
             destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
+            stopLocations?: components["schemas"]["RideShare.Application.DTOs.TransportOffer.StopLocationModel"][] | null;
             vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"] | null;
             /** Format: int32 */
             availableSeatCount?: number;
@@ -1895,6 +1897,20 @@ export interface components {
             recurrenceDates?: string[] | null;
             scheduleName?: string | null;
         };
+        "RideShare.Application.DTOs.TransportOffer.StopLocationModel": {
+            /** Format: uuid */
+            id?: string | null;
+            /** Format: int32 */
+            orderIndex?: number;
+            city?: string;
+            address?: string | null;
+            /** Format: double */
+            latitude?: number | null;
+            /** Format: double */
+            longitude?: number | null;
+            /** Format: int32 */
+            estimatedOffsetMinutes?: number | null;
+        };
         "RideShare.Application.DTOs.TransportOffer.TransportOfferModel": {
             /** Format: uuid */
             startLocationId?: string | null;
@@ -1904,6 +1920,7 @@ export interface components {
             vehicleId?: string | null;
             startLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
             destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
+            stopLocations?: components["schemas"]["RideShare.Application.DTOs.TransportOffer.StopLocationModel"][] | null;
             vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"] | null;
             /** Format: int32 */
             availableSeatCount?: number;
