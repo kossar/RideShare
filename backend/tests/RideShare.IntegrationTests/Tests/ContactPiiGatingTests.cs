@@ -164,9 +164,9 @@ public class ContactPiiGatingTests : IClassFixture<RideShareWebApplicationFactor
         passengerOfferWhileSubmitted.Vehicle!.Number.Should().BeNull();
 
         var passengerScheduleWhileSubmitted = await (await passengerClient.GetAsync("api/v1/Transports/schedule"))
-            .Content.ReadFromJsonAsync<List<ScheduleItemModel>>();
-        passengerScheduleWhileSubmitted.Should().ContainSingle(s => s.Id == submittedMatch.Id);
-        passengerScheduleWhileSubmitted!.Single(s => s.Id == submittedMatch.Id).OriginAddress.Should().BeEmpty();
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        passengerScheduleWhileSubmitted!.Items.Should().ContainSingle(s => s.Id == submittedMatch.Id);
+        passengerScheduleWhileSubmitted.Items.Single(s => s.Id == submittedMatch.Id).OriginAddress.Should().BeEmpty();
 
         var passengerPagedScheduleWhileSubmitted = await (await passengerClient.GetAsync("api/v1/Transports/schedule/paged"))
             .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
@@ -226,8 +226,8 @@ public class ContactPiiGatingTests : IClassFixture<RideShareWebApplicationFactor
         passengerOfferAfterAccept.Vehicle!.Number.Should().Be("999SEC");
 
         var passengerScheduleAfterAccept = await (await passengerClient.GetAsync("api/v1/Transports/schedule"))
-            .Content.ReadFromJsonAsync<List<ScheduleItemModel>>();
-        passengerScheduleAfterAccept!.Single(s => s.Id == submittedMatch.Id).OriginAddress
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        passengerScheduleAfterAccept!.Items.Single(s => s.Id == submittedMatch.Id).OriginAddress
             .Should().Be("Secret Driver Street 42");
 
         // Owner sees unlocked PII for Accepted match and masked PII for Denied match in for-offer
@@ -341,8 +341,8 @@ public class ContactPiiGatingTests : IClassFixture<RideShareWebApplicationFactor
         driverNeedBefore.DestinationLocation!.Address.Should().BeNull();
 
         var driverScheduleBefore = await (await driverClient.GetAsync("api/v1/Transports/schedule"))
-            .Content.ReadFromJsonAsync<List<ScheduleItemModel>>();
-        driverScheduleBefore!.Single(s => s.Id == match.Id).OriginAddress.Should().BeEmpty();
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        driverScheduleBefore!.Items.Single(s => s.Id == match.Id).OriginAddress.Should().BeEmpty();
 
         // Passenger owner viewing for-need sees driver Make/Model but NOT email, phone, or plate while Submitted
         var ownerMatchesBefore = (await (await passengerClient.GetAsync($"api/v1/Transports/for-need/{need.Id}"))

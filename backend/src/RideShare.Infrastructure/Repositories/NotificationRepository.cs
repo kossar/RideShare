@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Notification;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
@@ -13,16 +14,33 @@ public class NotificationRepository : BaseRepository<Notification>, INotificatio
     {
     }
 
-    public async Task<IReadOnlyList<NotificationModel>> GetForUserAsync(
+    public async Task<PagedResult<NotificationModel>> GetForUserAsync(
         Guid userId,
-        int limit,
+        int page,
+        int pageSize,
+        bool unreadOnly = false,
         CancellationToken cancellationToken = default)
     {
-        return await ReadOnlyQueryable
-            .Where(n => n.UserId == userId)
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+        var skip = PaginationParams.CalculateSkip(normalizedPage, normalizedPageSize);
+
+        var query = ReadOnlyQueryable.Where(n => n.UserId == userId);
+        if (unreadOnly)
+        {
+            query = query.Where(n => n.ReadAt == null);
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken);
+        if (totalCount == 0 || skip >= totalCount)
+        {
+            return PaginationParams.EmptyResult<NotificationModel>(normalizedPage, normalizedPageSize, totalCount);
+        }
+
+        var items = await query
             .OrderByDescending(n => n.CreatedAt)
             .ThenByDescending(n => n.Id)
-            .Take(limit)
+            .Skip(skip)
+            .Take(normalizedPageSize)
             .Select(n => new NotificationModel
             {
                 Id = n.Id,
@@ -36,6 +54,14 @@ public class NotificationRepository : BaseRepository<Notification>, INotificatio
                 CreatedAt = n.CreatedAt
             })
             .ToListAsync(cancellationToken);
+
+        return new PagedResult<NotificationModel>
+        {
+            Items = items,
+            Page = normalizedPage,
+            PageSize = normalizedPageSize,
+            TotalCount = totalCount
+        };
     }
 
     public Task<int> GetUnreadCountAsync(Guid userId, CancellationToken cancellationToken = default)

@@ -108,18 +108,21 @@ describe("RideChatDrawer", () => {
     vi.mocked(TransportService.getMessages).mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: [
-        {
-          id: "msg-1",
-          transportId: "tr-1",
-          senderId: "u-other",
-          senderName: "Kalle Kivi",
-          content: "Tere! <script>alert(1)</script>",
-          createdAt: "2026-12-06T08:00:00Z",
-          readAt: null,
-          isOwnMessage: false,
-        },
-      ],
+      data: {
+        items: [
+          {
+            id: "msg-1",
+            transportId: "tr-1",
+            senderId: "u-other",
+            senderName: "Kalle Kivi",
+            content: "Tere! <script>alert(1)</script>",
+            createdAt: "2026-12-06T08:00:00Z",
+            readAt: null,
+            isOwnMessage: false,
+          },
+        ],
+        hasMore: false,
+      },
     });
     vi.mocked(TransportService.markMessagesRead).mockResolvedValue({
       ok: true,
@@ -180,7 +183,7 @@ describe("RideChatDrawer", () => {
     vi.mocked(TransportService.getMessages).mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: [],
+      data: { items: [], hasMore: false },
     });
 
     render(
@@ -208,7 +211,7 @@ describe("RideChatDrawer", () => {
       .mockResolvedValueOnce({
         ok: true,
         statusCode: 200,
-        data: [],
+        data: { items: [], hasMore: false },
       });
     vi.mocked(TransportService.sendMessage).mockResolvedValue({
       ok: false,
@@ -241,7 +244,7 @@ describe("RideChatDrawer", () => {
     vi.mocked(TransportService.getMessages).mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: [],
+      data: { items: [], hasMore: false },
     });
     const blockSpy = vi.spyOn(AccountService, "blockUser").mockResolvedValue({
       ok: true,
@@ -285,7 +288,7 @@ describe("RideChatDrawer", () => {
     vi.mocked(TransportService.getMessages).mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: [],
+      data: { items: [], hasMore: false },
     });
 
     const payload = window.btoa(
@@ -352,7 +355,7 @@ describe("RideChatDrawer", () => {
     vi.mocked(TransportService.getMessages).mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: [],
+      data: { items: [], hasMore: false },
     });
 
     render(
@@ -385,18 +388,21 @@ describe("RideChatDrawer", () => {
     vi.mocked(TransportService.getMessages).mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: [
-        {
-          id: "msg-read",
-          transportId: "tr-read",
-          senderId: "u-other",
-          senderName: "Kalle Kivi",
-          content: "Juba loetud",
-          createdAt: "2026-12-08T10:00:00Z",
-          readAt: "2026-12-08T10:01:00Z",
-          isOwnMessage: false,
-        },
-      ],
+      data: {
+        items: [
+          {
+            id: "msg-read",
+            transportId: "tr-read",
+            senderId: "u-other",
+            senderName: "Kalle Kivi",
+            content: "Juba loetud",
+            createdAt: "2026-12-08T10:00:00Z",
+            readAt: "2026-12-08T10:01:00Z",
+            isOwnMessage: false,
+          },
+        ],
+        hasMore: false,
+      },
     });
     vi.mocked(TransportService.markMessagesRead).mockResolvedValue({
       ok: true,
@@ -451,18 +457,21 @@ describe("RideChatDrawer", () => {
     vi.mocked(TransportService.getMessages).mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: [
-        {
-          id: "msg-unread",
-          transportId: "tr-fail-read",
-          senderId: "u-other",
-          senderName: "Kalle Kivi",
-          content: "Lugemata sõnum",
-          createdAt: "2026-12-08T10:00:00Z",
-          readAt: null,
-          isOwnMessage: false,
-        },
-      ],
+      data: {
+        items: [
+          {
+            id: "msg-unread",
+            transportId: "tr-fail-read",
+            senderId: "u-other",
+            senderName: "Kalle Kivi",
+            content: "Lugemata sõnum",
+            createdAt: "2026-12-08T10:00:00Z",
+            readAt: null,
+            isOwnMessage: false,
+          },
+        ],
+        hasMore: false,
+      },
     });
     vi.mocked(TransportService.markMessagesRead).mockResolvedValue({
       ok: false,
@@ -499,7 +508,7 @@ describe("RideChatDrawer", () => {
     vi.mocked(TransportService.getMessages).mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: [],
+      data: { items: [], hasMore: false },
     });
 
     let resolveSend!: (value: Awaited<ReturnType<typeof TransportService.sendMessage>>) => void;

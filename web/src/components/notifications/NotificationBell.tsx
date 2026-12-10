@@ -83,7 +83,7 @@ const NotificationBell = ({ jwt }: NotificationBellProps) => {
         setLoadError(null);
       }
 
-      const res = await NotificationService.getAll(jwt, 30);
+      const res = await NotificationService.getAll(jwt, 1, 30);
       if (reqId !== requestIdRef.current) return;
 
       if (res.ok && res.data) {

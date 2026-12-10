@@ -226,11 +226,11 @@ public class UserBlockIntegrationTests : IClassFixture<RideShareWebApplicationFa
 
         // Verify schedule exposes CounterpartUserId for chat blocking in UI
         var aliceSchedule = await (await alice.GetAsync("api/v1/Transports/schedule"))
-            .Content.ReadFromJsonAsync<List<ScheduleItemModel>>();
-        aliceSchedule.Should().ContainSingle(s => s.Id == match.Id && s.CounterpartUserId == bobId);
+            .Content.ReadFromJsonAsync<RideShare.Application.DTOs.Common.PagedResult<ScheduleItemModel>>();
+        aliceSchedule!.Items.Should().ContainSingle(s => s.Id == match.Id && s.CounterpartUserId == bobId);
         var bobSchedule = await (await bob.GetAsync("api/v1/Transports/schedule"))
-            .Content.ReadFromJsonAsync<List<ScheduleItemModel>>();
-        bobSchedule.Should().ContainSingle(s => s.Id == match.Id && s.CounterpartUserId == aliceId);
+            .Content.ReadFromJsonAsync<RideShare.Application.DTOs.Common.PagedResult<ScheduleItemModel>>();
+        bobSchedule!.Items.Should().ContainSingle(s => s.Id == match.Id && s.CounterpartUserId == aliceId);
 
         // Alice unblocks Bob -> Bob can immediately offer, request seats, and chat again
         (await alice.DeleteAsync($"api/v1/Account/Blocks/{bobId}"))

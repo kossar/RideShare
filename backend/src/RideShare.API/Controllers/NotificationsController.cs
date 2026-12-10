@@ -30,17 +30,24 @@ public class NotificationsController : ControllerBase
     }
 
     /// <summary>
-    /// Gets the authenticated user's latest notifications and unread count (limit clamped to 1..100).
+    /// Gets a paginated list of the authenticated user's notifications and total unread count (supports unreadOnly filter).
     /// </summary>
     [HttpGet]
     [Produces("application/json")]
     [ProducesResponseType(typeof(NotificationsResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<NotificationsResponse>> GetNotifications(
-        [FromQuery] int limit = 30,
+        [FromQuery] int page = PaginationParams.DefaultPage,
+        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
+        [FromQuery] bool unreadOnly = false,
         CancellationToken cancellationToken = default)
     {
-        var response = await _notificationService.GetForUserAsync(User.GetUserId()!.Value, limit, cancellationToken);
+        var response = await _notificationService.GetForUserAsync(
+            User.GetUserId()!.Value,
+            page,
+            pageSize,
+            unreadOnly,
+            cancellationToken);
         return Ok(response);
     }
 

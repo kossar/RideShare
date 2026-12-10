@@ -85,11 +85,6 @@ public interface ITransportRepository
     Task<bool> HasActiveSubmissionForOfferAsync(Guid offerId, Guid userId, CancellationToken cancellationToken = default);
     Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default);
     Task<int> GetAcceptedSeatCountForOfferAsync(Guid offerId, CancellationToken cancellationToken = default);
-    Task<IReadOnlyList<ScheduleItemModel>> GetScheduleAsync(
-        Guid userId,
-        int limit,
-        bool includePast = false,
-        CancellationToken cancellationToken = default);
 
     Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(
         Guid userId,

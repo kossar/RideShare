@@ -130,16 +130,16 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
 
         // Default schedule (includePast=false) excludes the past ride; includePast=true shows upcoming first then past with CanReview=true
         var defaultSchedule = await (await passenger.GetAsync("api/v1/Transports/schedule"))
-            .Content.ReadFromJsonAsync<List<ScheduleItemModel>>();
-        defaultSchedule.Should().NotContain(s => s.Id == pastMatch.Id);
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        defaultSchedule!.Items.Should().NotContain(s => s.Id == pastMatch.Id);
 
         var scheduleBefore = await (await passenger.GetAsync("api/v1/Transports/schedule?includePast=true"))
-            .Content.ReadFromJsonAsync<List<ScheduleItemModel>>();
-        scheduleBefore.Should().HaveCount(2);
-        scheduleBefore![0].Id.Should().Be(futureMatch.Id);
-        scheduleBefore[1].Id.Should().Be(pastMatch.Id);
-        scheduleBefore[1].CanReview.Should().BeTrue();
-        scheduleBefore[1].HasReviewed.Should().BeFalse();
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        scheduleBefore!.Items.Should().HaveCount(2);
+        scheduleBefore.Items[0].Id.Should().Be(futureMatch.Id);
+        scheduleBefore.Items[1].Id.Should().Be(pastMatch.Id);
+        scheduleBefore.Items[1].CanReview.Should().BeTrue();
+        scheduleBefore.Items[1].HasReviewed.Should().BeFalse();
 
         // Auth, IDOR, 404, and validation checks
         (await anon.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest { TransportId = pastMatch.Id, Rating = 5 }))
@@ -173,8 +173,8 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
 
         // Schedule now shows HasReviewed=true, CanReview=false for passenger
         var scheduleAfter = await (await passenger.GetAsync("api/v1/Transports/schedule?includePast=true"))
-            .Content.ReadFromJsonAsync<List<ScheduleItemModel>>();
-        scheduleAfter.Should().ContainSingle(s => s.Id == pastMatch.Id && !s.CanReview && s.HasReviewed);
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        scheduleAfter!.Items.Should().ContainSingle(s => s.Id == pastMatch.Id && !s.CanReview && s.HasReviewed);
 
         // Driver can also review passenger -> 201 Created
         var driverReviewResp = await driver.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
@@ -222,5 +222,95 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
         offerDetail!.Poster.Should().NotBeNull();
         offerDetail.Poster!.AverageRating.Should().Be(5.0);
         offerDetail.Poster.ReviewCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Reviews_GetForUser_PaginatesAcrossPagesAndClampsOverflow()
+    {
+        using var driver = CreateClient();
+        using var anon = CreateClient();
+
+        var driverToken = await RegisterAsync(driver, $"rev-drv-{Guid.NewGuid():N}@rideshare.ee", "Rasmus", "Rand");
+        driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+
+        Guid? driverUserId = null;
+        var ratings = new[] { 5, 4, 3 };
+
+        for (var i = 0; i < ratings.Length; i++)
+        {
+            using var passenger = CreateClient();
+            var pToken = await RegisterAsync(passenger, $"rev-pas-{i}-{Guid.NewGuid():N}@rideshare.ee", $"P{i}", "Test");
+            passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pToken);
+
+            var needResp = await passenger.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+            {
+                StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+                DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+                PersonCount = 1,
+                Price = 10m,
+                IsAd = true,
+                StartAt = DateTime.UtcNow.AddHours(2 + i)
+            });
+            needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            var need = await needResp.Content.ReadFromJsonAsync<TransportNeedModel>();
+
+            var match = await (await driver.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need!.Id}", new OfferForNeedRequest
+            {
+                Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "111AAA" },
+                AvailableSeatCount = 2,
+                Price = 10m
+            })).Content.ReadFromJsonAsync<TransportMatchModel>();
+
+            need.StartAt = DateTime.UtcNow.AddHours(-(i + 2));
+            (await passenger.PutAsJsonAsync($"api/v1/TransportNeeds/{need.Id}", need)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+            (await passenger.PostAsync($"api/v1/Transports/{match!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+            await Task.Delay(15);
+            var revResp = await passenger.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
+            {
+                TransportId = match.Id,
+                Rating = ratings[i],
+                Comment = $"Review {i + 1}"
+            });
+            revResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            var created = await revResp.Content.ReadFromJsonAsync<ReviewModel>();
+            driverUserId ??= created!.RevieweeId;
+        }
+
+        // Page 1 (pageSize=2) of 3 reviews
+        var page1 = await (await anon.GetAsync($"api/v1/Reviews/user/{driverUserId}?page=1&pageSize=2"))
+            .Content.ReadFromJsonAsync<UserRatingSummaryModel>();
+        page1.Should().NotBeNull();
+        page1!.AverageRating.Should().Be(4.0);
+        page1.ReviewCount.Should().Be(3);
+        page1.Page.Should().Be(1);
+        page1.PageSize.Should().Be(2);
+        page1.TotalCount.Should().Be(3);
+        page1.TotalPages.Should().Be(2);
+        page1.HasMore.Should().BeTrue();
+        page1.RecentReviews.Should().HaveCount(2);
+
+        // Page 2 (pageSize=2) returns the oldest 1 review with HasMore=false
+        var page2 = await (await anon.GetAsync($"api/v1/Reviews/user/{driverUserId}?page=2&pageSize=2"))
+            .Content.ReadFromJsonAsync<UserRatingSummaryModel>();
+        page2!.AverageRating.Should().Be(4.0);
+        page2.ReviewCount.Should().Be(3);
+        page2.Page.Should().Be(2);
+        page2.TotalCount.Should().Be(3);
+        page2.HasMore.Should().BeFalse();
+        page2.RecentReviews.Should().ContainSingle();
+
+        var allIds = page1.RecentReviews.Concat(page2.RecentReviews).Select(r => r.Id).ToList();
+        allIds.Should().HaveCount(3).And.OnlyHaveUniqueItems();
+
+        // Overflow page & oversized pageSize clamp cleanly
+        var overflow = await (await anon.GetAsync($"api/v1/Reviews/user/{driverUserId}?page=2147483647&pageSize=500"))
+            .Content.ReadFromJsonAsync<UserRatingSummaryModel>();
+        overflow!.PageSize.Should().Be(100);
+        overflow.TotalCount.Should().Be(3);
+        overflow.HasMore.Should().BeFalse();
+        overflow.RecentReviews.Should().BeEmpty();
+        overflow.AverageRating.Should().Be(4.0);
+        overflow.ReviewCount.Should().Be(3);
     }
 }

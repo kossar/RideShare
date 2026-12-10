@@ -11,8 +11,6 @@ namespace RideShare.Application.Services;
 
 public class ReviewService : IReviewService
 {
-    private const int DefaultLimit = 20;
-    private const int MaxLimit = 50;
     private readonly IUnitOfWork _unitOfWork;
 
     public ReviewService(IUnitOfWork unitOfWork)
@@ -82,11 +80,12 @@ public class ReviewService : IReviewService
 
     public Task<UserRatingSummaryModel> GetForUserAsync(
         Guid userId,
-        int limit = DefaultLimit,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
         CancellationToken cancellationToken = default)
     {
-        var clamped = limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
-        return _unitOfWork.Reviews.GetSummaryForUserAsync(userId, clamped, cancellationToken);
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+        return _unitOfWork.Reviews.GetSummaryForUserAsync(userId, normalizedPage, normalizedPageSize, cancellationToken);
     }
 
     public Task<(double? AverageRating, int ReviewCount)> GetRatingStatsForUserAsync(

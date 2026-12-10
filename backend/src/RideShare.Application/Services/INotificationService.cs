@@ -18,7 +18,9 @@ public interface INotificationService
 {
     Task<NotificationsResponse> GetForUserAsync(
         Guid userId,
-        int limit = 30,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        bool unreadOnly = false,
         CancellationToken cancellationToken = default);
 
     Task<ServiceResult<NotificationModel>> MarkAsReadAsync(

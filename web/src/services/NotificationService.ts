@@ -10,8 +10,21 @@ import { IFetchResponse } from "../types/IFetchResponse";
 import { BaseService } from "./BaseService";
 
 export abstract class NotificationService {
-  static async getAll(jwt: string, limit = 30): Promise<IFetchResponse<NotificationsResponse>> {
-    return BaseService.getResource<NotificationsResponse>(`${CNotifications}?limit=${limit}`, jwt);
+  static async getAll(
+    jwt: string,
+    page = 1,
+    pageSize = 30,
+    unreadOnly = false
+  ): Promise<IFetchResponse<NotificationsResponse>> {
+    const params = new URLSearchParams({
+      page: String(page),
+      pageSize: String(pageSize),
+      unreadOnly: unreadOnly ? "true" : "false",
+    });
+    return BaseService.getResource<NotificationsResponse>(
+      `${CNotifications}?${params.toString()}`,
+      jwt
+    );
   }
 
   static async markAsRead(id: string, jwt: string): Promise<IFetchResponse<NotificationModel>> {

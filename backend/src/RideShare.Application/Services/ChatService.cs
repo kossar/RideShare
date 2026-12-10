@@ -26,31 +26,50 @@ public class ChatService : IChatService
         _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
     }
 
-    public async Task<ServiceResult<IReadOnlyList<ChatMessageModel>>> GetMessagesAsync(
+    public async Task<ServiceResult<ChatMessagesResponse>> GetMessagesAsync(
         Guid transportId,
         Guid actingUserId,
         int limit = DefaultLimit,
+        Guid? before = null,
+        Guid? after = null,
         CancellationToken cancellationToken = default)
     {
         var access = await _unitOfWork.Transports.GetChatAccessInfoAsync(transportId, cancellationToken);
         if (access == null)
         {
-            return ServiceResult.NotFound<IReadOnlyList<ChatMessageModel>>("Transport match not found.");
+            return ServiceResult.NotFound<ChatMessagesResponse>("Transport match not found.");
         }
 
         if (!IsParticipant(access, actingUserId))
         {
-            return ServiceResult.Forbidden<IReadOnlyList<ChatMessageModel>>("You are not a participant of this ride match.");
+            return ServiceResult.Forbidden<ChatMessagesResponse>("You are not a participant of this ride match.");
+        }
+
+        if (before.HasValue && after.HasValue)
+        {
+            return ServiceResult.BadRequest<ChatMessagesResponse>("Specify either 'before' or 'after', not both.");
+        }
+
+        if (before == Guid.Empty || after == Guid.Empty)
+        {
+            return ServiceResult.BadRequest<ChatMessagesResponse>("Cursor message ID must be a valid non-empty GUID.");
         }
 
         var clampedLimit = limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
-        var messages = await _unitOfWork.ChatMessages.GetForTransportAsync(
+        var page = await _unitOfWork.ChatMessages.GetForTransportAsync(
             transportId,
             actingUserId,
             clampedLimit,
+            before,
+            after,
             cancellationToken);
 
-        return ServiceResult.Ok(messages);
+        if (page == null)
+        {
+            return ServiceResult.BadRequest<ChatMessagesResponse>("Cursor message was not found in this ride match.");
+        }
+
+        return ServiceResult.Ok(page);
     }
 
     public async Task<ServiceResult<MarkChatMessagesReadResponse>> MarkMessagesAsReadAsync(

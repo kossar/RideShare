@@ -43,10 +43,36 @@ public class ChatServiceTests
         var result = await service.GetMessagesAsync(transportId, passengerId, 50);
 
         result.Outcome.Should().Be(ServiceOutcome.Success);
-        result.Data.Should().HaveCount(1);
-        result.Data![0].ReadAt.Should().BeNull();
+        result.Data.Should().NotBeNull();
+        result.Data!.Items.Should().HaveCount(1);
+        result.Data.Items[0].ReadAt.Should().BeNull();
         chatRepo.MarkIncomingCalls.Should().Be(0);
         uow.SaveChangesCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task GetMessagesAsync_RejectsConflictingEmptyOrUnknownCursors()
+    {
+        var transportId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var access = new TransportChatAccessInfo(transportId, ETransportStatus.Accepted, passengerId, driverId, Guid.NewGuid(), true);
+
+        var chatRepo = new StubChatMessageRepository { ReturnNullOnCursorLookup = true };
+        var uow = new StubUnitOfWork(access, chatRepo);
+        var service = new ChatService(uow, new StubNotificationService());
+
+        var bothResult = await service.GetMessagesAsync(transportId, passengerId, 50, Guid.NewGuid(), Guid.NewGuid());
+        bothResult.Outcome.Should().Be(ServiceOutcome.BadRequest);
+
+        var emptyBeforeResult = await service.GetMessagesAsync(transportId, passengerId, 50, before: Guid.Empty);
+        emptyBeforeResult.Outcome.Should().Be(ServiceOutcome.BadRequest);
+
+        var emptyAfterResult = await service.GetMessagesAsync(transportId, passengerId, 50, after: Guid.Empty);
+        emptyAfterResult.Outcome.Should().Be(ServiceOutcome.BadRequest);
+
+        var missingCursorResult = await service.GetMessagesAsync(transportId, passengerId, 50, before: Guid.NewGuid());
+        missingCursorResult.Outcome.Should().Be(ServiceOutcome.BadRequest);
     }
 
     [Fact]
@@ -80,11 +106,19 @@ public class ChatServiceTests
     private sealed class StubChatMessageRepository : IChatMessageRepository
     {
         public IReadOnlyList<ChatMessageModel> Messages { get; set; } = [];
+        public bool ReturnNullOnCursorLookup { get; set; }
         public int MarkResult { get; set; }
         public int MarkIncomingCalls { get; private set; }
 
-        public Task<IReadOnlyList<ChatMessageModel>> GetForTransportAsync(Guid transportId, Guid viewerUserId, int limit, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Messages);
+        public Task<ChatMessagesResponse?> GetForTransportAsync(Guid transportId, Guid viewerUserId, int limit, Guid? before = null, Guid? after = null, CancellationToken cancellationToken = default)
+        {
+            if (ReturnNullOnCursorLookup && (before.HasValue || after.HasValue))
+            {
+                return Task.FromResult<ChatMessagesResponse?>(null);
+            }
+
+            return Task.FromResult<ChatMessagesResponse?>(new ChatMessagesResponse { Items = Messages });
+        }
 
         public Task<ChatMessageModel?> GetDtoByIdAsync(Guid messageId, Guid viewerUserId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
@@ -147,7 +181,6 @@ public class ChatServiceTests
         public Task<bool> HasActiveSubmissionForOfferAsync(Guid offerId, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> GetAcceptedSeatCountForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<ScheduleItemModel>> GetScheduleAsync(Guid userId, int limit, bool includePast = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(Guid userId, int page, int pageSize, bool includePast = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<DueRideCompletionInfo>> GetDueForCompletionAsync(DateTime cutoffUtc, int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> TryMarkAsCompletedAsync(Guid transportId, DateTime completedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -164,7 +197,7 @@ public class ChatServiceTests
 
     private sealed class StubNotificationService : INotificationService
     {
-        public Task<NotificationsResponse> GetForUserAsync(Guid userId, int limit = 30, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<NotificationsResponse> GetForUserAsync(Guid userId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, bool unreadOnly = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult<NotificationModel>> MarkAsReadAsync(Guid notificationId, Guid actingUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<MarkAllReadResponse> MarkAllAsReadAsync(Guid actingUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<NotificationPreferencesResponse> GetPreferencesAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();

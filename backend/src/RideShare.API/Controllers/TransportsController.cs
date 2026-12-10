@@ -167,18 +167,24 @@ public class TransportsController : ControllerBase
     }
 
     /// <summary>
-    /// Gets the authenticated user's schedule (own open listings and matched rides; pass includePast=true to include past accepted/completed matches).
+    /// Gets a paginated view of the authenticated user's schedule (own open listings and matched rides; pass includePast=true to include past accepted/completed matches).
     /// </summary>
     [HttpGet("schedule")]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(IReadOnlyList<ScheduleItemModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PagedResult<ScheduleItemModel>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
-    public async Task<ActionResult<IReadOnlyList<ScheduleItemModel>>> GetSchedule(
-        [FromQuery] int limit = 50,
+    public async Task<ActionResult<PagedResult<ScheduleItemModel>>> GetSchedule(
+        [FromQuery] int page = PaginationParams.DefaultPage,
+        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
         [FromQuery] bool includePast = false,
         CancellationToken cancellationToken = default)
     {
-        var items = await _transportService.GetScheduleAsync(User.GetUserId()!.Value, limit, includePast, cancellationToken);
+        var items = await _transportService.GetSchedulePagedAsync(
+            User.GetUserId()!.Value,
+            page,
+            pageSize,
+            includePast,
+            cancellationToken);
         return Ok(items);
     }
 
@@ -221,20 +227,23 @@ public class TransportsController : ControllerBase
     }
 
     /// <summary>
-    /// Gets chat messages for a ride match (strictly scoped to the two participants).
+    /// Gets cursor-paginated chat messages for a ride match (strictly scoped to the two participants).
     /// </summary>
     [HttpGet("{id:guid}/messages")]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(IReadOnlyList<ChatMessageModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ChatMessagesResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<IReadOnlyList<ChatMessageModel>>> GetMessages(
+    public async Task<ActionResult<ChatMessagesResponse>> GetMessages(
         Guid id,
         [FromQuery] int limit = 100,
+        [FromQuery] Guid? before = null,
+        [FromQuery] Guid? after = null,
         CancellationToken cancellationToken = default)
     {
-        var result = await _chatService.GetMessagesAsync(id, User.GetUserId()!.Value, limit, cancellationToken);
+        var result = await _chatService.GetMessagesAsync(id, User.GetUserId()!.Value, limit, before, after, cancellationToken);
         return ToOkOrError(result);
     }
 

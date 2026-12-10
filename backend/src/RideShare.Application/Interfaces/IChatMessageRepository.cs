@@ -5,10 +5,12 @@ namespace RideShare.Application.Interfaces;
 
 public interface IChatMessageRepository
 {
-    Task<IReadOnlyList<ChatMessageModel>> GetForTransportAsync(
+    Task<ChatMessagesResponse?> GetForTransportAsync(
         Guid transportId,
         Guid viewerUserId,
         int limit,
+        Guid? before = null,
+        Guid? after = null,
         CancellationToken cancellationToken = default);
 
     Task<ChatMessageModel?> GetDtoByIdAsync(

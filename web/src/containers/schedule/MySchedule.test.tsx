@@ -121,7 +121,13 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
     vi.spyOn(TransportService, "getSchedule").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: sampleSchedule,
+      data: {
+        items: sampleSchedule,
+        page: 1,
+        pageSize: 5,
+        totalCount: sampleSchedule.length,
+        totalPages: 1,
+      },
     });
 
     const { unmount } = render(

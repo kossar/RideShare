@@ -195,4 +195,104 @@ public class NotificationIntegrationTests : IClassFixture<RideShareWebApplicatio
         driverNonVerifyEmails.Should().HaveCount(2);
         driverNonVerifyEmails.Should().Contain(e => e.Body.Contains(cancellationReason, StringComparison.Ordinal));
     }
+
+    [Fact]
+    public async Task Notifications_PaginationAndUnreadOnlyFilter_RespectPageBoundariesAndTotalCount()
+    {
+        var (factory, _) = CreateFactoryWithEmailRecorder();
+        using var _f = factory;
+        using var passenger = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var driver = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var passengerToken = await RegisterAsync(passenger, $"np-page-{Guid.NewGuid():N}@rideshare.ee", "+372 5310 0001", "Laura", "Lepp");
+        var driverToken = await RegisterAsync(driver, $"nd-page-{Guid.NewGuid():N}@rideshare.ee", "+372 5310 0002", "Marten", "Mägi");
+
+        passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+        driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+
+        var needResp = await passenger.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(4)
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need = await needResp.Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        // 1 notification: OfferReceived
+        var offerResp = await driver.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need!.Id}", new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "321DEF" },
+            AvailableSeatCount = 2,
+            Price = 10m
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var match = await offerResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        // 4 more notifications via chat messages -> 5 total notifications for passenger
+        for (var i = 1; i <= 4; i++)
+        {
+            await Task.Delay(15);
+            (await driver.PostAsJsonAsync($"api/v1/Transports/{match!.Id}/messages", new SendChatMessageRequest
+            {
+                Content = $"Ping {i}"
+            })).StatusCode.Should().Be(HttpStatusCode.Created);
+        }
+
+        // Page 1 (pageSize=2) of all 5 notifications
+        var page1 = await (await passenger.GetAsync("api/v1/Notifications?page=1&pageSize=2"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        page1.Should().NotBeNull();
+        page1!.Page.Should().Be(1);
+        page1.PageSize.Should().Be(2);
+        page1.TotalCount.Should().Be(5);
+        page1.TotalPages.Should().Be(3);
+        page1.HasMore.Should().BeTrue();
+        page1.UnreadCount.Should().Be(5);
+        page1.Items.Should().HaveCount(2);
+
+        // Page 2 & 3
+        var page2 = await (await passenger.GetAsync("api/v1/Notifications?page=2&pageSize=2"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        page2!.HasMore.Should().BeTrue();
+        page2.Items.Should().HaveCount(2);
+
+        var page3 = await (await passenger.GetAsync("api/v1/Notifications?page=3&pageSize=2"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        page3!.HasMore.Should().BeFalse();
+        page3.Items.Should().ContainSingle();
+
+        var allPagedIds = page1.Items.Concat(page2.Items).Concat(page3.Items).Select(x => x.Id).ToList();
+        allPagedIds.Should().HaveCount(5).And.OnlyHaveUniqueItems();
+
+        // Mark 2 notifications as read -> 3 unread remain
+        (await passenger.PostAsync($"api/v1/Notifications/{page1.Items[0].Id}/read", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await passenger.PostAsync($"api/v1/Notifications/{page2.Items[0].Id}/read", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // unreadOnly=true paginates only the 3 unread items while reporting TotalCount=3 and UnreadCount=3
+        var unreadPage1 = await (await passenger.GetAsync("api/v1/Notifications?page=1&pageSize=2&unreadOnly=true"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        unreadPage1!.TotalCount.Should().Be(3);
+        unreadPage1.TotalPages.Should().Be(2);
+        unreadPage1.HasMore.Should().BeTrue();
+        unreadPage1.UnreadCount.Should().Be(3);
+        unreadPage1.Items.Should().HaveCount(2).And.OnlyContain(n => !n.IsRead);
+
+        var unreadPage2 = await (await passenger.GetAsync("api/v1/Notifications?page=2&pageSize=2&unreadOnly=true"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        unreadPage2!.HasMore.Should().BeFalse();
+        unreadPage2.Items.Should().ContainSingle().Which.IsRead.Should().BeFalse();
+        unreadPage1.Items.Concat(unreadPage2.Items).Select(n => n.Id).Should().OnlyHaveUniqueItems();
+
+        // Oversized pageSize clamps to 100 and overflow page returns empty with TotalCount intact
+        var overflow = await (await passenger.GetAsync("api/v1/Notifications?page=2147483647&pageSize=500"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        overflow!.PageSize.Should().Be(100);
+        overflow.TotalCount.Should().Be(5);
+        overflow.HasMore.Should().BeFalse();
+        overflow.Items.Should().BeEmpty();
+    }
 }

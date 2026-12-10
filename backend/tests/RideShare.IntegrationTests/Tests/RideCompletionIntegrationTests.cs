@@ -221,8 +221,8 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
 
         // Schedule reflects Completed status and CanReview=true
         var passengerSchedule = await (await passenger.GetAsync("api/v1/Transports/schedule?includePast=true"))
-            .Content.ReadFromJsonAsync<List<ScheduleItemModel>>();
-        passengerSchedule.Should().ContainSingle(s =>
+            .Content.ReadFromJsonAsync<RideShare.Application.DTOs.Common.PagedResult<ScheduleItemModel>>();
+        passengerSchedule!.Items.Should().ContainSingle(s =>
             s.Id == overdueMatch.Id
             && s.Status == "Completed"
             && s.CanReview

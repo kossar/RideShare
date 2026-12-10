@@ -243,57 +243,6 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .SumAsync(t => t.TransportNeed != null && !t.TransportNeed.IsDeleted ? t.TransportNeed.PersonCount : 0, cancellationToken);
     }
 
-    public async Task<IReadOnlyList<ScheduleItemModel>> GetScheduleAsync(
-        Guid userId,
-        int limit,
-        bool includePast = false,
-        CancellationToken cancellationToken = default)
-    {
-        var now = DateTime.UtcNow;
-
-        var upcomingMatched = await ProjectMatchedScheduleItems(
-                BuildUpcomingMatchedScheduleQuery(userId, now).Take(limit),
-                userId,
-                includeReviewFlags: false)
-            .ToListAsync(cancellationToken);
-
-        var openNeeds = await ProjectOpenNeedScheduleItems(
-                BuildOpenNeedsScheduleQuery(userId, now).Take(limit))
-            .ToListAsync(cancellationToken);
-
-        var openOffers = await ProjectOpenOfferScheduleItems(
-                BuildOpenOffersScheduleQuery(userId, now).Take(limit))
-            .ToListAsync(cancellationToken);
-
-        var upcoming = upcomingMatched
-            .Concat(openNeeds)
-            .Concat(openOffers)
-            .OrderBy(x => x.StartAt)
-            .ThenBy(x => x.Id)
-            .Take(limit)
-            .ToList();
-
-        if (!includePast)
-        {
-            return upcoming;
-        }
-
-        var remainingCapacity = Math.Max(0, limit - upcoming.Count);
-        if (remainingCapacity == 0)
-        {
-            return upcoming;
-        }
-
-        var pastMatched = await ProjectMatchedScheduleItems(
-                BuildPastMatchedScheduleQuery(userId, now).Take(remainingCapacity),
-                userId,
-                includeReviewFlags: true)
-            .ToListAsync(cancellationToken);
-
-        upcoming.AddRange(pastMatched);
-        return upcoming;
-    }
-
     public async Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(
         Guid userId,
         int page,

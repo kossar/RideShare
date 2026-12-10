@@ -358,8 +358,8 @@ public class SavedReferenceIntegrityTests : IClassFixture<RideShareWebApplicatio
             && m.Vehicle.Model == "Octavia"
             && m.Vehicle.Number == "123ABC");
 
-        var passengerSchedule = (await passenger.GetFromJsonAsync<List<ScheduleItemModel>>("api/v1/Transports/schedule"))!;
-        passengerSchedule.Should().ContainSingle(s =>
+        var passengerSchedule = (await passenger.GetFromJsonAsync<RideShare.Application.DTOs.Common.PagedResult<ScheduleItemModel>>("api/v1/Transports/schedule"))!;
+        passengerSchedule.Items.Should().ContainSingle(s =>
             s.TargetAdId == offer.Id
             && s.OriginCity == "Tallinn"
             && s.OriginAddress == "Viru 1"
@@ -452,8 +452,8 @@ public class SavedReferenceIntegrityTests : IClassFixture<RideShareWebApplicatio
             && m.Vehicle.Model == "V60"
             && m.Vehicle.Number == "555VOL");
 
-        var driverSchedule = (await driver.GetFromJsonAsync<List<ScheduleItemModel>>("api/v1/Transports/schedule"))!;
-        driverSchedule.Should().ContainSingle(s =>
+        var driverSchedule = (await driver.GetFromJsonAsync<RideShare.Application.DTOs.Common.PagedResult<ScheduleItemModel>>("api/v1/Transports/schedule"))!;
+        driverSchedule.Items.Should().ContainSingle(s =>
             s.TargetAdId == need.Id
             && s.OriginCity == "Tallinn"
             && s.DestinationCity == "Narva");
