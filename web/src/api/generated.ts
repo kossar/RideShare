@@ -1147,40 +1147,7 @@ export interface components {
         "RideShare.Application.DTOs.Common.Message": {
             messages?: string[];
         };
-        "RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Ad.TransportAdListModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
-            items?: components["schemas"]["RideShare.Application.DTOs.Ad.TransportAdListModel"][];
-            /** Format: int32 */
-            page?: number;
-            /** Format: int32 */
-            pageSize?: number;
-            /** Format: int32 */
-            totalCount?: number;
-            /** Format: int32 */
-            readonly totalPages?: number;
-        };
-        "RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Alert.SavedAlertModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
-            items?: components["schemas"]["RideShare.Application.DTOs.Alert.SavedAlertModel"][];
-            /** Format: int32 */
-            page?: number;
-            /** Format: int32 */
-            pageSize?: number;
-            /** Format: int32 */
-            totalCount?: number;
-            /** Format: int32 */
-            readonly totalPages?: number;
-        };
-        "RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Device.UserDeviceModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
-            items?: components["schemas"]["RideShare.Application.DTOs.Device.UserDeviceModel"][];
-            /** Format: int32 */
-            page?: number;
-            /** Format: int32 */
-            pageSize?: number;
-            /** Format: int32 */
-            totalCount?: number;
-            /** Format: int32 */
-            readonly totalPages?: number;
-        };
-        "RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Identity.BlockedUserModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+        "RideShare.Application.DTOs.Common.PagedResult_BlockedUserModel": {
             items?: components["schemas"]["RideShare.Application.DTOs.Identity.BlockedUserModel"][];
             /** Format: int32 */
             page?: number;
@@ -1191,18 +1158,7 @@ export interface components {
             /** Format: int32 */
             readonly totalPages?: number;
         };
-        "RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Identity.SessionModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
-            items?: components["schemas"]["RideShare.Application.DTOs.Identity.SessionModel"][];
-            /** Format: int32 */
-            page?: number;
-            /** Format: int32 */
-            pageSize?: number;
-            /** Format: int32 */
-            totalCount?: number;
-            /** Format: int32 */
-            readonly totalPages?: number;
-        };
-        "RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Location.CreateUpdateLocationModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+        "RideShare.Application.DTOs.Common.PagedResult_CreateUpdateLocationModel": {
             items?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"][];
             /** Format: int32 */
             page?: number;
@@ -1213,7 +1169,7 @@ export interface components {
             /** Format: int32 */
             readonly totalPages?: number;
         };
-        "RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Review.ReviewModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+        "RideShare.Application.DTOs.Common.PagedResult_ReviewModel": {
             items?: components["schemas"]["RideShare.Application.DTOs.Review.ReviewModel"][];
             /** Format: int32 */
             page?: number;
@@ -1224,7 +1180,18 @@ export interface components {
             /** Format: int32 */
             readonly totalPages?: number;
         };
-        "RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Transport.ScheduleItemModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+        "RideShare.Application.DTOs.Common.PagedResult_SavedAlertModel": {
+            items?: components["schemas"]["RideShare.Application.DTOs.Alert.SavedAlertModel"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            pageSize?: number;
+            /** Format: int32 */
+            totalCount?: number;
+            /** Format: int32 */
+            readonly totalPages?: number;
+        };
+        "RideShare.Application.DTOs.Common.PagedResult_ScheduleItemModel": {
             items?: components["schemas"]["RideShare.Application.DTOs.Transport.ScheduleItemModel"][];
             /** Format: int32 */
             page?: number;
@@ -1235,7 +1202,40 @@ export interface components {
             /** Format: int32 */
             readonly totalPages?: number;
         };
-        "RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Vehicle.VehicleModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+        "RideShare.Application.DTOs.Common.PagedResult_SessionModel": {
+            items?: components["schemas"]["RideShare.Application.DTOs.Identity.SessionModel"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            pageSize?: number;
+            /** Format: int32 */
+            totalCount?: number;
+            /** Format: int32 */
+            readonly totalPages?: number;
+        };
+        "RideShare.Application.DTOs.Common.PagedResult_TransportAdListModel": {
+            items?: components["schemas"]["RideShare.Application.DTOs.Ad.TransportAdListModel"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            pageSize?: number;
+            /** Format: int32 */
+            totalCount?: number;
+            /** Format: int32 */
+            readonly totalPages?: number;
+        };
+        "RideShare.Application.DTOs.Common.PagedResult_UserDeviceModel": {
+            items?: components["schemas"]["RideShare.Application.DTOs.Device.UserDeviceModel"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            pageSize?: number;
+            /** Format: int32 */
+            totalCount?: number;
+            /** Format: int32 */
+            readonly totalPages?: number;
+        };
+        "RideShare.Application.DTOs.Common.PagedResult_VehicleModel": {
             items?: components["schemas"]["RideShare.Application.DTOs.Vehicle.VehicleModel"][];
             /** Format: int32 */
             page?: number;
@@ -1492,7 +1492,7 @@ export interface components {
             averageRating?: number | null;
             /** Format: int32 */
             reviewCount?: number;
-            recentReviews?: components["schemas"]["RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Review.ReviewModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
+            recentReviews?: components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_ReviewModel"];
         };
         "RideShare.Application.DTOs.Identity.RefreshTokenRequest": {
             refreshToken?: string;
@@ -2140,7 +2140,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Identity.SessionModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_SessionModel"];
                 };
             };
             /** @description Unauthorized */
@@ -2651,7 +2651,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Identity.BlockedUserModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_BlockedUserModel"];
                 };
             };
             /** @description Unauthorized */
@@ -3098,7 +3098,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Alert.SavedAlertModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_SavedAlertModel"];
                 };
             };
             /** @description Unauthorized */
@@ -3250,7 +3250,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Device.UserDeviceModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_UserDeviceModel"];
                 };
             };
             /** @description Unauthorized */
@@ -3641,7 +3641,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Location.CreateUpdateLocationModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_CreateUpdateLocationModel"];
                 };
             };
             /** @description Unauthorized */
@@ -4193,7 +4193,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Ad.TransportAdListModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_TransportAdListModel"];
                 };
             };
             /** @description Bad Request */
@@ -4286,7 +4286,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Ad.TransportAdListModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_TransportAdListModel"];
                 };
             };
             /** @description Unauthorized */
@@ -4501,7 +4501,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Ad.TransportAdListModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_TransportAdListModel"];
                 };
             };
             /** @description Bad Request */
@@ -4594,7 +4594,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Ad.TransportAdListModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_TransportAdListModel"];
                 };
             };
             /** @description Unauthorized */
@@ -5219,7 +5219,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Transport.ScheduleItemModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_ScheduleItemModel"];
                 };
             };
             /** @description Unauthorized */
@@ -5465,7 +5465,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult`1[[RideShare.Application.DTOs.Vehicle.VehicleModel, RideShare.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_VehicleModel"];
                 };
             };
             /** @description Unauthorized */
