@@ -30,4 +30,18 @@ export class ToTextHelper {
     }
     return format(new Date(date), "dd.MM.yyyy HH:mm", { locale: et });
   };
+
+  static dateOnlyToText = (
+    date: Date | string | null | undefined,
+    language?: SupportedLanguage
+  ): string => {
+    if (!date) {
+      return "";
+    }
+    const lang = language ?? normalizeLanguage(i18n.language);
+    if (lang === "en") {
+      return format(new Date(date), "MMM d, yyyy", { locale: enUS });
+    }
+    return format(new Date(date), "dd.MM.yyyy", { locale: et });
+  };
 }

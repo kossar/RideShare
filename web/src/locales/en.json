@@ -715,5 +715,16 @@
       "contactTitle": "6. Changes and Contact",
       "contactBody": "We may update these Terms of Use as the platform evolves. Continued use of the platform after updates constitutes acceptance. For questions or reports, contact rideshare@info.ee."
     }
+  },
+  "publicProfile": {
+    "back": "Back",
+    "memberSince": "Member since",
+    "completedRides": "Completed rides",
+    "reviewsCount": "Reviews",
+    "reviewsTitle": "Reviews ({{count}})",
+    "noReviews": "This user has not received any written reviews yet.",
+    "loadFailed": "Failed to load user profile.",
+    "notFound": "User profile not found.",
+    "paginationAria": "Reviews pagination"
   }
 }

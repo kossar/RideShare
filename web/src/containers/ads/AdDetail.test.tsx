@@ -90,7 +90,10 @@ describe("AdDetail page", () => {
     expect(await screen.findByText(/Viru 1, Tallinn, Estonia/i)).toBeInTheDocument();
     expect(screen.getByText(/Raekoja 1, Tartu, Estonia/i)).toBeInTheDocument();
     expect(screen.getByText(/Skoda Octavia \(123ABC\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/Jaan Tamm/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Jaan Tamm" })).toHaveAttribute(
+      "href",
+      "/users/user-1"
+    );
     expect(screen.getByText(/E-mail kinnitatud/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "jaan@rideshare.ee" })).toHaveAttribute(
       "href",

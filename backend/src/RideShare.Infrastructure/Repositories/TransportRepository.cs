@@ -402,6 +402,21 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         return true;
     }
 
+    public Task<int> GetCompletedRidesCountForUserAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        return ReadOnlyQueryable
+            .Where(t => t.TransportNeed != null && !t.TransportNeed.IsDeleted
+                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted
+                        && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
+                        && (t.Status == ETransportStatus.Completed
+                            || (t.Status == ETransportStatus.Accepted
+                                && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= now)))
+            .CountAsync(cancellationToken);
+    }
+
     private static IQueryable<TransportMatchModel> ProjectMatches(IQueryable<Transport> query, Guid viewerUserId)
     {
         return query.Select(t => new TransportMatchModel

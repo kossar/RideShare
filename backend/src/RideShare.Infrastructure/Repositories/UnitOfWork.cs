@@ -29,6 +29,7 @@ public class UnitOfWork : IUnitOfWork
         SavedAlerts = new SavedAlertRepository(dbContext);
         UserBlocks = new UserBlockRepository(dbContext);
         RefreshTokens = new RefreshTokenRepository(dbContext);
+        Users = new UserRepository(dbContext);
     }
 
     public ILocationRepository Locations { get; }
@@ -46,6 +47,7 @@ public class UnitOfWork : IUnitOfWork
     public ISavedAlertRepository SavedAlerts { get; }
     public IUserBlockRepository UserBlocks { get; }
     public IRefreshTokenRepository RefreshTokens { get; }
+    public IUserRepository Users { get; }
 
     public Schedule AddSchedule(Schedule schedule) => _dbContext.Schedule.Add(schedule).Entity;
 

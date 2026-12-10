@@ -22,6 +22,7 @@ const sampleSchedule: ScheduleItemModel[] = [
     startAt: "2026-12-20T10:00:00Z",
     price: 15,
     seatCount: 2,
+    counterpartUserId: "user-kati",
     counterpartName: "Kati Kask",
   },
   {
@@ -66,7 +67,9 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
     );
 
     expect(await screen.findAllByText(/Tallinn → Tartu/i)).not.toHaveLength(0);
-    expect(screen.getAllByText(/Kati Kask/i)).not.toHaveLength(0);
+    const counterpartLinks = screen.getAllByRole("link", { name: "Kati Kask" });
+    expect(counterpartLinks).not.toHaveLength(0);
+    expect(counterpartLinks[0]).toHaveAttribute("href", "/users/user-kati");
     expect(screen.getAllByText(/Kinnitatud/i)).not.toHaveLength(0);
     expect(screen.getAllByText(/Avatud/i)).not.toHaveLength(0);
 

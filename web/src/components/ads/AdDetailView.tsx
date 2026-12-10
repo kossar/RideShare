@@ -1,6 +1,7 @@
 import { BlockOutlined as BlockIcon, FlagOutlined as FlagIcon } from "@mui/icons-material";
 import { Alert, Box, Button, Divider, Grid, Link, Stack, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
+import { Link as RouterLink } from "react-router-dom";
 import type {
   CreateUpdateLocationModel,
   TransportNeedModel,
@@ -59,6 +60,9 @@ const AdDetailView = ({
   const offerVehicle = !isNeed ? (ad as TransportOfferModel).vehicle : null;
   const remainingSeatCount = !isNeed ? (ad as TransportOfferModel).remainingSeatCount : undefined;
   const hasRemaining = !isNeed && typeof remainingSeatCount === "number";
+  const posterName = ad.poster
+    ? [ad.poster.firstName, ad.poster.lastName].filter(Boolean).join(" ")
+    : "";
 
   return (
     <Stack spacing={3}>
@@ -159,7 +163,13 @@ const AdDetailView = ({
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
               <Typography variant="body1">
                 <strong>{t("ads.detail.name")}:</strong>{" "}
-                {[ad.poster.firstName, ad.poster.lastName].filter(Boolean).join(" ")}
+                {ad.userId && posterName ? (
+                  <Link component={RouterLink} to={`/users/${ad.userId}`} underline="hover">
+                    {posterName}
+                  </Link>
+                ) : (
+                  posterName
+                )}
               </Typography>
               <RatingBadge
                 averageRating={ad.poster.averageRating}

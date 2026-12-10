@@ -452,6 +452,7 @@ public class NotificationPreferencesAndDevicesTests : IClassFixture<RideShareWeb
         public ISavedAlertRepository SavedAlerts => inner.SavedAlerts;
         public IUserBlockRepository UserBlocks => inner.UserBlocks;
         public IRefreshTokenRepository RefreshTokens => inner.RefreshTokens;
+        public IUserRepository Users => inner.Users;
         public Schedule AddSchedule(Schedule schedule) => inner.AddSchedule(schedule);
 
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)

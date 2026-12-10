@@ -47,3 +47,4 @@ export const CAlerts = "Alerts";
 export const CReviews = "Reviews";
 export const CReports = "Reports";
 export const CAdmin = "Admin";
+export const CUsers = "Users";

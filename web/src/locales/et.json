@@ -715,5 +715,16 @@
       "contactTitle": "6. Tingimuste muutmine ja kontakt",
       "contactBody": "Võime neid kasutustingimusi platvormi arenedes uuendada. Platvormi edasine kasutamine pärast muudatusi tähendab uuendatud tingimustega nõustumist. Küsimuste korral kirjuta aadressil rideshare@info.ee."
     }
+  },
+  "publicProfile": {
+    "back": "Tagasi",
+    "memberSince": "Liige alates",
+    "completedRides": "Tehtud sõite",
+    "reviewsCount": "Hinnanguid",
+    "reviewsTitle": "Hinnangud ({{count}})",
+    "noReviews": "Sellel kasutajal pole veel kirjalikke hinnanguid.",
+    "loadFailed": "Kasutaja profiili laadimine ebaõnnestus.",
+    "notFound": "Kasutaja profiili ei leitud.",
+    "paginationAria": "Hinnangute leheküljed"
   }
 }

@@ -1,0 +1,16 @@
+using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Review;
+
+namespace RideShare.Application.DTOs.Identity;
+
+public class PublicUserProfileModel
+{
+    public Guid Id { get; set; }
+    public string FirstName { get; set; } = default!;
+    public DateTime MemberSince { get; set; }
+    public bool EmailConfirmed { get; set; }
+    public int CompletedRidesCount { get; set; }
+    public double? AverageRating { get; set; }
+    public int ReviewCount { get; set; }
+    public PagedResult<ReviewModel> RecentReviews { get; set; } = new();
+}
