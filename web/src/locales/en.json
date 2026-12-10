@@ -129,6 +129,9 @@
     "deleteButton": "Delete account",
     "deleteDialogTitle": "Confirm account deletion",
     "deleteDialogDescription": "Are you sure you want to permanently delete your account? Your personal data will be anonymized and you will be logged out.",
+    "deleteAffectedMatchesWarning_one": "Warning: You have {{count}} upcoming active ride match that will be cancelled and the other participant notified.",
+    "deleteAffectedMatchesWarning_other": "Warning: You have {{count}} upcoming active ride matches that will be cancelled and the other participants notified.",
+    "deleteAffectedMatchesCount": "Affected upcoming matches: {{count}}",
     "exportSectionTitle": "Your personal data",
     "exportSectionDescription": "Download a JSON copy of your profile, saved vehicles and locations, ride listings, bookings, reviews, and notifications.",
     "exportButton": "Download my data",
@@ -256,7 +259,8 @@
         "MatchCancelled": "Booking cancelled",
         "ChatMessageReceived": "Chat messages",
         "AlertMatched": "Saved route alerts",
-        "ReviewReminder": "Review reminders"
+        "ReviewReminder": "Review reminders",
+        "RideUpdated": "Ride details updated"
       }
     }
   },
@@ -347,6 +351,13 @@
       "name": "Name",
       "deleteDialogTitle": "Confirm listing deletion",
       "deleteDialogDescription": "Are you sure you want to delete this listing?",
+      "deleteAffectedMatchesWarning_one": "Warning: {{count}} upcoming active match will be cancelled and the participant notified.",
+      "deleteAffectedMatchesWarning_other": "Warning: {{count}} upcoming active matches will be cancelled and participants notified.",
+      "affectedMatchesCount": "Affected upcoming matches: {{count}}",
+      "editDialogTitle": "Confirm listing changes",
+      "editDialogDescription": "You are updating material details on a listing with active participants. Are you sure you want to save these changes?",
+      "editAffectedMatchesWarning_one": "{{count}} upcoming active match will be notified about these changes.",
+      "editAffectedMatchesWarning_other": "{{count}} upcoming active matches will be notified about these changes.",
       "deletedSuccess": "Listing has been deleted.",
       "copyLink": "Copy link",
       "linkCopied": "Listing link copied to clipboard.",

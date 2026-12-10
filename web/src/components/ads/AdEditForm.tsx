@@ -7,7 +7,7 @@ import type { TransportNeedModel, TransportOfferModel } from "../../api/types";
 import { createEditAdSchema, type EditAdFormValues } from "../../validation/schemas";
 import RidePreferencesFields from "./RidePreferencesFields";
 
-function toDateTimeLocalValue(iso?: string): string {
+export function toDateTimeLocalValue(iso?: string): string {
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";

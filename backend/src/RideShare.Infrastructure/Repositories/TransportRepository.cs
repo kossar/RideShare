@@ -524,6 +524,125 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .CountAsync(cancellationToken);
     }
 
+    public Task<int> GetActiveUpcomingMatchCountForUserAsync(
+        Guid userId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default)
+    {
+        return ReadOnlyQueryable
+            .Where(t => (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted)
+                        && t.TransportNeed != null && !t.TransportNeed.IsDeleted
+                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted
+                        && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
+                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > utcNow)
+            .CountAsync(cancellationToken);
+    }
+
+    public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForOfferAsync(
+        Guid offerId,
+        CancellationToken cancellationToken = default) =>
+        GetActiveMatchInfosForOffersAsync([offerId], cancellationToken);
+
+    public async Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForOffersAsync(
+        IReadOnlyCollection<Guid> offerIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (offerIds.Count == 0)
+        {
+            return [];
+        }
+
+        return await ProjectActiveMatchCascadeInfo(
+                ActiveMatchesReadOnlyQuery().Where(t => offerIds.Contains(t.TransportOfferId)))
+            .ToListAsync(cancellationToken);
+    }
+
+    public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForNeedAsync(
+        Guid needId,
+        CancellationToken cancellationToken = default) =>
+        GetActiveMatchInfosForNeedsAsync([needId], cancellationToken);
+
+    public async Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForNeedsAsync(
+        IReadOnlyCollection<Guid> needIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (needIds.Count == 0)
+        {
+            return [];
+        }
+
+        return await ProjectActiveMatchCascadeInfo(
+                ActiveMatchesReadOnlyQuery().Where(t => needIds.Contains(t.TransportNeedId)))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetUpcomingActiveMatchInfosForUserAsync(
+        Guid userId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default)
+    {
+        return await ProjectActiveMatchCascadeInfo(
+                ActiveMatchesReadOnlyQuery().Where(t =>
+                    (t.TransportNeed!.UserId == userId || t.TransportOffer!.UserId == userId)
+                    && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) > utcNow))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task CancelMatchesAsync(
+        IReadOnlyCollection<Guid> transportIds,
+        string cancellationReason,
+        CancellationToken cancellationToken = default)
+    {
+        if (transportIds.Count == 0)
+        {
+            return;
+        }
+
+        var entities = await Queryable
+            .Where(t => transportIds.Contains(t.Id)
+                        && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted))
+            .ToListAsync(cancellationToken);
+
+        foreach (var entity in entities)
+        {
+            entity.Status = ETransportStatus.Cancelled;
+            entity.CancellationReason = cancellationReason;
+        }
+    }
+
+    private IQueryable<Transport> ActiveMatchesReadOnlyQuery()
+    {
+        return ReadOnlyQueryable
+            .Where(t => (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted)
+                        && t.TransportNeed != null && !t.TransportNeed.IsDeleted
+                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted);
+    }
+
+    private static IQueryable<ActiveMatchCascadeInfo> ProjectActiveMatchCascadeInfo(IQueryable<Transport> query)
+    {
+        return query.Select(t => new ActiveMatchCascadeInfo(
+            t.Id,
+            t.TransportNeedId,
+            t.TransportOfferId,
+            t.TransportNeed!.IsAd,
+            t.TransportNeed.IsAd
+                ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.City : string.Empty)
+                : (t.TransportOffer!.StartLocation != null ? t.TransportOffer.StartLocation.City : string.Empty),
+            t.TransportNeed.IsAd
+                ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.City : string.Empty)
+                : (t.TransportOffer!.DestinationLocation != null ? t.TransportOffer.DestinationLocation.City : string.Empty),
+            new ActiveMatchParticipantInfo(
+                t.TransportNeed.UserId,
+                t.TransportNeed.User != null ? t.TransportNeed.User.Email : null,
+                t.TransportNeed.User != null ? (t.TransportNeed.User.FirstName + " " + t.TransportNeed.User.LastName).Trim() : string.Empty,
+                t.TransportNeed.User == null || t.TransportNeed.User.IsDeleted),
+            new ActiveMatchParticipantInfo(
+                t.TransportOffer!.UserId,
+                t.TransportOffer.User != null ? t.TransportOffer.User.Email : null,
+                t.TransportOffer.User != null ? (t.TransportOffer.User.FirstName + " " + t.TransportOffer.User.LastName).Trim() : string.Empty,
+                t.TransportOffer.User == null || t.TransportOffer.User.IsDeleted)));
+    }
+
     private static IQueryable<TransportMatchModel> ProjectMatches(IQueryable<Transport> query, Guid viewerUserId)
     {
         return query.Select(t => new TransportMatchModel

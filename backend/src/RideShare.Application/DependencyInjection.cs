@@ -20,6 +20,7 @@ public static class DependencyInjection
         services.AddScoped<ITransportNeedService, TransportNeedService>();
         services.AddScoped<ITransportOfferService, TransportOfferService>();
         services.AddScoped<ITransportAdService, TransportAdService>();
+        services.AddScoped<IMatchLifecycleService, MatchLifecycleService>();
         services.AddScoped<ITransportService, TransportService>();
         services.AddScoped<IRideCompletionService, RideCompletionService>();
         services.AddScoped<IChatService, ChatService>();

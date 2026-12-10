@@ -10,5 +10,6 @@ public class TransportOfferModel : CreateUpdateTransportOfferModel
     public DateTime CreatedAt { get; set; }
     public bool IsOwner { get; set; }
     public int RemainingSeatCount { get; set; }
+    public int ActiveMatchCount { get; set; }
     public PosterContactModel? Poster { get; set; }
 }

@@ -29,9 +29,14 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
     {
         var canView = viewerUserId.HasValue && viewerUserId.Value != Guid.Empty;
         var now = DateTime.UtcNow;
+        var nowOffset = DateTimeOffset.UtcNow;
 
         var query = ReadOnlyQueryable
-            .Where(to => to.StartAt > now && to.IsAd);
+            .Where(to => to.StartAt > now
+                         && to.IsAd
+                         && to.User != null
+                         && !to.User.IsDeleted
+                         && (!to.User.LockoutEnabled || to.User.LockoutEnd == null || to.User.LockoutEnd <= nowOffset));
 
         if (filterUserId.HasValue && filterUserId.Value != Guid.Empty)
         {
@@ -234,9 +239,14 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
     {
         var canView = viewerUserId.HasValue && viewerUserId.Value != Guid.Empty;
         var now = DateTime.UtcNow;
+        var nowOffset = DateTimeOffset.UtcNow;
 
         return await ReadOnlyQueryable
-            .Where(to => to.StartAt > now && to.IsAd)
+            .Where(to => to.StartAt > now
+                         && to.IsAd
+                         && to.User != null
+                         && !to.User.IsDeleted
+                         && (!to.User.LockoutEnabled || to.User.LockoutEnd == null || to.User.LockoutEnd <= nowOffset))
             .OrderByDescending(to => to.CreatedAt)
             .Take(count)
             .Select(ToListModel(canView))
@@ -296,9 +306,14 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
     {
         var hasViewer = viewerUserId.HasValue && viewerUserId.Value != Guid.Empty;
         var viewerId = viewerUserId ?? Guid.Empty;
+        var nowOffset = DateTimeOffset.UtcNow;
 
         return ReadOnlyQueryable
-            .Where(to => to.Id == id && (to.IsAd || (hasViewer && to.UserId == viewerId)))
+            .Where(to => to.Id == id
+                         && (to.IsAd || (hasViewer && to.UserId == viewerId))
+                         && to.User != null
+                         && !to.User.IsDeleted
+                         && (!to.User.LockoutEnabled || to.User.LockoutEnd == null || to.User.LockoutEnd <= nowOffset))
             .Select(to => new TransportOfferModel
             {
                 Id = to.Id,
@@ -336,6 +351,12 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                                         && !t.TransportNeed.IsDeleted)
                             .Sum(t => t.TransportNeed!.PersonCount)
                         : 0)),
+                ActiveMatchCount = hasViewer && to.UserId == viewerId && to.Transports != null
+                    ? to.Transports.Count(t => !t.IsDeleted
+                                               && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted)
+                                               && t.TransportNeed != null
+                                               && !t.TransportNeed.IsDeleted)
+                    : 0,
                 Price = to.Price,
                 IsAd = to.IsAd,
                 Description = to.Description,
@@ -397,6 +418,14 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             .FirstOrDefaultAsync(to => to.Id == id, cancellationToken);
     }
 
+    public Task<TransportOffer?> GetActiveEntityForDeleteAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return Queryable
+            .Include(to => to.StartLocation)
+            .Include(to => to.DestinationLocation)
+            .FirstOrDefaultAsync(to => to.Id == id, cancellationToken);
+    }
+
     public Task<TransportOffer?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
         return Queryable
@@ -406,9 +435,25 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             .FirstOrDefaultAsync(to => to.IsAd && to.Id == id && to.UserId == userId, cancellationToken);
     }
 
+    public async Task LockForUpdateAsync(TransportOffer offer, CancellationToken cancellationToken = default)
+    {
+        if (!DbContext.Database.IsNpgsql())
+        {
+            return;
+        }
+
+        await DbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM \"TransportOffer\" WHERE \"Id\" = {offer.Id} FOR UPDATE",
+            cancellationToken);
+
+        await DbContext.Entry(offer).ReloadAsync(cancellationToken);
+    }
+
     public Task<TransportOffer?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
         return Queryable
+            .Include(to => to.StartLocation)
+            .Include(to => to.DestinationLocation)
             .FirstOrDefaultAsync(to => to.IsAd && to.Id == id && to.UserId == userId, cancellationToken);
     }
 
@@ -419,10 +464,24 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         CancellationToken cancellationToken = default)
     {
         return await Queryable
+            .Include(to => to.StartLocation)
+            .Include(to => to.DestinationLocation)
             .Where(to => to.IsAd
                          && to.ScheduleId == scheduleId
                          && to.UserId == userId
                          && to.StartAt > utcNow)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<TransportOffer>> GetFutureOpenAdsForUserAsync(
+        Guid userId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default)
+    {
+        return await Queryable
+            .Include(to => to.StartLocation)
+            .Include(to => to.DestinationLocation)
+            .Where(to => to.IsAd && to.UserId == userId && to.StartAt > utcNow)
             .ToListAsync(cancellationToken);
     }
 

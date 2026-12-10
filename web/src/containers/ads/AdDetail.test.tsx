@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, waitForElementToBeRemoved } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { vi } from "vitest";
@@ -594,5 +594,95 @@ describe("AdDetail page", () => {
 
     await user.click(await screen.findByRole("button", { name: /Kopeeri link/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Lingi kopeerimine ebaõnnestus.");
+  });
+
+  it("displays affected upcoming match count in Delete and Edit confirmation dialogs when matches exist", async () => {
+    const user = userEvent.setup();
+    const activeMatch = {
+      id: "match-1",
+      transportNeedId: "need-1",
+      transportOfferId: "offer-123",
+      submitterUserId: "user-2",
+      status: "Accepted" as const,
+      personCount: 1,
+      availableSeatCount: 3,
+      price: 15,
+      submitter: {
+        firstName: "Kati",
+        lastName: "Kask",
+        email: "kati@rideshare.ee",
+      },
+      canDecide: false,
+      canCancel: true,
+    };
+    const ownerOfferWithMatch: TransportOfferModel = {
+      ...baseOffer,
+      isOwner: true,
+      activeMatchCount: 1,
+      startAt: "2099-12-20T12:00:00Z",
+    };
+
+    vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: ownerOfferWithMatch,
+    });
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [activeMatch],
+    });
+    const putSpy = vi.spyOn(BaseService, "put").mockResolvedValue({
+      ok: true,
+      statusCode: 204,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-owner", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <SnackbarProvider>
+            <Routes>
+              <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+            </Routes>
+          </SnackbarProvider>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    // Delete dialog displays affected match count before confirming
+    await user.click(await screen.findByRole("button", { name: /^Kustuta$/i }));
+    expect(
+      await screen.findByText(/1 eelseisev aktiivne sõidubroneering tühistatakse/i)
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Tühista$/i }));
+    await waitForElementToBeRemoved(() => screen.queryByRole("dialog"));
+
+    // Edit with material change (price) opens Edit confirmation dialog showing affected match count
+    await user.click(await screen.findByRole("button", { name: /^Muuda$/i }));
+    const priceInput = screen.getByLabelText(/Hind/i);
+    await user.clear(priceInput);
+    await user.type(priceInput, "25");
+    await user.click(screen.getByRole("button", { name: /^Salvesta$/i }));
+
+    expect(putSpy).not.toHaveBeenCalled();
+    expect(await screen.findByText(/Kinnita kuulutuse muutmine/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/1 eelseisva aktiivse sõidubroneeringu osapoolt teavitatakse/i)
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Salvesta muudatused/i }));
+    await waitFor(() => {
+      expect(putSpy).toHaveBeenCalledWith(
+        CTransportOffers,
+        "offer-123",
+        expect.objectContaining({ id: "offer-123", price: 25 }),
+        "jwt-owner"
+      );
+    });
   });
 });

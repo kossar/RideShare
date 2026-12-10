@@ -30,7 +30,29 @@ public abstract class BaseRepository<TEntity> where TEntity : DomainEntity
 
     public void Update(TEntity entity) => DbSet.Update(entity);
 
-    public void Remove(TEntity entity) => DbSet.Remove(entity);
+    public void Remove(TEntity entity)
+    {
+        var entry = DbContext.Entry(entity);
+        if (entry.State == EntityState.Added)
+        {
+            DbSet.Remove(entity);
+            return;
+        }
 
-    public void RemoveRange(IEnumerable<TEntity> entities) => DbSet.RemoveRange(entities);
+        if (entry.State == EntityState.Detached)
+        {
+            DbSet.Attach(entity);
+        }
+
+        entity.IsDeleted = true;
+        entity.DeletedAt = DateTime.UtcNow;
+    }
+
+    public void RemoveRange(IEnumerable<TEntity> entities)
+    {
+        foreach (var entity in entities)
+        {
+            Remove(entity);
+        }
+    }
 }

@@ -30,7 +30,7 @@ public class TransportService : ITransportService
         CancellationToken cancellationToken = default)
     {
         var need = await _unitOfWork.TransportNeeds.GetActiveEntityByIdAsync(needId, cancellationToken);
-        if (need == null || !need.IsAd)
+        if (need == null || !need.IsAd || !await _unitOfWork.Users.IsActiveAsync(need.UserId, cancellationToken))
         {
             return ServiceResult.NotFound<TransportMatchModel>("Ride need listing not found.");
         }
@@ -158,7 +158,7 @@ public class TransportService : ITransportService
         CancellationToken cancellationToken = default)
     {
         var offer = await _unitOfWork.TransportOffers.GetActiveEntityByIdAsync(offerId, cancellationToken);
-        if (offer == null || !offer.IsAd)
+        if (offer == null || !offer.IsAd || !await _unitOfWork.Users.IsActiveAsync(offer.UserId, cancellationToken))
         {
             return ServiceResult.NotFound<TransportMatchModel>("Ride offer listing not found.");
         }
@@ -478,7 +478,7 @@ public class TransportService : ITransportService
         CancellationToken cancellationToken = default)
     {
         var need = await _unitOfWork.TransportNeeds.GetActiveEntityByIdAsync(needId, cancellationToken);
-        if (need == null || !need.IsAd)
+        if (need == null || !need.IsAd || !await _unitOfWork.Users.IsActiveAsync(need.UserId, cancellationToken))
         {
             return ServiceResult.NotFound<IReadOnlyList<TransportMatchModel>>("Ride need listing not found.");
         }
@@ -494,7 +494,7 @@ public class TransportService : ITransportService
         CancellationToken cancellationToken = default)
     {
         var offer = await _unitOfWork.TransportOffers.GetActiveEntityByIdAsync(offerId, cancellationToken);
-        if (offer == null || !offer.IsAd)
+        if (offer == null || !offer.IsAd || !await _unitOfWork.Users.IsActiveAsync(offer.UserId, cancellationToken))
         {
             return ServiceResult.NotFound<IReadOnlyList<TransportMatchModel>>("Ride offer listing not found.");
         }
