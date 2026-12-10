@@ -145,17 +145,12 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                     tn.DestinationLocation.Longitude))
                 .ToListAsync(cancellationToken);
 
+            var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
             var (pageIds, matchedTotalCount) = TransportAdQueryHelper.FilterAndPageCorridorCandidates(
-                candidates, filter, page, pageSize);
+                candidates, filter, normalizedPage, normalizedPageSize);
             if (pageIds.Count == 0)
             {
-                return new PagedResult<TransportAdListModel>
-                {
-                    Items = Array.Empty<TransportAdListModel>(),
-                    Page = page,
-                    PageSize = pageSize,
-                    TotalCount = matchedTotalCount
-                };
+                return PaginationParams.EmptyResult<TransportAdListModel>(normalizedPage, normalizedPageSize, matchedTotalCount);
             }
 
             var hydrated = await ReadOnlyQueryable
@@ -163,22 +158,28 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                 .Select(ToListModel(canView))
                 .ToListAsync(cancellationToken);
 
-            return TransportAdQueryHelper.BuildOrderedCorridorPage(hydrated, pageIds, page, pageSize, matchedTotalCount);
+            return TransportAdQueryHelper.BuildOrderedCorridorPage(hydrated, pageIds, normalizedPage, normalizedPageSize, matchedTotalCount);
         }
 
+        var (normPage, normPageSize) = PaginationParams.Normalize(page, pageSize);
+        var skip = PaginationParams.CalculateSkip(normPage, normPageSize);
         var totalCount = await query.CountAsync(cancellationToken);
+        if (totalCount == 0 || skip >= totalCount)
+        {
+            return PaginationParams.EmptyResult<TransportAdListModel>(normPage, normPageSize, totalCount);
+        }
 
         var items = await ordered
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
+            .Skip(skip)
+            .Take(normPageSize)
             .Select(ToListModel(canView))
             .ToListAsync(cancellationToken);
 
         return new PagedResult<TransportAdListModel>
         {
             Items = items,
-            Page = page,
-            PageSize = pageSize,
+            Page = normPage,
+            PageSize = normPageSize,
             TotalCount = totalCount
         };
     }
@@ -190,6 +191,8 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
         string? status = null,
         CancellationToken cancellationToken = default)
     {
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+        var skip = PaginationParams.CalculateSkip(normalizedPage, normalizedPageSize);
         var now = DateTime.UtcNow;
         var baseQuery = ReadOnlyQueryable
             .Where(tn => tn.IsAd && tn.UserId == userId);
@@ -207,18 +210,22 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
             : filtered.OrderByDescending(tn => tn.CreatedAt);
 
         var totalCount = await filtered.CountAsync(cancellationToken);
+        if (totalCount == 0 || skip >= totalCount)
+        {
+            return PaginationParams.EmptyResult<TransportAdListModel>(normalizedPage, normalizedPageSize, totalCount);
+        }
 
         var items = await ordered
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
+            .Skip(skip)
+            .Take(normalizedPageSize)
             .Select(ToListModel(canView: true))
             .ToListAsync(cancellationToken);
 
         return new PagedResult<TransportAdListModel>
         {
             Items = items,
-            Page = page,
-            PageSize = pageSize,
+            Page = normalizedPage,
+            PageSize = normalizedPageSize,
             TotalCount = totalCount
         };
     }

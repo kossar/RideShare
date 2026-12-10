@@ -55,7 +55,11 @@ internal static class TransportAdQueryHelper
             .Select(c => c.Id)
             .ToList();
 
-        var pageIds = matchedIds.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+        var (_, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+        var skip = PaginationParams.CalculateSkip(page, pageSize);
+        var pageIds = skip >= matchedIds.Count
+            ? new List<Guid>()
+            : matchedIds.Skip(skip).Take(normalizedPageSize).ToList();
         return (pageIds, matchedIds.Count);
     }
 
@@ -66,6 +70,7 @@ internal static class TransportAdQueryHelper
         int pageSize,
         int totalCount)
     {
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
         var hydratedById = hydrated.ToDictionary(x => x.Id);
         var orderedPage = pageIds
             .Where(hydratedById.ContainsKey)
@@ -75,8 +80,8 @@ internal static class TransportAdQueryHelper
         return new PagedResult<TransportAdListModel>
         {
             Items = orderedPage,
-            Page = page,
-            PageSize = pageSize,
+            Page = normalizedPage,
+            PageSize = normalizedPageSize,
             TotalCount = totalCount
         };
     }

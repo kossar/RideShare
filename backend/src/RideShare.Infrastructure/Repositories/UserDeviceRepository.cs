@@ -22,13 +22,19 @@ public class UserDeviceRepository : BaseRepository<UserDevice>, IUserDeviceRepos
         CancellationToken cancellationToken = default)
     {
         var normalized = PaginationParams.Normalize(page, pageSize);
+        var skip = PaginationParams.CalculateSkip(normalized.Page, normalized.PageSize);
         var query = ReadOnlyQueryable.Where(d => d.UserId == userId);
 
         var totalCount = await query.CountAsync(cancellationToken);
+        if (totalCount == 0 || skip >= totalCount)
+        {
+            return PaginationParams.EmptyResult<UserDeviceModel>(normalized.Page, normalized.PageSize, totalCount);
+        }
+
         var items = await query
             .OrderByDescending(d => d.LastSeenAt)
             .ThenByDescending(d => d.Id)
-            .Skip((normalized.Page - 1) * normalized.PageSize)
+            .Skip(skip)
             .Take(normalized.PageSize)
             .Select(d => new UserDeviceModel
             {

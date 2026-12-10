@@ -71,14 +71,20 @@ public class RefreshTokenRepository : BaseRepository<RefreshToken>, IRefreshToke
         CancellationToken cancellationToken = default)
     {
         var normalized = PaginationParams.Normalize(page, pageSize);
+        var skip = PaginationParams.CalculateSkip(normalized.Page, normalized.PageSize);
         var query = ReadOnlyQueryable
             .Where(t => t.UserId == userId && t.RevokedAt == null && t.ExpiresAt > utcNow);
 
         var totalCount = await query.CountAsync(cancellationToken);
+        if (totalCount == 0 || skip >= totalCount)
+        {
+            return PaginationParams.EmptyResult<SessionModel>(normalized.Page, normalized.PageSize, totalCount);
+        }
+
         var items = await query
             .OrderByDescending(t => t.CreatedAt)
             .ThenByDescending(t => t.Id)
-            .Skip((normalized.Page - 1) * normalized.PageSize)
+            .Skip(skip)
             .Take(normalized.PageSize)
             .Select(t => new SessionModel
             {

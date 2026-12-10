@@ -301,6 +301,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         bool includePast = false,
         CancellationToken cancellationToken = default)
     {
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+        var skip = PaginationParams.CalculateSkip(normalizedPage, normalizedPageSize);
         var now = DateTime.UtcNow;
 
         var upcomingMatchedQuery = BuildUpcomingMatchedScheduleQuery(userId, now);
@@ -318,24 +320,17 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             : 0;
 
         var totalCount = upcomingTotal + pastTotal;
-        var skip = (page - 1) * pageSize;
 
         if (totalCount == 0 || skip >= totalCount)
         {
-            return new PagedResult<ScheduleItemModel>
-            {
-                Items = Array.Empty<ScheduleItemModel>(),
-                Page = page,
-                PageSize = pageSize,
-                TotalCount = totalCount
-            };
+            return PaginationParams.EmptyResult<ScheduleItemModel>(normalizedPage, normalizedPageSize, totalCount);
         }
 
-        var resultItems = new List<ScheduleItemModel>(pageSize);
+        var resultItems = new List<ScheduleItemModel>(normalizedPageSize);
 
         if (skip < upcomingTotal)
         {
-            var upcomingTakeLimit = Math.Min(upcomingTotal, skip + pageSize);
+            var upcomingTakeLimit = (int)Math.Min((long)upcomingTotal, (long)skip + normalizedPageSize);
             var upcomingMatched = upcomingMatchedCount > 0
                 ? await ProjectMatchedScheduleItems(
                         upcomingMatchedQuery.Take(upcomingTakeLimit),
@@ -358,16 +353,16 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 .OrderBy(x => x.StartAt)
                 .ThenBy(x => x.Id)
                 .Skip(skip)
-                .Take(pageSize)
+                .Take(normalizedPageSize)
                 .ToList();
 
             resultItems.AddRange(upcomingSlice);
         }
 
-        if (pastMatchedQuery != null && resultItems.Count < pageSize && skip + resultItems.Count < totalCount)
+        if (pastMatchedQuery != null && resultItems.Count < normalizedPageSize && (long)skip + resultItems.Count < totalCount)
         {
             var pastSkip = Math.Max(0, skip - upcomingTotal);
-            var pastTake = pageSize - resultItems.Count;
+            var pastTake = normalizedPageSize - resultItems.Count;
 
             var pastSlice = await ProjectMatchedScheduleItems(
                     pastMatchedQuery.Skip(pastSkip).Take(pastTake),
@@ -381,8 +376,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         return new PagedResult<ScheduleItemModel>
         {
             Items = resultItems,
-            Page = page,
-            PageSize = pageSize,
+            Page = normalizedPage,
+            PageSize = normalizedPageSize,
             TotalCount = totalCount
         };
     }

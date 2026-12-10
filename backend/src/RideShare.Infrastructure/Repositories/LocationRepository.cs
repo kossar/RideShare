@@ -19,14 +19,22 @@ public class LocationRepository : BaseRepository<Location>, ILocationRepository
         int pageSize,
         CancellationToken cancellationToken = default)
     {
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+        var skip = PaginationParams.CalculateSkip(normalizedPage, normalizedPageSize);
+
         var query = ReadOnlyQueryable
             .Where(l => l.UserId == userId);
 
         var totalCount = await query.CountAsync(cancellationToken);
+        if (totalCount == 0 || skip >= totalCount)
+        {
+            return PaginationParams.EmptyResult<CreateUpdateLocationModel>(normalizedPage, normalizedPageSize, totalCount);
+        }
+
         var items = await query
             .OrderByDescending(l => l.CreatedAt)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
+            .Skip(skip)
+            .Take(normalizedPageSize)
             .Select(l => new CreateUpdateLocationModel
             {
                 Id = l.Id,
@@ -43,8 +51,8 @@ public class LocationRepository : BaseRepository<Location>, ILocationRepository
         return new PagedResult<CreateUpdateLocationModel>
         {
             Items = items,
-            Page = page,
-            PageSize = pageSize,
+            Page = normalizedPage,
+            PageSize = normalizedPageSize,
             TotalCount = totalCount
         };
     }
