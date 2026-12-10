@@ -174,8 +174,8 @@ public class SavedPickersAndRecurrenceTests : IClassFixture<RideShareWebApplicat
         searchRes!.TotalCount.Should().Be(3);
 
         var scheduleRes = await (await client.GetAsync("api/v1/Transports/schedule"))
-            .Content.ReadFromJsonAsync<List<ScheduleItemModel>>();
-        scheduleRes.Should().HaveCount(3);
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        scheduleRes!.Items.Should().HaveCount(3);
 
         // Locations were shared, not duplicated across the 3 occurrences
         var locRes = await (await client.GetAsync("api/v1/Locations"))
@@ -304,8 +304,8 @@ public class SavedPickersAndRecurrenceTests : IClassFixture<RideShareWebApplicat
         var publicSearch = await ownerClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>($"api/v1/TransportNeeds?originCity=Tallinn-{tag}");
         publicSearch!.TotalCount.Should().Be(0);
 
-        var scheduleItems = await ownerClient.GetFromJsonAsync<List<ScheduleItemModel>>("api/v1/Transports/schedule");
-        scheduleItems.Should().ContainSingle(x => x.TargetAdId == singleNeed.Id);
+        var scheduleItems = await ownerClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>("api/v1/Transports/schedule");
+        scheduleItems!.Items.Should().ContainSingle(x => x.TargetAdId == singleNeed.Id);
 
         // Other user's series is completely unaffected
         var otherMine = await otherClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportNeeds/mine?status=active");

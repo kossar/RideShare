@@ -5,10 +5,12 @@ namespace RideShare.Application.Services;
 
 public interface IChatService
 {
-    Task<ServiceResult<IReadOnlyList<ChatMessageModel>>> GetMessagesAsync(
+    Task<ServiceResult<ChatMessagesResponse>> GetMessagesAsync(
         Guid transportId,
         Guid actingUserId,
         int limit = 100,
+        Guid? before = null,
+        Guid? after = null,
         CancellationToken cancellationToken = default);
 
     Task<ServiceResult<MarkChatMessagesReadResponse>> MarkMessagesAsReadAsync(

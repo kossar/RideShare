@@ -40,12 +40,12 @@ const UpcomingRidesSidebar = () => {
     const load = async () => {
       setLoading(true);
       setLoadError(null);
-      const res = await TransportService.getSchedule(auth.token!, 5, false, controller.signal);
+      const res = await TransportService.getSchedule(auth.token!, 1, 5, false, controller.signal);
       if (controller.signal.aborted || res.aborted) {
         return;
       }
       if (res.ok && res.data) {
-        setItems(res.data);
+        setItems(res.data.items);
       } else {
         setLoadError(res.messages?.filter(Boolean).join(" ") || "");
       }

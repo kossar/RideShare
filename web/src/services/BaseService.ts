@@ -16,6 +16,7 @@ export interface IPagedResult<T> {
   pageSize: number;
   totalCount: number;
   totalPages: number;
+  hasMore?: boolean;
 }
 
 export abstract class BaseService {

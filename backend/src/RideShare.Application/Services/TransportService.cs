@@ -564,16 +564,6 @@ public class TransportService : ITransportService
         return ServiceResult.Ok(matches);
     }
 
-    public Task<IReadOnlyList<ScheduleItemModel>> GetScheduleAsync(
-        Guid userId,
-        int limit = 50,
-        bool includePast = false,
-        CancellationToken cancellationToken = default)
-    {
-        var clampedLimit = limit <= 0 ? 50 : Math.Min(limit, 100);
-        return _unitOfWork.Transports.GetScheduleAsync(userId, clampedLimit, includePast, cancellationToken);
-    }
-
     public Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(
         Guid userId,
         int page = PaginationParams.DefaultPage,

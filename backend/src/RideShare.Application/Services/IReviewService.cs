@@ -13,7 +13,8 @@ public interface IReviewService
 
     Task<UserRatingSummaryModel> GetForUserAsync(
         Guid userId,
-        int limit = 20,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
         CancellationToken cancellationToken = default);
 
     Task<(double? AverageRating, int ReviewCount)> GetRatingStatsForUserAsync(

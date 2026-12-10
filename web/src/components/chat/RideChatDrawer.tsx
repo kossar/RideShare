@@ -128,9 +128,10 @@ const RideChatDrawer = ({
       if (reqId !== requestIdRef.current) return;
 
       if (res.ok && res.data) {
-        setMessages(res.data);
+        const loaded = res.data.items ?? [];
+        setMessages(loaded);
         setLoadError(null);
-        const hasUnreadIncoming = res.data.some((m) => !m.isOwnMessage && !m.readAt);
+        const hasUnreadIncoming = loaded.some((m) => !m.isOwnMessage && !m.readAt);
         if (hasUnreadIncoming) {
           void markMessagesRead(transportId);
         } else {

@@ -43,12 +43,6 @@ public interface ITransportService
         Guid viewerUserId,
         CancellationToken cancellationToken = default);
 
-    Task<IReadOnlyList<ScheduleItemModel>> GetScheduleAsync(
-        Guid userId,
-        int limit = 50,
-        bool includePast = false,
-        CancellationToken cancellationToken = default);
-
     Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(
         Guid userId,
         int page = PaginationParams.DefaultPage,

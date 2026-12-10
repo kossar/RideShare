@@ -104,30 +104,32 @@ public class ScheduleIntegrationTests : IClassFixture<RideShareWebApplicationFac
 
         // Driver's schedule: 2 items ordered by StartAt ascending (open need first, accepted offer second)
         var driverSchedule = await (await driverClient.GetAsync("api/v1/Transports/schedule"))
-            .Content.ReadFromJsonAsync<List<ScheduleItemModel>>();
-        driverSchedule.Should().HaveCount(2);
-        driverSchedule![0].Role.Should().Be("Passenger");
-        driverSchedule[0].Status.Should().Be("Open");
-        driverSchedule[0].OriginCity.Should().Be("Pärnu");
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        driverSchedule!.Items.Should().HaveCount(2);
+        driverSchedule.TotalCount.Should().Be(2);
+        driverSchedule.HasMore.Should().BeFalse();
+        driverSchedule.Items[0].Role.Should().Be("Passenger");
+        driverSchedule.Items[0].Status.Should().Be("Open");
+        driverSchedule.Items[0].OriginCity.Should().Be("Pärnu");
 
-        driverSchedule[1].Role.Should().Be("Driver");
-        driverSchedule[1].Status.Should().Be("Accepted");
-        driverSchedule[1].TargetAdId.Should().Be(offer.Id);
-        driverSchedule[1].TargetAdType.Should().Be("Offer");
-        driverSchedule[1].CounterpartName.Should().Be("Kati Kask");
+        driverSchedule.Items[1].Role.Should().Be("Driver");
+        driverSchedule.Items[1].Status.Should().Be("Accepted");
+        driverSchedule.Items[1].TargetAdId.Should().Be(offer.Id);
+        driverSchedule.Items[1].TargetAdType.Should().Be("Offer");
+        driverSchedule.Items[1].CounterpartName.Should().Be("Kati Kask");
 
         // Passenger's schedule: 1 accepted match as Passenger with driver's name
         var passengerSchedule = await (await passengerClient.GetAsync("api/v1/Transports/schedule"))
-            .Content.ReadFromJsonAsync<List<ScheduleItemModel>>();
-        passengerSchedule.Should().ContainSingle();
-        passengerSchedule![0].Role.Should().Be("Passenger");
-        passengerSchedule[0].Status.Should().Be("Accepted");
-        passengerSchedule[0].CounterpartName.Should().Be("Jaan Tamm");
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        passengerSchedule!.Items.Should().ContainSingle();
+        passengerSchedule.Items[0].Role.Should().Be("Passenger");
+        passengerSchedule.Items[0].Status.Should().Be("Accepted");
+        passengerSchedule.Items[0].CounterpartName.Should().Be("Jaan Tamm");
 
         // Bystander sees empty schedule
         var bystanderSchedule = await (await bystanderClient.GetAsync("api/v1/Transports/schedule"))
-            .Content.ReadFromJsonAsync<List<ScheduleItemModel>>();
-        bystanderSchedule.Should().BeEmpty();
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        bystanderSchedule!.Items.Should().BeEmpty();
 
         // Past rides and cancelled matches are excluded from schedule
         await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
@@ -144,8 +146,8 @@ public class ScheduleIntegrationTests : IClassFixture<RideShareWebApplicationFac
             .StatusCode.Should().Be(HttpStatusCode.OK);
 
         var passengerAfterCancel = await (await passengerClient.GetAsync("api/v1/Transports/schedule"))
-            .Content.ReadFromJsonAsync<List<ScheduleItemModel>>();
-        passengerAfterCancel.Should().BeEmpty();
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        passengerAfterCancel!.Items.Should().BeEmpty();
     }
 
     [Fact]
@@ -200,5 +202,87 @@ public class ScheduleIntegrationTests : IClassFixture<RideShareWebApplicationFac
         var allIds = page1.Items.Select(x => x.Id).Concat(page2.Items.Select(x => x.Id)).ToList();
         allIds.Should().OnlyHaveUniqueItems();
         allIds.Should().HaveCount(totalItems);
+    }
+
+    [Fact]
+    public async Task Schedule_IncludePast_DoesNotHidePastRidesWhenUpcomingItemsFillPages()
+    {
+        using var passengerClient = CreateClient();
+        using var driverClient = CreateClient();
+
+        var passengerToken = await RegisterAsync(passengerClient, $"sched-hist-pas-{Guid.NewGuid():N}@rideshare.ee", "Kati", "Kask");
+        var driverToken = await RegisterAsync(driverClient, $"sched-hist-drv-{Guid.NewGuid():N}@rideshare.ee", "Jaan", "Tamm");
+
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+
+        // Create 2 past accepted matches
+        var pastMatchIds = new List<Guid>(2);
+        for (var i = 0; i < 2; i++)
+        {
+            var need = await (await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+            {
+                StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = $"PastCity{i}", Address = "Addr 1" },
+                DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+                PersonCount = 1,
+                Price = 10m,
+                IsAd = true,
+                StartAt = DateTime.UtcNow.AddHours(2 + i)
+            })).Content.ReadFromJsonAsync<TransportNeedModel>();
+
+            var match = await (await driverClient.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need!.Id}", new OfferForNeedRequest
+            {
+                Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "123ABC" },
+                AvailableSeatCount = 2,
+                Price = 10m
+            })).Content.ReadFromJsonAsync<TransportMatchModel>();
+
+            need.StartAt = DateTime.UtcNow.AddHours(-(i + 2));
+            (await passengerClient.PutAsJsonAsync($"api/v1/TransportNeeds/{need.Id}", need)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+            (await passengerClient.PostAsync($"api/v1/Transports/{match!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+            pastMatchIds.Add(match.Id);
+        }
+
+        // Create 3 upcoming open listings so upcoming.Count == pageSize (3), filling page 1 completely
+        for (var i = 0; i < 3; i++)
+        {
+            var resp = await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+            {
+                StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = $"UpCity{i}", Address = "Addr 1" },
+                DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 1" },
+                PersonCount = 1,
+                Price = 12m,
+                IsAd = true,
+                StartAt = DateTime.UtcNow.AddDays(i + 1)
+            });
+            resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        }
+
+        // includePast=false sees only the 3 upcoming rides
+        var upcomingOnly = await (await passengerClient.GetAsync("api/v1/Transports/schedule?page=1&pageSize=3&includePast=false"))
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        upcomingOnly!.TotalCount.Should().Be(3);
+        upcomingOnly.HasMore.Should().BeFalse();
+        upcomingOnly.Items.Should().HaveCount(3);
+
+        // includePast=true with pageSize=3: page 1 is full of upcoming items, page 2 still returns both past rides
+        var page1 = await (await passengerClient.GetAsync("api/v1/Transports/schedule?page=1&pageSize=3&includePast=true"))
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        page1!.Page.Should().Be(1);
+        page1.PageSize.Should().Be(3);
+        page1.TotalCount.Should().Be(5);
+        page1.TotalPages.Should().Be(2);
+        page1.HasMore.Should().BeTrue();
+        page1.Items.Should().HaveCount(3);
+        page1.Items.Should().OnlyContain(i => i.OriginCity.StartsWith("UpCity", StringComparison.Ordinal));
+
+        var page2 = await (await passengerClient.GetAsync("api/v1/Transports/schedule?page=2&pageSize=3&includePast=true"))
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        page2!.Page.Should().Be(2);
+        page2.TotalCount.Should().Be(5);
+        page2.HasMore.Should().BeFalse();
+        page2.Items.Should().HaveCount(2);
+        page2.Items.Select(i => i.Id).Should().BeEquivalentTo(pastMatchIds);
+        page2.Items.Should().OnlyContain(i => i.CanReview);
     }
 }

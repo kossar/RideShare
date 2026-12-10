@@ -40,9 +40,12 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
 
     public async Task<UserRatingSummaryModel> GetSummaryForUserAsync(
         Guid revieweeUserId,
-        int recentLimit,
+        int page,
+        int pageSize,
         CancellationToken cancellationToken = default)
     {
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+
         var emailConfirmed = await DbContext.Users
             .AsNoTracking()
             .Where(u => u.Id == revieweeUserId && !u.IsDeleted)
@@ -57,24 +60,24 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
                 AverageRating = null,
                 ReviewCount = 0,
                 EmailConfirmed = emailConfirmed,
-                RecentReviews = Array.Empty<ReviewModel>()
+                RecentReviews = Array.Empty<ReviewModel>(),
+                Page = normalizedPage,
+                PageSize = normalizedPageSize,
+                TotalCount = 0
             };
         }
 
-        var recent = await ProjectToModel(
-                ReadOnlyQueryable
-                    .Where(r => r.RevieweeId == revieweeUserId)
-                    .OrderByDescending(r => r.CreatedAt)
-                    .ThenByDescending(r => r.Id)
-                    .Take(recentLimit))
-            .ToListAsync(cancellationToken);
+        var paged = await GetPagedForUserAsync(revieweeUserId, normalizedPage, normalizedPageSize, cancellationToken);
 
         return new UserRatingSummaryModel
         {
             AverageRating = avg,
             ReviewCount = count,
             EmailConfirmed = emailConfirmed,
-            RecentReviews = recent
+            RecentReviews = paged.Items,
+            Page = paged.Page,
+            PageSize = paged.PageSize,
+            TotalCount = paged.TotalCount
         };
     }
 

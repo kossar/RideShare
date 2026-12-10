@@ -870,7 +870,7 @@ public class AccountServiceTests
         public Task<ServiceResult<ReviewModel>> CreateAsync(CreateReviewRequest request, Guid reviewerUserId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task<UserRatingSummaryModel> GetForUserAsync(Guid userId, int limit = 20, CancellationToken cancellationToken = default) =>
+        public Task<UserRatingSummaryModel> GetForUserAsync(Guid userId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
         public Task<(double? AverageRating, int ReviewCount)> GetRatingStatsForUserAsync(Guid userId, CancellationToken cancellationToken = default) =>

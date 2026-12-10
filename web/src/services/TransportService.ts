@@ -1,6 +1,7 @@
 import type {
   CancelTransportRequest,
   ChatMessageModel,
+  ChatMessagesResponse,
   MarkChatMessagesReadResponse,
   OfferForNeedRequest,
   RequestForOfferRequest,
@@ -73,16 +74,13 @@ export abstract class TransportService {
 
   static async getSchedule(
     jwt: string,
-    limit = 50,
+    page = 1,
+    pageSize = 50,
     includePast = false,
     signal?: AbortSignal
-  ): Promise<IFetchResponse<ScheduleItemModel[]>> {
-    const query = includePast ? `limit=${limit}&includePast=true` : `limit=${limit}`;
-    return BaseService.getResource<ScheduleItemModel[]>(
-      `${CTransports}/schedule?${query}`,
-      jwt,
-      signal
-    );
+  ): Promise<IFetchResponse<IPagedResult<ScheduleItemModel>>> {
+    const query = `page=${page}&pageSize=${pageSize}&includePast=${includePast ? "true" : "false"}`;
+    return BaseService.getPaged<ScheduleItemModel>(`${CTransports}/schedule?${query}`, jwt, signal);
   }
 
   static async getSchedulePaged(
@@ -103,10 +101,18 @@ export abstract class TransportService {
   static async getMessages(
     transportId: string,
     jwt: string,
-    limit = 100
-  ): Promise<IFetchResponse<ChatMessageModel[]>> {
-    return BaseService.getResource<ChatMessageModel[]>(
-      `${CTransports}/${transportId}/messages?limit=${limit}`,
+    limit = 100,
+    options?: { before?: string; after?: string }
+  ): Promise<IFetchResponse<ChatMessagesResponse>> {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (options?.before) {
+      params.set("before", options.before);
+    }
+    if (options?.after) {
+      params.set("after", options.after);
+    }
+    return BaseService.getResource<ChatMessagesResponse>(
+      `${CTransports}/${transportId}/messages?${params.toString()}`,
       jwt
     );
   }

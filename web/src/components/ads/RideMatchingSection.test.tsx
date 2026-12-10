@@ -679,7 +679,7 @@ describe("RideMatchingSection", () => {
     });
     const getMessagesSpy = vi
       .spyOn(TransportService, "getMessages")
-      .mockResolvedValue({ ok: true, statusCode: 200, data: [] });
+      .mockResolvedValue({ ok: true, statusCode: 200, data: { items: [], hasMore: false } });
 
     const chatView = render(
       <MemoryRouter>

@@ -537,7 +537,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets the authenticated user's latest notifications and unread count (limit clamped to 1..100). */
+        /** Gets a paginated list of the authenticated user's notifications and total unread count (supports unreadOnly filter). */
         get: operations["Notifications_GetNotifications"];
         put?: never;
         post?: never;
@@ -640,7 +640,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets a user's average rating, review count, and recent reviews. */
+        /** Gets a user's average rating, review count, and paginated reviews. */
         get: operations["Reviews_GetForUser"];
         put?: never;
         post?: never;
@@ -918,7 +918,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets the authenticated user's schedule (own open listings and matched rides; pass includePast=true to include past accepted/completed matches). */
+        /** Gets a paginated view of the authenticated user's schedule (own open listings and matched rides; pass includePast=true to include past accepted/completed matches). */
         get: operations["Transports_GetSchedule"];
         put?: never;
         post?: never;
@@ -969,7 +969,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets chat messages for a ride match (strictly scoped to the two participants). */
+        /** Gets cursor-paginated chat messages for a ride match (strictly scoped to the two participants). */
         get: operations["Transports_GetMessages"];
         put?: never;
         /** Sends a chat message on a ride match (strictly scoped to the two participants). */
@@ -1176,6 +1176,7 @@ export interface components {
             totalCount?: number;
             /** Format: int32 */
             readonly totalPages?: number;
+            readonly hasMore?: boolean;
         };
         "RideShare.Application.DTOs.Common.PagedResult_CreateUpdateLocationModel": {
             items?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"][];
@@ -1187,6 +1188,7 @@ export interface components {
             totalCount?: number;
             /** Format: int32 */
             readonly totalPages?: number;
+            readonly hasMore?: boolean;
         };
         "RideShare.Application.DTOs.Common.PagedResult_ReviewModel": {
             items?: components["schemas"]["RideShare.Application.DTOs.Review.ReviewModel"][];
@@ -1198,6 +1200,7 @@ export interface components {
             totalCount?: number;
             /** Format: int32 */
             readonly totalPages?: number;
+            readonly hasMore?: boolean;
         };
         "RideShare.Application.DTOs.Common.PagedResult_SavedAlertModel": {
             items?: components["schemas"]["RideShare.Application.DTOs.Alert.SavedAlertModel"][];
@@ -1209,6 +1212,7 @@ export interface components {
             totalCount?: number;
             /** Format: int32 */
             readonly totalPages?: number;
+            readonly hasMore?: boolean;
         };
         "RideShare.Application.DTOs.Common.PagedResult_ScheduleItemModel": {
             items?: components["schemas"]["RideShare.Application.DTOs.Transport.ScheduleItemModel"][];
@@ -1220,6 +1224,7 @@ export interface components {
             totalCount?: number;
             /** Format: int32 */
             readonly totalPages?: number;
+            readonly hasMore?: boolean;
         };
         "RideShare.Application.DTOs.Common.PagedResult_SessionModel": {
             items?: components["schemas"]["RideShare.Application.DTOs.Identity.SessionModel"][];
@@ -1231,6 +1236,7 @@ export interface components {
             totalCount?: number;
             /** Format: int32 */
             readonly totalPages?: number;
+            readonly hasMore?: boolean;
         };
         "RideShare.Application.DTOs.Common.PagedResult_TransportAdListModel": {
             items?: components["schemas"]["RideShare.Application.DTOs.Ad.TransportAdListModel"][];
@@ -1242,6 +1248,7 @@ export interface components {
             totalCount?: number;
             /** Format: int32 */
             readonly totalPages?: number;
+            readonly hasMore?: boolean;
         };
         "RideShare.Application.DTOs.Common.PagedResult_UserDeviceModel": {
             items?: components["schemas"]["RideShare.Application.DTOs.Device.UserDeviceModel"][];
@@ -1253,6 +1260,7 @@ export interface components {
             totalCount?: number;
             /** Format: int32 */
             readonly totalPages?: number;
+            readonly hasMore?: boolean;
         };
         "RideShare.Application.DTOs.Common.PagedResult_VehicleModel": {
             items?: components["schemas"]["RideShare.Application.DTOs.Vehicle.VehicleModel"][];
@@ -1264,6 +1272,7 @@ export interface components {
             totalCount?: number;
             /** Format: int32 */
             readonly totalPages?: number;
+            readonly hasMore?: boolean;
         };
         "RideShare.Application.DTOs.Device.RegisterDeviceRequest": {
             /** @enum {string} */
@@ -1677,6 +1686,15 @@ export interface components {
             items?: components["schemas"]["RideShare.Application.DTOs.Notification.NotificationModel"][];
             /** Format: int32 */
             unreadCount?: number;
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            pageSize?: number;
+            /** Format: int32 */
+            totalCount?: number;
+            /** Format: int32 */
+            readonly totalPages?: number;
+            readonly hasMore?: boolean;
         };
         "RideShare.Application.DTOs.Notification.UpdateNotificationPreferencesRequest": {
             preferences?: components["schemas"]["RideShare.Application.DTOs.Notification.NotificationPreferenceItemRequest"][];
@@ -1711,6 +1729,15 @@ export interface components {
             reviewCount?: number;
             emailConfirmed?: boolean;
             recentReviews?: components["schemas"]["RideShare.Application.DTOs.Review.ReviewModel"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            pageSize?: number;
+            /** Format: int32 */
+            totalCount?: number;
+            /** Format: int32 */
+            readonly totalPages?: number;
+            readonly hasMore?: boolean;
         };
         "RideShare.Application.DTOs.Transport.CancelTransportRequest": {
             reason?: string | null;
@@ -1729,6 +1756,14 @@ export interface components {
             /** Format: date-time */
             readAt?: string | null;
             isOwnMessage?: boolean;
+        };
+        "RideShare.Application.DTOs.Transport.ChatMessagesResponse": {
+            items?: components["schemas"]["RideShare.Application.DTOs.Transport.ChatMessageModel"][];
+            hasMore?: boolean;
+            /** Format: uuid */
+            oldestMessageId?: string | null;
+            /** Format: uuid */
+            newestMessageId?: string | null;
         };
         "RideShare.Application.DTOs.Transport.MarkChatMessagesReadResponse": {
             /** Format: int32 */
@@ -3902,7 +3937,9 @@ export interface operations {
     Notifications_GetNotifications: {
         parameters: {
             query?: {
-                limit?: number;
+                page?: number;
+                pageSize?: number;
+                unreadOnly?: boolean;
             };
             header?: never;
             path?: never;
@@ -4223,7 +4260,8 @@ export interface operations {
     Reviews_GetForUser: {
         parameters: {
             query?: {
-                limit?: number;
+                page?: number;
+                pageSize?: number;
             };
             header?: never;
             path: {
@@ -5298,7 +5336,8 @@ export interface operations {
     Transports_GetSchedule: {
         parameters: {
             query?: {
-                limit?: number;
+                page?: number;
+                pageSize?: number;
                 includePast?: boolean;
             };
             header?: never;
@@ -5313,7 +5352,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.ScheduleItemModel"][];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_ScheduleItemModel"];
                 };
             };
             /** @description Unauthorized */
@@ -5404,6 +5443,8 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                before?: string;
+                after?: string;
             };
             header?: never;
             path: {
@@ -5419,7 +5460,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.ChatMessageModel"][];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.ChatMessagesResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
                 };
             };
             /** @description Unauthorized */

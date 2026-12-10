@@ -52,7 +52,7 @@ public class ReviewsController : ControllerBase
     }
 
     /// <summary>
-    /// Gets a user's average rating, review count, and recent reviews.
+    /// Gets a user's average rating, review count, and paginated reviews.
     /// </summary>
     [HttpGet("user/{userId:guid}")]
     [AllowAnonymous]
@@ -60,10 +60,11 @@ public class ReviewsController : ControllerBase
     [ProducesResponseType(typeof(UserRatingSummaryModel), StatusCodes.Status200OK)]
     public async Task<ActionResult<UserRatingSummaryModel>> GetForUser(
         Guid userId,
-        [FromQuery] int limit = 20,
+        [FromQuery] int page = PaginationParams.DefaultPage,
+        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
         CancellationToken cancellationToken = default)
     {
-        var summary = await _reviewService.GetForUserAsync(userId, limit, cancellationToken);
+        var summary = await _reviewService.GetForUserAsync(userId, page, pageSize, cancellationToken);
         return Ok(summary);
     }
 }

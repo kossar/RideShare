@@ -9,8 +9,6 @@ namespace RideShare.Application.Services;
 
 public class NotificationService : INotificationService
 {
-    private const int DefaultLimit = 30;
-    private const int MaxLimit = 100;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IEmailSender _emailSender;
     private readonly ILogger<NotificationService> _logger;
@@ -33,17 +31,29 @@ public class NotificationService : INotificationService
 
     public async Task<NotificationsResponse> GetForUserAsync(
         Guid userId,
-        int limit = DefaultLimit,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        bool unreadOnly = false,
         CancellationToken cancellationToken = default)
     {
-        var clampedLimit = limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
-        var items = await _unitOfWork.Notifications.GetForUserAsync(userId, clampedLimit, cancellationToken);
-        var unreadCount = await _unitOfWork.Notifications.GetUnreadCountAsync(userId, cancellationToken);
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+        var paged = await _unitOfWork.Notifications.GetForUserAsync(
+            userId,
+            normalizedPage,
+            normalizedPageSize,
+            unreadOnly,
+            cancellationToken);
+        var unreadCount = unreadOnly
+            ? paged.TotalCount
+            : await _unitOfWork.Notifications.GetUnreadCountAsync(userId, cancellationToken);
 
         return new NotificationsResponse
         {
-            Items = items,
-            UnreadCount = unreadCount
+            Items = paged.Items,
+            UnreadCount = unreadCount,
+            Page = paged.Page,
+            PageSize = paged.PageSize,
+            TotalCount = paged.TotalCount
         };
     }
 

@@ -3,11 +3,14 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.Vehicle;
+using RideShare.Domain.Entities;
+using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
 using Xunit;
 
@@ -139,8 +142,8 @@ public class RideChatIntegrationTests : IClassFixture<RideShareWebApplicationFac
         ownerMatches.Should().ContainSingle(m => m.Id == matchId && m.UnreadMessageCount == 1);
 
         var passengerSchedule = await (await passenger.GetAsync("api/v1/Transports/schedule"))
-            .Content.ReadFromJsonAsync<List<ScheduleItemModel>>();
-        passengerSchedule.Should().ContainSingle(s => s.Id == matchId && s.UnreadMessageCount == 1);
+            .Content.ReadFromJsonAsync<RideShare.Application.DTOs.Common.PagedResult<ScheduleItemModel>>();
+        passengerSchedule!.Items.Should().ContainSingle(s => s.Id == matchId && s.UnreadMessageCount == 1);
 
         // Driver sees UnreadMessageCount == 0 for own message
         var driverMatches = await (await driver.GetAsync($"api/v1/Transports/for-need/{needId}"))
@@ -150,10 +153,11 @@ public class RideChatIntegrationTests : IClassFixture<RideShareWebApplicationFac
         // Passenger fetches chat (GET) -> receives message with IsOwnMessage == false and ReadAt == null (GET is read-only)
         var passengerMsgsResp = await passenger.GetAsync($"api/v1/Transports/{matchId}/messages");
         passengerMsgsResp.StatusCode.Should().Be(HttpStatusCode.OK);
-        var passengerMsgs = await passengerMsgsResp.Content.ReadFromJsonAsync<List<ChatMessageModel>>();
-        passengerMsgs.Should().ContainSingle();
-        passengerMsgs![0].IsOwnMessage.Should().BeFalse();
-        passengerMsgs[0].ReadAt.Should().BeNull();
+        var passengerMsgs = await passengerMsgsResp.Content.ReadFromJsonAsync<ChatMessagesResponse>();
+        passengerMsgs!.Items.Should().ContainSingle();
+        passengerMsgs.HasMore.Should().BeFalse();
+        passengerMsgs.Items[0].IsOwnMessage.Should().BeFalse();
+        passengerMsgs.Items[0].ReadAt.Should().BeNull();
 
         // Passenger's unread count is STILL 1 after GET
         var ownerMatchesAfterGet = await (await passenger.GetAsync($"api/v1/Transports/for-need/{needId}"))
@@ -175,9 +179,9 @@ public class RideChatIntegrationTests : IClassFixture<RideShareWebApplicationFac
 
         // Passenger's GET now shows ReadAt populated and unread count is 0
         var passengerMsgsAfterRead = await (await passenger.GetAsync($"api/v1/Transports/{matchId}/messages"))
-            .Content.ReadFromJsonAsync<List<ChatMessageModel>>();
-        passengerMsgsAfterRead.Should().ContainSingle();
-        passengerMsgsAfterRead![0].ReadAt.Should().NotBeNull();
+            .Content.ReadFromJsonAsync<ChatMessagesResponse>();
+        passengerMsgsAfterRead!.Items.Should().ContainSingle();
+        passengerMsgsAfterRead.Items[0].ReadAt.Should().NotBeNull();
 
         var ownerMatchesAfterRead = await (await passenger.GetAsync($"api/v1/Transports/for-need/{needId}"))
             .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
@@ -191,11 +195,11 @@ public class RideChatIntegrationTests : IClassFixture<RideShareWebApplicationFac
         replyResp.StatusCode.Should().Be(HttpStatusCode.Created);
 
         var driverMsgs = await (await driver.GetAsync($"api/v1/Transports/{matchId}/messages"))
-            .Content.ReadFromJsonAsync<List<ChatMessageModel>>();
-        driverMsgs.Should().HaveCount(2);
-        driverMsgs![0].IsOwnMessage.Should().BeTrue();
-        driverMsgs[1].IsOwnMessage.Should().BeFalse();
-        driverMsgs[1].Content.Should().Be("Sobib, olen kell 9 kohal!");
+            .Content.ReadFromJsonAsync<ChatMessagesResponse>();
+        driverMsgs!.Items.Should().HaveCount(2);
+        driverMsgs.Items[0].IsOwnMessage.Should().BeTrue();
+        driverMsgs.Items[1].IsOwnMessage.Should().BeFalse();
+        driverMsgs.Items[1].Content.Should().Be("Sobib, olen kell 9 kohal!");
     }
 
     [Fact]
@@ -223,8 +227,8 @@ public class RideChatIntegrationTests : IClassFixture<RideShareWebApplicationFac
         // Participants can still read history (200), but cannot send new messages (409)
         var historyResp = await passenger.GetAsync($"api/v1/Transports/{matchId}/messages");
         historyResp.StatusCode.Should().Be(HttpStatusCode.OK);
-        var history = await historyResp.Content.ReadFromJsonAsync<List<ChatMessageModel>>();
-        history.Should().ContainSingle(m => m.Content == "Before cancel");
+        var history = await historyResp.Content.ReadFromJsonAsync<ChatMessagesResponse>();
+        history!.Items.Should().ContainSingle(m => m.Content == "Before cancel");
 
         (await passenger.PostAsJsonAsync($"api/v1/Transports/{matchId}/messages", new SendChatMessageRequest { Content = "After cancel" }))
             .StatusCode.Should().Be(HttpStatusCode.Conflict);
@@ -245,5 +249,150 @@ public class RideChatIntegrationTests : IClassFixture<RideShareWebApplicationFac
             .Should().Be(HttpStatusCode.OK);
         (await driver.PostAsJsonAsync($"api/v1/Transports/{matchId}/messages", new SendChatMessageRequest { Content = "After decline" }))
             .StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task ChatMessages_CursorPagination_SupportsBeforeAfterHasMoreAndValidation()
+    {
+        var (passenger, driver, bystander, _, matchId) = await CreateMatchedRideAsync();
+        using var _p = passenger;
+        using var _d = driver;
+        using var _b = bystander;
+
+        var sentIds = new List<Guid>(5);
+        for (var i = 1; i <= 5; i++)
+        {
+            var sender = i % 2 == 1 ? driver : passenger;
+            var resp = await sender.PostAsJsonAsync($"api/v1/Transports/{matchId}/messages", new SendChatMessageRequest
+            {
+                Content = $"Msg-{i}"
+            });
+            resp.StatusCode.Should().Be(HttpStatusCode.Created);
+            var msg = await resp.Content.ReadFromJsonAsync<ChatMessageModel>();
+            sentIds.Add(msg!.Id);
+            await Task.Delay(15);
+        }
+
+        // Initial page (latest 2): Msg-4, Msg-5 with HasMore=true
+        var latestPage = await (await passenger.GetAsync($"api/v1/Transports/{matchId}/messages?limit=2"))
+            .Content.ReadFromJsonAsync<ChatMessagesResponse>();
+        latestPage.Should().NotBeNull();
+        latestPage!.HasMore.Should().BeTrue();
+        latestPage.Items.Select(m => m.Content).Should().Equal("Msg-4", "Msg-5");
+        latestPage.OldestMessageId.Should().Be(sentIds[3]);
+        latestPage.NewestMessageId.Should().Be(sentIds[4]);
+
+        // Scroll back (before=Msg-4, limit=2): Msg-2, Msg-3 with HasMore=true
+        var beforePage1 = await (await passenger.GetAsync(
+                $"api/v1/Transports/{matchId}/messages?limit=2&before={latestPage.OldestMessageId}"))
+            .Content.ReadFromJsonAsync<ChatMessagesResponse>();
+        beforePage1!.HasMore.Should().BeTrue();
+        beforePage1.Items.Select(m => m.Content).Should().Equal("Msg-2", "Msg-3");
+
+        // Scroll back again (before=Msg-2, limit=2): Msg-1 with HasMore=false
+        var beforePage2 = await (await passenger.GetAsync(
+                $"api/v1/Transports/{matchId}/messages?limit=2&before={beforePage1.OldestMessageId}"))
+            .Content.ReadFromJsonAsync<ChatMessagesResponse>();
+        beforePage2!.HasMore.Should().BeFalse();
+        beforePage2.Items.Select(m => m.Content).Should().Equal("Msg-1");
+
+        // Delta sync forward (after=Msg-2, limit=2): Msg-3, Msg-4 with HasMore=true
+        var afterPage1 = await (await passenger.GetAsync(
+                $"api/v1/Transports/{matchId}/messages?limit=2&after={sentIds[1]}"))
+            .Content.ReadFromJsonAsync<ChatMessagesResponse>();
+        afterPage1!.HasMore.Should().BeTrue();
+        afterPage1.Items.Select(m => m.Content).Should().Equal("Msg-3", "Msg-4");
+
+        // Delta sync remaining (after=Msg-4, limit=2): Msg-5 with HasMore=false
+        var afterPage2 = await (await passenger.GetAsync(
+                $"api/v1/Transports/{matchId}/messages?limit=2&after={afterPage1.NewestMessageId}"))
+            .Content.ReadFromJsonAsync<ChatMessagesResponse>();
+        afterPage2!.HasMore.Should().BeFalse();
+        afterPage2.Items.Select(m => m.Content).Should().Equal("Msg-5");
+
+        // Delta sync at tip (after=Msg-5): empty items, HasMore=false
+        var afterTip = await (await passenger.GetAsync(
+                $"api/v1/Transports/{matchId}/messages?after={sentIds[4]}"))
+            .Content.ReadFromJsonAsync<ChatMessagesResponse>();
+        afterTip!.HasMore.Should().BeFalse();
+        afterTip.Items.Should().BeEmpty();
+        afterTip.OldestMessageId.Should().BeNull();
+        afterTip.NewestMessageId.Should().BeNull();
+
+        // Validation: both before and after -> 400; empty guid -> 400; unknown cursor -> 400
+        (await passenger.GetAsync($"api/v1/Transports/{matchId}/messages?before={sentIds[3]}&after={sentIds[0]}"))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await passenger.GetAsync($"api/v1/Transports/{matchId}/messages?before={Guid.Empty}"))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await passenger.GetAsync($"api/v1/Transports/{matchId}/messages?before={Guid.NewGuid()}"))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await passenger.GetAsync($"api/v1/Transports/{matchId}/messages?after={Guid.NewGuid()}"))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Non-participant still receives 403 even with invalid cursor
+        (await bystander.GetAsync($"api/v1/Transports/{matchId}/messages?before={Guid.NewGuid()}"))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task ChatMessages_CursorPagination_TieBreaksIdenticalTimestampsWithoutSkipsOrDuplicates()
+    {
+        var (passenger, driver, bystander, _, matchId) = await CreateMatchedRideAsync();
+        using var _p = passenger;
+        using var _d = driver;
+        using var _b = bystander;
+
+        var firstResp = await driver.PostAsJsonAsync($"api/v1/Transports/{matchId}/messages", new SendChatMessageRequest
+        {
+            Content = "Tie-A"
+        });
+        firstResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var firstMsg = (await firstResp.Content.ReadFromJsonAsync<ChatMessageModel>())!;
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var msgB = new ChatMessage { TransportId = matchId, SenderId = firstMsg.SenderId, Content = "Tie-B" };
+            var msgC = new ChatMessage { TransportId = matchId, SenderId = firstMsg.SenderId, Content = "Tie-C" };
+            db.ChatMessages.AddRange(msgB, msgC);
+            await db.SaveChangesAsync();
+
+            var fixedTs = new DateTime(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc);
+            foreach (var m in db.ChatMessages.Where(m => m.TransportId == matchId))
+            {
+                m.CreatedAt = fixedTs;
+            }
+            await db.SaveChangesAsync();
+        }
+
+        // Walk backwards with limit=1
+        var p1 = (await (await passenger.GetAsync($"api/v1/Transports/{matchId}/messages?limit=1"))
+            .Content.ReadFromJsonAsync<ChatMessagesResponse>())!;
+        p1.HasMore.Should().BeTrue();
+        p1.Items.Should().ContainSingle();
+
+        var p2 = (await (await passenger.GetAsync($"api/v1/Transports/{matchId}/messages?limit=1&before={p1.OldestMessageId}"))
+            .Content.ReadFromJsonAsync<ChatMessagesResponse>())!;
+        p2.HasMore.Should().BeTrue();
+        p2.Items.Should().ContainSingle();
+
+        var p3 = (await (await passenger.GetAsync($"api/v1/Transports/{matchId}/messages?limit=1&before={p2.OldestMessageId}"))
+            .Content.ReadFromJsonAsync<ChatMessagesResponse>())!;
+        p3.HasMore.Should().BeFalse();
+        p3.Items.Should().ContainSingle();
+
+        var backOrderIds = new[] { p3.Items[0].Id, p2.Items[0].Id, p1.Items[0].Id };
+        backOrderIds.Should().OnlyHaveUniqueItems();
+
+        // Walk forwards from oldest with limit=1
+        var f1 = (await (await passenger.GetAsync($"api/v1/Transports/{matchId}/messages?limit=1&after={backOrderIds[0]}"))
+            .Content.ReadFromJsonAsync<ChatMessagesResponse>())!;
+        f1.HasMore.Should().BeTrue();
+        f1.Items.Should().ContainSingle(m => m.Id == backOrderIds[1]);
+
+        var f2 = (await (await passenger.GetAsync($"api/v1/Transports/{matchId}/messages?limit=1&after={f1.NewestMessageId}"))
+            .Content.ReadFromJsonAsync<ChatMessagesResponse>())!;
+        f2.HasMore.Should().BeFalse();
+        f2.Items.Should().ContainSingle(m => m.Id == backOrderIds[2]);
     }
 }

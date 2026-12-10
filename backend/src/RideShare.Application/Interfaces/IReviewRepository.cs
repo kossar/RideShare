@@ -9,7 +9,11 @@ public interface IReviewRepository
     Task<bool> ExistsAsync(Guid reviewerId, Guid transportId, CancellationToken cancellationToken = default);
     Task<HashSet<Guid>> GetReviewerIdsForTransportAsync(Guid transportId, CancellationToken cancellationToken = default);
     Task<ReviewModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default);
-    Task<UserRatingSummaryModel> GetSummaryForUserAsync(Guid revieweeUserId, int recentLimit, CancellationToken cancellationToken = default);
+    Task<UserRatingSummaryModel> GetSummaryForUserAsync(
+        Guid revieweeUserId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default);
     Task<PagedResult<ReviewModel>> GetPagedForUserAsync(Guid revieweeUserId, int page, int pageSize, CancellationToken cancellationToken = default);
     Task<(double? AverageRating, int ReviewCount)> GetRatingStatsForUserAsync(Guid revieweeUserId, CancellationToken cancellationToken = default);
     Review Add(Review review);

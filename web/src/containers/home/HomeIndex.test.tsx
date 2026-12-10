@@ -41,7 +41,7 @@ describe("HomeIndex responsive sidebar & request cancellation", () => {
     const scheduleSpy = vi.spyOn(TransportService, "getSchedule").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: [],
+      data: { items: [], page: 1, pageSize: 5, totalCount: 0, totalPages: 0 },
     });
 
     render(
@@ -72,7 +72,7 @@ describe("HomeIndex responsive sidebar & request cancellation", () => {
     const scheduleSpy = vi.spyOn(TransportService, "getSchedule").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: [],
+      data: { items: [], page: 1, pageSize: 5, totalCount: 0, totalPages: 0 },
     });
 
     render(

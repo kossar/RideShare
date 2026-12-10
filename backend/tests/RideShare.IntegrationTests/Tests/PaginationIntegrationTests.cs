@@ -8,6 +8,8 @@ using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Device;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
+using RideShare.Application.DTOs.Notification;
+using RideShare.Application.DTOs.Review;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
@@ -282,5 +284,27 @@ public class PaginationIntegrationTests : IClassFixture<RideShareWebApplicationF
         Assert.Empty(schedule.Items);
         Assert.Equal(2, schedule.TotalCount);
         Assert.Equal(expectedPage, schedule.Page);
+
+        var scheduleDirectResp = await authClient.GetAsync($"api/v1/Transports/schedule?{overflowQuery}&includePast=true");
+        Assert.Equal(HttpStatusCode.OK, scheduleDirectResp.StatusCode);
+        var scheduleDirect = await scheduleDirectResp.GetResultAsync<PagedResult<ScheduleItemModel>>();
+        Assert.Empty(scheduleDirect.Items);
+        Assert.Equal(2, scheduleDirect.TotalCount);
+        Assert.Equal(expectedPage, scheduleDirect.Page);
+        Assert.False(scheduleDirect.HasMore);
+
+        var notificationsResp = await authClient.GetAsync($"api/v1/Notifications?{overflowQuery}");
+        Assert.Equal(HttpStatusCode.OK, notificationsResp.StatusCode);
+        var notifications = await notificationsResp.GetResultAsync<NotificationsResponse>();
+        Assert.Empty(notifications.Items);
+        Assert.Equal(expectedPage, notifications.Page);
+        Assert.False(notifications.HasMore);
+
+        var reviewsResp = await anonClient.GetAsync($"api/v1/Reviews/user/{createdNeed.UserId}?{overflowQuery}");
+        Assert.Equal(HttpStatusCode.OK, reviewsResp.StatusCode);
+        var reviews = await reviewsResp.GetResultAsync<UserRatingSummaryModel>();
+        Assert.Empty(reviews.RecentReviews);
+        Assert.Equal(expectedPage, reviews.Page);
+        Assert.False(reviews.HasMore);
     }
 }
