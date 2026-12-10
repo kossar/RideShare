@@ -118,17 +118,25 @@ public class TransportMatchingTests : IClassFixture<RideShareWebApplicationFacto
             .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
         bystanderList.Should().BeEmpty();
 
-        // Passenger owner sees incoming offer and accepts it
+        // Passenger owner sees incoming offer (contact PII & plate masked while Submitted) and accepts it
         var ownerList = await (await passengerClient.GetAsync($"api/v1/Transports/for-need/{need.Id}"))
             .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
         ownerList.Should().ContainSingle();
         ownerList![0].CanDecide.Should().BeTrue();
-        ownerList[0].Submitter!.PhoneNumber.Should().Be("+372 5100 0002");
+        ownerList[0].ContactUnlocked.Should().BeFalse();
+        ownerList[0].Submitter!.ContactUnlocked.Should().BeFalse();
+        ownerList[0].Submitter!.Email.Should().BeNull();
+        ownerList[0].Submitter!.PhoneNumber.Should().BeNull();
+        ownerList[0].Vehicle!.Number.Should().BeNull();
 
         var acceptResp = await passengerClient.PostAsync($"api/v1/Transports/{match.Id}/accept", null);
         acceptResp.StatusCode.Should().Be(HttpStatusCode.OK);
         var accepted = await acceptResp.Content.ReadFromJsonAsync<TransportMatchModel>();
         accepted!.Status.Should().Be("Accepted");
+        accepted.ContactUnlocked.Should().BeTrue();
+        accepted.Submitter!.ContactUnlocked.Should().BeTrue();
+        accepted.Submitter.PhoneNumber.Should().Be("+372 5100 0002");
+        accepted.Vehicle!.Number.Should().Be("123ABC");
 
         // Driver cancels accepted match with reason; overlong reason is rejected with 400
         var invalidCancelResp = await driverClient.PostAsJsonAsync(

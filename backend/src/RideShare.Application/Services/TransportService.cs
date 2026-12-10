@@ -89,7 +89,7 @@ public class TransportService : ITransportService
                 UserId = driverUserId,
                 Make = request.Vehicle.Make?.Trim(),
                 Model = request.Vehicle.Model?.Trim(),
-                Number = request.Vehicle.Number.Trim()
+                Number = request.Vehicle.Number?.Trim() ?? string.Empty
             };
         }
         else

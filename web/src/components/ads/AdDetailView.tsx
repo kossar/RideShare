@@ -29,9 +29,11 @@ import RidePreferenceChips, { hasRidePreferences } from "./RidePreferenceChips";
 
 const AdRoutePreview = lazy(() => import("../map/AdRoutePreview"));
 
-function formatLocationLine(loc?: CreateUpdateLocationModel | null): string {
+function formatLocationLine(loc?: CreateUpdateLocationModel | null, includeAddress = true): string {
   if (!loc) return "-";
-  return [loc.address, loc.city, loc.province, loc.country].filter(Boolean).join(", ");
+  return [includeAddress ? loc.address : null, loc.city, loc.province, loc.country]
+    .filter(Boolean)
+    .join(", ");
 }
 
 export interface AdDetailViewProps {
@@ -86,6 +88,7 @@ const AdDetailView = ({
   const posterName = ad.poster
     ? [ad.poster.firstName, ad.poster.lastName].filter(Boolean).join(" ")
     : "";
+  const isContactUnlocked = Boolean(ad.isOwner || ad.contactUnlocked || ad.poster?.contactUnlocked);
 
   return (
     <Stack spacing={3}>
@@ -94,7 +97,9 @@ const AdDetailView = ({
           <Typography variant="subtitle2" color="text.secondary">
             {t("ads.fields.startLocation")}
           </Typography>
-          <Typography variant="body1">{formatLocationLine(ad.startLocation)}</Typography>
+          <Typography variant="body1">
+            {formatLocationLine(ad.startLocation, isContactUnlocked)}
+          </Typography>
           {ad.startLocation?.description ? (
             <Typography variant="body2" color="text.secondary">
               {ad.startLocation.description}
@@ -106,7 +111,9 @@ const AdDetailView = ({
           <Typography variant="subtitle2" color="text.secondary">
             {t("ads.fields.destinationLocation")}
           </Typography>
-          <Typography variant="body1">{formatLocationLine(ad.destinationLocation)}</Typography>
+          <Typography variant="body1">
+            {formatLocationLine(ad.destinationLocation, isContactUnlocked)}
+          </Typography>
           {ad.destinationLocation?.description ? (
             <Typography variant="body2" color="text.secondary">
               {ad.destinationLocation.description}
@@ -160,7 +167,7 @@ const AdDetailView = ({
             <Typography variant="body1">
               {[offerVehicle.make, offerVehicle.model].filter(Boolean).join(" ") ||
                 t("common.vehicle")}
-              {offerVehicle.number ? ` (${offerVehicle.number})` : ""}
+              {isContactUnlocked && offerVehicle.number ? ` (${offerVehicle.number})` : ""}
             </Typography>
           </Grid>
         ) : null}
@@ -210,20 +217,28 @@ const AdDetailView = ({
               />
               <VerifiedEmailBadge verified={ad.poster.emailConfirmed} />
             </Stack>
-            {ad.poster.email ? (
-              <Typography variant="body1">
-                <strong>{t("auth.email")}:</strong>{" "}
-                <Link href={`mailto:${ad.poster.email}`}>{ad.poster.email}</Link>
-              </Typography>
-            ) : null}
-            <Typography variant="body1">
-              <strong>{t("auth.phone")}:</strong>{" "}
-              {ad.poster.phoneNumber ? (
-                <Link href={`tel:${ad.poster.phoneNumber}`}>{ad.poster.phoneNumber}</Link>
-              ) : (
-                t("common.notProvided")
-              )}
-            </Typography>
+            {isContactUnlocked ? (
+              <>
+                {ad.poster.email ? (
+                  <Typography variant="body1">
+                    <strong>{t("auth.email")}:</strong>{" "}
+                    <Link href={`mailto:${ad.poster.email}`}>{ad.poster.email}</Link>
+                  </Typography>
+                ) : null}
+                <Typography variant="body1">
+                  <strong>{t("auth.phone")}:</strong>{" "}
+                  {ad.poster.phoneNumber ? (
+                    <Link href={`tel:${ad.poster.phoneNumber}`}>{ad.poster.phoneNumber}</Link>
+                  ) : (
+                    t("common.notProvided")
+                  )}
+                </Typography>
+              </>
+            ) : (
+              <Alert severity="info" sx={{ mt: 1 }}>
+                {t("ads.detail.contactPrivacyNotice")}
+              </Alert>
+            )}
           </Stack>
         ) : (
           <Typography variant="body2" color="text.secondary">

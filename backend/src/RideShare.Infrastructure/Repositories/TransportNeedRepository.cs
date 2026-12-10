@@ -283,13 +283,37 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
             FlexiblePickup = tn.FlexiblePickup
         };
 
-    public Task<TransportNeedModel?> GetDtoByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default)
+    public async Task<TransportNeedModel?> GetDtoByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default)
     {
         var hasViewer = viewerUserId.HasValue && viewerUserId.Value != Guid.Empty;
         var viewerId = viewerUserId ?? Guid.Empty;
         var nowOffset = DateTimeOffset.UtcNow;
 
-        return ReadOnlyQueryable
+        var access = await ReadOnlyQueryable
+            .Where(tn => tn.Id == id
+                         && (tn.IsAd || (hasViewer && tn.UserId == viewerId))
+                         && tn.User != null
+                         && !tn.User.IsDeleted
+                         && (!tn.User.LockoutEnabled || tn.User.LockoutEnd == null || tn.User.LockoutEnd <= nowOffset))
+            .Select(tn => new
+            {
+                ContactUnlocked = hasViewer && (
+                    tn.UserId == viewerId
+                    || (tn.Transports != null && tn.Transports.Any(t =>
+                        !t.IsDeleted
+                        && t.UserId == viewerId
+                        && (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed))))
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (access == null)
+        {
+            return null;
+        }
+
+        var contactUnlocked = access.ContactUnlocked;
+
+        return await ReadOnlyQueryable
             .Where(tn => tn.Id == id
                          && (tn.IsAd || (hasViewer && tn.UserId == viewerId))
                          && tn.User != null
@@ -304,6 +328,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                 DestinationLocationId = tn.DestinationLocationId,
                 CreatedAt = tn.CreatedAt,
                 IsOwner = hasViewer && tn.UserId == viewerId,
+                ContactUnlocked = contactUnlocked,
                 ActiveMatchCount = hasViewer && tn.UserId == viewerId && tn.Transports != null
                     ? tn.Transports.Count(t => !t.IsDeleted
                                                && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted)
@@ -316,8 +341,9 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                     {
                         FirstName = tn.User.FirstName,
                         LastName = tn.User.LastName,
-                        Email = tn.User.Email ?? string.Empty,
-                        PhoneNumber = tn.User.PhoneNumber,
+                        Email = contactUnlocked ? tn.User.Email : null,
+                        PhoneNumber = contactUnlocked ? tn.User.PhoneNumber : null,
+                        ContactUnlocked = contactUnlocked,
                         EmailConfirmed = tn.User.EmailConfirmed,
                         ReviewCount = tn.User.ReviewsReceived != null
                             ? tn.User.ReviewsReceived.Count(r => !r.IsDeleted)
@@ -351,7 +377,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                         Country = tn.StartLocation.Country,
                         Province = tn.StartLocation.Province,
                         City = tn.StartLocation.City,
-                        Address = tn.StartLocation.Address,
+                        Address = contactUnlocked ? tn.StartLocation.Address : null,
                         Description = tn.StartLocation.Description,
                         Latitude = tn.StartLocation.Latitude,
                         Longitude = tn.StartLocation.Longitude
@@ -364,7 +390,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                         Country = tn.DestinationLocation.Country,
                         Province = tn.DestinationLocation.Province,
                         City = tn.DestinationLocation.City,
-                        Address = tn.DestinationLocation.Address,
+                        Address = contactUnlocked ? tn.DestinationLocation.Address : null,
                         Description = tn.DestinationLocation.Description,
                         Latitude = tn.DestinationLocation.Latitude,
                         Longitude = tn.DestinationLocation.Longitude

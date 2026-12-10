@@ -52,7 +52,10 @@ export function hasLocationInput(location: LocationDraft): boolean {
 /**
  * Formats a concise label for a saved location chip/summary.
  */
-export function formatLocationLabel(location: { city?: string; address?: string }): string {
+export function formatLocationLabel(location: {
+  city?: string | null;
+  address?: string | null;
+}): string {
   return [location.city, location.address].filter((v) => Boolean(v?.trim())).join(", ");
 }
 

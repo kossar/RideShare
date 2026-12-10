@@ -347,6 +347,7 @@
       "reschedule": "Muuda aega / Avalda uuesti",
       "editTitle": "Muuda kuulutust",
       "contactDetails": "Kontaktandmed",
+      "contactPrivacyNotice": "Kontaktandmed, täpne pealevõtmise aadress ja auto number avaldatakse pärast kinnitamist. Kasuta suhtlemiseks allolevat rakendusesisest vestlust.",
       "noContactDetails": "Kontaktandmed puuduvad.",
       "name": "Nimi",
       "deleteDialogTitle": "Kinnita kuulutuse kustutamine",
@@ -454,6 +455,7 @@
     "lateCancelWarningTitle": "Väljumiseni on jäänud vähem kui 24 tundi",
     "lateCancelWarningBody": "See sõit on juba kinnitatud ja väljub peagi. Viimasel hetkel tühistamine võib teise osapoole hätta jätta — palun lisa võimalusel põhjus.",
     "cancellationReasonLabel": "Tühistamise põhjus:",
+    "contactPrivacyNotice": "Kontaktandmed, täpne pealevõtmise aadress ja auto number avaldatakse pärast kinnitamist. Kasuta suhtlemiseks rakendusesisest vestlust.",
     "offerFullNotice": "See sõidupakkumine on hetkel täis."
   },
   "schedule": {

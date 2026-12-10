@@ -1064,8 +1064,9 @@ export interface components {
         "RideShare.Application.DTOs.Ad.PosterContactModel": {
             firstName?: string;
             lastName?: string;
-            email?: string;
+            email?: string | null;
             phoneNumber?: string | null;
+            contactUnlocked?: boolean;
             emailConfirmed?: boolean;
             /** Format: double */
             averageRating?: number | null;
@@ -1551,7 +1552,7 @@ export interface components {
             country?: string;
             province?: string | null;
             city?: string;
-            address?: string;
+            address?: string | null;
             description?: string | null;
             /** Format: double */
             latitude?: number | null;
@@ -1782,6 +1783,7 @@ export interface components {
             cancellationReason?: string | null;
             vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"] | null;
             submitter?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"] | null;
+            contactUnlocked?: boolean;
             canDecide?: boolean;
             canCancel?: boolean;
             /** Format: int32 */
@@ -1841,6 +1843,7 @@ export interface components {
             /** Format: date-time */
             createdAt?: string;
             isOwner?: boolean;
+            contactUnlocked?: boolean;
             /** Format: int32 */
             activeMatchCount?: number;
             poster?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"] | null;
@@ -1905,6 +1908,7 @@ export interface components {
             /** Format: date-time */
             createdAt?: string;
             isOwner?: boolean;
+            contactUnlocked?: boolean;
             /** Format: int32 */
             remainingSeatCount?: number;
             /** Format: int32 */
@@ -1916,7 +1920,7 @@ export interface components {
             id?: string | null;
             make?: string | null;
             model?: string | null;
-            number?: string;
+            number?: string | null;
         };
         "RideShare.Application.DTOs.Vehicle.VehicleModel": {
             /** Format: uuid */

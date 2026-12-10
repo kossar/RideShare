@@ -28,7 +28,7 @@ public static class DomainMappings
         Country = dto.Country,
         Province = dto.Province,
         City = dto.City,
-        Address = dto.Address,
+        Address = dto.Address ?? string.Empty,
         Description = dto.Description,
         Latitude = dto.Latitude,
         Longitude = dto.Longitude
@@ -57,7 +57,7 @@ public static class DomainMappings
         UserId = userId,
         Make = dto.Make,
         Model = dto.Model,
-        Number = dto.Number
+        Number = dto.Number ?? string.Empty
     };
 
     public static Vehicle ToEntity(this VehicleModel dto, Guid userId) => new()
@@ -66,7 +66,7 @@ public static class DomainMappings
         UserId = userId,
         Make = dto.Make,
         Model = dto.Model,
-        Number = dto.Number
+        Number = dto.Number ?? string.Empty
     };
 
     public static TransportNeedModel ToDto(this TransportNeed entity) => new()

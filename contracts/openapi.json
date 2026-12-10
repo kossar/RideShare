@@ -5537,11 +5537,15 @@
             "type": "string"
           },
           "email": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "phoneNumber": {
             "type": "string",
             "nullable": true
+          },
+          "contactUnlocked": {
+            "type": "boolean"
           },
           "emailConfirmed": {
             "type": "boolean"
@@ -6924,7 +6928,8 @@
             "type": "string"
           },
           "address": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "description": {
             "type": "string",
@@ -7604,6 +7609,9 @@
             ],
             "nullable": true
           },
+          "contactUnlocked": {
+            "type": "boolean"
+          },
           "canDecide": {
             "type": "boolean"
           },
@@ -7802,6 +7810,9 @@
             "format": "date-time"
           },
           "isOwner": {
+            "type": "boolean"
+          },
+          "contactUnlocked": {
             "type": "boolean"
           },
           "activeMatchCount": {
@@ -8032,6 +8043,9 @@
           "isOwner": {
             "type": "boolean"
           },
+          "contactUnlocked": {
+            "type": "boolean"
+          },
           "remainingSeatCount": {
             "type": "integer",
             "format": "int32"
@@ -8068,7 +8082,8 @@
             "nullable": true
           },
           "number": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false

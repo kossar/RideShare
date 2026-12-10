@@ -22,6 +22,7 @@ public class TransportMatchModel
     public string? CancellationReason { get; set; }
     public CreateUpdateVehicleModel? Vehicle { get; set; }
     public PosterContactModel? Submitter { get; set; }
+    public bool ContactUnlocked { get; set; }
     public bool CanDecide { get; set; }
     public bool CanCancel { get; set; }
     public int UnreadMessageCount { get; set; }
