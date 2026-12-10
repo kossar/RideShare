@@ -29,6 +29,7 @@ public interface ITransportService
 
     Task<ServiceResult<TransportMatchModel>> CancelAsync(
         Guid transportId,
+        CancelTransportRequest? request,
         Guid actingUserId,
         CancellationToken cancellationToken = default);
 

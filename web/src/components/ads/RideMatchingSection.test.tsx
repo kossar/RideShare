@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -363,5 +363,150 @@ describe("RideMatchingSection", () => {
 
     expect(await screen.findByText(/Kinnitatud/i)).toBeInTheDocument();
     expect(onMatchesChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows late-cancellation warning for accepted ride <24h away and sends optional reason", async () => {
+    const user = userEvent.setup();
+    const soonStartAt = new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString();
+    const acceptedMatch: TransportMatchModel = {
+      ...submittedMatch,
+      status: "Accepted",
+      canDecide: false,
+      canCancel: true,
+    };
+
+    vi.spyOn(TransportService, "getForOffer")
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: [acceptedMatch] })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: [
+          {
+            ...acceptedMatch,
+            status: "Cancelled",
+            canCancel: false,
+            cancellationReason: "Plaanid muutusid",
+          },
+        ],
+      });
+    const cancelSpy = vi.spyOn(TransportService, "cancel").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        ...acceptedMatch,
+        status: "Cancelled",
+        canCancel: false,
+        cancellationReason: "Plaanid muutusid",
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={false}
+          defaultCount={3}
+          defaultPrice={15}
+          startAt={soonStartAt}
+          jwt="jwt-passenger"
+        />
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole("button", { name: /^Tühista$/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(/Väljumiseni on jäänud vähem kui 24 tundi/i)
+    ).toBeInTheDocument();
+
+    await user.type(within(dialog).getByLabelText(/Tühistamise põhjus/i), "Plaanid muutusid");
+    await user.click(within(dialog).getByRole("button", { name: /^Tühista taotlus$/i }));
+
+    await waitFor(() => {
+      expect(cancelSpy).toHaveBeenCalledWith("match-1", "jwt-passenger", "Plaanid muutusid");
+    });
+  });
+
+  it("hides late-cancellation warning when accepted ride is >24h away or still submitted, and renders cancellation reason", async () => {
+    const user = userEvent.setup();
+    const laterStartAt = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
+    const acceptedMatch: TransportMatchModel = {
+      ...submittedMatch,
+      status: "Accepted",
+      canDecide: false,
+      canCancel: true,
+    };
+
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [acceptedMatch],
+    });
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={false}
+          defaultCount={3}
+          defaultPrice={15}
+          startAt={laterStartAt}
+          jwt="jwt-passenger"
+        />
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole("button", { name: /^Tühista$/i }));
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).queryByText(/Väljumiseni on jäänud vähem kui 24 tundi/i)
+    ).not.toBeInTheDocument();
+    unmount();
+
+    // Owner view renders cancellationReason on cancelled MatchCard, and Submitted match <24h hides late warning
+    const soonStartAt = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString();
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [
+        {
+          ...submittedMatch,
+          status: "Cancelled",
+          canCancel: false,
+          cancellationReason: "Haigestusin",
+        },
+        {
+          ...submittedMatch,
+          id: "match-2",
+          status: "Submitted",
+          canDecide: false,
+          canCancel: true,
+        },
+      ],
+    });
+
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={true}
+          defaultCount={3}
+          defaultPrice={15}
+          startAt={soonStartAt}
+          jwt="jwt-driver"
+        />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/Haigestusin/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Tühista$/i }));
+    const submittedDialog = await screen.findByRole("dialog");
+    expect(
+      within(submittedDialog).queryByText(/Väljumiseni on jäänud vähem kui 24 tundi/i)
+    ).not.toBeInTheDocument();
   });
 });

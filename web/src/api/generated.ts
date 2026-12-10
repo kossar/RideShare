@@ -1653,6 +1653,9 @@ export interface components {
             emailConfirmed?: boolean;
             recentReviews?: components["schemas"]["RideShare.Application.DTOs.Review.ReviewModel"][];
         };
+        "RideShare.Application.DTOs.Transport.CancelTransportRequest": {
+            reason?: string | null;
+        };
         "RideShare.Application.DTOs.Transport.ChatMessageModel": {
             /** Format: uuid */
             id?: string;
@@ -1736,6 +1739,7 @@ export interface components {
             /** Format: double */
             price?: number;
             description?: string | null;
+            cancellationReason?: string | null;
             vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"] | null;
             submitter?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"] | null;
             canDecide?: boolean;
@@ -4947,7 +4951,13 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.CancelTransportRequest"];
+                "text/json": components["schemas"]["RideShare.Application.DTOs.Transport.CancelTransportRequest"];
+                "application/*+json": components["schemas"]["RideShare.Application.DTOs.Transport.CancelTransportRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -4956,6 +4966,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.TransportMatchModel"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
                 };
             };
             /** @description Unauthorized */

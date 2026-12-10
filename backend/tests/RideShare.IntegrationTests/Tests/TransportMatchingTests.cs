@@ -130,11 +130,23 @@ public class TransportMatchingTests : IClassFixture<RideShareWebApplicationFacto
         var accepted = await acceptResp.Content.ReadFromJsonAsync<TransportMatchModel>();
         accepted!.Status.Should().Be("Accepted");
 
-        // Driver cancels accepted match
-        var cancelResp = await driverClient.PostAsync($"api/v1/Transports/{match.Id}/cancel", null);
+        // Driver cancels accepted match with reason; overlong reason is rejected with 400
+        var invalidCancelResp = await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/{match.Id}/cancel",
+            new CancelTransportRequest { Reason = new string('a', 301) });
+        invalidCancelResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var cancelResp = await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/{match.Id}/cancel",
+            new CancelTransportRequest { Reason = "  Car needs urgent repair  " });
         cancelResp.StatusCode.Should().Be(HttpStatusCode.OK);
         var cancelled = await cancelResp.Content.ReadFromJsonAsync<TransportMatchModel>();
         cancelled!.Status.Should().Be("Cancelled");
+        cancelled.CancellationReason.Should().Be("Car needs urgent repair");
+
+        var ownerAfterCancel = await (await passengerClient.GetAsync($"api/v1/Transports/for-need/{need.Id}"))
+            .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
+        ownerAfterCancel.Should().ContainSingle(x => x.Id == match.Id && x.CancellationReason == "Car needs urgent repair");
     }
 
     [Fact]

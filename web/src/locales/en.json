@@ -438,6 +438,11 @@
     "cancelDialogTitle": "Confirm cancellation",
     "cancelDialogDescription": "Are you sure you want to cancel this request?",
     "cancelConfirm": "Cancel request",
+    "cancelReasonLabel": "Cancellation reason (optional)",
+    "cancelReasonPlaceholder": "Let the other participant know why you are cancelling…",
+    "lateCancelWarningTitle": "Departure is less than 24 hours away",
+    "lateCancelWarningBody": "This ride is already confirmed and departs soon. Cancelling at short notice can leave the other participant stranded — please share a reason if possible.",
+    "cancellationReasonLabel": "Cancellation reason:",
     "offerFullNotice": "This ride offer is currently full."
   },
   "schedule": {
@@ -585,7 +590,8 @@
     "alertCityRequired": "Enter at least an origin or destination city",
     "alertDateRange": "End date must be on or after start date",
     "resetTokenRequired": "Reset token is required",
-    "confirmEmailTokenRequired": "Verification token is required"
+    "confirmEmailTokenRequired": "Verification token is required",
+    "cancelReasonTooLong": "Cancellation reason cannot exceed 300 characters"
   },
   "errors": {
     "pageNotFound": "Page not found",

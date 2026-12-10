@@ -294,6 +294,7 @@ const AdDetailView = ({
             defaultCount={count}
             remainingSeats={remainingSeatCount}
             defaultPrice={ad.price ?? 0}
+            startAt={ad.startAt}
             jwt={jwt}
             onMatchesChanged={onMatchesChanged}
           />

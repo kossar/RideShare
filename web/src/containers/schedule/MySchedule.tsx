@@ -25,6 +25,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "r
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink, useSearchParams } from "react-router-dom";
 import type { ScheduleItemModel } from "../../api/types";
+import CancelMatchDialog from "../../components/ads/CancelMatchDialog";
 import RideChatDrawer from "../../components/chat/RideChatDrawer";
 import ReviewDialog from "../../components/reviews/ReviewDialog";
 import { AppContext } from "../../context/AppContext";
@@ -68,6 +69,14 @@ const MySchedule = () => {
     routeLabel: string;
   } | null>(null);
   const [reviewSuccess, setReviewSuccess] = useState(false);
+  const [cancelTarget, setCancelTarget] = useState<{
+    id: string;
+    status?: string | null;
+    startAt?: string | null;
+  } | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelSuccess, setCancelSuccess] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
 
   const handleChatRead = useCallback((transportId: string) => {
     setItems((prev) =>
@@ -83,6 +92,32 @@ const MySchedule = () => {
     );
     setReviewSuccess(true);
   }, []);
+
+  const canCancelScheduleItem = (item: ScheduleItemModel): boolean =>
+    Boolean(
+      item.id &&
+      (item.status === "Submitted" || item.status === "Accepted") &&
+      (!item.startAt || new Date(item.startAt).getTime() > Date.now())
+    );
+
+  const handleConfirmCancel = async (reason?: string) => {
+    if (!cancelTarget || !auth.token) return;
+    setCancelling(true);
+    setCancelError(null);
+    setCancelSuccess(false);
+    const res = reason
+      ? await TransportService.cancel(cancelTarget.id, auth.token, reason)
+      : await TransportService.cancel(cancelTarget.id, auth.token);
+    setCancelling(false);
+    setCancelTarget(null);
+
+    if (res.ok) {
+      setCancelSuccess(true);
+      await loadSchedule();
+    } else {
+      setCancelError(res.messages?.filter(Boolean).join(" ") || t("matching.cancelFailed"));
+    }
+  };
 
   const scheduleStatusInfo = (
     status?: string | null
@@ -224,6 +259,18 @@ const MySchedule = () => {
       {reviewSuccess ? (
         <Alert severity="success" onClose={() => setReviewSuccess(false)} sx={{ mb: 2 }}>
           {t("reviews.submitSuccess")}
+        </Alert>
+      ) : null}
+
+      {cancelSuccess ? (
+        <Alert severity="success" onClose={() => setCancelSuccess(false)} sx={{ mb: 2 }}>
+          {t("matching.requestCancelled")}
+        </Alert>
+      ) : null}
+
+      {cancelError ? (
+        <Alert severity="error" onClose={() => setCancelError(null)} sx={{ mb: 2 }}>
+          {cancelError}
         </Alert>
       ) : null}
 
@@ -457,6 +504,25 @@ const MySchedule = () => {
                               </Button>
                             </Badge>
                           ) : null}
+                          {canCancelScheduleItem(item) ? (
+                            <Button
+                              variant="outlined"
+                              color="error"
+                              size="small"
+                              disabled={cancelling}
+                              onClick={() => {
+                                setCancelSuccess(false);
+                                setCancelError(null);
+                                setCancelTarget({
+                                  id: item.id!,
+                                  status: item.status,
+                                  startAt: item.startAt,
+                                });
+                              }}
+                            >
+                              {t("common.cancel")}
+                            </Button>
+                          ) : null}
                           <Button
                             component={RouterLink}
                             to={getDetailPath(item)}
@@ -603,6 +669,25 @@ const MySchedule = () => {
                           </Button>
                         </Badge>
                       ) : null}
+                      {canCancelScheduleItem(item) ? (
+                        <Button
+                          variant="outlined"
+                          color="error"
+                          size="small"
+                          disabled={cancelling}
+                          onClick={() => {
+                            setCancelSuccess(false);
+                            setCancelError(null);
+                            setCancelTarget({
+                              id: item.id!,
+                              status: item.status,
+                              startAt: item.startAt,
+                            });
+                          }}
+                        >
+                          {t("common.cancel")}
+                        </Button>
+                      ) : null}
                       <Button
                         component={RouterLink}
                         to={getDetailPath(item)}
@@ -660,6 +745,14 @@ const MySchedule = () => {
             jwt={auth.token}
             onClose={() => setReviewTarget(null)}
             onSubmitted={handleReviewSubmitted}
+          />
+          <CancelMatchDialog
+            open={Boolean(cancelTarget)}
+            busy={cancelling}
+            matchStatus={cancelTarget?.status}
+            startAt={cancelTarget?.startAt}
+            onClose={() => setCancelTarget(null)}
+            onConfirm={handleConfirmCancel}
           />
         </>
       ) : null}

@@ -19,6 +19,7 @@ public class TransportMatchModel
     public int AvailableSeatCount { get; set; }
     public decimal Price { get; set; }
     public string? Description { get; set; }
+    public string? CancellationReason { get; set; }
     public CreateUpdateVehicleModel? Vehicle { get; set; }
     public PosterContactModel? Submitter { get; set; }
     public bool CanDecide { get; set; }

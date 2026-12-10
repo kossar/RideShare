@@ -130,6 +130,11 @@ export const MatchCard = ({
               {match.description}
             </Typography>
           ) : null}
+          {match.status === "Cancelled" && match.cancellationReason ? (
+            <Typography variant="body2" color="text.secondary">
+              <strong>{t("matching.cancellationReasonLabel")}</strong> {match.cancellationReason}
+            </Typography>
+          ) : null}
         </Stack>
 
         <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>

@@ -52,3 +52,15 @@ public class RequestForOfferRequestValidator : AbstractValidator<RequestForOffer
             .When(x => x.Description != null);
     }
 }
+
+public class CancelTransportRequestValidator : AbstractValidator<CancelTransportRequest>
+{
+    public const int MaxReasonLength = 300;
+
+    public CancelTransportRequestValidator()
+    {
+        RuleFor(x => x.Reason)
+            .MaximumLength(MaxReasonLength)
+            .When(x => x.Reason != null);
+    }
+}

@@ -413,6 +413,7 @@ public class TransportService : ITransportService
 
     public async Task<ServiceResult<TransportMatchModel>> CancelAsync(
         Guid transportId,
+        CancelTransportRequest? request,
         Guid actingUserId,
         CancellationToken cancellationToken = default)
     {
@@ -437,15 +438,23 @@ public class TransportService : ITransportService
             return ServiceResult.Conflict<TransportMatchModel>($"Cannot cancel a match in status '{transport.Status}'.");
         }
 
+        var normalizedReason = string.IsNullOrWhiteSpace(request?.Reason)
+            ? null
+            : request.Reason.Trim();
+
         transport.Status = ETransportStatus.Cancelled;
+        transport.CancellationReason = normalizedReason;
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         var recipientUserId = actingUserId == transport.UserId ? deciderUserId : transport.UserId;
+        var notificationBody = normalizedReason == null
+            ? "A matched ride was cancelled by the other participant."
+            : $"A matched ride was cancelled by the other participant. Reason: {normalizedReason}";
         await _notificationService.NotifyAsync(
             recipientUserId,
             ENotificationType.MatchCancelled,
             "Ride match cancelled",
-            "A matched ride was cancelled by the other participant.",
+            notificationBody,
             ResolveTargetAdLink(transport),
             transport.Id,
             cancellationToken);

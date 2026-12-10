@@ -314,6 +314,14 @@ export function createRequestFormSchema(maxSeats: number, t: TFunction = default
 
 export type RequestFormValues = z.infer<ReturnType<typeof createRequestFormSchema>>;
 
+export function createCancelMatchSchema(t: TFunction = defaultT) {
+  return z.object({
+    reason: z.string().max(300, t("validation.cancelReasonTooLong")).optional(),
+  });
+}
+
+export type CancelMatchFormValues = z.infer<ReturnType<typeof createCancelMatchSchema>>;
+
 export const locationValidation = (location: LocationDraft): ILocationValidationProps => {
   const state = ValidationInitializer.initialLocationValidationState();
   const result = createLocationSchema().safeParse({

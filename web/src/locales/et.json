@@ -438,6 +438,11 @@
     "cancelDialogTitle": "Kinnita tühistamine",
     "cancelDialogDescription": "Kas oled kindel, et soovid selle taotluse tühistada?",
     "cancelConfirm": "Tühista taotlus",
+    "cancelReasonLabel": "Tühistamise põhjus (valikuline)",
+    "cancelReasonPlaceholder": "Anna teisele osapoolele teada, miks sa sõidu tühistad…",
+    "lateCancelWarningTitle": "Väljumiseni on jäänud vähem kui 24 tundi",
+    "lateCancelWarningBody": "See sõit on juba kinnitatud ja väljub peagi. Viimasel hetkel tühistamine võib teise osapoole hätta jätta — palun lisa võimalusel põhjus.",
+    "cancellationReasonLabel": "Tühistamise põhjus:",
     "offerFullNotice": "See sõidupakkumine on hetkel täis."
   },
   "schedule": {
@@ -585,7 +590,8 @@
     "alertCityRequired": "Sisesta vähemalt algus- või sihtkoht",
     "alertDateRange": "Lõppkuupäev peab olema alguskuupäevaga võrdne või hilisem",
     "resetTokenRequired": "Lähtestamise kood on kohustuslik",
-    "confirmEmailTokenRequired": "Kinnituskood on kohustuslik"
+    "confirmEmailTokenRequired": "Kinnituskood on kohustuslik",
+    "cancelReasonTooLong": "Tühistamise põhjus ei tohi ületada 300 tähemärki"
   },
   "errors": {
     "pageNotFound": "Lehte ei leitud",

@@ -2,6 +2,7 @@ using Asp.Versioning;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using RideShare.API.Configuration;
 using RideShare.Application.DTOs.Ad;
@@ -132,13 +133,17 @@ public class TransportsController : ControllerBase
     [HttpPost("{id:guid}/cancel")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<TransportMatchModel>> Cancel(Guid id, CancellationToken cancellationToken = default)
+    public async Task<ActionResult<TransportMatchModel>> Cancel(
+        Guid id,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] CancelTransportRequest? request = null,
+        CancellationToken cancellationToken = default)
     {
-        var result = await _transportService.CancelAsync(id, User.GetUserId()!.Value, cancellationToken);
+        var result = await _transportService.CancelAsync(id, request, User.GetUserId()!.Value, cancellationToken);
         return ToOkOrError(result);
     }
 
