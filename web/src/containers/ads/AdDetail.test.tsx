@@ -5,6 +5,7 @@ import { vi } from "vitest";
 import type { TransportNeedModel, TransportOfferModel } from "../../api/types";
 import { CTransportNeeds, CTransportOffers } from "../../configuration";
 import { AppContextProvider } from "../../context/AppContext";
+import { AppThemeProvider, THEME_STORAGE_KEY } from "../../context/ThemeContext";
 import { BaseService } from "../../services/BaseService";
 import { AccountService } from "../../services/AccountService";
 import { TransportService } from "../../services/TransportService";
@@ -62,6 +63,7 @@ describe("AdDetail page", () => {
   });
 
   afterEach(() => {
+    window.localStorage.removeItem(THEME_STORAGE_KEY);
     vi.restoreAllMocks();
   });
 
@@ -434,5 +436,63 @@ describe("AdDetail page", () => {
         "jwt-owner"
       );
     });
+  });
+
+  it("renders collapsible route map preview and distance/duration estimate on AdDetail when coordinates exist", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem(THEME_STORAGE_KEY, "dark");
+
+    const offerWithCoords: TransportOfferModel = {
+      ...baseOffer,
+      startLocation: {
+        ...baseOffer.startLocation,
+        latitude: 59.437,
+        longitude: 24.7536,
+      },
+      destinationLocation: {
+        ...baseOffer.destinationLocation,
+        latitude: 58.378,
+        longitude: 26.729,
+      },
+    };
+
+    vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: offerWithCoords,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppThemeProvider>
+          <AppContextProvider
+            value={{
+              auth: { token: "jwt-token", firstname: "Mari", lastname: "Kask" },
+              setState: vi.fn(),
+            }}
+          >
+            <Routes>
+              <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+            </Routes>
+          </AppContextProvider>
+        </AppThemeProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("Marsruudi eelvaade")).toBeInTheDocument();
+    expect(screen.getByText(/~\d+ km \(otse \d+ km\) · ~2 h \d+ min/)).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Marsruudi kaardi eelvaade" })).toBeInTheDocument();
+
+    const toggleBtn = screen.getByRole("button", { name: "Peida kaart" });
+    expect(toggleBtn).toHaveAttribute("aria-expanded", "true");
+    await user.click(toggleBtn);
+
+    const showBtn = await screen.findByRole("button", { name: "Näita kaarti" });
+    expect(showBtn).toHaveAttribute("aria-expanded", "false");
+    await user.click(showBtn);
+    expect(await screen.findByRole("button", { name: "Peida kaart" })).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    );
   });
 });

@@ -20,7 +20,10 @@ import CardLogin from "./CardLogin";
 export type ITransportAdCardProps = {
   transportAd: TransportAdListModel;
   selected?: boolean;
+  hovered?: boolean;
   onSelect?: () => void;
+  onHoverStart?: () => void;
+  onHoverEnd?: () => void;
 };
 
 const CardContainer = (props: ITransportAdCardProps) => {
@@ -51,13 +54,15 @@ const CardContainer = (props: ITransportAdCardProps) => {
   return (
     <Card
       onClick={props.onSelect}
+      onMouseEnter={props.onHoverStart}
+      onMouseLeave={props.onHoverEnd}
       data-selected={props.selected ? "true" : undefined}
       sx={{
         my: 2,
         borderLeft: 5,
         borderLeftColor: accentColor,
-        borderColor: props.selected ? accentColor : undefined,
-        boxShadow: props.selected ? 4 : undefined,
+        borderColor: props.selected || props.hovered ? accentColor : undefined,
+        boxShadow: props.selected ? 4 : props.hovered ? 2 : undefined,
         cursor: props.onSelect ? "pointer" : undefined,
         "&:hover": {
           borderColor: accentColor,

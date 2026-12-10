@@ -1,5 +1,16 @@
 import { BlockOutlined as BlockIcon, FlagOutlined as FlagIcon } from "@mui/icons-material";
-import { Alert, Box, Button, Divider, Grid, Link, Stack, Typography } from "@mui/material";
+import {
+  Alert,
+  Box,
+  Button,
+  Divider,
+  Grid,
+  Link,
+  Skeleton,
+  Stack,
+  Typography,
+} from "@mui/material";
+import { lazy, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
 import type {
@@ -7,12 +18,15 @@ import type {
   TransportNeedModel,
   TransportOfferModel,
 } from "../../api/types";
+import { hasValidRouteCoordinates } from "../../helpers/routeMetrics";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import RatingBadge from "../reviews/RatingBadge";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
 import RideMatchingSection from "./RideMatchingSection";
 import RidePreferenceChips, { hasRidePreferences } from "./RidePreferenceChips";
+
+const AdRoutePreview = lazy(() => import("../map/AdRoutePreview"));
 
 function formatLocationLine(loc?: CreateUpdateLocationModel | null): string {
   if (!loc) return "-";
@@ -60,6 +74,12 @@ const AdDetailView = ({
   const offerVehicle = !isNeed ? (ad as TransportOfferModel).vehicle : null;
   const remainingSeatCount = !isNeed ? (ad as TransportOfferModel).remainingSeatCount : undefined;
   const hasRemaining = !isNeed && typeof remainingSeatCount === "number";
+  const hasRouteCoords = hasValidRouteCoordinates(
+    ad.startLocation?.latitude,
+    ad.startLocation?.longitude,
+    ad.destinationLocation?.latitude,
+    ad.destinationLocation?.longitude
+  );
   const posterName = ad.poster
     ? [ad.poster.firstName, ad.poster.lastName].filter(Boolean).join(" ")
     : "";
@@ -151,6 +171,16 @@ const AdDetailView = ({
           </Grid>
         ) : null}
       </Grid>
+
+      {hasRouteCoords && ad.startLocation && ad.destinationLocation ? (
+        <Suspense fallback={<Skeleton variant="rounded" height={240} />}>
+          <AdRoutePreview
+            startLocation={ad.startLocation}
+            destinationLocation={ad.destinationLocation}
+            isNeed={isNeed}
+          />
+        </Suspense>
+      ) : null}
 
       <Divider />
 

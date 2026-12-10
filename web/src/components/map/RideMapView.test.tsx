@@ -1,7 +1,12 @@
 import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AppThemeProvider } from "../../context/ThemeContext";
 import type { TransportAdListModel } from "../../api/types";
+import { AppContextProvider } from "../../context/AppContext";
+import { AppThemeProvider, THEME_STORAGE_KEY } from "../../context/ThemeContext";
+import TransportAdsIndex from "../../containers/ads/TransportAdsIndex";
+import { BaseService } from "../../services/BaseService";
 import {
   buildAdListEndpoint,
   parseAdFiltersFromSearchParams,
@@ -9,8 +14,39 @@ import {
 } from "../ads/AdFilterBar";
 import RideMapView from "./RideMapView";
 
+const ride1: TransportAdListModel = {
+  id: "ride-1",
+  startLocationCity: "Paide",
+  destinationLocationCity: "Põltsamaa",
+  startLatitude: 58.8856,
+  startLongitude: 25.5572,
+  destinationLatitude: 58.6525,
+  destinationLongitude: 25.9706,
+  personSeatCount: 2,
+  price: 6,
+  isTransportNeed: false,
+  startAt: "2027-12-10T10:00:00Z",
+  createdAt: "2026-12-05T08:00:00Z",
+};
+
+const ride2: TransportAdListModel = {
+  id: "ride-2",
+  startLocationCity: "Tallinn",
+  destinationLocationCity: "Tartu",
+  startLatitude: 59.437,
+  startLongitude: 24.7536,
+  destinationLatitude: 58.378,
+  destinationLongitude: 26.729,
+  personSeatCount: 3,
+  price: 15,
+  isTransportNeed: false,
+  startAt: "2027-12-11T10:00:00Z",
+  createdAt: "2026-12-05T09:00:00Z",
+};
+
 describe("RideMapView and corridor filter URL sync", () => {
   afterEach(() => {
+    window.localStorage.removeItem(THEME_STORAGE_KEY);
     cleanup();
     vi.restoreAllMocks();
   });
@@ -29,25 +65,10 @@ describe("RideMapView and corridor filter URL sync", () => {
   });
 
   it("hides empty-coordinates hint when plotted rides or corridor are present", () => {
-    const ride: TransportAdListModel = {
-      id: "ride-1",
-      startLocationCity: "Paide",
-      destinationLocationCity: "Põltsamaa",
-      startLatitude: 58.8856,
-      startLongitude: 25.5572,
-      destinationLatitude: 58.6525,
-      destinationLongitude: 25.9706,
-      personSeatCount: 2,
-      price: 6,
-      isTransportNeed: false,
-      startAt: "2026-12-10T10:00:00Z",
-      createdAt: "2026-12-05T08:00:00Z",
-    };
-
     render(
       <AppThemeProvider>
         <RideMapView
-          items={[ride]}
+          items={[ride1]}
           selectedAdId="ride-1"
           onSelectAd={vi.fn()}
           corridor={{
@@ -64,6 +85,101 @@ describe("RideMapView and corridor filter URL sync", () => {
     expect(
       screen.queryByText("Kaardil kuvatakse sõidud, millel on salvestatud koordinaadid.")
     ).not.toBeInTheDocument();
+  });
+
+  it("displays estimated distance and duration summary for selected and hovered rides in Light and Dark mode", async () => {
+    const user = userEvent.setup();
+    const onOpenAd = vi.fn();
+    window.localStorage.setItem(THEME_STORAGE_KEY, "dark");
+
+    const { rerender } = render(
+      <AppThemeProvider>
+        <RideMapView
+          items={[ride1, ride2]}
+          selectedAdId={null}
+          hoveredAdId="ride-1"
+          onSelectAd={vi.fn()}
+          onOpenAd={onOpenAd}
+          isAuthenticated
+        />
+      </AppThemeProvider>
+    );
+
+    expect(screen.getByText("Paide → Põltsamaa")).toBeInTheDocument();
+    expect(screen.getByText(/~\d+ km \(otse \d+ km\) · ~\d+ min/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Kuva kõik" })).not.toBeInTheDocument();
+
+    rerender(
+      <AppThemeProvider>
+        <RideMapView
+          items={[ride1, ride2]}
+          selectedAdId="ride-2"
+          hoveredAdId={null}
+          focusTick={1}
+          onSelectAd={vi.fn()}
+          onOpenAd={onOpenAd}
+          isAuthenticated
+        />
+      </AppThemeProvider>
+    );
+
+    expect(screen.getByText("Tallinn → Tartu")).toBeInTheDocument();
+    expect(screen.getByText(/~\d+ km \(otse \d+ km\) · ~2 h \d+ min/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Kuva kõik" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Vaata" }));
+    expect(onOpenAd).toHaveBeenCalledWith(ride2);
+
+    await user.click(screen.getByRole("button", { name: "Kuva kõik" }));
+    expect(screen.getByRole("region", { name: "Sõitude kaart" })).toBeInTheDocument();
+  });
+
+  it("syncs hovering and clicking listing cards in TransportAdsIndex with RideMapView", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [ride1, ride2],
+        page: 1,
+        pageSize: 10,
+        totalCount: 2,
+        totalPages: 1,
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers"]}>
+        <AppThemeProvider>
+          <AppContextProvider
+            value={{
+              auth: { token: "jwt-token", firstname: "Mari", lastname: "Tamm" },
+              setState: vi.fn(),
+            }}
+          >
+            <TransportAdsIndex type="offer" />
+          </AppContextProvider>
+        </AppThemeProvider>
+      </MemoryRouter>
+    );
+
+    const tallinnHeading = await screen.findByText("Tallinn");
+    expect(await screen.findByRole("region", { name: "Sõitude kaart" })).toBeInTheDocument();
+
+    // Hovering a card displays its route summary on the map
+    await user.hover(tallinnHeading);
+    expect(await screen.findByText("Tallinn → Tartu")).toBeInTheDocument();
+    expect(screen.getByText(/~2 h \d+ min/)).toBeInTheDocument();
+
+    // Unhovering clears the hover preview when nothing is selected
+    await user.unhover(tallinnHeading);
+    expect(screen.queryByText("Tallinn → Tartu")).not.toBeInTheDocument();
+
+    // Clicking a card selects it and pins its route summary + Show all action on the map
+    await user.click(tallinnHeading);
+    expect(tallinnHeading.closest("[data-selected='true']")).toBeTruthy();
+    expect(screen.getByText("Tallinn → Tartu")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Kuva kõik" })).toBeInTheDocument();
   });
 
   it("round-trips corridor filter parameters through URLSearchParams and API endpoint", () => {

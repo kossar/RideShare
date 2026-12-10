@@ -750,9 +750,20 @@ test.describe("Authenticated RideShare user journeys", () => {
     const state = await setupAuthenticatedMockApi(page);
     await seedAuthInBrowser(page);
 
-    // Non-owner submits an offer on another user's ride need
+    // Non-owner views route preview and submits an offer on another user's ride need
     await page.goto(`/transportneeds/${state.otherNeedId}`);
     await expect(page.getByRole("heading", { name: /Sõidusoov/i })).toBeVisible();
+    await expect(page.getByText("Marsruudi eelvaade")).toBeVisible();
+    await expect(page.getByText(/~\d+ km \(otse \d+ km\) · ~/)).toBeVisible();
+    const previewMap = page.getByRole("region", { name: "Marsruudi kaardi eelvaade" });
+    await expect(previewMap).toBeVisible();
+    await expect(previewMap.locator(".leaflet-overlay-pane svg path").first()).toBeVisible();
+
+    await page.getByRole("button", { name: "Peida kaart" }).click();
+    await expect(previewMap).toBeHidden();
+    await page.getByRole("button", { name: "Näita kaarti" }).click();
+    await expect(previewMap).toBeVisible();
+
     await page.getByRole("button", { name: "Tee pakkumine" }).click();
 
     await page.getByLabel(/Sõiduki mark/i).fill("Toyota");

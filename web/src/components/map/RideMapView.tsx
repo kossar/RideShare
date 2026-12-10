@@ -1,12 +1,26 @@
-import { Box, Paper, Typography } from "@mui/material";
+import { RouteRounded as RouteRoundedIcon } from "@mui/icons-material";
+import { Box, Button, Paper, Stack, Typography } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { TransportAdListModel } from "../../api/types";
+import {
+  estimateRouteMetrics,
+  formatRouteSummary,
+  hasValidRouteCoordinates,
+} from "../../helpers/routeMetrics";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
+import {
+  canRenderLeafletVectors,
+  createBaseLeafletMap,
+  DEFAULT_ZOOM,
+  ESTONIA_CENTER,
+  fitMapToBounds,
+  getMapThemeSx,
+} from "./leafletHelpers";
 
 export interface CorridorLine {
   originLat: number;
@@ -18,6 +32,8 @@ export interface CorridorLine {
 export interface RideMapViewProps {
   items: TransportAdListModel[];
   selectedAdId: string | null;
+  hoveredAdId?: string | null;
+  focusTick?: number;
   onSelectAd: (id: string) => void;
   onOpenAd?: (item: TransportAdListModel) => void;
   isAuthenticated?: boolean;
@@ -31,12 +47,11 @@ interface AdLayerRefs {
   destMarker: L.CircleMarker;
 }
 
-const ESTONIA_CENTER: [number, number] = [58.65, 25.0];
-const DEFAULT_ZOOM = 7;
-
 const RideMapView = ({
   items,
   selectedAdId,
+  hoveredAdId = null,
+  focusTick = 0,
   onSelectAd,
   onOpenAd,
   isAuthenticated = false,
@@ -52,7 +67,10 @@ const RideMapView = ({
   const mapRef = useRef<L.Map | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
   const adLayersRef = useRef<Map<string, AdLayerRefs>>(new Map());
+  const adBoundsRef = useRef<Map<string, L.LatLngBounds>>(new Map());
   const lastBoundsRef = useRef<L.LatLngBounds | null>(null);
+  const mapClickIdRef = useRef<string | null>(null);
+  const lastFocusTickRef = useRef(focusTick);
 
   const onSelectRef = useRef(onSelectAd);
   onSelectRef.current = onSelectAd;
@@ -60,39 +78,54 @@ const RideMapView = ({
   onOpenRef.current = onOpenAd;
   const selectedAdIdRef = useRef(selectedAdId);
   selectedAdIdRef.current = selectedAdId;
+  const hoveredAdIdRef = useRef(hoveredAdId);
+  hoveredAdIdRef.current = hoveredAdId;
 
   const plottedItems = useMemo(
     () =>
-      items.filter(
-        (item) =>
-          typeof item.startLatitude === "number" &&
-          typeof item.startLongitude === "number" &&
-          typeof item.destinationLatitude === "number" &&
-          typeof item.destinationLongitude === "number"
+      items.filter((item) =>
+        hasValidRouteCoordinates(
+          item.startLatitude,
+          item.startLongitude,
+          item.destinationLatitude,
+          item.destinationLongitude
+        )
       ),
     [items]
   );
+
+  const highlightedItem = useMemo(() => {
+    if (selectedAdId) {
+      const selected = plottedItems.find((item) => item.id === selectedAdId);
+      if (selected) return selected;
+    }
+    if (hoveredAdId) {
+      return plottedItems.find((item) => item.id === hoveredAdId) ?? null;
+    }
+    return null;
+  }, [hoveredAdId, plottedItems, selectedAdId]);
+
+  const highlightedSummary = useMemo(() => {
+    if (!highlightedItem) return null;
+    const metrics = estimateRouteMetrics(
+      highlightedItem.startLatitude!,
+      highlightedItem.startLongitude!,
+      highlightedItem.destinationLatitude!,
+      highlightedItem.destinationLongitude!
+    );
+    return formatRouteSummary(metrics, t);
+  }, [highlightedItem, t]);
 
   // Initialize Leaflet map once
   useEffect(() => {
     const container = containerRef.current;
     if (!container || mapRef.current) return;
 
-    const map = L.map(container, {
-      center: ESTONIA_CENTER,
-      zoom: DEFAULT_ZOOM,
-      scrollWheelZoom: true,
-    });
-
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: "&copy; OpenStreetMap contributors",
-      maxZoom: 18,
-    }).addTo(map);
-
-    const group = L.layerGroup().addTo(map);
+    const { map, layerGroup } = createBaseLeafletMap(container);
     const adLayers = adLayersRef.current;
+    const adBounds = adBoundsRef.current;
     mapRef.current = map;
-    layerGroupRef.current = group;
+    layerGroupRef.current = layerGroup;
 
     return () => {
       map.stop();
@@ -100,6 +133,7 @@ const RideMapView = ({
       mapRef.current = null;
       layerGroupRef.current = null;
       adLayers.clear();
+      adBounds.clear();
       lastBoundsRef.current = null;
     };
   }, []);
@@ -111,15 +145,24 @@ const RideMapView = ({
     const rafId = window.requestAnimationFrame(() => {
       if (mapRef.current !== map) return;
       map.invalidateSize({ animate: false });
-      if (lastBoundsRef.current) {
-        map.fitBounds(lastBoundsRef.current, { padding: [36, 36], maxZoom: 12, animate: false });
+      const selectedBounds = selectedAdIdRef.current
+        ? adBoundsRef.current.get(selectedAdIdRef.current)
+        : undefined;
+      if (selectedBounds) {
+        fitMapToBounds(map, selectedBounds, { padding: [52, 52], maxZoom: 11, animate: false });
+      } else if (lastBoundsRef.current) {
+        fitMapToBounds(map, lastBoundsRef.current, {
+          padding: [36, 36],
+          maxZoom: 12,
+          animate: false,
+        });
       }
     });
     return () => window.cancelAnimationFrame(rafId);
   }, [visible]);
 
   // Render ride routes, markers, popups, and optional searched corridor
-  // (decoupled from selectedAdId so clicking a marker keeps its popup open & preserves zoom/pan)
+  // (decoupled from selectedAdId/hoveredAdId so clicking a marker keeps its popup open & preserves zoom/pan)
   useEffect(() => {
     const map = mapRef.current;
     const group = layerGroupRef.current;
@@ -127,12 +170,9 @@ const RideMapView = ({
 
     group.clearLayers();
     adLayersRef.current.clear();
+    adBoundsRef.current.clear();
     const boundsPoints: L.LatLngExpression[] = [];
-    const canRenderVectors =
-      typeof document !== "undefined" &&
-      typeof document.createElementNS === "function" &&
-      typeof (document.createElementNS("http://www.w3.org/2000/svg", "svg") as SVGSVGElement)
-        .createSVGRect === "function";
+    const canRenderVectors = canRenderLeafletVectors();
 
     if (corridor) {
       const corridorPoints: [number, number][] = [
@@ -160,19 +200,34 @@ const RideMapView = ({
       const start: [number, number] = [item.startLatitude!, item.startLongitude!];
       const dest: [number, number] = [item.destinationLatitude!, item.destinationLongitude!];
       const isSelected = item.id === selectedAdIdRef.current;
+      const isHovered = !isSelected && item.id === hoveredAdIdRef.current;
       const color = item.isTransportNeed ? needColor : offerColor;
       const contrastText = item.isTransportNeed ? needContrast : offerContrast;
+      const routeBounds = L.latLngBounds([start, dest]);
+      if (item.id) {
+        adBoundsRef.current.set(item.id, routeBounds);
+      }
 
       if (canRenderVectors) {
+        const metrics = estimateRouteMetrics(start[0], start[1], dest[0], dest[1]);
+        const routeSummaryText = formatRouteSummary(metrics, t);
+
         const buildPopupContent = (): HTMLElement => {
           const root = document.createElement("div");
-          root.style.minWidth = "160px";
+          root.style.minWidth = "175px";
 
           const titleEl = document.createElement("div");
           titleEl.style.fontWeight = "700";
           titleEl.style.marginBottom = "4px";
           titleEl.textContent = `${item.startLocationCity ?? ""} → ${item.destinationLocationCity ?? ""}`;
           root.appendChild(titleEl);
+
+          const routeEl = document.createElement("div");
+          routeEl.style.fontSize = "12px";
+          routeEl.style.opacity = "0.85";
+          routeEl.style.marginBottom = "2px";
+          routeEl.textContent = routeSummaryText;
+          root.appendChild(routeEl);
 
           const timeEl = document.createElement("div");
           timeEl.style.fontSize = "12px";
@@ -204,34 +259,47 @@ const RideMapView = ({
           return root;
         };
 
+        const handleMapLayerClick = () => {
+          if (!item.id) return;
+          mapClickIdRef.current = item.id;
+          onSelectRef.current(item.id);
+        };
+
         const line = L.polyline([start, dest], {
           color,
-          weight: isSelected ? 5 : 3,
-          opacity: isSelected ? 1 : 0.65,
+          weight: isSelected ? 6 : isHovered ? 5 : 3,
+          opacity: isSelected ? 1 : isHovered ? 0.9 : 0.6,
+          dashArray: isSelected || isHovered ? undefined : "6 4",
         }).addTo(group);
 
-        line.on("click", () => item.id && onSelectRef.current(item.id));
+        line.on("click", handleMapLayerClick);
         line.bindPopup(buildPopupContent);
 
         const startMarker = L.circleMarker(start, {
-          radius: isSelected ? 9 : 7,
+          radius: isSelected ? 10 : isHovered ? 9 : 7,
           color,
           fillColor: color,
-          fillOpacity: 0.9,
+          fillOpacity: 0.92,
           weight: 2,
         }).addTo(group);
-        startMarker.on("click", () => item.id && onSelectRef.current(item.id));
+        startMarker.on("click", handleMapLayerClick);
         startMarker.bindPopup(buildPopupContent);
 
         const destMarker = L.circleMarker(dest, {
-          radius: isSelected ? 8 : 6,
+          radius: isSelected ? 9 : isHovered ? 8 : 6,
           color,
           fillColor: paperColor,
           fillOpacity: 1,
           weight: 3,
         }).addTo(group);
-        destMarker.on("click", () => item.id && onSelectRef.current(item.id));
+        destMarker.on("click", handleMapLayerClick);
         destMarker.bindPopup(buildPopupContent);
+
+        if (isSelected || isHovered) {
+          line.bringToFront();
+          startMarker.bringToFront();
+          destMarker.bringToFront();
+        }
 
         if (item.id) {
           adLayersRef.current.set(item.id, { line, startMarker, destMarker });
@@ -244,7 +312,7 @@ const RideMapView = ({
     if (boundsPoints.length > 0) {
       const bounds = L.latLngBounds(boundsPoints);
       lastBoundsRef.current = bounds;
-      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 12, animate: false });
+      fitMapToBounds(map, bounds, { padding: [36, 36], maxZoom: 12, animate: false });
     } else {
       lastBoundsRef.current = null;
       map.setView(ESTONIA_CENTER, DEFAULT_ZOOM, { animate: false });
@@ -263,18 +331,54 @@ const RideMapView = ({
     theme.palette.warning.main,
   ]);
 
-  // Update selection styling in place without clearing layers or closing popups
+  // Update selection & hover styling in place without clearing layers or closing popups
   useEffect(() => {
     for (const [id, layers] of adLayersRef.current.entries()) {
       const isSelected = id === selectedAdId;
+      const isHovered = !isSelected && id === hoveredAdId;
       layers.line.setStyle({
-        weight: isSelected ? 5 : 3,
-        opacity: isSelected ? 1 : 0.65,
+        weight: isSelected ? 6 : isHovered ? 5 : 3,
+        opacity: isSelected ? 1 : isHovered ? 0.9 : 0.6,
+        dashArray: isSelected || isHovered ? undefined : "6 4",
       });
-      layers.startMarker.setRadius(isSelected ? 9 : 7);
-      layers.destMarker.setRadius(isSelected ? 8 : 6);
+      layers.startMarker.setRadius(isSelected ? 10 : isHovered ? 9 : 7);
+      layers.destMarker.setRadius(isSelected ? 9 : isHovered ? 8 : 6);
+      if (isSelected || isHovered) {
+        layers.line.bringToFront();
+        layers.startMarker.bringToFront();
+        layers.destMarker.bringToFront();
+      }
     }
-  }, [selectedAdId]);
+  }, [hoveredAdId, selectedAdId]);
+
+  // Pan/center map to the selected ride route when selected from a listing card
+  useEffect(() => {
+    const focusChanged = focusTick !== lastFocusTickRef.current;
+    lastFocusTickRef.current = focusTick;
+
+    const map = mapRef.current;
+    if (!visible || !map || !selectedAdId) return;
+
+    if (!focusChanged && mapClickIdRef.current === selectedAdId) {
+      mapClickIdRef.current = null;
+      return;
+    }
+    mapClickIdRef.current = null;
+
+    const routeBounds = adBoundsRef.current.get(selectedAdId);
+    if (routeBounds) {
+      fitMapToBounds(map, routeBounds, { padding: [52, 52], maxZoom: 11, animate: true });
+    }
+  }, [focusTick, selectedAdId, visible]);
+
+  const handleFitAllRoutes = useCallback(() => {
+    const map = mapRef.current;
+    if (!map || !lastBoundsRef.current) return;
+    fitMapToBounds(map, lastBoundsRef.current, { padding: [36, 36], maxZoom: 12, animate: true });
+  }, []);
+
+  const isHighlightedSelected = Boolean(highlightedItem?.id && highlightedItem.id === selectedAdId);
+  const canFitAll = isHighlightedSelected && (plottedItems.length > 1 || corridor !== null);
 
   return (
     <Paper
@@ -285,24 +389,7 @@ const RideMapView = ({
         borderRadius: 3,
         height: { xs: 420, md: "calc(100vh - 150px)" },
         minHeight: 380,
-        "& .leaflet-tile-pane": isDark
-          ? {
-              filter: "invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.92)",
-            }
-          : undefined,
-        "& .leaflet-popup-content-wrapper": {
-          bgcolor: "background.paper",
-          color: "text.primary",
-          border: 1,
-          borderColor: "divider",
-          borderRadius: 2,
-        },
-        "& .leaflet-popup-tip": {
-          bgcolor: "background.paper",
-        },
-        "& .leaflet-popup-close-button": {
-          color: "text.secondary",
-        },
+        ...getMapThemeSx(isDark),
       }}
     >
       <Box
@@ -311,6 +398,81 @@ const RideMapView = ({
         aria-label={t("ads.map.ariaLabel")}
         sx={{ width: "100%", height: "100%" }}
       />
+
+      {highlightedItem && highlightedSummary ? (
+        <Box
+          sx={{
+            position: "absolute",
+            bottom: 24,
+            left: 12,
+            right: { xs: 12, sm: "auto" },
+            maxWidth: { sm: 380 },
+            zIndex: 500,
+            pointerEvents: "none",
+          }}
+        >
+          <Paper
+            elevation={3}
+            sx={{
+              px: 1.75,
+              py: 1.25,
+              borderRadius: 2,
+              bgcolor: "background.paper",
+              border: 1,
+              borderColor: highlightedItem.isTransportNeed ? "primary.main" : "info.main",
+              pointerEvents: "auto",
+            }}
+          >
+            <Stack spacing={0.75}>
+              <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+                <Typography variant="subtitle2" fontWeight={700} noWrap>
+                  {highlightedItem.startLocationCity ?? ""} →{" "}
+                  {highlightedItem.destinationLocationCity ?? ""}
+                </Typography>
+                <Typography
+                  variant="subtitle2"
+                  fontWeight={700}
+                  color={highlightedItem.isTransportNeed ? "primary.main" : "info.main"}
+                  sx={{ flexShrink: 0 }}
+                >
+                  {highlightedItem.price ?? 0} €
+                </Typography>
+              </Stack>
+
+              <Stack direction="row" spacing={0.75} alignItems="center">
+                <RouteRoundedIcon
+                  fontSize="small"
+                  color={highlightedItem.isTransportNeed ? "primary" : "info"}
+                />
+                <Typography variant="caption" color="text.secondary">
+                  {highlightedSummary}
+                </Typography>
+              </Stack>
+
+              {isHighlightedSelected && ((isAuthenticated && onOpenAd) || canFitAll) ? (
+                <Stack direction="row" spacing={1} alignItems="center">
+                  {isAuthenticated && onOpenAd ? (
+                    <Button
+                      size="small"
+                      variant="contained"
+                      color={highlightedItem.isTransportNeed ? "primary" : "info"}
+                      onClick={() => onOpenAd(highlightedItem)}
+                    >
+                      {t("common.view")}
+                    </Button>
+                  ) : null}
+                  {canFitAll ? (
+                    <Button size="small" variant="text" onClick={handleFitAllRoutes}>
+                      {t("ads.map.fitAllRoutes")}
+                    </Button>
+                  ) : null}
+                </Stack>
+              ) : null}
+            </Stack>
+          </Paper>
+        </Box>
+      ) : null}
+
       {plottedItems.length === 0 && !corridor ? (
         <Box
           sx={{
