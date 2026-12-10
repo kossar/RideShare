@@ -24,6 +24,8 @@
     "seat_other": "kohta",
     "result_one": "tulemus",
     "result_other": "tulemust",
+    "loadMore": "Laadi veel",
+    "showingOf": "Kuvatakse {{shown}} / {{total}}",
     "status": {
       "open": "Avatud",
       "submitted": "Ootel",
@@ -344,7 +346,11 @@
       "noContactDetails": "Kontaktandmed puuduvad.",
       "name": "Nimi",
       "deleteDialogTitle": "Kinnita kuulutuse kustutamine",
-      "deleteDialogDescription": "Kas oled kindel, et soovid selle kuulutuse kustutada?"
+      "deleteDialogDescription": "Kas oled kindel, et soovid selle kuulutuse kustutada?",
+      "deletedSuccess": "Kuulutus on kustutatud.",
+      "copyLink": "Kopeeri link",
+      "linkCopied": "Kuulutuse link on lõikelauale kopeeritud.",
+      "copyLinkFailed": "Lingi kopeerimine ebaõnnestus."
     },
     "fields": {
       "startLocation": "Alguskoht",
@@ -454,7 +460,8 @@
     "noUpcomingRides": "Eelseisvaid sõite pole.",
     "viewFullSchedule": "Vaata kogu plaani",
     "pendingReviewsBanner_one": "Sul on {{count}} lõpetatud sõit, mis ootab sinu hinnangut.",
-    "pendingReviewsBanner_other": "Sul on {{count}} lõpetatud sõitu, mis ootavad sinu hinnangut."
+    "pendingReviewsBanner_other": "Sul on {{count}} lõpetatud sõitu, mis ootavad sinu hinnangut.",
+    "paginationAria": "Plaani leheküljed"
   },
   "myAds": {
     "title": "Minu kuulutused",
@@ -470,6 +477,7 @@
     "expired": "Aegunud",
     "reschedule": "Muuda aega / Avalda uuesti",
     "loadFailed": "Kuulutuste laadimine ebaõnnestus.",
+    "loadMoreFailed": "Kuulutuste juurdelaadimine ebaõnnestus.",
     "emptyActive": "Sul ei ole hetkel ühtegi aktiivset kuulutust.",
     "emptyPast": "Sul ei ole veel ühtegi aegunud kuulutust.",
     "addNeed": "Lisa soov",
@@ -484,6 +492,7 @@
       "review": "Üle vaatamine"
     },
     "allStepsCompleted": "Kõik sammud on täidetud",
+    "createdSuccess": "Kuulutus on avaldatud.",
     "saveFailed": "Kuulutuse salvestamine ebaõnnestus.",
     "selectSavedLocation": "Vali salvestatud aadress",
     "quickPickSavedLocations": "Kiirvalik salvestatud aadressidest",

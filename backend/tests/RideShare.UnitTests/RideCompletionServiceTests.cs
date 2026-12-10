@@ -322,6 +322,7 @@ public class RideCompletionServiceTests
         public Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> GetAcceptedSeatCountForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ScheduleItemModel>> GetScheduleAsync(Guid userId, int limit, bool includePast = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<RideShare.Application.DTOs.Common.PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(Guid userId, int page, int pageSize, bool includePast = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> GetCompletedRidesCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Transport Add(Transport transport) => throw new NotSupportedException();
     }

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using RideShare.Application.DTOs.Ad;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Application.Interfaces;
@@ -182,103 +183,25 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
     {
         var now = DateTime.UtcNow;
 
-        var upcomingMatched = await ReadOnlyQueryable
-            .Where(t => (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted)
-                        && t.TransportNeed != null && !t.TransportNeed.IsDeleted
-                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted
-                        && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
-                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > now)
-            .OrderBy(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
-            .Take(limit)
-            .Select(t => new ScheduleItemModel
-            {
-                Id = t.Id,
-                TargetAdId = t.TransportNeed!.IsAd ? t.TransportNeedId : t.TransportOfferId,
-                TargetAdType = t.TransportNeed.IsAd ? "Need" : "Offer",
-                Role = t.TransportNeed.UserId == userId ? "Passenger" : "Driver",
-                Status = t.Status.ToString(),
-                OriginCity = t.TransportNeed.IsAd
-                    ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.City : string.Empty)
-                    : (t.TransportOffer!.StartLocation != null ? t.TransportOffer.StartLocation.City : string.Empty),
-                OriginAddress = t.TransportNeed.IsAd
-                    ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.Address : string.Empty)
-                    : (t.TransportOffer!.StartLocation != null ? t.TransportOffer.StartLocation.Address : string.Empty),
-                DestinationCity = t.TransportNeed.IsAd
-                    ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.City : string.Empty)
-                    : (t.TransportOffer!.DestinationLocation != null ? t.TransportOffer.DestinationLocation.City : string.Empty),
-                StartAt = t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt,
-                Price = t.TransportNeed.IsAd ? t.TransportOffer!.Price : t.TransportNeed.Price,
-                SeatCount = t.TransportNeed.PersonCount,
-                CounterpartUserId = t.TransportNeed.UserId == userId
-                    ? t.TransportOffer!.UserId
-                    : t.TransportNeed.UserId,
-                CounterpartName = t.TransportNeed.UserId == userId
-                    ? (t.TransportOffer!.User != null ? t.TransportOffer.User.FirstName + " " + t.TransportOffer.User.LastName : null)
-                    : (t.TransportNeed.User != null ? t.TransportNeed.User.FirstName + " " + t.TransportNeed.User.LastName : null),
-                UnreadMessageCount = t.ChatMessages != null
-                    ? t.ChatMessages.Count(m => !m.IsDeleted && m.SenderId != userId && m.ReadAt == null)
-                    : 0,
-                HasReviewed = false,
-                CanReview = false
-            })
+        var upcomingMatched = await ProjectMatchedScheduleItems(
+                BuildUpcomingMatchedScheduleQuery(userId, now).Take(limit),
+                userId,
+                includeReviewFlags: false)
             .ToListAsync(cancellationToken);
 
-        var openNeeds = await ReadOnlyQueryableFor<TransportNeed>()
-            .Where(tn => tn.IsAd
-                         && tn.UserId == userId
-                         && tn.StartAt > now
-                         && (tn.Transports == null || !tn.Transports.Any(t =>
-                             !t.IsDeleted && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted))))
-            .OrderBy(tn => tn.StartAt)
-            .Take(limit)
-            .Select(tn => new ScheduleItemModel
-            {
-                Id = tn.Id,
-                TargetAdId = tn.Id,
-                TargetAdType = "Need",
-                Role = "Passenger",
-                Status = "Open",
-                OriginCity = tn.StartLocation != null ? tn.StartLocation.City : string.Empty,
-                OriginAddress = tn.StartLocation != null ? tn.StartLocation.Address : string.Empty,
-                DestinationCity = tn.DestinationLocation != null ? tn.DestinationLocation.City : string.Empty,
-                StartAt = tn.StartAt,
-                Price = tn.Price,
-                SeatCount = tn.PersonCount,
-                CounterpartUserId = null,
-                CounterpartName = null
-            })
+        var openNeeds = await ProjectOpenNeedScheduleItems(
+                BuildOpenNeedsScheduleQuery(userId, now).Take(limit))
             .ToListAsync(cancellationToken);
 
-        var openOffers = await ReadOnlyQueryableFor<TransportOffer>()
-            .Where(to => to.IsAd
-                         && to.UserId == userId
-                         && to.StartAt > now
-                         && (to.Transports == null || !to.Transports.Any(t =>
-                             !t.IsDeleted && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted))))
-            .OrderBy(to => to.StartAt)
-            .Take(limit)
-            .Select(to => new ScheduleItemModel
-            {
-                Id = to.Id,
-                TargetAdId = to.Id,
-                TargetAdType = "Offer",
-                Role = "Driver",
-                Status = "Open",
-                OriginCity = to.StartLocation != null ? to.StartLocation.City : string.Empty,
-                OriginAddress = to.StartLocation != null ? to.StartLocation.Address : string.Empty,
-                DestinationCity = to.DestinationLocation != null ? to.DestinationLocation.City : string.Empty,
-                StartAt = to.StartAt,
-                Price = to.Price,
-                SeatCount = to.AvailableSeatCount,
-                CounterpartUserId = null,
-                CounterpartName = null
-            })
+        var openOffers = await ProjectOpenOfferScheduleItems(
+                BuildOpenOffersScheduleQuery(userId, now).Take(limit))
             .ToListAsync(cancellationToken);
 
         var upcoming = upcomingMatched
             .Concat(openNeeds)
             .Concat(openOffers)
             .OrderBy(x => x.StartAt)
+            .ThenBy(x => x.Id)
             .Take(limit)
             .ToList();
 
@@ -293,49 +216,233 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             return upcoming;
         }
 
-        var pastMatched = await ReadOnlyQueryable
+        var pastMatched = await ProjectMatchedScheduleItems(
+                BuildPastMatchedScheduleQuery(userId, now).Take(remainingCapacity),
+                userId,
+                includeReviewFlags: true)
+            .ToListAsync(cancellationToken);
+
+        upcoming.AddRange(pastMatched);
+        return upcoming;
+    }
+
+    public async Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(
+        Guid userId,
+        int page,
+        int pageSize,
+        bool includePast = false,
+        CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+
+        var upcomingMatchedQuery = BuildUpcomingMatchedScheduleQuery(userId, now);
+        var openNeedsQuery = BuildOpenNeedsScheduleQuery(userId, now);
+        var openOffersQuery = BuildOpenOffersScheduleQuery(userId, now);
+
+        var upcomingMatchedCount = await upcomingMatchedQuery.CountAsync(cancellationToken);
+        var openNeedsCount = await openNeedsQuery.CountAsync(cancellationToken);
+        var openOffersCount = await openOffersQuery.CountAsync(cancellationToken);
+        var upcomingTotal = upcomingMatchedCount + openNeedsCount + openOffersCount;
+
+        var pastMatchedQuery = includePast ? BuildPastMatchedScheduleQuery(userId, now) : null;
+        var pastTotal = pastMatchedQuery != null
+            ? await pastMatchedQuery.CountAsync(cancellationToken)
+            : 0;
+
+        var totalCount = upcomingTotal + pastTotal;
+        var skip = (page - 1) * pageSize;
+
+        if (totalCount == 0 || skip >= totalCount)
+        {
+            return new PagedResult<ScheduleItemModel>
+            {
+                Items = Array.Empty<ScheduleItemModel>(),
+                Page = page,
+                PageSize = pageSize,
+                TotalCount = totalCount
+            };
+        }
+
+        var resultItems = new List<ScheduleItemModel>(pageSize);
+
+        if (skip < upcomingTotal)
+        {
+            var upcomingTakeLimit = Math.Min(upcomingTotal, skip + pageSize);
+            var upcomingMatched = upcomingMatchedCount > 0
+                ? await ProjectMatchedScheduleItems(
+                        upcomingMatchedQuery.Take(upcomingTakeLimit),
+                        userId,
+                        includeReviewFlags: false)
+                    .ToListAsync(cancellationToken)
+                : [];
+            var openNeeds = openNeedsCount > 0
+                ? await ProjectOpenNeedScheduleItems(openNeedsQuery.Take(upcomingTakeLimit))
+                    .ToListAsync(cancellationToken)
+                : [];
+            var openOffers = openOffersCount > 0
+                ? await ProjectOpenOfferScheduleItems(openOffersQuery.Take(upcomingTakeLimit))
+                    .ToListAsync(cancellationToken)
+                : [];
+
+            var upcomingSlice = upcomingMatched
+                .Concat(openNeeds)
+                .Concat(openOffers)
+                .OrderBy(x => x.StartAt)
+                .ThenBy(x => x.Id)
+                .Skip(skip)
+                .Take(pageSize)
+                .ToList();
+
+            resultItems.AddRange(upcomingSlice);
+        }
+
+        if (pastMatchedQuery != null && resultItems.Count < pageSize && skip + resultItems.Count < totalCount)
+        {
+            var pastSkip = Math.Max(0, skip - upcomingTotal);
+            var pastTake = pageSize - resultItems.Count;
+
+            var pastSlice = await ProjectMatchedScheduleItems(
+                    pastMatchedQuery.Skip(pastSkip).Take(pastTake),
+                    userId,
+                    includeReviewFlags: true)
+                .ToListAsync(cancellationToken);
+
+            resultItems.AddRange(pastSlice);
+        }
+
+        return new PagedResult<ScheduleItemModel>
+        {
+            Items = resultItems,
+            Page = page,
+            PageSize = pageSize,
+            TotalCount = totalCount
+        };
+    }
+
+    private IQueryable<Transport> BuildUpcomingMatchedScheduleQuery(Guid userId, DateTime now)
+    {
+        return ReadOnlyQueryable
+            .Where(t => (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted)
+                        && t.TransportNeed != null && !t.TransportNeed.IsDeleted
+                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted
+                        && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
+                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > now)
+            .OrderBy(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
+            .ThenBy(t => t.Id);
+    }
+
+    private IQueryable<TransportNeed> BuildOpenNeedsScheduleQuery(Guid userId, DateTime now)
+    {
+        return ReadOnlyQueryableFor<TransportNeed>()
+            .Where(tn => tn.IsAd
+                         && tn.UserId == userId
+                         && tn.StartAt > now
+                         && (tn.Transports == null || !tn.Transports.Any(t =>
+                             !t.IsDeleted && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted))))
+            .OrderBy(tn => tn.StartAt)
+            .ThenBy(tn => tn.Id);
+    }
+
+    private IQueryable<TransportOffer> BuildOpenOffersScheduleQuery(Guid userId, DateTime now)
+    {
+        return ReadOnlyQueryableFor<TransportOffer>()
+            .Where(to => to.IsAd
+                         && to.UserId == userId
+                         && to.StartAt > now
+                         && (to.Transports == null || !to.Transports.Any(t =>
+                             !t.IsDeleted && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted))))
+            .OrderBy(to => to.StartAt)
+            .ThenBy(to => to.Id);
+    }
+
+    private IQueryable<Transport> BuildPastMatchedScheduleQuery(Guid userId, DateTime now)
+    {
+        return ReadOnlyQueryable
             .Where(t => (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)
                         && t.TransportNeed != null && !t.TransportNeed.IsDeleted
                         && t.TransportOffer != null && !t.TransportOffer.IsDeleted
                         && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
                         && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= now)
             .OrderByDescending(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
-            .Take(remainingCapacity)
-            .Select(t => new ScheduleItemModel
-            {
-                Id = t.Id,
-                TargetAdId = t.TransportNeed!.IsAd ? t.TransportNeedId : t.TransportOfferId,
-                TargetAdType = t.TransportNeed.IsAd ? "Need" : "Offer",
-                Role = t.TransportNeed.UserId == userId ? "Passenger" : "Driver",
-                Status = t.Status.ToString(),
-                OriginCity = t.TransportNeed.IsAd
-                    ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.City : string.Empty)
-                    : (t.TransportOffer!.StartLocation != null ? t.TransportOffer.StartLocation.City : string.Empty),
-                OriginAddress = t.TransportNeed.IsAd
-                    ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.Address : string.Empty)
-                    : (t.TransportOffer!.StartLocation != null ? t.TransportOffer.StartLocation.Address : string.Empty),
-                DestinationCity = t.TransportNeed.IsAd
-                    ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.City : string.Empty)
-                    : (t.TransportOffer!.DestinationLocation != null ? t.TransportOffer.DestinationLocation.City : string.Empty),
-                StartAt = t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt,
-                Price = t.TransportNeed.IsAd ? t.TransportOffer!.Price : t.TransportNeed.Price,
-                SeatCount = t.TransportNeed.PersonCount,
-                CounterpartUserId = t.TransportNeed.UserId == userId
-                    ? t.TransportOffer!.UserId
-                    : t.TransportNeed.UserId,
-                CounterpartName = t.TransportNeed.UserId == userId
-                    ? (t.TransportOffer!.User != null ? t.TransportOffer.User.FirstName + " " + t.TransportOffer.User.LastName : null)
-                    : (t.TransportNeed.User != null ? t.TransportNeed.User.FirstName + " " + t.TransportNeed.User.LastName : null),
-                UnreadMessageCount = t.ChatMessages != null
-                    ? t.ChatMessages.Count(m => !m.IsDeleted && m.SenderId != userId && m.ReadAt == null)
-                    : 0,
-                HasReviewed = t.Reviews != null && t.Reviews.Any(r => !r.IsDeleted && r.ReviewerId == userId),
-                CanReview = t.Reviews == null || !t.Reviews.Any(r => !r.IsDeleted && r.ReviewerId == userId)
-            })
-            .ToListAsync(cancellationToken);
+            .ThenBy(t => t.Id);
+    }
 
-        upcoming.AddRange(pastMatched);
-        return upcoming;
+    private static IQueryable<ScheduleItemModel> ProjectMatchedScheduleItems(
+        IQueryable<Transport> query,
+        Guid userId,
+        bool includeReviewFlags)
+    {
+        return query.Select(t => new ScheduleItemModel
+        {
+            Id = t.Id,
+            TargetAdId = t.TransportNeed!.IsAd ? t.TransportNeedId : t.TransportOfferId,
+            TargetAdType = t.TransportNeed.IsAd ? "Need" : "Offer",
+            Role = t.TransportNeed.UserId == userId ? "Passenger" : "Driver",
+            Status = t.Status.ToString(),
+            OriginCity = t.TransportNeed.IsAd
+                ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.City : string.Empty)
+                : (t.TransportOffer!.StartLocation != null ? t.TransportOffer.StartLocation.City : string.Empty),
+            OriginAddress = t.TransportNeed.IsAd
+                ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.Address : string.Empty)
+                : (t.TransportOffer!.StartLocation != null ? t.TransportOffer.StartLocation.Address : string.Empty),
+            DestinationCity = t.TransportNeed.IsAd
+                ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.City : string.Empty)
+                : (t.TransportOffer!.DestinationLocation != null ? t.TransportOffer.DestinationLocation.City : string.Empty),
+            StartAt = t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt,
+            Price = t.TransportNeed.IsAd ? t.TransportOffer!.Price : t.TransportNeed.Price,
+            SeatCount = t.TransportNeed.PersonCount,
+            CounterpartUserId = t.TransportNeed.UserId == userId
+                ? t.TransportOffer!.UserId
+                : t.TransportNeed.UserId,
+            CounterpartName = t.TransportNeed.UserId == userId
+                ? (t.TransportOffer!.User != null ? t.TransportOffer.User.FirstName + " " + t.TransportOffer.User.LastName : null)
+                : (t.TransportNeed.User != null ? t.TransportNeed.User.FirstName + " " + t.TransportNeed.User.LastName : null),
+            UnreadMessageCount = t.ChatMessages != null
+                ? t.ChatMessages.Count(m => !m.IsDeleted && m.SenderId != userId && m.ReadAt == null)
+                : 0,
+            HasReviewed = includeReviewFlags && t.Reviews != null && t.Reviews.Any(r => !r.IsDeleted && r.ReviewerId == userId),
+            CanReview = includeReviewFlags && (t.Reviews == null || !t.Reviews.Any(r => !r.IsDeleted && r.ReviewerId == userId))
+        });
+    }
+
+    private static IQueryable<ScheduleItemModel> ProjectOpenNeedScheduleItems(IQueryable<TransportNeed> query)
+    {
+        return query.Select(tn => new ScheduleItemModel
+        {
+            Id = tn.Id,
+            TargetAdId = tn.Id,
+            TargetAdType = "Need",
+            Role = "Passenger",
+            Status = "Open",
+            OriginCity = tn.StartLocation != null ? tn.StartLocation.City : string.Empty,
+            OriginAddress = tn.StartLocation != null ? tn.StartLocation.Address : string.Empty,
+            DestinationCity = tn.DestinationLocation != null ? tn.DestinationLocation.City : string.Empty,
+            StartAt = tn.StartAt,
+            Price = tn.Price,
+            SeatCount = tn.PersonCount,
+            CounterpartUserId = null,
+            CounterpartName = null
+        });
+    }
+
+    private static IQueryable<ScheduleItemModel> ProjectOpenOfferScheduleItems(IQueryable<TransportOffer> query)
+    {
+        return query.Select(to => new ScheduleItemModel
+        {
+            Id = to.Id,
+            TargetAdId = to.Id,
+            TargetAdType = "Offer",
+            Role = "Driver",
+            Status = "Open",
+            OriginCity = to.StartLocation != null ? to.StartLocation.City : string.Empty,
+            OriginAddress = to.StartLocation != null ? to.StartLocation.Address : string.Empty,
+            DestinationCity = to.DestinationLocation != null ? to.DestinationLocation.City : string.Empty,
+            StartAt = to.StartAt,
+            Price = to.Price,
+            SeatCount = to.AvailableSeatCount,
+            CounterpartUserId = null,
+            CounterpartName = null
+        });
     }
 
     public async Task<IReadOnlyList<DueRideCompletionInfo>> GetDueForCompletionAsync(

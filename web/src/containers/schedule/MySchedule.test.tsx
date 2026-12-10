@@ -47,10 +47,16 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
   });
 
   it("renders driver and passenger schedule items with statuses and detail links", async () => {
-    vi.spyOn(TransportService, "getSchedule").mockResolvedValue({
+    vi.spyOn(TransportService, "getSchedulePaged").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: sampleSchedule,
+      data: {
+        items: sampleSchedule,
+        page: 1,
+        pageSize: 50,
+        totalCount: sampleSchedule.length,
+        totalPages: 1,
+      },
     });
 
     render(
@@ -81,10 +87,16 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
   });
 
   it("shows empty state when user has no upcoming rides", async () => {
-    vi.spyOn(TransportService, "getSchedule").mockResolvedValue({
+    vi.spyOn(TransportService, "getSchedulePaged").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: [],
+      data: {
+        items: [],
+        page: 1,
+        pageSize: 50,
+        totalCount: 0,
+        totalPages: 0,
+      },
     });
 
     render(
@@ -173,27 +185,33 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
   });
 
   it("highlights pending reviews and opens ReviewDialog automatically from reviewTransportId deep link", async () => {
-    vi.spyOn(TransportService, "getSchedule").mockResolvedValue({
+    vi.spyOn(TransportService, "getSchedulePaged").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: [
-        {
-          id: "completed-match-1",
-          targetAdId: "offer-99",
-          targetAdType: "Offer",
-          role: "Passenger",
-          status: "Completed",
-          originCity: "Tallinn",
-          originAddress: "Viru 1",
-          destinationCity: "Pärnu",
-          startAt: "2026-12-01T10:00:00Z",
-          price: 12,
-          seatCount: 1,
-          counterpartName: "Mari Mets",
-          canReview: true,
-          hasReviewed: false,
-        },
-      ],
+      data: {
+        items: [
+          {
+            id: "completed-match-1",
+            targetAdId: "offer-99",
+            targetAdType: "Offer",
+            role: "Passenger",
+            status: "Completed",
+            originCity: "Tallinn",
+            originAddress: "Viru 1",
+            destinationCity: "Pärnu",
+            startAt: "2026-12-01T10:00:00Z",
+            price: 12,
+            seatCount: 1,
+            counterpartName: "Mari Mets",
+            canReview: true,
+            hasReviewed: false,
+          },
+        ],
+        page: 1,
+        pageSize: 50,
+        totalCount: 1,
+        totalPages: 1,
+      },
     });
     vi.spyOn(ReviewService, "create").mockResolvedValue({
       ok: true,
@@ -239,5 +257,78 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       screen.queryByText(/Sul on 1 lõpetatud sõit, mis ootab sinu hinnangut/i)
     ).not.toBeInTheDocument();
     expect(screen.getAllByText(/Hinnatud/i)).not.toHaveLength(0);
+  });
+
+  it("paginates through more than 50 schedule items across pages", async () => {
+    const user = userEvent.setup();
+    const makeItem = (index: number): ScheduleItemModel => ({
+      id: `sched-${index}`,
+      targetAdId: `ad-${index}`,
+      targetAdType: "Offer",
+      role: "Driver",
+      status: "Open",
+      originCity: `City${index}`,
+      originAddress: `Street ${index}`,
+      destinationCity: "Tartu",
+      startAt: "2026-12-20T10:00:00Z",
+      price: 12,
+      seatCount: 2,
+      counterpartName: null,
+    });
+
+    const page1Items = Array.from({ length: 50 }, (_, i) => makeItem(i + 1));
+    const page2Items = Array.from({ length: 8 }, (_, i) => makeItem(i + 51));
+
+    const pagedSpy = vi
+      .spyOn(TransportService, "getSchedulePaged")
+      .mockImplementation(async (_jwt, page) => {
+        if (page === 2) {
+          return {
+            ok: true,
+            statusCode: 200,
+            data: {
+              items: page2Items,
+              page: 2,
+              pageSize: 50,
+              totalCount: 58,
+              totalPages: 2,
+            },
+          };
+        }
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: page1Items,
+            page: 1,
+            pageSize: 50,
+            totalCount: 58,
+            totalPages: 2,
+          },
+        };
+      });
+
+    render(
+      <MemoryRouter initialEntries={["/my-schedule"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <MySchedule />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findAllByText(/City1 → Tartu/i)).not.toHaveLength(0);
+    expect(screen.getByText("Kuvatakse 50 / 58")).toBeInTheDocument();
+
+    const page2Button = screen.getByRole("button", { name: "Go to page 2" });
+    await user.click(page2Button);
+
+    expect(await screen.findAllByText(/City51 → Tartu/i)).not.toHaveLength(0);
+    expect(screen.getByText("Kuvatakse 8 / 58")).toBeInTheDocument();
+    expect(pagedSpy).toHaveBeenCalledWith("jwt-123", 2, 50, true, expect.any(AbortSignal));
   });
 });

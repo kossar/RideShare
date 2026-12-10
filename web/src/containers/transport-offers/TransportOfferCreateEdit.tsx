@@ -17,6 +17,7 @@ import TransportOfferMainCreateEdit from "../../components/TransportOfferMainCre
 import VehicleCreateEdit from "../../components/VehicleCreateEdit";
 import { CTransportOffers, CVehicles } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
+import { useSnackbar } from "../../context/SnackbarContext";
 import {
   resolveReturnLocationIds,
   toCreateLocationPayload,
@@ -38,6 +39,7 @@ const initialTransportOffer = CreateInitialObjects.initTransportOffer();
 const TransportOfferCreateEdit = () => {
   const { t } = useTranslation();
   const appState = useContext(AppContext);
+  const { showSnackbar } = useSnackbar();
   const navigate = useNavigate();
 
   const steps = useMemo(
@@ -449,6 +451,7 @@ const TransportOfferCreateEdit = () => {
       }
     }
 
+    showSnackbar(t("wizard.createdSuccess"), "success");
     navigate("/transportoffers");
   };
 

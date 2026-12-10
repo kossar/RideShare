@@ -13,6 +13,7 @@ import {
   CardActions,
   CardContent,
   Chip,
+  CircularProgress,
   Container,
   Grid,
   Skeleton,
@@ -23,7 +24,7 @@ import {
   ToggleButtonGroup,
   Typography,
 } from "@mui/material";
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink, useSearchParams } from "react-router-dom";
 import type { TransportAdListModel } from "../../api/types";
@@ -49,6 +50,22 @@ function getAdDetailPath(ad: TransportAdListModel, edit = false): string {
   return edit ? `${base}?edit=1` : base;
 }
 
+function mergeUniqueAds(
+  existing: TransportAdListModel[],
+  incoming: TransportAdListModel[]
+): TransportAdListModel[] {
+  if (incoming.length === 0) return existing;
+  const seen = new Set(existing.map((item) => item.id));
+  const merged = [...existing];
+  for (const item of incoming) {
+    if (!item.id || !seen.has(item.id)) {
+      if (item.id) seen.add(item.id);
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
 const MyAds = () => {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
@@ -62,11 +79,24 @@ const MyAds = () => {
 
   const [needs, setNeeds] = useState<TransportAdListModel[]>([]);
   const [offers, setOffers] = useState<TransportAdListModel[]>([]);
+  const [needsPage, setNeedsPage] = useState(1);
+  const [needsTotalPages, setNeedsTotalPages] = useState(1);
+  const [needsTotalCount, setNeedsTotalCount] = useState(0);
+  const [offersPage, setOffersPage] = useState(1);
+  const [offersTotalPages, setOffersTotalPages] = useState(1);
+  const [offersTotalCount, setOffersTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
+  const loadMoreControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    loadMoreControllerRef.current?.abort();
+    setLoadingMore(false);
+    setLoadMoreError(null);
+
     if (!auth.token) {
       setLoading(false);
       return;
@@ -76,6 +106,12 @@ const MyAds = () => {
     const load = async () => {
       setLoading(true);
       setLoadError(null);
+      setNeedsPage(1);
+      setNeedsTotalPages(1);
+      setNeedsTotalCount(0);
+      setOffersPage(1);
+      setOffersTotalPages(1);
+      setOffersTotalCount(0);
 
       const query = `page=1&pageSize=${PAGE_SIZE}&status=${statusTab}`;
       const [needsRes, offersRes] = await Promise.all([
@@ -106,7 +142,13 @@ const MyAds = () => {
         );
       } else {
         setNeeds(needsRes.data?.items ?? []);
+        setNeedsPage(needsRes.data?.page ?? 1);
+        setNeedsTotalPages(needsRes.data?.totalPages ?? 1);
+        setNeedsTotalCount(needsRes.data?.totalCount ?? 0);
         setOffers(offersRes.data?.items ?? []);
+        setOffersPage(offersRes.data?.page ?? 1);
+        setOffersTotalPages(offersRes.data?.totalPages ?? 1);
+        setOffersTotalCount(offersRes.data?.totalCount ?? 0);
       }
 
       setLoading(false);
@@ -115,6 +157,7 @@ const MyAds = () => {
     void load();
     return () => {
       controller.abort();
+      loadMoreControllerRef.current?.abort();
     };
   }, [auth.token, statusTab, reloadTick, connectivityRetryTick]);
 
@@ -150,6 +193,80 @@ const MyAds = () => {
       next.set("type", nextType);
     }
     setSearchParams(next);
+  };
+
+  const hasMore =
+    typeFilter === "needs"
+      ? needsPage < needsTotalPages
+      : typeFilter === "offers"
+        ? offersPage < offersTotalPages
+        : needsPage < needsTotalPages || offersPage < offersTotalPages;
+
+  const totalVisibleCount =
+    typeFilter === "needs"
+      ? needsTotalCount
+      : typeFilter === "offers"
+        ? offersTotalCount
+        : needsTotalCount + offersTotalCount;
+
+  const handleLoadMore = async () => {
+    if (!auth.token || loadingMore || !hasMore) return;
+    const fetchNeeds = typeFilter !== "offers" && needsPage < needsTotalPages;
+    const fetchOffers = typeFilter !== "needs" && offersPage < offersTotalPages;
+    if (!fetchNeeds && !fetchOffers) return;
+
+    loadMoreControllerRef.current?.abort();
+    const controller = new AbortController();
+    loadMoreControllerRef.current = controller;
+
+    setLoadingMore(true);
+    setLoadMoreError(null);
+
+    const nextNeedsPage = needsPage + 1;
+    const nextOffersPage = offersPage + 1;
+
+    const [needsRes, offersRes] = await Promise.all([
+      fetchNeeds
+        ? BaseService.getPaged<TransportAdListModel>(
+            `${CTransportNeeds}/mine?page=${nextNeedsPage}&pageSize=${PAGE_SIZE}&status=${statusTab}`,
+            auth.token,
+            controller.signal
+          )
+        : Promise.resolve(null),
+      fetchOffers
+        ? BaseService.getPaged<TransportAdListModel>(
+            `${CTransportOffers}/mine?page=${nextOffersPage}&pageSize=${PAGE_SIZE}&status=${statusTab}`,
+            auth.token,
+            controller.signal
+          )
+        : Promise.resolve(null),
+    ]);
+
+    if (controller.signal.aborted || needsRes?.aborted || offersRes?.aborted) {
+      return;
+    }
+
+    if ((needsRes && !needsRes.ok) || (offersRes && !offersRes.ok)) {
+      const failed = needsRes && !needsRes.ok ? needsRes : offersRes;
+      setLoadMoreError(failed?.messages?.filter(Boolean).join(" ") || t("myAds.loadMoreFailed"));
+      setLoadingMore(false);
+      return;
+    }
+
+    if (needsRes?.ok && needsRes.data) {
+      setNeeds((prev) => mergeUniqueAds(prev, needsRes.data!.items ?? []));
+      setNeedsPage(needsRes.data.page ?? nextNeedsPage);
+      setNeedsTotalPages(needsRes.data.totalPages ?? needsTotalPages);
+      setNeedsTotalCount(needsRes.data.totalCount ?? needsTotalCount);
+    }
+    if (offersRes?.ok && offersRes.data) {
+      setOffers((prev) => mergeUniqueAds(prev, offersRes.data!.items ?? []));
+      setOffersPage(offersRes.data.page ?? nextOffersPage);
+      setOffersTotalPages(offersRes.data.totalPages ?? offersTotalPages);
+      setOffersTotalCount(offersRes.data.totalCount ?? offersTotalCount);
+    }
+
+    setLoadingMore(false);
   };
 
   return (
@@ -367,6 +484,36 @@ const MyAds = () => {
           })}
         </Grid>
       )}
+
+      {!loading && loadError === null && visibleAds.length > 0 ? (
+        <>
+          {loadMoreError ? (
+            <Alert severity="error" sx={{ mt: 2 }}>
+              {loadMoreError}
+            </Alert>
+          ) : null}
+          {hasMore || totalVisibleCount > visibleAds.length || visibleAds.length > PAGE_SIZE ? (
+            <Stack alignItems="center" spacing={1.5} sx={{ mt: 3 }}>
+              <Typography variant="body2" color="text.secondary">
+                {t("common.showingOf", {
+                  shown: visibleAds.length,
+                  total: Math.max(totalVisibleCount, visibleAds.length),
+                })}
+              </Typography>
+              {hasMore ? (
+                <Button
+                  variant="outlined"
+                  onClick={() => void handleLoadMore()}
+                  disabled={loadingMore}
+                  startIcon={loadingMore ? <CircularProgress size={16} color="inherit" /> : null}
+                >
+                  {t("common.loadMore")}
+                </Button>
+              ) : null}
+            </Stack>
+          ) : null}
+        </>
+      ) : null}
     </Container>
   );
 };

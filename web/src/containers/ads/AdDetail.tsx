@@ -1,3 +1,4 @@
+import { Share as ShareIcon } from "@mui/icons-material";
 import {
   Alert,
   Box,
@@ -31,6 +32,7 @@ import BlockUserDialog from "../../components/moderation/BlockUserDialog";
 import ReportDialog from "../../components/moderation/ReportDialog";
 import { CTransportNeeds, CTransportOffers } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
+import { useSnackbar } from "../../context/SnackbarContext";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { BaseService } from "../../services/BaseService";
@@ -50,6 +52,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
   const autoEditRequested = searchParams.get("edit") === "1";
   const autoEditHandledRef = useRef(false);
   const appState = useContext(AppContext);
+  const { showSnackbar } = useSnackbar();
   const navigate = useNavigate();
 
   const isNeed = type === "need";
@@ -60,7 +63,6 @@ const AdDetail = ({ type }: AdDetailProps) => {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isEditing, setIsEditing] = useState(false);
-  const [saveSuccess, setSaveSuccess] = useState(false);
   const [actionErrors, setActionErrors] = useState<string[]>([]);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -114,7 +116,6 @@ const AdDetail = ({ type }: AdDetailProps) => {
   useEffect(() => {
     autoEditHandledRef.current = false;
     setIsEditing(false);
-    setSaveSuccess(false);
     setActionErrors([]);
     void loadAd();
     return () => {
@@ -128,7 +129,6 @@ const AdDetail = ({ type }: AdDetailProps) => {
     if (!id || !token || !ad) return;
 
     setActionErrors([]);
-    setSaveSuccess(false);
 
     const parsedDate = new Date(values.startAt);
     if (Number.isNaN(parsedDate.getTime())) {
@@ -213,7 +213,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
     const result = await BaseService.put(endpoint, id, payload, token);
     if (result.ok) {
       setIsEditing(false);
-      setSaveSuccess(true);
+      showSnackbar(t("ads.detail.updatedSuccess"), "success");
       await loadAd();
     } else {
       setActionErrors(result.messages ?? [t("ads.detail.updateFailed")]);
@@ -231,6 +231,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
     setDeleteDialogOpen(false);
 
     if (result.ok) {
+      showSnackbar(t("ads.detail.deletedSuccess"), "success");
       navigate(listPath);
     } else {
       setActionErrors(result.messages ?? [t("ads.detail.deleteFailed")]);
@@ -238,9 +239,51 @@ const AdDetail = ({ type }: AdDetailProps) => {
   };
 
   const handleStartEdit = () => {
-    setSaveSuccess(false);
     setActionErrors([]);
     setIsEditing(true);
+  };
+
+  const handleCopyLink = async () => {
+    if (!id) return;
+    const base = (import.meta.env.BASE_URL || "/").replace(/\/$/, "");
+    const listingPath = `${base}${listPath}/${id}`;
+    const shareUrl =
+      typeof window !== "undefined"
+        ? new URL(listingPath, window.location.origin).toString()
+        : listingPath;
+
+    let copied = false;
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+
+    if (!copied && typeof document !== "undefined") {
+      const textarea = document.createElement("textarea");
+      textarea.value = shareUrl;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        copied = document.execCommand("copy");
+      } catch {
+        copied = false;
+      } finally {
+        document.body.removeChild(textarea);
+      }
+    }
+
+    if (copied) {
+      showSnackbar(t("ads.detail.linkCopied"), "success");
+    } else {
+      showSnackbar(t("ads.detail.copyLinkFailed"), "error");
+    }
   };
 
   const count = ad
@@ -262,10 +305,29 @@ const AdDetail = ({ type }: AdDetailProps) => {
 
   return (
     <Container maxWidth="md" sx={{ my: 4 }}>
-      <Box sx={{ mb: 2 }}>
+      <Box
+        sx={{
+          mb: 2,
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: 1,
+          flexWrap: "wrap",
+        }}
+      >
         <Button variant="text" onClick={() => navigate(listPath)}>
           &larr; {t("ads.detail.backToList")}
         </Button>
+        {ad ? (
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={<ShareIcon fontSize="small" />}
+            onClick={() => void handleCopyLink()}
+          >
+            {t("ads.detail.copyLink")}
+          </Button>
+        ) : null}
       </Box>
 
       {loading ? (
@@ -339,12 +401,6 @@ const AdDetail = ({ type }: AdDetailProps) => {
                 }
               >
                 {t("ads.detail.expiredOwnerHint")}
-              </Alert>
-            ) : null}
-
-            {saveSuccess ? (
-              <Alert severity="success" sx={{ mb: 2 }}>
-                {t("ads.detail.updatedSuccess")}
               </Alert>
             ) : null}
 

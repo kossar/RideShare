@@ -196,4 +196,160 @@ describe("MyAds history & reschedule flow", () => {
     expect(await screen.findByText(/Aegunud/i)).toBeInTheDocument();
     expect(screen.queryByText(/Muuda kuulutust/i)).not.toBeInTheDocument();
   });
+
+  it("loads additional pages with Load more when user has more than 50 ads", async () => {
+    const user = userEvent.setup();
+    const futureBase = Date.now() + 86_400_000;
+
+    const makeNeed = (index: number) => ({
+      id: `need-${index}`,
+      startLocationCity: `Origin${index}`,
+      destinationLocationCity: "Tartu",
+      personSeatCount: 1,
+      price: 10,
+      isTransportNeed: true,
+      startAt: new Date(futureBase + index * 60_000).toISOString(),
+      createdAt: new Date(futureBase - index * 60_000).toISOString(),
+      userCanView: true,
+    });
+
+    const page1Items = Array.from({ length: 50 }, (_, i) => makeNeed(i + 1));
+    const page2Items = Array.from({ length: 5 }, (_, i) => makeNeed(i + 51));
+
+    const getPagedSpy = vi.spyOn(BaseService, "getPaged").mockImplementation(async (endpoint) => {
+      if (endpoint.includes("TransportNeeds/mine") && endpoint.includes("page=1")) {
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: page1Items,
+            page: 1,
+            pageSize: 50,
+            totalCount: 55,
+            totalPages: 2,
+          },
+        };
+      }
+      if (endpoint.includes("TransportNeeds/mine") && endpoint.includes("page=2")) {
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: page2Items,
+            page: 2,
+            pageSize: 50,
+            totalCount: 55,
+            totalPages: 2,
+          },
+        };
+      }
+      return {
+        ok: true,
+        statusCode: 200,
+        data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+      };
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/my-ads"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <MyAds />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/Origin1 → Tartu/)).toBeInTheDocument();
+    expect(screen.getByText(/Origin50 → Tartu/)).toBeInTheDocument();
+    expect(screen.queryByText(/Origin51 → Tartu/)).not.toBeInTheDocument();
+    expect(screen.getByText("Kuvatakse 50 / 55")).toBeInTheDocument();
+
+    const loadMoreBtn = screen.getByRole("button", { name: /Laadi veel/i });
+    await user.click(loadMoreBtn);
+
+    expect(await screen.findByText(/Origin51 → Tartu/)).toBeInTheDocument();
+    expect(screen.getByText(/Origin55 → Tartu/)).toBeInTheDocument();
+    expect(screen.getByText("Kuvatakse 55 / 55")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Laadi veel/i })).not.toBeInTheDocument();
+
+    expect(getPagedSpy).toHaveBeenCalledWith(
+      expect.stringContaining("TransportNeeds/mine?page=2&pageSize=50&status=active"),
+      "jwt-123",
+      expect.any(AbortSignal)
+    );
+    // Offers already reached totalPages=0, so page=2 should not be requested for offers
+    expect(getPagedSpy).not.toHaveBeenCalledWith(
+      expect.stringContaining("TransportOffers/mine?page=2"),
+      expect.anything(),
+      expect.anything()
+    );
+  });
+
+  it("shows an error alert without losing loaded items if Load more fails", async () => {
+    const user = userEvent.setup();
+    const futureDate = new Date(Date.now() + 86_400_000).toISOString();
+
+    vi.spyOn(BaseService, "getPaged").mockImplementation(async (endpoint) => {
+      if (endpoint.includes("TransportOffers/mine") && endpoint.includes("page=1")) {
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: [
+              {
+                id: "offer-1",
+                startLocationCity: "Tallinn",
+                destinationLocationCity: "Tartu",
+                personSeatCount: 2,
+                price: 12,
+                isTransportNeed: false,
+                startAt: futureDate,
+                createdAt: futureDate,
+                userCanView: true,
+              },
+            ],
+            page: 1,
+            pageSize: 50,
+            totalCount: 55,
+            totalPages: 2,
+          },
+        };
+      }
+      if (endpoint.includes("TransportOffers/mine") && endpoint.includes("page=2")) {
+        return {
+          ok: false,
+          statusCode: 500,
+          messages: ["Juurdelaadimine ebaõnnestus"],
+        };
+      }
+      return {
+        ok: true,
+        statusCode: 200,
+        data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+      };
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/my-ads"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <MyAds />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/Tallinn → Tartu/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Laadi veel/i }));
+
+    expect(await screen.findByText(/Juurdelaadimine ebaõnnestus/i)).toBeInTheDocument();
+    expect(screen.getByText(/Tallinn → Tartu/)).toBeInTheDocument();
+  });
 });

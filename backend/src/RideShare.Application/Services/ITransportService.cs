@@ -47,4 +47,11 @@ public interface ITransportService
         int limit = 50,
         bool includePast = false,
         CancellationToken cancellationToken = default);
+
+    Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(
+        Guid userId,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        bool includePast = false,
+        CancellationToken cancellationToken = default);
 }

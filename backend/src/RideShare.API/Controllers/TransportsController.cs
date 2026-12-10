@@ -175,6 +175,28 @@ public class TransportsController : ControllerBase
     }
 
     /// <summary>
+    /// Gets a paginated view of the authenticated user's schedule (upcoming listings/matches followed by past rides when includePast=true).
+    /// </summary>
+    [HttpGet("schedule/paged")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(PagedResult<ScheduleItemModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<PagedResult<ScheduleItemModel>>> GetSchedulePaged(
+        [FromQuery] int page = PaginationParams.DefaultPage,
+        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
+        [FromQuery] bool includePast = false,
+        CancellationToken cancellationToken = default)
+    {
+        var items = await _transportService.GetSchedulePagedAsync(
+            User.GetUserId()!.Value,
+            page,
+            pageSize,
+            includePast,
+            cancellationToken);
+        return Ok(items);
+    }
+
+    /// <summary>
     /// Lists seat requests submitted for a TransportOffer (all for owner, own only for non-owners).
     /// </summary>
     [HttpGet("for-offer/{offerId:guid}")]

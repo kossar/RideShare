@@ -505,6 +505,17 @@ public class TransportService : ITransportService
         return _unitOfWork.Transports.GetScheduleAsync(userId, clampedLimit, includePast, cancellationToken);
     }
 
+    public Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(
+        Guid userId,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        bool includePast = false,
+        CancellationToken cancellationToken = default)
+    {
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+        return _unitOfWork.Transports.GetSchedulePagedAsync(userId, normalizedPage, normalizedPageSize, includePast, cancellationToken);
+    }
+
     private Task BroadcastMatchStatusChangedAsync(
         Guid transportId,
         Guid transportNeedId,
