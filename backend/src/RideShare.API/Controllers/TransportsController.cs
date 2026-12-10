@@ -99,6 +99,7 @@ public class TransportsController : ControllerBase
     /// Listing owner accepts a submitted ride match.
     /// </summary>
     [HttpPost("{id:guid}/accept")]
+    [Idempotent]
     [Produces("application/json")]
     [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
@@ -115,6 +116,7 @@ public class TransportsController : ControllerBase
     /// Listing owner declines a submitted ride match.
     /// </summary>
     [HttpPost("{id:guid}/decline")]
+    [Idempotent]
     [Produces("application/json")]
     [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
@@ -131,6 +133,7 @@ public class TransportsController : ControllerBase
     /// Submitter or listing owner cancels a submitted or accepted ride match.
     /// </summary>
     [HttpPost("{id:guid}/cancel")]
+    [Idempotent]
     [Produces("application/json")]
     [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
@@ -218,7 +221,7 @@ public class TransportsController : ControllerBase
     }
 
     /// <summary>
-    /// Gets chat messages for a ride match (strictly scoped to the two participants) and marks incoming messages as read.
+    /// Gets chat messages for a ride match (strictly scoped to the two participants).
     /// </summary>
     [HttpGet("{id:guid}/messages")]
     [Produces("application/json")]
@@ -236,9 +239,27 @@ public class TransportsController : ControllerBase
     }
 
     /// <summary>
+    /// Marks all incoming unread chat messages on a ride match as read for the authenticated participant.
+    /// </summary>
+    [HttpPost("{id:guid}/messages/read")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(MarkChatMessagesReadResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<MarkChatMessagesReadResponse>> MarkMessagesAsRead(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _chatService.MarkMessagesAsReadAsync(id, User.GetUserId()!.Value, cancellationToken);
+        return ToOkOrError(result);
+    }
+
+    /// <summary>
     /// Sends a chat message on a ride match (strictly scoped to the two participants).
     /// </summary>
     [HttpPost("{id:guid}/messages")]
+    [Idempotent]
     [EnableRateLimiting("chat")]
     [Consumes("application/json")]
     [Produces("application/json")]

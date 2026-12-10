@@ -113,6 +113,7 @@ public class TransportOffersController : ControllerBase
     /// Creates a new TransportOffer.
     /// </summary>
     [HttpPost]
+    [Idempotent]
     [EnableRateLimiting("write")]
     [Consumes("application/json")]
     [Produces("application/json")]

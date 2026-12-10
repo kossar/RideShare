@@ -120,6 +120,7 @@ public class LocationsController : ControllerBase
     /// Creates a new location.
     /// </summary>
     [HttpPost]
+    [Idempotent]
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(CreateUpdateLocationModel), StatusCodes.Status201Created)]

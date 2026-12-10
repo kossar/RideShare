@@ -230,6 +230,39 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
         AssertStringEnum(schemas, "RideShare.Application.DTOs.Moderation.ReportModel", "status", ["Open", "Resolved", "Dismissed"]);
         AssertStringEnum(schemas, "RideShare.Application.DTOs.Moderation.ResolveReportRequest", "status", ["Resolved", "Dismissed"]);
         AssertStringEnum(schemas, "RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel", "luggageSize", ["None", "Small", "Medium", "Large"]);
+
+        // Explicit chat read-receipt endpoint exists
+        var paths = root.GetProperty("paths");
+        paths.TryGetProperty("/api/v1/Transports/{id}/messages/read", out var readPath).Should().BeTrue();
+        readPath.TryGetProperty("post", out var readOp).Should().BeTrue();
+        readOp.GetProperty("operationId").GetString().Should().Be("Transports_MarkMessagesAsRead");
+
+        // Idempotent endpoints expose optional Idempotency-Key header parameter and 409 ProblemDetails response
+        var idempotentOperations = new (string Path, string Method)[]
+        {
+            ("/api/v1/Transports/{id}/messages", "post"),
+            ("/api/v1/Transports/{id}/accept", "post"),
+            ("/api/v1/Transports/{id}/decline", "post"),
+            ("/api/v1/Transports/{id}/cancel", "post"),
+            ("/api/v1/TransportNeeds", "post"),
+            ("/api/v1/TransportOffers", "post"),
+            ("/api/v1/Locations", "post"),
+            ("/api/v1/Vehicles", "post"),
+            ("/api/v1/Alerts", "post"),
+            ("/api/v1/Reports", "post")
+        };
+
+        foreach (var (path, method) in idempotentOperations)
+        {
+            var op = paths.GetProperty(path).GetProperty(method);
+            op.TryGetProperty("parameters", out var parameters).Should().BeTrue($"{method.ToUpperInvariant()} {path} should declare parameters");
+            var hasOptionalIdempotencyHeader = parameters.EnumerateArray().Any(p =>
+                p.GetProperty("name").GetString() == "Idempotency-Key"
+                && p.GetProperty("in").GetString() == "header"
+                && (!p.TryGetProperty("required", out var req) || !req.GetBoolean()));
+            hasOptionalIdempotencyHeader.Should().BeTrue($"{method.ToUpperInvariant()} {path} should declare optional Idempotency-Key header");
+            op.GetProperty("responses").TryGetProperty("409", out _).Should().BeTrue($"{method.ToUpperInvariant()} {path} should document 409 Conflict");
+        }
     }
 
     [Fact]

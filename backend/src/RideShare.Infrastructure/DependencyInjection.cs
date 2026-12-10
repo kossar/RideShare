@@ -16,6 +16,7 @@ public static class DependencyInjection
             options.UseNpgsql(configuration.GetConnectionString("Connection")));
 
         services.AddSingleton<NominatimGeocodingCache>();
+        services.AddSingleton<IIdempotencyStore, IdempotencyStore>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IAccountDataExportRepository, AccountDataExportRepository>();
 

@@ -75,9 +75,35 @@ const RideChatDrawer = ({
 
   const requestIdRef = useRef(0);
   const sessionIdRef = useRef(0);
+  const markReadInFlightRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const onMessagesReadRef = useRef(onMessagesRead);
   onMessagesReadRef.current = onMessagesRead;
+
+  const markMessagesRead = useCallback(
+    async (targetTransportId: string) => {
+      if (!jwt || markReadInFlightRef.current === targetTransportId) {
+        return;
+      }
+
+      const activeSessionId = sessionIdRef.current;
+      markReadInFlightRef.current = targetTransportId;
+      try {
+        const res = await TransportService.markMessagesRead(targetTransportId, jwt);
+        if (activeSessionId !== sessionIdRef.current) {
+          return;
+        }
+        if (res.ok) {
+          onMessagesReadRef.current?.(targetTransportId);
+        }
+      } finally {
+        if (markReadInFlightRef.current === targetTransportId) {
+          markReadInFlightRef.current = null;
+        }
+      }
+    },
+    [jwt]
+  );
 
   const fetchMessages = useCallback(
     async (silent = false) => {
@@ -94,7 +120,12 @@ const RideChatDrawer = ({
       if (res.ok && res.data) {
         setMessages(res.data);
         setLoadError(null);
-        onMessagesReadRef.current?.(transportId);
+        const hasUnreadIncoming = res.data.some((m) => !m.isOwnMessage && !m.readAt);
+        if (hasUnreadIncoming) {
+          void markMessagesRead(transportId);
+        } else {
+          onMessagesReadRef.current?.(transportId);
+        }
       } else if (!silent) {
         setLoadError(res.messages?.filter(Boolean).join(" ") || "");
       }
@@ -103,11 +134,12 @@ const RideChatDrawer = ({
         setLoading(false);
       }
     },
-    [jwt, transportId]
+    [jwt, markMessagesRead, transportId]
   );
 
   useEffect(() => {
     sessionIdRef.current += 1;
+    markReadInFlightRef.current = null;
     setSending(false);
     setBlockDialogOpen(false);
     setUserBlocked(false);
@@ -145,6 +177,9 @@ const RideChatDrawer = ({
             ? prev
             : [...prev, { ...incoming, isOwnMessage: isOwn }]
         );
+        if (!isOwn) {
+          void markMessagesRead(transportId);
+        }
       },
       setRideJoined
     );
@@ -168,7 +203,7 @@ const RideChatDrawer = ({
       unsubMatchStatus();
       unsubReconnect();
     };
-  }, [currentUserId, fetchMessages, jwt, open, transportId]);
+  }, [currentUserId, fetchMessages, jwt, markMessagesRead, open, transportId]);
 
   const isRealtimeLive = realtimeConnected && rideJoined;
 

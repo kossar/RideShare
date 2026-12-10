@@ -59,6 +59,8 @@ export type OfferForNeedRequest =
 export type RequestForOfferRequest =
   ApiSchemas["RideShare.Application.DTOs.Transport.RequestForOfferRequest"];
 export type ChatMessageModel = ApiSchemas["RideShare.Application.DTOs.Transport.ChatMessageModel"];
+export type MarkChatMessagesReadResponse =
+  ApiSchemas["RideShare.Application.DTOs.Transport.MarkChatMessagesReadResponse"];
 export type SendChatMessageRequest =
   ApiSchemas["RideShare.Application.DTOs.Transport.SendChatMessageRequest"];
 

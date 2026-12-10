@@ -34,6 +34,7 @@ public class ReportsController : ControllerBase
     /// Submits a report against a ride listing or user.
     /// </summary>
     [HttpPost]
+    [Idempotent]
     [EnableRateLimiting("write")]
     [Consumes("application/json")]
     [Produces("application/json")]

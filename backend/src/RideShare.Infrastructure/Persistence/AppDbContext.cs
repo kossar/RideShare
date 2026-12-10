@@ -33,6 +33,7 @@ public class AppDbContext : IdentityDbContext<
     public DbSet<RefreshToken> RefreshTokens { get; set; } = default!;
     public DbSet<UserNotificationPreference> UserNotificationPreferences { get; set; } = default!;
     public DbSet<UserDevice> UserDevices { get; set; } = default!;
+    public DbSet<IdempotencyRecord> IdempotencyRecords { get; set; } = default!;
 
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
     {
@@ -376,6 +377,29 @@ public class AppDbContext : IdentityDbContext<
 
         builder.Entity<UserDevice>()
             .HasIndex(d => new { d.UserId, d.IsDeleted, d.LastSeenAt }, "IX_UserDevices_User_IsDeleted_LastSeenAt");
+
+        // IdempotencyRecord
+        builder.Entity<IdempotencyRecord>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(r => r.UserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<IdempotencyRecord>().Property(r => r.RequestMethod).HasMaxLength(16).IsRequired();
+        builder.Entity<IdempotencyRecord>().Property(r => r.RequestPath).HasMaxLength(256).IsRequired();
+        builder.Entity<IdempotencyRecord>().Property(r => r.IdempotencyKey).HasMaxLength(128).IsRequired();
+        builder.Entity<IdempotencyRecord>().Property(r => r.RequestHash).HasMaxLength(64).IsRequired();
+        builder.Entity<IdempotencyRecord>().Property(r => r.ResponseContentType).HasMaxLength(128);
+        builder.Entity<IdempotencyRecord>().Property(r => r.LocationHeader).HasMaxLength(512);
+
+        builder.Entity<IdempotencyRecord>()
+            .HasIndex(
+                r => new { r.UserId, r.RequestMethod, r.RequestPath, r.IdempotencyKey },
+                "IX_IdempotencyRecords_User_Method_Path_Key")
+            .IsUnique();
+
+        builder.Entity<IdempotencyRecord>()
+            .HasIndex(r => r.ExpiresAtUtc, "IX_IdempotencyRecords_ExpiresAtUtc");
     }
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
