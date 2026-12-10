@@ -246,57 +246,26 @@ public class TransportService : ITransportService
         return ServiceResult.Ok(dto!);
     }
 
-    public async Task<ServiceResult<TransportMatchModel>> AcceptAsync(
+    public Task<ServiceResult<TransportMatchModel>> AcceptAsync(
         Guid transportId,
         Guid actingUserId,
         CancellationToken cancellationToken = default)
     {
-        Guid? notifyRecipientId = null;
-        string? notifyLink = null;
-        Guid acceptedTransportId = Guid.Empty;
-        Guid acceptedNeedId = Guid.Empty;
-        Guid acceptedOfferId = Guid.Empty;
-        Guid needOwnerUserId = Guid.Empty;
-        Guid offerOwnerUserId = Guid.Empty;
-
-        ServiceResult<TransportMatchModel>? decisionResult;
-        try
-        {
-            decisionResult = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        return ExecuteDecisionAsync(
+            transportId,
+            actingUserId,
+            allowSubmitter: false,
+            forbiddenMessage: "Only the listing owner can accept this request.",
+            applyTransitionAsync: async (transport, ct) =>
             {
-                var transport = await _unitOfWork.Transports.GetByIdForDecisionAsync(transportId, ct);
-                if (transport == null
-                    || transport.TransportNeed == null
-                    || transport.TransportOffer == null
-                    || transport.TransportNeed.IsDeleted
-                    || transport.TransportOffer.IsDeleted)
-                {
-                    return ServiceResult.NotFound<TransportMatchModel>("Transport match not found.");
-                }
-
-                var deciderUserId = ResolveDeciderUserId(transport);
-                if (deciderUserId != actingUserId)
-                {
-                    return ServiceResult.Forbidden<TransportMatchModel>("Only the listing owner can accept this request.");
-                }
-
-                await _unitOfWork.Transports.LockParentListingForDecisionAsync(transport, ct);
-
-                if (transport.IsDeleted
-                    || transport.TransportNeed.IsDeleted
-                    || transport.TransportOffer.IsDeleted)
-                {
-                    return ServiceResult.NotFound<TransportMatchModel>("Transport match not found.");
-                }
-
                 if (transport.Status != ETransportStatus.Submitted)
                 {
                     return ServiceResult.Conflict<TransportMatchModel>($"Cannot accept a match in status '{transport.Status}'.");
                 }
 
-                if (transport.UserId == transport.TransportOffer.UserId)
+                if (transport.UserId == transport.TransportOffer!.UserId)
                 {
-                    if (transport.TransportOffer.AvailableSeatCount < transport.TransportNeed.PersonCount)
+                    if (transport.TransportOffer.AvailableSeatCount < transport.TransportNeed!.PersonCount)
                     {
                         return ServiceResult.Conflict<TransportMatchModel>("Offered seats no longer cover the requested person count.");
                     }
@@ -309,23 +278,196 @@ public class TransportService : ITransportService
                 else
                 {
                     var acceptedSeats = await _unitOfWork.Transports.GetAcceptedSeatCountForOfferAsync(transport.TransportOfferId, ct);
-                    if (acceptedSeats + transport.TransportNeed.PersonCount > transport.TransportOffer.AvailableSeatCount)
+                    if (acceptedSeats + transport.TransportNeed!.PersonCount > transport.TransportOffer.AvailableSeatCount)
                     {
                         return ServiceResult.Conflict<TransportMatchModel>("Not enough available seats to accept this request.");
                     }
                 }
 
-                transport.Status = ETransportStatus.Accepted;
-                await _unitOfWork.SaveChangesAsync(ct);
+                var transitioned = await _unitOfWork.Transports.TryTransitionDecisionStatusAsync(
+                    transport,
+                    ETransportStatus.Submitted,
+                    ETransportStatus.Accepted,
+                    cancellationToken: ct);
+                if (!transitioned)
+                {
+                    return ServiceResult.Conflict<TransportMatchModel>("Transport match status changed concurrently. Please refresh and try again.");
+                }
 
-                notifyRecipientId = transport.UserId;
-                notifyLink = ResolveTargetAdLink(transport);
-                acceptedTransportId = transport.Id;
-                acceptedNeedId = transport.TransportNeedId;
-                acceptedOfferId = transport.TransportOfferId;
-                needOwnerUserId = transport.TransportNeed.UserId;
-                offerOwnerUserId = transport.TransportOffer.UserId;
                 return null;
+            },
+            buildCommitInfo: (transport, _) => new DecisionCommitInfo(
+                transport.UserId,
+                ENotificationType.MatchAccepted,
+                "Ride match accepted",
+                "Your ride request or offer was accepted.",
+                ResolveTargetAdLink(transport),
+                transport.Id,
+                transport.TransportNeedId,
+                transport.TransportOfferId,
+                ETransportStatus.Accepted,
+                transport.TransportNeed!.UserId,
+                transport.TransportOffer!.UserId),
+            cancellationToken);
+    }
+
+    public Task<ServiceResult<TransportMatchModel>> DeclineAsync(
+        Guid transportId,
+        Guid actingUserId,
+        CancellationToken cancellationToken = default)
+    {
+        return ExecuteDecisionAsync(
+            transportId,
+            actingUserId,
+            allowSubmitter: false,
+            forbiddenMessage: "Only the listing owner can decline this request.",
+            applyTransitionAsync: async (transport, ct) =>
+            {
+                if (transport.Status != ETransportStatus.Submitted)
+                {
+                    return ServiceResult.Conflict<TransportMatchModel>($"Cannot decline a match in status '{transport.Status}'.");
+                }
+
+                var transitioned = await _unitOfWork.Transports.TryTransitionDecisionStatusAsync(
+                    transport,
+                    ETransportStatus.Submitted,
+                    ETransportStatus.Denied,
+                    cancellationToken: ct);
+                if (!transitioned)
+                {
+                    return ServiceResult.Conflict<TransportMatchModel>("Transport match status changed concurrently. Please refresh and try again.");
+                }
+
+                return null;
+            },
+            buildCommitInfo: (transport, _) => new DecisionCommitInfo(
+                transport.UserId,
+                ENotificationType.MatchDeclined,
+                "Ride match declined",
+                "Your ride request or offer was declined.",
+                ResolveTargetAdLink(transport),
+                transport.Id,
+                transport.TransportNeedId,
+                transport.TransportOfferId,
+                ETransportStatus.Denied,
+                transport.TransportNeed!.UserId,
+                transport.TransportOffer!.UserId),
+            cancellationToken);
+    }
+
+    public Task<ServiceResult<TransportMatchModel>> CancelAsync(
+        Guid transportId,
+        CancelTransportRequest? request,
+        Guid actingUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedReason = string.IsNullOrWhiteSpace(request?.Reason)
+            ? null
+            : request.Reason.Trim();
+        var notificationBody = normalizedReason == null
+            ? "A matched ride was cancelled by the other participant."
+            : $"A matched ride was cancelled by the other participant. Reason: {normalizedReason}";
+
+        return ExecuteDecisionAsync(
+            transportId,
+            actingUserId,
+            allowSubmitter: true,
+            forbiddenMessage: "You are not authorized to cancel this match.",
+            applyTransitionAsync: async (transport, ct) =>
+            {
+                if (transport.Status != ETransportStatus.Submitted && transport.Status != ETransportStatus.Accepted)
+                {
+                    return ServiceResult.Conflict<TransportMatchModel>($"Cannot cancel a match in status '{transport.Status}'.");
+                }
+
+                var transitioned = await _unitOfWork.Transports.TryTransitionDecisionStatusAsync(
+                    transport,
+                    transport.Status,
+                    ETransportStatus.Cancelled,
+                    normalizedReason,
+                    ct);
+                if (!transitioned)
+                {
+                    return ServiceResult.Conflict<TransportMatchModel>("Transport match status changed concurrently. Please refresh and try again.");
+                }
+
+                return null;
+            },
+            buildCommitInfo: (transport, deciderUserId) => new DecisionCommitInfo(
+                actingUserId == transport.UserId ? deciderUserId : transport.UserId,
+                ENotificationType.MatchCancelled,
+                "Ride match cancelled",
+                notificationBody,
+                ResolveTargetAdLink(transport),
+                transport.Id,
+                transport.TransportNeedId,
+                transport.TransportOfferId,
+                ETransportStatus.Cancelled,
+                transport.TransportNeed!.UserId,
+                transport.TransportOffer!.UserId),
+            cancellationToken);
+    }
+
+    private sealed record DecisionCommitInfo(
+        Guid NotifyRecipientId,
+        ENotificationType NotificationType,
+        string NotificationTitle,
+        string NotificationBody,
+        string NotifyLink,
+        Guid TransportId,
+        Guid TransportNeedId,
+        Guid TransportOfferId,
+        ETransportStatus ResultingStatus,
+        Guid NeedOwnerUserId,
+        Guid OfferOwnerUserId);
+
+    private async Task<ServiceResult<TransportMatchModel>> ExecuteDecisionAsync(
+        Guid transportId,
+        Guid actingUserId,
+        bool allowSubmitter,
+        string forbiddenMessage,
+        Func<Transport, CancellationToken, Task<ServiceResult<TransportMatchModel>?>> applyTransitionAsync,
+        Func<Transport, Guid, DecisionCommitInfo> buildCommitInfo,
+        CancellationToken cancellationToken)
+    {
+        (ServiceResult<TransportMatchModel>? Failure, DecisionCommitInfo? CommitInfo) outcome;
+        try
+        {
+            outcome = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+            {
+                var transport = await _unitOfWork.Transports.GetByIdForDecisionAsync(transportId, ct);
+                if (IsMissingOrDeleted(transport))
+                {
+                    return (
+                        Failure: ServiceResult.NotFound<TransportMatchModel>("Transport match not found."),
+                        CommitInfo: (DecisionCommitInfo?)null);
+                }
+
+                var deciderUserId = ResolveDeciderUserId(transport!);
+                var isAuthorized = deciderUserId == actingUserId || (allowSubmitter && transport!.UserId == actingUserId);
+                if (!isAuthorized)
+                {
+                    return (
+                        Failure: ServiceResult.Forbidden<TransportMatchModel>(forbiddenMessage),
+                        CommitInfo: (DecisionCommitInfo?)null);
+                }
+
+                await _unitOfWork.Transports.LockParentListingForDecisionAsync(transport!, ct);
+
+                if (IsMissingOrDeleted(transport))
+                {
+                    return (
+                        Failure: ServiceResult.NotFound<TransportMatchModel>("Transport match not found."),
+                        CommitInfo: (DecisionCommitInfo?)null);
+                }
+
+                var transitionError = await applyTransitionAsync(transport!, ct);
+                if (transitionError != null)
+                {
+                    return (Failure: transitionError, CommitInfo: (DecisionCommitInfo?)null);
+                }
+
+                return (Failure: (ServiceResult<TransportMatchModel>?)null, CommitInfo: (DecisionCommitInfo?)buildCommitInfo(transport!, deciderUserId));
             }, cancellationToken);
         }
         catch (UniqueConstraintViolationException)
@@ -333,144 +475,41 @@ public class TransportService : ITransportService
             return ServiceResult.Conflict<TransportMatchModel>("This ride listing already has a conflicting accepted match.");
         }
 
-        if (decisionResult != null)
+        if (outcome.Failure != null)
         {
-            return decisionResult;
+            return outcome.Failure;
         }
 
+        var commitInfo = outcome.CommitInfo!;
         await _notificationService.NotifyAsync(
-            notifyRecipientId!.Value,
-            ENotificationType.MatchAccepted,
-            "Ride match accepted",
-            "Your ride request or offer was accepted.",
-            notifyLink!,
-            acceptedTransportId,
+            commitInfo.NotifyRecipientId,
+            commitInfo.NotificationType,
+            commitInfo.NotificationTitle,
+            commitInfo.NotificationBody,
+            commitInfo.NotifyLink,
+            commitInfo.TransportId,
             cancellationToken);
 
         await BroadcastMatchStatusChangedAsync(
-            acceptedTransportId,
-            acceptedNeedId,
-            acceptedOfferId,
-            ETransportStatus.Accepted,
-            needOwnerUserId,
-            offerOwnerUserId,
+            commitInfo.TransportId,
+            commitInfo.TransportNeedId,
+            commitInfo.TransportOfferId,
+            commitInfo.ResultingStatus,
+            commitInfo.NeedOwnerUserId,
+            commitInfo.OfferOwnerUserId,
             cancellationToken);
 
-        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(acceptedTransportId, actingUserId, cancellationToken);
+        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(commitInfo.TransportId, actingUserId, cancellationToken);
         return ServiceResult.Ok(dto!);
     }
 
-    public async Task<ServiceResult<TransportMatchModel>> DeclineAsync(
-        Guid transportId,
-        Guid actingUserId,
-        CancellationToken cancellationToken = default)
-    {
-        var transport = await _unitOfWork.Transports.GetByIdForDecisionAsync(transportId, cancellationToken);
-        if (transport == null
-            || transport.TransportNeed == null
-            || transport.TransportOffer == null
-            || transport.TransportNeed.IsDeleted
-            || transport.TransportOffer.IsDeleted)
-        {
-            return ServiceResult.NotFound<TransportMatchModel>("Transport match not found.");
-        }
-
-        var deciderUserId = ResolveDeciderUserId(transport);
-        if (deciderUserId != actingUserId)
-        {
-            return ServiceResult.Forbidden<TransportMatchModel>("Only the listing owner can decline this request.");
-        }
-
-        if (transport.Status != ETransportStatus.Submitted)
-        {
-            return ServiceResult.Conflict<TransportMatchModel>($"Cannot decline a match in status '{transport.Status}'.");
-        }
-
-        transport.Status = ETransportStatus.Denied;
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-
-        await _notificationService.NotifyAsync(
-            transport.UserId,
-            ENotificationType.MatchDeclined,
-            "Ride match declined",
-            "Your ride request or offer was declined.",
-            ResolveTargetAdLink(transport),
-            transport.Id,
-            cancellationToken);
-
-        await BroadcastMatchStatusChangedAsync(
-            transport.Id,
-            transport.TransportNeedId,
-            transport.TransportOfferId,
-            ETransportStatus.Denied,
-            transport.TransportNeed.UserId,
-            transport.TransportOffer.UserId,
-            cancellationToken);
-
-        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(transport.Id, actingUserId, cancellationToken);
-        return ServiceResult.Ok(dto!);
-    }
-
-    public async Task<ServiceResult<TransportMatchModel>> CancelAsync(
-        Guid transportId,
-        CancelTransportRequest? request,
-        Guid actingUserId,
-        CancellationToken cancellationToken = default)
-    {
-        var transport = await _unitOfWork.Transports.GetByIdForDecisionAsync(transportId, cancellationToken);
-        if (transport == null
-            || transport.TransportNeed == null
-            || transport.TransportOffer == null
-            || transport.TransportNeed.IsDeleted
-            || transport.TransportOffer.IsDeleted)
-        {
-            return ServiceResult.NotFound<TransportMatchModel>("Transport match not found.");
-        }
-
-        var deciderUserId = ResolveDeciderUserId(transport);
-        if (transport.UserId != actingUserId && deciderUserId != actingUserId)
-        {
-            return ServiceResult.Forbidden<TransportMatchModel>("You are not authorized to cancel this match.");
-        }
-
-        if (transport.Status != ETransportStatus.Submitted && transport.Status != ETransportStatus.Accepted)
-        {
-            return ServiceResult.Conflict<TransportMatchModel>($"Cannot cancel a match in status '{transport.Status}'.");
-        }
-
-        var normalizedReason = string.IsNullOrWhiteSpace(request?.Reason)
-            ? null
-            : request.Reason.Trim();
-
-        transport.Status = ETransportStatus.Cancelled;
-        transport.CancellationReason = normalizedReason;
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-
-        var recipientUserId = actingUserId == transport.UserId ? deciderUserId : transport.UserId;
-        var notificationBody = normalizedReason == null
-            ? "A matched ride was cancelled by the other participant."
-            : $"A matched ride was cancelled by the other participant. Reason: {normalizedReason}";
-        await _notificationService.NotifyAsync(
-            recipientUserId,
-            ENotificationType.MatchCancelled,
-            "Ride match cancelled",
-            notificationBody,
-            ResolveTargetAdLink(transport),
-            transport.Id,
-            cancellationToken);
-
-        await BroadcastMatchStatusChangedAsync(
-            transport.Id,
-            transport.TransportNeedId,
-            transport.TransportOfferId,
-            ETransportStatus.Cancelled,
-            transport.TransportNeed.UserId,
-            transport.TransportOffer.UserId,
-            cancellationToken);
-
-        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(transport.Id, actingUserId, cancellationToken);
-        return ServiceResult.Ok(dto!);
-    }
+    private static bool IsMissingOrDeleted(Transport? transport) =>
+        transport == null
+        || transport.TransportNeed == null
+        || transport.TransportOffer == null
+        || transport.IsDeleted
+        || transport.TransportNeed.IsDeleted
+        || transport.TransportOffer.IsDeleted;
 
     public async Task<ServiceResult<IReadOnlyList<TransportMatchModel>>> GetForNeedAsync(
         Guid needId,

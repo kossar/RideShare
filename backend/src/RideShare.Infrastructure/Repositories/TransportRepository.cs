@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Transport;
@@ -95,7 +97,11 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 cancellationToken);
         }
 
-        // Reload tracked entities after acquiring the row lock so status/capacity reflect committed state.
+        await DbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM \"Transports\" WHERE \"Id\" = {transport.Id} FOR UPDATE",
+            cancellationToken);
+
+        // Reload tracked entities after acquiring the row locks so status/capacity reflect committed state.
         await DbContext.Entry(transport).ReloadAsync(cancellationToken);
         if (transport.TransportNeed != null)
         {
@@ -105,6 +111,68 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         if (transport.TransportOffer != null)
         {
             await DbContext.Entry(transport.TransportOffer).ReloadAsync(cancellationToken);
+        }
+    }
+
+    public async Task<bool> TryTransitionDecisionStatusAsync(
+        Transport transport,
+        ETransportStatus expectedStatus,
+        ETransportStatus newStatus,
+        string? cancellationReason = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!DbContext.Database.IsRelational())
+        {
+            if (transport.IsDeleted || transport.Status != expectedStatus)
+            {
+                return false;
+            }
+
+            transport.Status = newStatus;
+            if (newStatus == ETransportStatus.Cancelled)
+            {
+                transport.CancellationReason = cancellationReason;
+            }
+
+            await DbContext.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+
+        var modifiedAtUtc = DateTime.UtcNow;
+        try
+        {
+            int updated;
+            if (newStatus == ETransportStatus.Cancelled)
+            {
+                updated = await DbSet
+                    .Where(t => t.Id == transport.Id && !t.IsDeleted && t.Status == expectedStatus)
+                    .ExecuteUpdateAsync(
+                        setters => setters
+                            .SetProperty(t => t.Status, newStatus)
+                            .SetProperty(t => t.CancellationReason, cancellationReason)
+                            .SetProperty(t => t.ModifiedAt, modifiedAtUtc),
+                        cancellationToken);
+            }
+            else
+            {
+                updated = await DbSet
+                    .Where(t => t.Id == transport.Id && !t.IsDeleted && t.Status == expectedStatus)
+                    .ExecuteUpdateAsync(
+                        setters => setters
+                            .SetProperty(t => t.Status, newStatus)
+                            .SetProperty(t => t.ModifiedAt, modifiedAtUtc),
+                        cancellationToken);
+            }
+
+            return updated == 1;
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation)
+        {
+            throw new UniqueConstraintViolationException(ex.ConstraintName, ex);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pgEx)
+        {
+            throw new UniqueConstraintViolationException(pgEx.ConstraintName, ex);
         }
     }
 
