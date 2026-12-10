@@ -4,10 +4,43 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { vi } from "vitest";
 import { AppContextProvider } from "../../context/AppContext";
 import { BaseService } from "../../services/BaseService";
+import { TransportService } from "../../services/TransportService";
 import AdDetail from "./AdDetail";
 import MyAds from "./MyAds";
 
+vi.mock("../../services/RealtimeService", () => ({
+  RealtimeService: {
+    getStatus: () => "connected" as const,
+    onStatusChange: vi.fn((cb: (s: "connected") => void) => {
+      cb("connected");
+      return () => {};
+    }),
+    onReconnected: vi.fn(() => () => {}),
+    subscribeMatchStatusChanged: vi.fn(() => () => {}),
+    subscribeNotifications: vi.fn(() => () => {}),
+    subscribeRideChat: vi.fn(() => () => {}),
+  },
+}));
+
 describe("MyAds history & reschedule flow", () => {
+  beforeEach(() => {
+    vi.spyOn(TransportService, "getForNeed").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [],
+    });
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [],
+    });
+    vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+    });
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });

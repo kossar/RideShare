@@ -108,6 +108,104 @@ describe("Profile page", () => {
     expect(await screen.findByText(/Profiili andmed on salvestatud/i)).toBeInTheDocument();
   });
 
+  it("persists refreshed jwt and refreshToken when updating email without losing profile state", async () => {
+    const user = userEvent.setup();
+    const setStateSpy = vi.fn();
+
+    vi.spyOn(AccountService, "getProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        phoneNumber: "+372 5551 2345",
+        emailConfirmed: true,
+      },
+    });
+    const updateSpy = vi.spyOn(AccountService, "updateProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari-new@rideshare.ee",
+        phoneNumber: "+372 5551 2345",
+        emailConfirmed: false,
+        jwtResponse: {
+          token: "jwt-refreshed-email",
+          refreshToken: "rt-refreshed-email",
+          firstname: "Mari",
+          lastname: "Tamm",
+        },
+      },
+    });
+    const resendSpy = vi.spyOn(AccountService, "resendConfirmationEmail").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { messages: ["Verification email sent."] },
+    });
+
+    const StatefulHarness = () => {
+      const [auth, setAuth] = useState<IAuth>({
+        token: "jwt-old",
+        refreshToken: "rt-old",
+        firstname: "Mari",
+        lastname: "Tamm",
+      });
+      return (
+        <MemoryRouter>
+          <AppContextProvider
+            value={{
+              auth,
+              setState: (next) => {
+                setStateSpy(next);
+                setAuth(next);
+              },
+            }}
+          >
+            <Profile />
+          </AppContextProvider>
+        </MemoryRouter>
+      );
+    };
+
+    render(<StatefulHarness />);
+
+    await screen.findByLabelText(/Eesnimi/i);
+    const emailInput = screen.getByRole("textbox", { name: /^E-mail/i });
+    await user.clear(emailInput);
+    await user.type(emailInput, "mari-new@rideshare.ee");
+    await user.click(screen.getByRole("button", { name: /Salvesta muudatused/i }));
+
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith(
+        {
+          firstName: "Mari",
+          lastName: "Tamm",
+          email: "mari-new@rideshare.ee",
+          phoneNumber: "+372 5551 2345",
+        },
+        "jwt-old"
+      );
+      expect(setStateSpy).toHaveBeenCalledWith({
+        token: "jwt-refreshed-email",
+        refreshToken: "rt-refreshed-email",
+        firstname: "Mari",
+        lastname: "Tamm",
+      });
+    });
+
+    expect(await screen.findByText(/Profiili andmed on salvestatud/i)).toBeInTheDocument();
+
+    // Follow-up action on the same page uses the refreshed JWT rather than the stale pre-change token
+    const resendBtn = await screen.findByRole("button", { name: /Saada kinnituskiri uuesti/i });
+    await user.click(resendBtn);
+    await waitFor(() => {
+      expect(resendSpy).toHaveBeenCalledWith("jwt-refreshed-email");
+    });
+  });
+
   it("confirms account deletion and clears auth state", async () => {
     const user = userEvent.setup();
     const setState = vi.fn();

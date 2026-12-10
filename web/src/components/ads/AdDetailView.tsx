@@ -1,4 +1,5 @@
-import { BlockOutlined as BlockIcon, FlagOutlined as FlagIcon } from "@mui/icons-material";
+import BlockIcon from "@mui/icons-material/BlockOutlined";
+import FlagIcon from "@mui/icons-material/FlagOutlined";
 import {
   Alert,
   Box,

@@ -1,4 +1,5 @@
-import { BlockOutlined as BlockIcon, LockOpenOutlined as UnblockIcon } from "@mui/icons-material";
+import BlockIcon from "@mui/icons-material/BlockOutlined";
+import UnblockIcon from "@mui/icons-material/LockOpenOutlined";
 import {
   Alert,
   Box,

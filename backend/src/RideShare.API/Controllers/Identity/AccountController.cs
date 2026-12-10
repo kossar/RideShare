@@ -202,7 +202,7 @@ public class AccountController : ControllerBase
     }
 
     /// <summary>
-    /// Updates the authenticated user's profile.
+    /// Updates the authenticated user's profile and returns a refreshed JWT when the email changes.
     /// </summary>
     [HttpPut]
     [ActionName("Profile")]
@@ -221,7 +221,8 @@ public class AccountController : ControllerBase
             return Unauthorized();
         }
 
-        var result = await _accountService.UpdateProfileAsync(userId.Value, dto, cancellationToken);
+        var userAgent = Request.Headers.UserAgent.ToString();
+        var result = await _accountService.UpdateProfileAsync(userId.Value, dto, userAgent, cancellationToken);
         return ToActionResult(result);
     }
 

@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NotificationModel, TransportMatchModel } from "../../api/types";
 import type { MatchStatusChangedEvent } from "../../services/RealtimeService";
+import { BaseService } from "../../services/BaseService";
 import { TransportService } from "../../services/TransportService";
 import RideMatchingSection from "./RideMatchingSection";
 
@@ -76,6 +77,11 @@ const submittedMatch: TransportMatchModel = {
 describe("RideMatchingSection", () => {
   beforeEach(() => {
     mockRealtime.reset();
+    vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+    });
   });
 
   afterEach(() => {

@@ -1,9 +1,7 @@
-import {
-  Circle as CircleIcon,
-  DoneAllRounded as DoneAllIcon,
-  NotificationsNoneRounded as NotificationsIcon,
-  StarRounded as StarIcon,
-} from "@mui/icons-material";
+import CircleIcon from "@mui/icons-material/Circle";
+import DoneAllIcon from "@mui/icons-material/DoneAllRounded";
+import NotificationsIcon from "@mui/icons-material/NotificationsNoneRounded";
+import StarIcon from "@mui/icons-material/StarRounded";
 import {
   Alert,
   Badge,

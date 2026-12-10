@@ -1,7 +1,5 @@
-import {
-  MapRounded as MapRoundedIcon,
-  ViewListRounded as ViewListRoundedIcon,
-} from "@mui/icons-material";
+import MapRoundedIcon from "@mui/icons-material/MapRounded";
+import ViewListRoundedIcon from "@mui/icons-material/ViewListRounded";
 import {
   Alert,
   Box,

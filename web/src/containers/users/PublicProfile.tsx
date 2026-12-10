@@ -1,9 +1,7 @@
-import {
-  ArrowBack as ArrowBackIcon,
-  CalendarMonth as CalendarIcon,
-  DirectionsCar as RidesIcon,
-  StarRounded as StarIcon,
-} from "@mui/icons-material";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import CalendarIcon from "@mui/icons-material/CalendarMonth";
+import RidesIcon from "@mui/icons-material/DirectionsCar";
+import StarIcon from "@mui/icons-material/StarRounded";
 import {
   Alert,
   Avatar,

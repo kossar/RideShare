@@ -1,4 +1,4 @@
-import { Share as ShareIcon } from "@mui/icons-material";
+import ShareIcon from "@mui/icons-material/Share";
 import {
   Alert,
   Box,

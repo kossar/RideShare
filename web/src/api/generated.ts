@@ -116,7 +116,7 @@ export interface paths {
         };
         /** Gets the authenticated user's profile. */
         get: operations["Account_GetProfile"];
-        /** Updates the authenticated user's profile. */
+        /** Updates the authenticated user's profile and returns a refreshed JWT when the email changes. */
         put: operations["Account_UpdateProfile"];
         post?: never;
         /** Soft-deletes and anonymizes the authenticated user's account. */
@@ -1544,6 +1544,7 @@ export interface components {
             reviewCount?: number;
             /** Format: int32 */
             upcomingMatchCount?: number;
+            jwtResponse?: components["schemas"]["RideShare.Application.DTOs.Identity.JwtResponse"] | null;
         };
         "RideShare.Application.DTOs.Location.CreateUpdateLocationModel": {
             /** Format: uuid */

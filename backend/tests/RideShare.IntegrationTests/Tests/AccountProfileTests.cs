@@ -125,6 +125,101 @@ public class AccountProfileTests : IClassFixture<RideShareWebApplicationFactory>
         updated.LastName.Should().Be("Mets");
         updated.Email.Should().Be(newEmailA);
         updated.PhoneNumber.Should().Be("+372 5999 8888");
+        updated.JwtResponse.Should().NotBeNull();
+        updated.JwtResponse!.Token.Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public async Task UpdateProfile_EmailChangeReturnsRefreshedJwt_AndInvalidatesPreChangeTokens()
+    {
+        var initialEmail = $"profile-refresh-{Guid.NewGuid():N}@rideshare.ee";
+        var updatedEmail = $"profile-refresh-new-{Guid.NewGuid():N}@rideshare.ee";
+
+        using var session1Client = CreateClient();
+        var registerResp = await session1Client.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = initialEmail,
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            Firstname = "Mari",
+            Lastname = "Tamm",
+            PhoneNumber = "+372 5000 0001"
+        });
+        registerResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var session1Jwt = await registerResp.Content.ReadFromJsonAsync<JwtResponse>();
+        session1Jwt.Should().NotBeNull();
+
+        using var session2Client = CreateClient();
+        var loginResp = await session2Client.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = initialEmail,
+            Password = "Password1!"
+        });
+        loginResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var session2Jwt = await loginResp.Content.ReadFromJsonAsync<JwtResponse>();
+        session2Jwt.Should().NotBeNull();
+
+        session1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session1Jwt!.Token);
+        session2Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session2Jwt!.Token);
+
+        // Updating profile without changing email does not rotate SecurityStamp or issue a new JwtResponse
+        var sameEmailResp = await session1Client.PutAsJsonAsync("api/v1/Account/Profile", new UpdateProfileRequest
+        {
+            FirstName = "Mari",
+            LastName = "Tamm",
+            Email = initialEmail,
+            PhoneNumber = "+372 5000 0002"
+        });
+        sameEmailResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var sameEmailProfile = await sameEmailResp.Content.ReadFromJsonAsync<UserProfile>();
+        sameEmailProfile!.JwtResponse.Should().BeNull();
+        (await session2Client.GetAsync("api/v1/Account/Profile")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Updating email rotates SecurityStamp and returns a refreshed JWT + refresh token
+        var emailChangeResp = await session1Client.PutAsJsonAsync("api/v1/Account/Profile", new UpdateProfileRequest
+        {
+            FirstName = "Mari",
+            LastName = "Tamm",
+            Email = updatedEmail,
+            PhoneNumber = "+372 5000 0002"
+        });
+        emailChangeResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var updatedProfile = await emailChangeResp.Content.ReadFromJsonAsync<UserProfile>();
+        updatedProfile.Should().NotBeNull();
+        updatedProfile!.Email.Should().Be(updatedEmail);
+        updatedProfile.JwtResponse.Should().NotBeNull();
+        updatedProfile.JwtResponse!.Token.Should().NotBeNullOrWhiteSpace().And.NotBe(session1Jwt.Token);
+        updatedProfile.JwtResponse.RefreshToken.Should().NotBeNullOrWhiteSpace().And.NotBe(session1Jwt.RefreshToken);
+
+        // Pre-change tokens from both sessions are immediately rejected (401)
+        (await session1Client.GetAsync("api/v1/Account/Profile")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await session2Client.GetAsync("api/v1/Account/Profile")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // Pre-change refresh token from the other session is also rejected (401)
+        session2Client.DefaultRequestHeaders.Authorization = null;
+        var staleRefreshResp = await session2Client.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = session2Jwt.RefreshToken
+        });
+        staleRefreshResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // Follow-up authenticated request with the refreshed JWT succeeds (200 OK)
+        session1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", updatedProfile.JwtResponse.Token);
+        var followUpProfileResp = await session1Client.GetAsync("api/v1/Account/Profile");
+        followUpProfileResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var followUpProfile = await followUpProfileResp.Content.ReadFromJsonAsync<UserProfile>();
+        followUpProfile!.Email.Should().Be(updatedEmail);
+
+        // The refreshed refresh token also rotates cleanly
+        session1Client.DefaultRequestHeaders.Authorization = null;
+        var refreshResp = await session1Client.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = updatedProfile.JwtResponse.RefreshToken
+        });
+        refreshResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var rotatedJwt = await refreshResp.Content.ReadFromJsonAsync<JwtResponse>();
+        session1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", rotatedJwt!.Token);
+        (await session1Client.GetAsync("api/v1/Account/Profile")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]
