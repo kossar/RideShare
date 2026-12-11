@@ -18,6 +18,11 @@ public class RefreshTokenRepository : BaseRepository<RefreshToken>, IRefreshToke
         return Queryable.FirstOrDefaultAsync(t => t.TokenHash == tokenHash, cancellationToken);
     }
 
+    public Task<RefreshToken?> GetByTokenHashReadOnlyAsync(string tokenHash, CancellationToken cancellationToken = default)
+    {
+        return ReadOnlyQueryable.FirstOrDefaultAsync(t => t.TokenHash == tokenHash, cancellationToken);
+    }
+
     public async Task<bool> TryMarkRotatedAsync(
         Guid id,
         DateTime revokedAtUtc,

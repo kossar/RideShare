@@ -23,6 +23,8 @@ internal sealed class AccountService : IAccountService
     private readonly IUnitOfWork _unitOfWork;
     private readonly IEmailSender _emailSender;
     private readonly IAccountDataExportRepository _accountDataExportRepository;
+    private readonly RefreshTokenGraceCache _refreshGraceCache;
+    private readonly TimeProvider _timeProvider;
     private readonly IMatchLifecycleService? _matchLifecycleService;
 
     public AccountService(
@@ -34,6 +36,8 @@ internal sealed class AccountService : IAccountService
         IUnitOfWork unitOfWork,
         IEmailSender emailSender,
         IAccountDataExportRepository accountDataExportRepository,
+        RefreshTokenGraceCache? refreshGraceCache = null,
+        TimeProvider? timeProvider = null,
         IMatchLifecycleService? matchLifecycleService = null)
     {
         _signInManager = signInManager;
@@ -44,6 +48,8 @@ internal sealed class AccountService : IAccountService
         _unitOfWork = unitOfWork;
         _emailSender = emailSender;
         _accountDataExportRepository = accountDataExportRepository;
+        _refreshGraceCache = refreshGraceCache ?? new RefreshTokenGraceCache();
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _matchLifecycleService = matchLifecycleService;
     }
 
@@ -120,6 +126,7 @@ internal sealed class AccountService : IAccountService
     public async Task<AccountResult<JwtResponse>> RefreshAsync(
         RefreshTokenRequest dto,
         string? userAgent = null,
+        string? idempotencyKey = null,
         CancellationToken cancellationToken = default)
     {
         const string invalidTokenMessage = "Invalid or expired refresh token.";
@@ -130,65 +137,128 @@ internal sealed class AccountService : IAccountService
         }
 
         var tokenHash = HashRefreshToken(rawToken);
-        var now = DateTime.UtcNow;
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var graceWindow = GetRefreshGraceWindow();
+        var cachedGraceEntryAdded = false;
 
-        var rotationResult = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        RefreshRotationResult rotationResult;
+        try
         {
-            var existing = await _unitOfWork.RefreshTokens.GetByTokenHashAsync(tokenHash, ct);
-            if (existing == null)
+            rotationResult = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
             {
-                return (Status: RefreshRotationStatus.Invalid, User: (User?)null, FamilyId: Guid.Empty, NewRawToken: (string?)null, ExistingDevice: (string?)null);
-            }
+                var existing = await _unitOfWork.RefreshTokens.GetByTokenHashAsync(tokenHash, ct);
+                if (existing == null)
+                {
+                    return RefreshRotationResult.Fail(RefreshRotationStatus.Invalid, Guid.Empty);
+                }
 
-            if (existing.RevokedAt != null || !string.IsNullOrEmpty(existing.ReplacedByTokenHash))
-            {
-                await _unitOfWork.RefreshTokens.RevokeFamilyAsync(existing.FamilyId, existing.UserId, now, ct);
+                if (existing.RevokedAt != null || !string.IsNullOrEmpty(existing.ReplacedByTokenHash))
+                {
+                    var graceResult = await TryResolveGraceRetryAsync(
+                        existing,
+                        tokenHash,
+                        idempotencyKey,
+                        now,
+                        graceWindow,
+                        ct);
+                    if (graceResult != null)
+                    {
+                        return graceResult;
+                    }
+
+                    await _unitOfWork.RefreshTokens.RevokeFamilyAsync(existing.FamilyId, existing.UserId, now, ct);
+                    await _unitOfWork.SaveChangesAsync(ct);
+                    _refreshGraceCache.Remove(tokenHash);
+                    return RefreshRotationResult.Fail(RefreshRotationStatus.ReuseDetected, existing.FamilyId);
+                }
+
+                if (existing.ExpiresAt <= now)
+                {
+                    return RefreshRotationResult.Fail(RefreshRotationStatus.Expired, existing.FamilyId);
+                }
+
+                var user = await _userManager.FindByIdAsync(existing.UserId.ToString());
+                if (user == null || user.IsDeleted || await _userManager.IsLockedOutAsync(user))
+                {
+                    await _unitOfWork.RefreshTokens.RevokeFamilyAsync(existing.FamilyId, existing.UserId, now, ct);
+                    await _unitOfWork.SaveChangesAsync(ct);
+                    return RefreshRotationResult.Fail(RefreshRotationStatus.UserInactive, existing.FamilyId);
+                }
+
+                var newRawToken = GenerateRefreshToken();
+                var newTokenHash = HashRefreshToken(newRawToken);
+                var marked = await _unitOfWork.RefreshTokens.TryMarkRotatedAsync(existing.Id, now, newTokenHash, ct);
+                if (!marked)
+                {
+                    var reloaded = await _unitOfWork.RefreshTokens.GetByTokenHashReadOnlyAsync(tokenHash, ct);
+                    if (reloaded != null && (reloaded.RevokedAt != null || !string.IsNullOrEmpty(reloaded.ReplacedByTokenHash)))
+                    {
+                        var graceResult = await TryResolveGraceRetryAsync(
+                            reloaded,
+                            tokenHash,
+                            idempotencyKey,
+                            now,
+                            graceWindow,
+                            ct);
+                        if (graceResult != null)
+                        {
+                            return graceResult;
+                        }
+                    }
+
+                    await _unitOfWork.RefreshTokens.RevokeFamilyAsync(existing.FamilyId, existing.UserId, now, ct);
+                    await _unitOfWork.SaveChangesAsync(ct);
+                    _refreshGraceCache.Remove(tokenHash);
+                    return RefreshRotationResult.Fail(RefreshRotationStatus.ReuseDetected, existing.FamilyId);
+                }
+
+                var deviceName = !string.IsNullOrWhiteSpace(dto.DeviceName)
+                    ? ResolveDeviceName(dto.DeviceName, userAgent)
+                    : (!string.IsNullOrWhiteSpace(existing.DeviceName) ? existing.DeviceName : ResolveDeviceName(null, userAgent));
+
+                _unitOfWork.RefreshTokens.Add(new RefreshToken
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = user.Id,
+                    FamilyId = existing.FamilyId,
+                    TokenHash = newTokenHash,
+                    DeviceName = deviceName,
+                    ExpiresAt = now.AddDays(GetRefreshTokenExpireDays())
+                });
+
                 await _unitOfWork.SaveChangesAsync(ct);
-                return (Status: RefreshRotationStatus.ReuseDetected, User: (User?)null, FamilyId: existing.FamilyId, NewRawToken: (string?)null, ExistingDevice: (string?)null);
+
+                if (graceWindow > TimeSpan.Zero)
+                {
+                    _refreshGraceCache.Set(
+                        tokenHash,
+                        new RefreshTokenGraceEntry(
+                            user.Id,
+                            existing.FamilyId,
+                            newTokenHash,
+                            newRawToken,
+                            idempotencyKey,
+                            now.Add(graceWindow)),
+                        graceWindow);
+                    cachedGraceEntryAdded = true;
+                }
+
+                return new RefreshRotationResult(RefreshRotationStatus.Succeeded, user, existing.FamilyId, newRawToken);
+            }, cancellationToken);
+        }
+        catch
+        {
+            if (cachedGraceEntryAdded)
+            {
+                _refreshGraceCache.Remove(tokenHash);
             }
 
-            if (existing.ExpiresAt <= now)
-            {
-                return (Status: RefreshRotationStatus.Expired, User: (User?)null, FamilyId: existing.FamilyId, NewRawToken: (string?)null, ExistingDevice: (string?)null);
-            }
+            throw;
+        }
 
-            var user = await _userManager.FindByIdAsync(existing.UserId.ToString());
-            if (user == null || user.IsDeleted || await _userManager.IsLockedOutAsync(user))
-            {
-                await _unitOfWork.RefreshTokens.RevokeFamilyAsync(existing.FamilyId, existing.UserId, now, ct);
-                await _unitOfWork.SaveChangesAsync(ct);
-                return (Status: RefreshRotationStatus.UserInactive, User: (User?)null, FamilyId: existing.FamilyId, NewRawToken: (string?)null, ExistingDevice: (string?)null);
-            }
-
-            var newRawToken = GenerateRefreshToken();
-            var newTokenHash = HashRefreshToken(newRawToken);
-            var marked = await _unitOfWork.RefreshTokens.TryMarkRotatedAsync(existing.Id, now, newTokenHash, ct);
-            if (!marked)
-            {
-                await _unitOfWork.RefreshTokens.RevokeFamilyAsync(existing.FamilyId, existing.UserId, now, ct);
-                await _unitOfWork.SaveChangesAsync(ct);
-                return (Status: RefreshRotationStatus.ReuseDetected, User: (User?)null, FamilyId: existing.FamilyId, NewRawToken: (string?)null, ExistingDevice: (string?)null);
-            }
-
-            var deviceName = !string.IsNullOrWhiteSpace(dto.DeviceName)
-                ? ResolveDeviceName(dto.DeviceName, userAgent)
-                : (!string.IsNullOrWhiteSpace(existing.DeviceName) ? existing.DeviceName : ResolveDeviceName(null, userAgent));
-
-            _unitOfWork.RefreshTokens.Add(new RefreshToken
-            {
-                Id = Guid.NewGuid(),
-                UserId = user.Id,
-                FamilyId = existing.FamilyId,
-                TokenHash = newTokenHash,
-                DeviceName = deviceName,
-                ExpiresAt = now.AddDays(GetRefreshTokenExpireDays())
-            });
-
-            await _unitOfWork.SaveChangesAsync(ct);
-            return (Status: RefreshRotationStatus.Succeeded, User: (User?)user, FamilyId: existing.FamilyId, NewRawToken: (string?)newRawToken, ExistingDevice: deviceName);
-        }, cancellationToken);
-
-        if (rotationResult.Status != RefreshRotationStatus.Succeeded || rotationResult.User == null || rotationResult.NewRawToken == null)
+        if (rotationResult.Status is not (RefreshRotationStatus.Succeeded or RefreshRotationStatus.GraceReplay)
+            || rotationResult.User == null
+            || rotationResult.NewRawToken == null)
         {
             if (rotationResult.Status == RefreshRotationStatus.ReuseDetected)
             {
@@ -198,6 +268,13 @@ internal sealed class AccountService : IAccountService
             }
 
             return AccountResult.Unauthorized<JwtResponse>(invalidTokenMessage, ApiErrorCodes.InvalidRefreshToken);
+        }
+
+        if (rotationResult.Status == RefreshRotationStatus.GraceReplay)
+        {
+            _logger.LogInformation(
+                "Returned idempotent grace-window response for refresh token family {FamilyId}",
+                rotationResult.FamilyId);
         }
 
         var response = await BuildJwtResponseAsync(rotationResult.User, rotationResult.FamilyId, rotationResult.NewRawToken);
@@ -210,7 +287,7 @@ internal sealed class AccountService : IAccountService
         Guid? authenticatedSessionId,
         CancellationToken cancellationToken = default)
     {
-        var now = DateTime.UtcNow;
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
         var rawToken = dto?.RefreshToken?.Trim();
 
         if (!string.IsNullOrEmpty(rawToken))
@@ -254,7 +331,7 @@ internal sealed class AccountService : IAccountService
         var sessions = await _unitOfWork.RefreshTokens.GetActiveSessionsAsync(
             userId,
             currentSessionId,
-            DateTime.UtcNow,
+            _timeProvider.GetUtcNow().UtcDateTime,
             page,
             pageSize,
             cancellationToken);
@@ -267,7 +344,7 @@ internal sealed class AccountService : IAccountService
         Guid sessionId,
         CancellationToken cancellationToken = default)
     {
-        var now = DateTime.UtcNow;
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
         var session = await _unitOfWork.RefreshTokens.GetActiveSessionByIdOrFamilyAsync(
             sessionId,
             userId,
@@ -288,7 +365,7 @@ internal sealed class AccountService : IAccountService
         Guid? currentSessionId,
         CancellationToken cancellationToken = default)
     {
-        var now = DateTime.UtcNow;
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
         if (currentSessionId.HasValue)
         {
             await _unitOfWork.RefreshTokens.RevokeOtherFamiliesAsync(userId, currentSessionId.Value, now, cancellationToken);
@@ -379,7 +456,7 @@ internal sealed class AccountService : IAccountService
                 var securityStampRotated = !string.Equals(initialSecurityStamp, appUser.SecurityStamp, StringComparison.Ordinal);
                 if (emailChanged || securityStampRotated)
                 {
-                    await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(appUser.Id, DateTime.UtcNow, ct);
+                    await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(appUser.Id, _timeProvider.GetUtcNow().UtcDateTime, ct);
                     refreshedJwt = await CreateSessionAndJwtResponseAsync(
                         appUser,
                         ResolveDeviceName(null, userAgent),
@@ -415,6 +492,7 @@ internal sealed class AccountService : IAccountService
         Guid userId,
         ChangePasswordRequest dto,
         string? userAgent = null,
+        Guid? currentSessionId = null,
         CancellationToken cancellationToken = default)
     {
         var appUser = await _userManager.FindByIdAsync(userId.ToString());
@@ -430,7 +508,7 @@ internal sealed class AccountService : IAccountService
             return AccountResult.BadRequest<JwtResponse>(result.Errors.Select(e => e.Description));
         }
 
-        var now = DateTime.UtcNow;
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
         appUser.ModifiedAt = now;
         var updateResult = await _userManager.UpdateAsync(appUser);
         if (!updateResult.Succeeded)
@@ -438,10 +516,31 @@ internal sealed class AccountService : IAccountService
             _logger.LogWarning("Failed to update ModifiedAt after password change for user {UserId}", appUser.Id);
         }
 
+        string deviceName;
+        if (!string.IsNullOrWhiteSpace(dto.DeviceName))
+        {
+            deviceName = ResolveDeviceName(dto.DeviceName, userAgent);
+        }
+        else if (currentSessionId.HasValue)
+        {
+            var currentSession = await _unitOfWork.RefreshTokens.GetActiveSessionByIdOrFamilyAsync(
+                currentSessionId.Value,
+                appUser.Id,
+                now,
+                cancellationToken);
+            deviceName = !string.IsNullOrWhiteSpace(currentSession?.DeviceName)
+                ? currentSession.DeviceName
+                : ResolveDeviceName(null, userAgent);
+        }
+        else
+        {
+            deviceName = ResolveDeviceName(null, userAgent);
+        }
+
         await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(appUser.Id, now, cancellationToken);
         var response = await CreateSessionAndJwtResponseAsync(
             appUser,
-            ResolveDeviceName(null, userAgent),
+            deviceName,
             cancellationToken);
         _logger.LogInformation("Password changed successfully for user {UserId}", appUser.Id);
         return AccountResult.Ok(response);
@@ -564,7 +663,7 @@ internal sealed class AccountService : IAccountService
             return AccountResult.BadRequest<Message>(result.Errors.Select(e => e.Description));
         }
 
-        var now = DateTime.UtcNow;
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
         appUser.ModifiedAt = now;
         var updateResult = await _userManager.UpdateAsync(appUser);
         if (!updateResult.Succeeded)
@@ -608,7 +707,7 @@ internal sealed class AccountService : IAccountService
                 }
 
                 var anonymizedEmail = $"deleted-{appUser.Id:N}@deleted.invalid";
-                var now = DateTime.UtcNow;
+                var now = _timeProvider.GetUtcNow().UtcDateTime;
 
                 var cascade = _matchLifecycleService != null
                     ? await _matchLifecycleService.CancelActiveMatchesAndFutureAdsForUserAsync(
@@ -695,7 +794,7 @@ internal sealed class AccountService : IAccountService
         var familyId = Guid.NewGuid();
         var rawRefreshToken = GenerateRefreshToken();
         var tokenHash = HashRefreshToken(rawRefreshToken);
-        var now = DateTime.UtcNow;
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
 
         _unitOfWork.RefreshTokens.Add(new RefreshToken
         {
@@ -760,6 +859,75 @@ internal sealed class AccountService : IAccountService
         return days.HasValue && days.Value > 0 ? days.Value : 90;
     }
 
+    private TimeSpan GetRefreshGraceWindow()
+    {
+        var seconds = _configuration.GetValue<double?>("JWT:RefreshGraceWindowSeconds");
+        var resolvedSeconds = seconds.HasValue ? Math.Max(0, seconds.Value) : 30;
+        return TimeSpan.FromSeconds(resolvedSeconds);
+    }
+
+    private async Task<RefreshRotationResult?> TryResolveGraceRetryAsync(
+        RefreshToken existing,
+        string tokenHash,
+        string? idempotencyKey,
+        DateTime now,
+        TimeSpan graceWindow,
+        CancellationToken cancellationToken)
+    {
+        if (graceWindow <= TimeSpan.Zero
+            || string.IsNullOrEmpty(existing.ReplacedByTokenHash)
+            || !existing.RevokedAt.HasValue)
+        {
+            return null;
+        }
+
+        var elapsed = now - existing.RevokedAt.Value;
+        if (elapsed < TimeSpan.Zero || elapsed > graceWindow)
+        {
+            return null;
+        }
+
+        if (!_refreshGraceCache.TryGet(tokenHash, out var cached) || cached == null)
+        {
+            return null;
+        }
+
+        if (cached.ExpiresAtUtc <= now
+            || cached.UserId != existing.UserId
+            || cached.FamilyId != existing.FamilyId
+            || !string.Equals(cached.ReplacedByTokenHash, existing.ReplacedByTokenHash, StringComparison.Ordinal)
+            || !string.Equals(cached.IdempotencyKey, idempotencyKey, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var successor = await _unitOfWork.RefreshTokens.GetByTokenHashReadOnlyAsync(existing.ReplacedByTokenHash, cancellationToken);
+        if (successor == null
+            || successor.UserId != existing.UserId
+            || successor.FamilyId != existing.FamilyId
+            || successor.RevokedAt != null
+            || !string.IsNullOrEmpty(successor.ReplacedByTokenHash)
+            || successor.ExpiresAt <= now)
+        {
+            return null;
+        }
+
+        var user = await _userManager.FindByIdAsync(existing.UserId.ToString());
+        if (user == null || user.IsDeleted || await _userManager.IsLockedOutAsync(user))
+        {
+            await _unitOfWork.RefreshTokens.RevokeFamilyAsync(existing.FamilyId, existing.UserId, now, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            _refreshGraceCache.Remove(tokenHash);
+            return RefreshRotationResult.Fail(RefreshRotationStatus.UserInactive, existing.FamilyId);
+        }
+
+        return new RefreshRotationResult(
+            RefreshRotationStatus.GraceReplay,
+            user,
+            existing.FamilyId,
+            cached.NewRawToken);
+    }
+
     private static string GenerateRefreshToken()
     {
         var bytes = RandomNumberGenerator.GetBytes(64);
@@ -816,10 +984,21 @@ internal sealed class AccountService : IAccountService
     private enum RefreshRotationStatus
     {
         Succeeded,
+        GraceReplay,
         Invalid,
         Expired,
         ReuseDetected,
         UserInactive
+    }
+
+    private sealed record RefreshRotationResult(
+        RefreshRotationStatus Status,
+        User? User,
+        Guid FamilyId,
+        string? NewRawToken)
+    {
+        public static RefreshRotationResult Fail(RefreshRotationStatus status, Guid familyId) =>
+            new(status, null, familyId, null);
     }
 
     private static UserProfile MapToUserProfile(

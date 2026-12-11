@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.IntegrationTests.Factories;
 using Xunit;
@@ -111,5 +112,56 @@ public class ChangePasswordTests : IClassFixture<RideShareWebApplicationFactory>
             Password = "NewPassword2!"
         });
         newLoginResp.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task ChangePassword_PreservesExistingOrExplicitDeviceNameOnMobileSession()
+    {
+        var email = $"chgpwd_device_{Guid.NewGuid():N}@test.com";
+        var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var regResp = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = email,
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            FirstName = "Mobile",
+            LastName = "User",
+            DeviceName = "iPhone 16 Pro"
+        });
+        regResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var initialJwt = (await regResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+
+        // 1. Omitting DeviceName on ChangePassword retains the current session's friendly label
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", initialJwt.Token);
+        var changeWithoutDevice = await client.PostAsJsonAsync("api/v1/Account/ChangePassword", new ChangePasswordRequest
+        {
+            CurrentPassword = "Password1!",
+            NewPassword = "Password2!",
+            ConfirmNewPassword = "Password2!"
+        });
+        changeWithoutDevice.StatusCode.Should().Be(HttpStatusCode.OK);
+        var secondJwt = (await changeWithoutDevice.Content.ReadFromJsonAsync<JwtResponse>())!;
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", secondJwt.Token);
+        var sessionsAfterFirstChange = (await (await client.GetAsync("api/v1/Account/Sessions"))
+            .Content.ReadFromJsonAsync<PagedResult<SessionModel>>())!;
+        sessionsAfterFirstChange.Items.Should().ContainSingle(s => s.DeviceName == "iPhone 16 Pro" && s.IsCurrent);
+
+        // 2. Supplying explicit DeviceName on ChangePassword updates the session label
+        var changeWithDevice = await client.PostAsJsonAsync("api/v1/Account/ChangePassword", new ChangePasswordRequest
+        {
+            CurrentPassword = "Password2!",
+            NewPassword = "Password3!",
+            ConfirmNewPassword = "Password3!",
+            DeviceName = "iPhone 16 Pro (Personal)"
+        });
+        changeWithDevice.StatusCode.Should().Be(HttpStatusCode.OK);
+        var thirdJwt = (await changeWithDevice.Content.ReadFromJsonAsync<JwtResponse>())!;
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", thirdJwt.Token);
+        var sessionsAfterSecondChange = (await (await client.GetAsync("api/v1/Account/Sessions"))
+            .Content.ReadFromJsonAsync<PagedResult<SessionModel>>())!;
+        sessionsAfterSecondChange.Items.Should().ContainSingle(s => s.DeviceName == "iPhone 16 Pro (Personal)" && s.IsCurrent);
     }
 }

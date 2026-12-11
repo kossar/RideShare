@@ -39,14 +39,14 @@ public interface IAccountService
 {
     Task<AccountResult<JwtResponse>> LoginAsync(Login dto, string? userAgent = null, CancellationToken cancellationToken = default);
     Task<AccountResult<JwtResponse>> RegisterAsync(Register dto, string? userAgent = null, CancellationToken cancellationToken = default);
-    Task<AccountResult<JwtResponse>> RefreshAsync(RefreshTokenRequest dto, string? userAgent = null, CancellationToken cancellationToken = default);
+    Task<AccountResult<JwtResponse>> RefreshAsync(RefreshTokenRequest dto, string? userAgent = null, string? idempotencyKey = null, CancellationToken cancellationToken = default);
     Task<AccountResult<bool>> LogoutAsync(LogoutRequest? dto, Guid? authenticatedUserId, Guid? authenticatedSessionId, CancellationToken cancellationToken = default);
     Task<AccountResult<PagedResult<SessionModel>>> GetSessionsAsync(Guid userId, Guid? currentSessionId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, CancellationToken cancellationToken = default);
     Task<AccountResult<bool>> RevokeSessionAsync(Guid userId, Guid sessionId, CancellationToken cancellationToken = default);
     Task<AccountResult<bool>> RevokeOtherSessionsAsync(Guid userId, Guid? currentSessionId, CancellationToken cancellationToken = default);
     Task<AccountResult<UserProfile>> GetProfileAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<AccountResult<UserProfile>> UpdateProfileAsync(Guid userId, UpdateProfileRequest dto, string? userAgent = null, CancellationToken cancellationToken = default);
-    Task<AccountResult<JwtResponse>> ChangePasswordAsync(Guid userId, ChangePasswordRequest dto, string? userAgent = null, CancellationToken cancellationToken = default);
+    Task<AccountResult<JwtResponse>> ChangePasswordAsync(Guid userId, ChangePasswordRequest dto, string? userAgent = null, Guid? currentSessionId = null, CancellationToken cancellationToken = default);
     Task<AccountResult<Message>> ForgotPasswordAsync(ForgotPasswordRequest dto, CancellationToken cancellationToken = default);
     Task<AccountResult<Message>> ResetPasswordAsync(ResetPasswordRequest dto, CancellationToken cancellationToken = default);
     Task<AccountResult<Message>> ConfirmEmailAsync(ConfirmEmailRequest dto, CancellationToken cancellationToken = default);

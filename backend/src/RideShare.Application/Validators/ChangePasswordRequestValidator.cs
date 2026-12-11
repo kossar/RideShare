@@ -23,5 +23,9 @@ public class ChangePasswordRequestValidator : AbstractValidator<ChangePasswordRe
             .MaximumLength(128)
             .Equal(x => x.NewPassword)
             .WithMessage("Passwords do not match.");
+
+        RuleFor(x => x.DeviceName)
+            .MaximumLength(256)
+            .When(x => !string.IsNullOrWhiteSpace(x.DeviceName));
     }
 }
