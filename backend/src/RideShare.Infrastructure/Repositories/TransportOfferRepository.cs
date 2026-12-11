@@ -31,6 +31,104 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         var now = DateTime.UtcNow;
         var nowOffset = DateTimeOffset.UtcNow;
 
+        var ordered = BuildActiveAdsOrderedQuery(filterUserId, filter, now, nowOffset);
+
+        if (filter?.HasCorridorSearch() == true)
+        {
+            var (minLat, maxLat, minLon, maxLon) = GeoCorridorMath.GetBoundingBox(
+                filter.OriginLat!.Value,
+                filter.OriginLng!.Value,
+                filter.DestLat!.Value,
+                filter.DestLng!.Value,
+                filter.GetEffectiveMaxDetourKm());
+
+            var candidates = await ordered
+                .Where(to =>
+                    to.StartLocation != null
+                    && to.DestinationLocation != null
+                    && to.StartLocation.Latitude != null
+                    && to.StartLocation.Longitude != null
+                    && to.DestinationLocation.Latitude != null
+                    && to.DestinationLocation.Longitude != null
+                    && (to.StartLocation.Latitude >= minLat
+                        || to.DestinationLocation.Latitude >= minLat
+                        || (to.StopLocations != null && to.StopLocations.Any(s => !s.IsDeleted && s.Latitude != null && s.Latitude >= minLat)))
+                    && (to.StartLocation.Latitude <= maxLat
+                        || to.DestinationLocation.Latitude <= maxLat
+                        || (to.StopLocations != null && to.StopLocations.Any(s => !s.IsDeleted && s.Latitude != null && s.Latitude <= maxLat)))
+                    && (to.StartLocation.Longitude >= minLon
+                        || to.DestinationLocation.Longitude >= minLon
+                        || (to.StopLocations != null && to.StopLocations.Any(s => !s.IsDeleted && s.Longitude != null && s.Longitude >= minLon)))
+                    && (to.StartLocation.Longitude <= maxLon
+                        || to.DestinationLocation.Longitude <= maxLon
+                        || (to.StopLocations != null && to.StopLocations.Any(s => !s.IsDeleted && s.Longitude != null && s.Longitude <= maxLon))))
+                .Take(TransportAdQueryHelper.MaxCorridorCandidates)
+                .Select(to => new CorridorCandidate
+                {
+                    Id = to.Id,
+                    StartLat = to.StartLocation!.Latitude,
+                    StartLng = to.StartLocation.Longitude,
+                    DestLat = to.DestinationLocation!.Latitude,
+                    DestLng = to.DestinationLocation.Longitude,
+                    StopPoints = to.StopLocations != null
+                        ? to.StopLocations
+                            .Where(s => !s.IsDeleted && s.Latitude != null && s.Longitude != null)
+                            .OrderBy(s => s.OrderIndex)
+                            .Select(s => new CorridorStopPoint
+                            {
+                                Latitude = s.Latitude!.Value,
+                                Longitude = s.Longitude!.Value
+                            })
+                            .ToList()
+                        : new List<CorridorStopPoint>()
+                })
+                .ToListAsync(cancellationToken);
+
+            var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+            var (pageIds, matchedTotalCount) = TransportAdQueryHelper.FilterAndPageCorridorCandidates(
+                candidates, filter, normalizedPage, normalizedPageSize, isOfferCorridor: true);
+            if (pageIds.Count == 0)
+            {
+                return PaginationParams.EmptyResult<TransportAdListModel>(normalizedPage, normalizedPageSize, matchedTotalCount);
+            }
+
+            var hydrated = await ReadOnlyQueryable
+                .Where(to => pageIds.Contains(to.Id))
+                .Select(ToListModel(canView))
+                .ToListAsync(cancellationToken);
+
+            return TransportAdQueryHelper.BuildOrderedCorridorPage(hydrated, pageIds, normalizedPage, normalizedPageSize, matchedTotalCount);
+        }
+
+        var (normPage, normPageSize) = PaginationParams.Normalize(page, pageSize);
+        var skip = PaginationParams.CalculateSkip(normPage, normPageSize);
+        var totalCount = await ordered.CountAsync(cancellationToken);
+        if (totalCount == 0 || skip >= totalCount)
+        {
+            return PaginationParams.EmptyResult<TransportAdListModel>(normPage, normPageSize, totalCount);
+        }
+
+        var items = await ordered
+            .Skip(skip)
+            .Take(normPageSize)
+            .Select(ToListModel(canView))
+            .ToListAsync(cancellationToken);
+
+        return new PagedResult<TransportAdListModel>
+        {
+            Items = items,
+            Page = normPage,
+            PageSize = normPageSize,
+            TotalCount = totalCount
+        };
+    }
+
+    internal IQueryable<TransportOffer> BuildActiveAdsOrderedQuery(
+        Guid? filterUserId,
+        AdFilterParams? filter,
+        DateTime now,
+        DateTimeOffset nowOffset)
+    {
         var query = ReadOnlyQueryable
             .Where(to => to.StartAt > now
                          && to.IsAd
@@ -112,101 +210,12 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             query = TransportAdQueryHelper.ApplyPreferenceFilters(query, filter);
         }
 
-        var ordered = (filter?.SortBy?.Trim().ToLowerInvariant()) switch
+        return (filter?.SortBy?.Trim().ToLowerInvariant()) switch
         {
             "startatasc" => query.OrderBy(to => to.StartAt).ThenByDescending(to => to.CreatedAt),
             "priceasc" => query.OrderBy(to => to.Price).ThenByDescending(to => to.CreatedAt),
             "pricedesc" => query.OrderByDescending(to => to.Price).ThenByDescending(to => to.CreatedAt),
             _ => query.OrderByDescending(to => to.CreatedAt)
-        };
-
-        if (filter?.HasCorridorSearch() == true)
-        {
-            var (minLat, maxLat, minLon, maxLon) = GeoCorridorMath.GetBoundingBox(
-                filter.OriginLat!.Value,
-                filter.OriginLng!.Value,
-                filter.DestLat!.Value,
-                filter.DestLng!.Value,
-                filter.GetEffectiveMaxDetourKm());
-
-            var candidates = await ordered
-                .Where(to =>
-                    to.StartLocation != null
-                    && to.DestinationLocation != null
-                    && to.StartLocation.Latitude != null
-                    && to.StartLocation.Longitude != null
-                    && to.DestinationLocation.Latitude != null
-                    && to.DestinationLocation.Longitude != null
-                    && (to.StartLocation.Latitude >= minLat
-                        || to.DestinationLocation.Latitude >= minLat
-                        || (to.StopLocations != null && to.StopLocations.Any(s => !s.IsDeleted && s.Latitude != null && s.Latitude >= minLat)))
-                    && (to.StartLocation.Latitude <= maxLat
-                        || to.DestinationLocation.Latitude <= maxLat
-                        || (to.StopLocations != null && to.StopLocations.Any(s => !s.IsDeleted && s.Latitude != null && s.Latitude <= maxLat)))
-                    && (to.StartLocation.Longitude >= minLon
-                        || to.DestinationLocation.Longitude >= minLon
-                        || (to.StopLocations != null && to.StopLocations.Any(s => !s.IsDeleted && s.Longitude != null && s.Longitude >= minLon)))
-                    && (to.StartLocation.Longitude <= maxLon
-                        || to.DestinationLocation.Longitude <= maxLon
-                        || (to.StopLocations != null && to.StopLocations.Any(s => !s.IsDeleted && s.Longitude != null && s.Longitude <= maxLon))))
-                .Take(TransportAdQueryHelper.MaxCorridorCandidates)
-                .Select(to => new CorridorCandidate
-                {
-                    Id = to.Id,
-                    StartLat = to.StartLocation!.Latitude,
-                    StartLng = to.StartLocation.Longitude,
-                    DestLat = to.DestinationLocation!.Latitude,
-                    DestLng = to.DestinationLocation.Longitude,
-                    StopPoints = to.StopLocations != null
-                        ? to.StopLocations
-                            .Where(s => !s.IsDeleted && s.Latitude != null && s.Longitude != null)
-                            .OrderBy(s => s.OrderIndex)
-                            .Select(s => new CorridorStopPoint
-                            {
-                                Latitude = s.Latitude!.Value,
-                                Longitude = s.Longitude!.Value
-                            })
-                            .ToList()
-                        : new List<CorridorStopPoint>()
-                })
-                .ToListAsync(cancellationToken);
-
-            var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
-            var (pageIds, matchedTotalCount) = TransportAdQueryHelper.FilterAndPageCorridorCandidates(
-                candidates, filter, normalizedPage, normalizedPageSize, isOfferCorridor: true);
-            if (pageIds.Count == 0)
-            {
-                return PaginationParams.EmptyResult<TransportAdListModel>(normalizedPage, normalizedPageSize, matchedTotalCount);
-            }
-
-            var hydrated = await ReadOnlyQueryable
-                .Where(to => pageIds.Contains(to.Id))
-                .Select(ToListModel(canView))
-                .ToListAsync(cancellationToken);
-
-            return TransportAdQueryHelper.BuildOrderedCorridorPage(hydrated, pageIds, normalizedPage, normalizedPageSize, matchedTotalCount);
-        }
-
-        var (normPage, normPageSize) = PaginationParams.Normalize(page, pageSize);
-        var skip = PaginationParams.CalculateSkip(normPage, normPageSize);
-        var totalCount = await query.CountAsync(cancellationToken);
-        if (totalCount == 0 || skip >= totalCount)
-        {
-            return PaginationParams.EmptyResult<TransportAdListModel>(normPage, normPageSize, totalCount);
-        }
-
-        var items = await ordered
-            .Skip(skip)
-            .Take(normPageSize)
-            .Select(ToListModel(canView))
-            .ToListAsync(cancellationToken);
-
-        return new PagedResult<TransportAdListModel>
-        {
-            Items = items,
-            Page = normPage,
-            PageSize = normPageSize,
-            TotalCount = totalCount
         };
     }
 
@@ -219,23 +228,9 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
     {
         var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
         var skip = PaginationParams.CalculateSkip(normalizedPage, normalizedPageSize);
-        var now = DateTime.UtcNow;
-        var baseQuery = ReadOnlyQueryable
-            .Where(to => to.IsAd && to.UserId == userId);
+        var ordered = BuildUserAdsOrderedQuery(userId, status, DateTime.UtcNow);
 
-        var normalizedStatus = status?.Trim().ToLowerInvariant();
-        IQueryable<TransportOffer> filtered = normalizedStatus switch
-        {
-            "past" => baseQuery.Where(to => to.StartAt <= now),
-            "all" => baseQuery,
-            _ => baseQuery.Where(to => to.StartAt > now)
-        };
-
-        var ordered = normalizedStatus is "past" or "all"
-            ? filtered.OrderByDescending(to => to.StartAt).ThenByDescending(to => to.CreatedAt)
-            : filtered.OrderByDescending(to => to.CreatedAt);
-
-        var totalCount = await filtered.CountAsync(cancellationToken);
+        var totalCount = await ordered.CountAsync(cancellationToken);
         if (totalCount == 0 || skip >= totalCount)
         {
             return PaginationParams.EmptyResult<TransportAdListModel>(normalizedPage, normalizedPageSize, totalCount);
@@ -256,16 +251,42 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         };
     }
 
+    internal IQueryable<TransportOffer> BuildUserAdsOrderedQuery(Guid userId, string? status, DateTime now)
+    {
+        var baseQuery = ReadOnlyQueryable
+            .Where(to => to.IsAd && to.UserId == userId);
+
+        var normalizedStatus = status?.Trim().ToLowerInvariant();
+        IQueryable<TransportOffer> filtered = normalizedStatus switch
+        {
+            "past" => baseQuery.Where(to => to.StartAt <= now),
+            "all" => baseQuery,
+            _ => baseQuery.Where(to => to.StartAt > now)
+        };
+
+        return normalizedStatus is "past" or "all"
+            ? filtered.OrderByDescending(to => to.StartAt).ThenByDescending(to => to.CreatedAt)
+            : filtered.OrderByDescending(to => to.CreatedAt);
+    }
+
     public async Task<IReadOnlyList<TransportAdListModel>> GetLatestActiveAdsAsync(
         int count,
         Guid? viewerUserId,
         CancellationToken cancellationToken = default)
     {
-        var canView = viewerUserId.HasValue && viewerUserId.Value != Guid.Empty;
-        var now = DateTime.UtcNow;
-        var nowOffset = DateTimeOffset.UtcNow;
+        return await BuildLatestActiveAdsQuery(count, viewerUserId, DateTime.UtcNow, DateTimeOffset.UtcNow)
+            .ToListAsync(cancellationToken);
+    }
 
-        return await ReadOnlyQueryable
+    internal IQueryable<TransportAdListModel> BuildLatestActiveAdsQuery(
+        int count,
+        Guid? viewerUserId,
+        DateTime now,
+        DateTimeOffset nowOffset)
+    {
+        var canView = viewerUserId.HasValue && viewerUserId.Value != Guid.Empty;
+
+        return ReadOnlyQueryable
             .Where(to => to.StartAt > now
                          && to.IsAd
                          && to.User != null
@@ -273,11 +294,10 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                          && (!to.User.LockoutEnabled || to.User.LockoutEnd == null || to.User.LockoutEnd <= nowOffset))
             .OrderByDescending(to => to.CreatedAt)
             .Take(count)
-            .Select(ToListModel(canView))
-            .ToListAsync(cancellationToken);
+            .Select(ToListModel(canView));
     }
 
-    private static Expression<Func<TransportOffer, TransportAdListModel>> ToListModel(bool canView) =>
+    internal static Expression<Func<TransportOffer, TransportAdListModel>> ToListModel(bool canView) =>
         to => new TransportAdListModel
         {
             Id = to.Id,
@@ -287,33 +307,29 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             StartLongitude = to.StartLocation != null ? to.StartLocation.Longitude : null,
             DestinationLatitude = to.DestinationLocation != null ? to.DestinationLocation.Latitude : null,
             DestinationLongitude = to.DestinationLocation != null ? to.DestinationLocation.Longitude : null,
-            StopLocations = to.StopLocations != null
-                ? to.StopLocations
-                    .Where(s => !s.IsDeleted)
-                    .OrderBy(s => s.OrderIndex)
-                    .Select(s => new StopLocationModel
-                    {
-                        Id = s.Id,
-                        OrderIndex = s.OrderIndex,
-                        City = s.City,
-                        Address = null,
-                        Latitude = s.Latitude,
-                        Longitude = s.Longitude,
-                        EstimatedOffsetMinutes = s.EstimatedOffsetMinutes
-                    })
-                    .ToList()
-                : new List<StopLocationModel>(),
+            StopLocations = to.StopLocations!
+                .Where(s => !s.IsDeleted)
+                .OrderBy(s => s.OrderIndex)
+                .Select(s => new StopLocationModel
+                {
+                    Id = s.Id,
+                    OrderIndex = s.OrderIndex,
+                    City = s.City,
+                    Address = null,
+                    Latitude = s.Latitude,
+                    Longitude = s.Longitude,
+                    EstimatedOffsetMinutes = s.EstimatedOffsetMinutes
+                })
+                .ToList(),
             PersonSeatCount = to.AvailableSeatCount,
             RemainingSeatCount = Math.Max(
                 0,
-                to.AvailableSeatCount - (to.Transports != null
-                    ? to.Transports
-                        .Where(t => !t.IsDeleted
-                                    && t.Status == ETransportStatus.Accepted
-                                    && t.TransportNeed != null
-                                    && !t.TransportNeed.IsDeleted)
-                        .Sum(t => t.TransportNeed!.PersonCount)
-                    : 0)),
+                to.AvailableSeatCount - to.Transports!
+                    .Where(t => !t.IsDeleted
+                                && t.Status == ETransportStatus.Accepted
+                                && t.TransportNeed != null
+                                && !t.TransportNeed.IsDeleted)
+                    .Sum(t => t.TransportNeed!.PersonCount)),
             Price = to.Price,
             IsTransportNeed = false,
             StartAt = to.StartAt,
@@ -322,11 +338,11 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             ScheduleName = to.Schedule != null && !to.Schedule.IsDeleted ? to.Schedule.Name : null,
             UserCanView = canView,
             PosterEmailConfirmed = to.User != null && to.User.EmailConfirmed,
-            PosterReviewCount = to.User != null && to.User.ReviewsReceived != null
-                ? to.User.ReviewsReceived.Count(r => !r.IsDeleted)
+            PosterReviewCount = to.User != null
+                ? to.User.ReviewsReceived!.Count(r => !r.IsDeleted)
                 : 0,
-            PosterAverageRating = to.User != null && to.User.ReviewsReceived != null
-                ? to.User.ReviewsReceived.Where(r => !r.IsDeleted).Average(r => (double?)r.Rating)
+            PosterAverageRating = to.User != null
+                ? to.User.ReviewsReceived!.Where(r => !r.IsDeleted).Average(r => (double?)r.Rating)
                 : null,
             LuggageSize = to.LuggageSize == null
                 ? null
