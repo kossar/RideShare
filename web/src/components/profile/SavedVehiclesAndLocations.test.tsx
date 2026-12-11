@@ -36,6 +36,7 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
@@ -43,6 +44,7 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
         emailConfirmed: true,
         reviewCount: 0,
         upcomingMatchCount: 0,
+        roles: [],
       },
     });
 
@@ -156,6 +158,7 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
@@ -163,6 +166,7 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
         emailConfirmed: true,
         reviewCount: 0,
         upcomingMatchCount: 0,
+        roles: [],
       },
     });
     vi.spyOn(BaseService, "getPaged").mockResolvedValue({

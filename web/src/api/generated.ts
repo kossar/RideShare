@@ -1533,8 +1533,11 @@ export interface components {
             refreshToken: string;
             /** Format: date-time */
             expiresAt: string;
+            /** Format: uuid */
+            userId: string;
             firstName: string;
             lastName: string;
+            roles: string[];
         };
         "RideShare.Application.DTOs.Identity.Login": {
             email: string;
@@ -1597,8 +1600,11 @@ export interface components {
             email: string;
             phoneNumber?: string | null;
             preferredLocale?: string | null;
+            deviceName?: string | null;
         };
         "RideShare.Application.DTOs.Identity.UserProfile": {
+            /** Format: uuid */
+            id: string;
             firstName: string;
             lastName: string;
             email: string;
@@ -1613,6 +1619,7 @@ export interface components {
             reviewCount: number;
             /** Format: int32 */
             upcomingMatchCount: number;
+            roles: string[];
             jwtResponse?: components["schemas"]["RideShare.Application.DTOs.Identity.JwtResponse"] | null;
         };
         "RideShare.Application.DTOs.Location.CreateUpdateLocationModel": {

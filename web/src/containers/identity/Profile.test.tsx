@@ -45,6 +45,7 @@ describe("Profile page", () => {
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
@@ -53,6 +54,7 @@ describe("Profile page", () => {
         emailConfirmed: true,
         reviewCount: 0,
         upcomingMatchCount: 0,
+        roles: [],
       },
     });
 
@@ -60,6 +62,7 @@ describe("Profile page", () => {
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari-Liis",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
@@ -68,6 +71,7 @@ describe("Profile page", () => {
         emailConfirmed: true,
         reviewCount: 0,
         upcomingMatchCount: 0,
+        roles: [],
       },
     });
 
@@ -124,6 +128,7 @@ describe("Profile page", () => {
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
@@ -132,12 +137,14 @@ describe("Profile page", () => {
         emailConfirmed: true,
         reviewCount: 0,
         upcomingMatchCount: 0,
+        roles: [],
       },
     });
     const updateSpy = vi.spyOn(AccountService, "updateProfile").mockResolvedValue({
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari-new@rideshare.ee",
@@ -146,12 +153,15 @@ describe("Profile page", () => {
         emailConfirmed: false,
         reviewCount: 0,
         upcomingMatchCount: 0,
+        roles: [],
         jwtResponse: {
           token: "jwt-refreshed-email",
           refreshToken: "rt-refreshed-email",
           expiresAt: "2026-12-08T00:15:00Z",
+          userId: "user-1",
           firstName: "Mari",
           lastName: "Tamm",
+          roles: [],
         },
       },
     });
@@ -229,6 +239,7 @@ describe("Profile page", () => {
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
@@ -237,6 +248,7 @@ describe("Profile page", () => {
         emailConfirmed: true,
         reviewCount: 0,
         upcomingMatchCount: 0,
+        roles: [],
       },
     });
     const deleteSpy = vi.spyOn(AccountService, "deleteProfile").mockResolvedValue({
@@ -275,6 +287,7 @@ describe("Profile page", () => {
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
@@ -282,6 +295,7 @@ describe("Profile page", () => {
         emailConfirmed: true,
         reviewCount: 0,
         upcomingMatchCount: 0,
+        roles: [],
       },
     });
     const changePwdSpy = vi
@@ -298,8 +312,10 @@ describe("Profile page", () => {
           token: "jwt-refreshed-456",
           refreshToken: "rt-refreshed-456",
           expiresAt: "2026-12-08T00:15:00Z",
+          userId: "user-1",
           firstName: "Mari",
           lastName: "Tamm",
+          roles: [],
         },
       });
 
@@ -368,6 +384,7 @@ describe("Profile page", () => {
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
@@ -375,6 +392,7 @@ describe("Profile page", () => {
         emailConfirmed: true,
         reviewCount: 0,
         upcomingMatchCount: 0,
+        roles: [],
       },
     });
 
@@ -403,6 +421,7 @@ describe("Profile page", () => {
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
@@ -410,6 +429,7 @@ describe("Profile page", () => {
         createdAt: "2026-01-01T00:00:00Z",
         reviewCount: 0,
         upcomingMatchCount: 0,
+        roles: [],
       },
     });
     const resendSpy = vi
@@ -456,6 +476,7 @@ describe("Profile page", () => {
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
@@ -463,6 +484,7 @@ describe("Profile page", () => {
         emailConfirmed: true,
         reviewCount: 0,
         upcomingMatchCount: 0,
+        roles: [],
       },
     });
     const getBlocksSpy = vi.spyOn(AccountService, "getBlocks").mockResolvedValue({
@@ -513,6 +535,7 @@ describe("Profile page", () => {
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
@@ -520,6 +543,7 @@ describe("Profile page", () => {
         emailConfirmed: true,
         reviewCount: 0,
         upcomingMatchCount: 0,
+        roles: [],
       },
     });
 
@@ -618,6 +642,7 @@ describe("Profile page", () => {
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
@@ -625,6 +650,7 @@ describe("Profile page", () => {
         emailConfirmed: true,
         reviewCount: 0,
         upcomingMatchCount: 0,
+        roles: [],
       },
     });
     vi.spyOn(AccountService, "getSessions")
@@ -713,6 +739,7 @@ describe("Profile page", () => {
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
@@ -720,6 +747,7 @@ describe("Profile page", () => {
         emailConfirmed: true,
         reviewCount: 0,
         upcomingMatchCount: 0,
+        roles: [],
       },
     });
     const updatePrefsSpy = vi.spyOn(NotificationService, "updatePreferences").mockResolvedValue({
@@ -781,6 +809,7 @@ describe("Profile page", () => {
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
@@ -788,6 +817,7 @@ describe("Profile page", () => {
         emailConfirmed: true,
         reviewCount: 0,
         upcomingMatchCount: 2,
+        roles: [],
       },
     });
 

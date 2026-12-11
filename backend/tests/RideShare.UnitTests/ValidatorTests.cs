@@ -146,6 +146,13 @@ public class ValidatorTests
         valid.Email = "mari@rideshare.ee";
         valid.PhoneNumber = new string('1', 65);
         validator.Validate(valid).IsValid.Should().BeFalse();
+
+        valid.PhoneNumber = "+372 5550 0000";
+        valid.DeviceName = new string('d', 256);
+        validator.Validate(valid).IsValid.Should().BeTrue();
+
+        valid.DeviceName = new string('d', 257);
+        validator.Validate(valid).IsValid.Should().BeFalse();
     }
 
     [Fact]
