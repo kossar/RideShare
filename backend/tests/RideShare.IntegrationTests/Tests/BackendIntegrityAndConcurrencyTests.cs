@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,6 +13,8 @@ using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
+using RideShare.Domain.Enums;
+using RideShare.Domain.Identity;
 using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
 using Xunit;
@@ -834,5 +837,642 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
         var matchesAfter = await (await driver.GetAsync($"api/v1/Transports/for-offer/{offer.Id}"))
             .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
         matchesAfter.Should().ContainSingle(m => m.Id == match.Id && m.Status == expectedStatus);
+    }
+
+    private async Task<(HttpClient Client, Guid UserId)> CreateAdminClientAsync(string email)
+    {
+        var client = await CreateAuthenticatedClientAsync(email);
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<Role>>();
+            if (!await roleManager.RoleExistsAsync("Admin"))
+            {
+                await roleManager.CreateAsync(new Role { Name = "Admin", DisplayName = "Admin" });
+            }
+
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+            var user = await userManager.FindByEmailAsync(email);
+            user.Should().NotBeNull();
+            await userManager.AddToRoleAsync(user!, "Admin");
+        }
+
+        var loginResp = await client.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = email,
+            Password = "Password1!"
+        });
+        loginResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var jwt = await loginResp.Content.ReadFromJsonAsync<JwtResponse>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt!.Token);
+
+        using var idScope = _factory.Services.CreateScope();
+        var idUserManager = idScope.ServiceProvider.GetRequiredService<UserManager<User>>();
+        var adminUser = await idUserManager.FindByEmailAsync(email);
+        return (client, adminUser!.Id);
+    }
+
+    private async Task<Guid> GetUserIdByEmailAsync(string email)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+        var user = await userManager.FindByEmailAsync(email);
+        user.Should().NotBeNull();
+        return user!.Id;
+    }
+
+    [Fact]
+    public async Task OfferForNeed_ConcurrentWithNeedDelete_NeverLeavesOrphanedActiveMatch()
+    {
+        var passenger = await CreateAuthenticatedClientAsync(email: $"conc_nd_pas_{Guid.NewGuid():N}@test.com");
+        var driver = await CreateAuthenticatedClientAsync(email: $"conc_nd_drv_{Guid.NewGuid():N}@test.com");
+
+        var iterations = IsPostgres() ? 5 : 1;
+        for (var i = 0; i < iterations; i++)
+        {
+            var need = await (await passenger.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+            {
+                StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = $"Viru {i + 1}" },
+                DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = $"Riia {i + 1}" },
+                PersonCount = 1,
+                Price = 15m,
+                IsAd = true,
+                StartAt = DateTime.UtcNow.AddDays(3)
+            })).Content.ReadFromJsonAsync<TransportNeedModel>();
+
+            var offerPayload = new OfferForNeedRequest
+            {
+                Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = $"10{i}OND" },
+                AvailableSeatCount = 2,
+                Price = 15m
+            };
+
+            HttpResponseMessage offerResponse;
+            HttpResponseMessage deleteResponse;
+            if (IsPostgres())
+            {
+                var offerTask = driver.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need!.Id}", offerPayload);
+                var deleteTask = passenger.DeleteAsync($"api/v1/TransportNeeds/{need.Id}");
+                var responses = await Task.WhenAll(offerTask, deleteTask);
+                offerResponse = responses[0];
+                deleteResponse = responses[1];
+            }
+            else
+            {
+                deleteResponse = await passenger.DeleteAsync($"api/v1/TransportNeeds/{need!.Id}");
+                offerResponse = await driver.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need.Id}", offerPayload);
+                offerResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+            }
+
+            deleteResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            offerResponse.StatusCode.Should().BeOneOf(HttpStatusCode.Created, HttpStatusCode.NotFound);
+
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var needRow = await db.TransportNeed.AsNoTracking().SingleAsync(n => n.Id == need.Id);
+            needRow.IsDeleted.Should().BeTrue();
+
+            var activeOrAcceptedMatches = await db.Transports.AsNoTracking()
+                .Where(t => !t.IsDeleted
+                            && t.TransportNeedId == need.Id
+                            && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted))
+                .ToListAsync();
+            activeOrAcceptedMatches.Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task RequestForOffer_ConcurrentWithOfferHideAd_NeverLeavesOrphanedActiveMatch()
+    {
+        var driver = await CreateAuthenticatedClientAsync(email: $"conc_oh_drv_{Guid.NewGuid():N}@test.com");
+        var passenger = await CreateAuthenticatedClientAsync(email: $"conc_oh_pas_{Guid.NewGuid():N}@test.com");
+        var (admin, _) = await CreateAdminClientAsync($"conc_oh_adm_{Guid.NewGuid():N}@test.com");
+
+        var iterations = IsPostgres() ? 5 : 1;
+        for (var i = 0; i < iterations; i++)
+        {
+            var offer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+            {
+                StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = $"Narva {i + 1}" },
+                DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = $"Rüütli {i + 1}" },
+                Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = $"20{i}OHA" },
+                AvailableSeatCount = 3,
+                Price = 14m,
+                IsAd = true,
+                StartAt = DateTime.UtcNow.AddDays(3)
+            })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+            var reqPayload = new RequestForOfferRequest { PersonCount = 1, Price = 14m };
+
+            HttpResponseMessage requestResponse;
+            HttpResponseMessage hideResponse;
+            if (IsPostgres())
+            {
+                var requestTask = passenger.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer!.Id}", reqPayload);
+                var hideTask = admin.DeleteAsync($"api/v1/Admin/ads/Offer/{offer.Id}");
+                var responses = await Task.WhenAll(requestTask, hideTask);
+                requestResponse = responses[0];
+                hideResponse = responses[1];
+            }
+            else
+            {
+                hideResponse = await admin.DeleteAsync($"api/v1/Admin/ads/Offer/{offer!.Id}");
+                requestResponse = await passenger.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", reqPayload);
+                requestResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+            }
+
+            hideResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            requestResponse.StatusCode.Should().BeOneOf(HttpStatusCode.Created, HttpStatusCode.NotFound);
+
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var offerRow = await db.TransportOffer.AsNoTracking().SingleAsync(o => o.Id == offer.Id);
+            offerRow.IsDeleted.Should().BeTrue();
+
+            var activeOrAcceptedMatches = await db.Transports.AsNoTracking()
+                .Where(t => !t.IsDeleted
+                            && t.TransportOfferId == offer.Id
+                            && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted))
+                .ToListAsync();
+            activeOrAcceptedMatches.Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task RequestForOffer_ConcurrentWithScheduleDelete_NeverLeavesOrphanedActiveMatch()
+    {
+        var driver = await CreateAuthenticatedClientAsync(email: $"conc_sd_drv_{Guid.NewGuid():N}@test.com");
+        var passenger = await CreateAuthenticatedClientAsync(email: $"conc_sd_pas_{Guid.NewGuid():N}@test.com");
+
+        var iterations = IsPostgres() ? 5 : 1;
+        for (var i = 0; i < iterations; i++)
+        {
+            var day1 = DateTime.UtcNow.AddDays(4);
+            var day2 = DateTime.UtcNow.AddDays(5);
+            var createdOffer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+            {
+                StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = $"Kesk {i + 1}" },
+                DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = $"Turu {i + 1}" },
+                Vehicle = new CreateUpdateVehicleModel { Make = "Honda", Model = "Civic", Number = $"30{i}SDC" },
+                AvailableSeatCount = 3,
+                Price = 12m,
+                IsAd = true,
+                StartAt = day1,
+                RecurrenceDates = [day2]
+            })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+            Guid scheduleId;
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                scheduleId = (await db.TransportOffer.AsNoTracking().SingleAsync(o => o.Id == createdOffer!.Id)).ScheduleId!.Value;
+            }
+
+            var reqPayload = new RequestForOfferRequest { PersonCount = 1, Price = 12m };
+
+            HttpResponseMessage requestResponse;
+            HttpResponseMessage deleteScheduleResponse;
+            if (IsPostgres())
+            {
+                var requestTask = passenger.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{createdOffer!.Id}", reqPayload);
+                var deleteTask = driver.DeleteAsync($"api/v1/TransportOffers/schedule/{scheduleId}");
+                var responses = await Task.WhenAll(requestTask, deleteTask);
+                requestResponse = responses[0];
+                deleteScheduleResponse = responses[1];
+            }
+            else
+            {
+                deleteScheduleResponse = await driver.DeleteAsync($"api/v1/TransportOffers/schedule/{scheduleId}");
+                requestResponse = await passenger.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{createdOffer!.Id}", reqPayload);
+                requestResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+            }
+
+            deleteScheduleResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            requestResponse.StatusCode.Should().BeOneOf(HttpStatusCode.Created, HttpStatusCode.NotFound);
+
+            using var verifyScope = _factory.Services.CreateScope();
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var scheduleOffers = await verifyDb.TransportOffer.AsNoTracking()
+                .Where(o => o.ScheduleId == scheduleId)
+                .ToListAsync();
+            scheduleOffers.Should().HaveCount(2);
+            scheduleOffers.Should().OnlyContain(o => o.IsDeleted);
+
+            var offerIds = scheduleOffers.Select(o => o.Id).ToList();
+            var activeOrAcceptedMatches = await verifyDb.Transports.AsNoTracking()
+                .Where(t => !t.IsDeleted
+                            && offerIds.Contains(t.TransportOfferId)
+                            && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted))
+                .ToListAsync();
+            activeOrAcceptedMatches.Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task RequestForOffer_ConcurrentWithOwnerAccountLock_NeverLeavesOrphanedActiveMatch()
+    {
+        var (admin, _) = await CreateAdminClientAsync($"conc_lk_adm_{Guid.NewGuid():N}@test.com");
+        var passenger = await CreateAuthenticatedClientAsync(email: $"conc_lk_pas_{Guid.NewGuid():N}@test.com");
+
+        var iterations = IsPostgres() ? 5 : 1;
+        for (var i = 0; i < iterations; i++)
+        {
+            var driverEmail = $"conc_lk_drv_{i}_{Guid.NewGuid():N}@test.com";
+            var driver = await CreateAuthenticatedClientAsync(email: driverEmail);
+            var driverId = await GetUserIdByEmailAsync(driverEmail);
+
+            var offer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+            {
+                StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = $"Liivalaia {i + 1}" },
+                DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = $"Võru {i + 1}" },
+                Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = $"40{i}LCK" },
+                AvailableSeatCount = 2,
+                Price = 16m,
+                IsAd = true,
+                StartAt = DateTime.UtcNow.AddDays(3)
+            })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+            var reqPayload = new RequestForOfferRequest { PersonCount = 1, Price = 16m };
+
+            HttpResponseMessage requestResponse;
+            HttpResponseMessage lockResponse;
+            if (IsPostgres())
+            {
+                var requestTask = passenger.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer!.Id}", reqPayload);
+                var lockTask = admin.PostAsync($"api/v1/Admin/users/{driverId}/lock", null);
+                var responses = await Task.WhenAll(requestTask, lockTask);
+                requestResponse = responses[0];
+                lockResponse = responses[1];
+            }
+            else
+            {
+                lockResponse = await admin.PostAsync($"api/v1/Admin/users/{driverId}/lock", null);
+                requestResponse = await passenger.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer!.Id}", reqPayload);
+                requestResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+            }
+
+            lockResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+            requestResponse.StatusCode.Should().BeOneOf(HttpStatusCode.Created, HttpStatusCode.NotFound);
+
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var offerRow = await db.TransportOffer.AsNoTracking().SingleAsync(o => o.Id == offer.Id);
+            offerRow.IsDeleted.Should().BeTrue();
+
+            var activeOrAcceptedMatches = await db.Transports.AsNoTracking()
+                .Where(t => !t.IsDeleted
+                            && t.TransportOfferId == offer.Id
+                            && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted))
+                .ToListAsync();
+            activeOrAcceptedMatches.Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task OfferForNeed_ConcurrentWithAccept_MaintainsSingleAcceptedMatchInvariant()
+    {
+        var passenger = await CreateAuthenticatedClientAsync(email: $"conc_oa_pas_{Guid.NewGuid():N}@test.com");
+        var d1 = await CreateAuthenticatedClientAsync(email: $"conc_oa_d1_{Guid.NewGuid():N}@test.com");
+        var d2 = await CreateAuthenticatedClientAsync(email: $"conc_oa_d2_{Guid.NewGuid():N}@test.com");
+
+        var iterations = IsPostgres() ? 5 : 1;
+        for (var i = 0; i < iterations; i++)
+        {
+            var need = await (await passenger.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+            {
+                StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = $"Pikk {i + 1}" },
+                DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = $"Lai {i + 1}" },
+                PersonCount = 1,
+                Price = 15m,
+                IsAd = true,
+                StartAt = DateTime.UtcNow.AddDays(3)
+            })).Content.ReadFromJsonAsync<TransportNeedModel>();
+
+            var match1 = await (await d1.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need!.Id}", new OfferForNeedRequest
+            {
+                Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = $"50{i}OA1" },
+                AvailableSeatCount = 2,
+                Price = 15m
+            })).Content.ReadFromJsonAsync<TransportMatchModel>();
+
+            var offer2Payload = new OfferForNeedRequest
+            {
+                Vehicle = new CreateUpdateVehicleModel { Make = "BMW", Model = "320", Number = $"50{i}OA2" },
+                AvailableSeatCount = 2,
+                Price = 15m
+            };
+
+            HttpResponseMessage acceptResponse;
+            HttpResponseMessage offer2Response;
+            if (IsPostgres())
+            {
+                var acceptTask = passenger.PostAsync($"api/v1/Transports/{match1!.Id}/accept", null);
+                var offer2Task = d2.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need.Id}", offer2Payload);
+                var responses = await Task.WhenAll(acceptTask, offer2Task);
+                acceptResponse = responses[0];
+                offer2Response = responses[1];
+            }
+            else
+            {
+                acceptResponse = await passenger.PostAsync($"api/v1/Transports/{match1!.Id}/accept", null);
+                offer2Response = await d2.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need.Id}", offer2Payload);
+                offer2Response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            }
+
+            acceptResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+            offer2Response.StatusCode.Should().BeOneOf(HttpStatusCode.Created, HttpStatusCode.Conflict);
+
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var acceptedMatches = await db.Transports.AsNoTracking()
+                .Where(t => !t.IsDeleted && t.TransportNeedId == need.Id && t.Status == ETransportStatus.Accepted)
+                .ToListAsync();
+            acceptedMatches.Should().ContainSingle(t => t.Id == match1.Id);
+        }
+    }
+
+    [Fact]
+    public async Task RequestForOffer_ConcurrentWithSeatReduction_NeverExceedsReducedSeatCount()
+    {
+        var driver = await CreateAuthenticatedClientAsync(email: $"conc_sr_drv_{Guid.NewGuid():N}@test.com");
+        var p1 = await CreateAuthenticatedClientAsync(email: $"conc_sr_p1_{Guid.NewGuid():N}@test.com");
+        var p2 = await CreateAuthenticatedClientAsync(email: $"conc_sr_p2_{Guid.NewGuid():N}@test.com");
+
+        var iterations = IsPostgres() ? 5 : 1;
+        for (var i = 0; i < iterations; i++)
+        {
+            var startAt = DateTime.UtcNow.AddDays(3);
+            var offer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+            {
+                StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = $"Gonsiori {i + 1}" },
+                DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = $"Ülikooli {i + 1}" },
+                Vehicle = new CreateUpdateVehicleModel { Make = "Mazda", Model = "6", Number = $"60{i}SRS" },
+                AvailableSeatCount = 2,
+                Price = 14m,
+                IsAd = true,
+                StartAt = startAt
+            })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+            var req1 = await (await p1.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer!.Id}", new RequestForOfferRequest
+            {
+                PersonCount = 1,
+                Price = 14m
+            })).Content.ReadFromJsonAsync<TransportMatchModel>();
+            (await driver.PostAsync($"api/v1/Transports/{req1!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+            var updateRequest = new UpdateTransportOfferRequest
+            {
+                Id = offer.Id,
+                StartLocationId = offer.StartLocationId,
+                DestinationLocationId = offer.DestinationLocationId,
+                VehicleId = offer.VehicleId,
+                AvailableSeatCount = 1,
+                Price = 14m,
+                StartAt = startAt
+            };
+            var req2Payload = new RequestForOfferRequest { PersonCount = 1, Price = 14m };
+
+            HttpResponseMessage updateResponse;
+            HttpResponseMessage req2Response;
+            if (IsPostgres())
+            {
+                var updateTask = driver.PutAsJsonAsync($"api/v1/TransportOffers/{offer.Id}", updateRequest);
+                var req2Task = p2.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", req2Payload);
+                var responses = await Task.WhenAll(updateTask, req2Task);
+                updateResponse = responses[0];
+                req2Response = responses[1];
+            }
+            else
+            {
+                updateResponse = await driver.PutAsJsonAsync($"api/v1/TransportOffers/{offer.Id}", updateRequest);
+                req2Response = await p2.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", req2Payload);
+                req2Response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            }
+
+            updateResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            req2Response.StatusCode.Should().BeOneOf(HttpStatusCode.Created, HttpStatusCode.Conflict);
+
+            var offerAfter = await (await driver.GetAsync($"api/v1/TransportOffers/{offer.Id}"))
+                .Content.ReadFromJsonAsync<TransportOfferModel>();
+            offerAfter!.AvailableSeatCount.Should().Be(1);
+            offerAfter.RemainingSeatCount.Should().Be(0);
+
+            if (req2Response.StatusCode == HttpStatusCode.Created)
+            {
+                var req2 = await req2Response.Content.ReadFromJsonAsync<TransportMatchModel>();
+                (await driver.PostAsync($"api/v1/Transports/{req2!.Id}/accept", null))
+                    .StatusCode.Should().Be(HttpStatusCode.Conflict);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task CreateAdAndOfferForNeed_ConcurrentWithSavedLocationAndVehicleDelete_NeverLeavesBrokenReferences()
+    {
+        var user = await CreateAuthenticatedClientAsync(email: $"conc_ref_usr_{Guid.NewGuid():N}@test.com");
+        var passenger = await CreateAuthenticatedClientAsync(email: $"conc_ref_pas_{Guid.NewGuid():N}@test.com");
+
+        var iterations = IsPostgres() ? 5 : 1;
+        for (var i = 0; i < iterations; i++)
+        {
+            var startLoc = await (await user.PostAsJsonAsync("api/v1/Locations", new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = $"LocStart {i + 1}"
+            })).Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+            var destLoc = await (await user.PostAsJsonAsync("api/v1/Locations", new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tartu",
+                Address = $"LocDest {i + 1}"
+            })).Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+            var offerVehicle = await (await user.PostAsJsonAsync("api/v1/Vehicles", new CreateUpdateVehicleModel
+            {
+                Make = "Opel",
+                Model = "Astra",
+                Number = $"70{i}REF"
+            })).Content.ReadFromJsonAsync<VehicleModel>();
+
+            var offerPayload = new CreateUpdateTransportOfferModel
+            {
+                StartLocationId = startLoc!.Id,
+                DestinationLocationId = destLoc!.Id,
+                VehicleId = offerVehicle!.Id,
+                AvailableSeatCount = 2,
+                Price = 11m,
+                IsAd = true,
+                StartAt = DateTime.UtcNow.AddDays(3)
+            };
+
+            HttpResponseMessage createOfferResponse;
+            HttpResponseMessage deleteStartLocResponse;
+            HttpResponseMessage deleteVehicleResponse;
+            if (IsPostgres())
+            {
+                var createTask = user.PostAsJsonAsync("api/v1/TransportOffers", offerPayload);
+                var delLocTask = user.DeleteAsync($"api/v1/Locations/{startLoc.Id}");
+                var delVehTask = user.DeleteAsync($"api/v1/Vehicles/{offerVehicle.Id}");
+                var responses = await Task.WhenAll(createTask, delLocTask, delVehTask);
+                createOfferResponse = responses[0];
+                deleteStartLocResponse = responses[1];
+                deleteVehicleResponse = responses[2];
+            }
+            else
+            {
+                deleteStartLocResponse = await user.DeleteAsync($"api/v1/Locations/{startLoc.Id}");
+                deleteVehicleResponse = await user.DeleteAsync($"api/v1/Vehicles/{offerVehicle.Id}");
+                createOfferResponse = await user.PostAsJsonAsync("api/v1/TransportOffers", offerPayload);
+                createOfferResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+            }
+
+            deleteStartLocResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            deleteVehicleResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            createOfferResponse.StatusCode.Should().BeOneOf(HttpStatusCode.Created, HttpStatusCode.NotFound);
+
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var locRow = await db.Location.AsNoTracking().SingleAsync(l => l.Id == startLoc.Id);
+                var vehRow = await db.Vehicle.AsNoTracking().SingleAsync(v => v.Id == offerVehicle.Id);
+
+                if (createOfferResponse.StatusCode == HttpStatusCode.Created)
+                {
+                    var createdOffer = await createOfferResponse.Content.ReadFromJsonAsync<TransportOfferModel>();
+                    locRow.IsDeleted.Should().BeFalse();
+                    locRow.IsSnapshot.Should().BeTrue();
+                    vehRow.IsDeleted.Should().BeFalse();
+                    vehRow.IsSnapshot.Should().BeTrue();
+
+                    var offerEntity = await db.TransportOffer.AsNoTracking().SingleAsync(o => o.Id == createdOffer!.Id);
+                    offerEntity.StartLocationId.Should().Be(startLoc.Id!.Value);
+                    offerEntity.VehicleId.Should().Be(offerVehicle.Id);
+                }
+                else
+                {
+                    var referencingOffers = await db.TransportOffer.AsNoTracking()
+                        .Where(o => !o.IsDeleted && (o.StartLocationId == startLoc.Id || o.VehicleId == offerVehicle.Id))
+                        .ToListAsync();
+                    referencingOffers.Should().BeEmpty();
+                }
+            }
+
+            // Also verify TransportNeed creation vs saved Location delete, and OfferForNeed vs saved Vehicle delete.
+            var needLoc = await (await passenger.PostAsJsonAsync("api/v1/Locations", new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Pärnu",
+                Address = $"NeedLoc {i + 1}"
+            })).Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+            var needDestLoc = await (await passenger.PostAsJsonAsync("api/v1/Locations", new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Narva",
+                Address = $"NeedDest {i + 1}"
+            })).Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+
+            var needPayload = new CreateUpdateTransportNeedModel
+            {
+                StartLocationId = needLoc!.Id,
+                DestinationLocationId = needDestLoc!.Id,
+                PersonCount = 1,
+                Price = 13m,
+                IsAd = true,
+                StartAt = DateTime.UtcNow.AddDays(4)
+            };
+
+            HttpResponseMessage createNeedResponse;
+            HttpResponseMessage deleteNeedLocResponse;
+            if (IsPostgres())
+            {
+                var createNeedTask = passenger.PostAsJsonAsync("api/v1/TransportNeeds", needPayload);
+                var delNeedLocTask = passenger.DeleteAsync($"api/v1/Locations/{needLoc.Id}");
+                var responses = await Task.WhenAll(createNeedTask, delNeedLocTask);
+                createNeedResponse = responses[0];
+                deleteNeedLocResponse = responses[1];
+            }
+            else
+            {
+                deleteNeedLocResponse = await passenger.DeleteAsync($"api/v1/Locations/{needLoc.Id}");
+                createNeedResponse = await passenger.PostAsJsonAsync("api/v1/TransportNeeds", needPayload);
+                createNeedResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+            }
+
+            deleteNeedLocResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            createNeedResponse.StatusCode.Should().BeOneOf(HttpStatusCode.Created, HttpStatusCode.NotFound);
+
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var needLocRow = await db.Location.AsNoTracking().SingleAsync(l => l.Id == needLoc.Id);
+                if (createNeedResponse.StatusCode == HttpStatusCode.Created)
+                {
+                    needLocRow.IsDeleted.Should().BeFalse();
+                    needLocRow.IsSnapshot.Should().BeTrue();
+                }
+                else
+                {
+                    needLocRow.IsDeleted.Should().BeTrue();
+                }
+            }
+
+            var targetNeed = await (await passenger.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+            {
+                StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = $"MatchStart {i + 1}" },
+                DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = $"MatchDest {i + 1}" },
+                PersonCount = 1,
+                Price = 15m,
+                IsAd = true,
+                StartAt = DateTime.UtcNow.AddDays(4)
+            })).Content.ReadFromJsonAsync<TransportNeedModel>();
+
+            var matchVehicle = await (await user.PostAsJsonAsync("api/v1/Vehicles", new CreateUpdateVehicleModel
+            {
+                Make = "Seat",
+                Model = "Leon",
+                Number = $"80{i}MVR"
+            })).Content.ReadFromJsonAsync<VehicleModel>();
+
+            var offerForNeedPayload = new OfferForNeedRequest
+            {
+                VehicleId = matchVehicle!.Id,
+                AvailableSeatCount = 2,
+                Price = 15m
+            };
+
+            HttpResponseMessage matchOfferResp;
+            HttpResponseMessage delMatchVehResp;
+            if (IsPostgres())
+            {
+                var offerTask = user.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{targetNeed!.Id}", offerForNeedPayload);
+                var delTask = user.DeleteAsync($"api/v1/Vehicles/{matchVehicle.Id}");
+                var responses = await Task.WhenAll(offerTask, delTask);
+                matchOfferResp = responses[0];
+                delMatchVehResp = responses[1];
+            }
+            else
+            {
+                delMatchVehResp = await user.DeleteAsync($"api/v1/Vehicles/{matchVehicle.Id}");
+                matchOfferResp = await user.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{targetNeed!.Id}", offerForNeedPayload);
+                matchOfferResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            }
+
+            delMatchVehResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            matchOfferResp.StatusCode.Should().BeOneOf(HttpStatusCode.Created, HttpStatusCode.BadRequest);
+
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var matchVehRow = await db.Vehicle.AsNoTracking().SingleAsync(v => v.Id == matchVehicle.Id);
+                if (matchOfferResp.StatusCode == HttpStatusCode.Created)
+                {
+                    matchVehRow.IsDeleted.Should().BeFalse();
+                    matchVehRow.IsSnapshot.Should().BeTrue();
+                }
+                else
+                {
+                    matchVehRow.IsDeleted.Should().BeTrue();
+                }
+            }
+        }
     }
 }

@@ -93,10 +93,28 @@ public class MatchLifecycleService : IMatchLifecycleService
     {
         var futureOffers = await _unitOfWork.TransportOffers.GetFutureOpenAdsForUserAsync(userId, utcNow, cancellationToken);
         var futureNeeds = await _unitOfWork.TransportNeeds.GetFutureOpenAdsForUserAsync(userId, utcNow, cancellationToken);
+
+        foreach (var offer in futureOffers.OrderBy(o => o.Id))
+        {
+            await _unitOfWork.TransportOffers.LockForUpdateAsync(offer, cancellationToken);
+        }
+
+        foreach (var need in futureNeeds.OrderBy(n => n.Id))
+        {
+            await _unitOfWork.TransportNeeds.LockForUpdateAsync(need, cancellationToken);
+        }
+
+        var activeFutureOffers = futureOffers
+            .Where(o => !o.IsDeleted && o.IsAd && o.StartAt > utcNow)
+            .ToList();
+        var activeFutureNeeds = futureNeeds
+            .Where(n => !n.IsDeleted && n.IsAd && n.StartAt > utcNow)
+            .ToList();
+
         var upcomingMatches = await _unitOfWork.Transports.GetUpcomingActiveMatchInfosForUserAsync(userId, utcNow, cancellationToken);
 
-        var deletedOfferIds = futureOffers.Select(o => o.Id).ToHashSet();
-        var deletedNeedIds = futureNeeds.Select(n => n.Id).ToHashSet();
+        var deletedOfferIds = activeFutureOffers.Select(o => o.Id).ToHashSet();
+        var deletedNeedIds = activeFutureNeeds.Select(n => n.Id).ToHashSet();
 
         var matchesOnFutureOffers = deletedOfferIds.Count > 0
             ? await _unitOfWork.Transports.GetActiveMatchInfosForOffersAsync(deletedOfferIds, cancellationToken)
@@ -105,14 +123,14 @@ public class MatchLifecycleService : IMatchLifecycleService
             ? await _unitOfWork.Transports.GetActiveMatchInfosForNeedsAsync(deletedNeedIds, cancellationToken)
             : [];
 
-        if (futureOffers.Count > 0)
+        if (activeFutureOffers.Count > 0)
         {
-            _unitOfWork.TransportOffers.RemoveRange(futureOffers);
+            _unitOfWork.TransportOffers.RemoveRange(activeFutureOffers);
         }
 
-        if (futureNeeds.Count > 0)
+        if (activeFutureNeeds.Count > 0)
         {
-            _unitOfWork.TransportNeeds.RemoveRange(futureNeeds);
+            _unitOfWork.TransportNeeds.RemoveRange(activeFutureNeeds);
         }
 
         var allMatches = upcomingMatches

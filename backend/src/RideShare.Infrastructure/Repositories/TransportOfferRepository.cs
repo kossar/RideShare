@@ -500,6 +500,12 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             .FirstOrDefaultAsync(to => to.Id == id, cancellationToken);
     }
 
+    public Task<TransportOffer?> GetActiveEntityForUpdateAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return Queryable
+            .FirstOrDefaultAsync(to => to.Id == id, cancellationToken);
+    }
+
     public Task<TransportOffer?> GetActiveEntityForDeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
         return Queryable

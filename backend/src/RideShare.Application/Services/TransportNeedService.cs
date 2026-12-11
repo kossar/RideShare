@@ -69,68 +69,81 @@ public class TransportNeedService : ITransportNeedService
 
     public async Task<TransportNeedModel?> CreateAsync(CreateUpdateTransportNeedModel model, Guid userId, CancellationToken cancellationToken = default)
     {
-        if (model.StartLocationId.HasValue
-            && !await _unitOfWork.Locations.ExistsAsync(model.StartLocationId.Value, userId, cancellationToken))
+        var created = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            return null;
-        }
-
-        if (model.DestinationLocationId.HasValue
-            && !await _unitOfWork.Locations.ExistsAsync(model.DestinationLocationId.Value, userId, cancellationToken))
-        {
-            return null;
-        }
-
-        var occurrences = OccurrenceHelper.BuildOccurrences(model.StartAt, model.RecurrenceDates);
-        Schedule? schedule = null;
-        if (occurrences.Count > 1)
-        {
-            var scheduleName = string.IsNullOrWhiteSpace(model.ScheduleName)
-                ? $"Recurring need ({occurrences.Count})"
-                : model.ScheduleName.Trim();
-            schedule = _unitOfWork.AddSchedule(new Schedule { Name = scheduleName });
-        }
-
-        var sharedStartLocation = model.StartLocationId.HasValue ? null : model.StartLocation?.ToEntity(userId);
-        var sharedDestLocation = model.DestinationLocationId.HasValue ? null : model.DestinationLocation?.ToEntity(userId);
-
-        TransportNeed? primary = null;
-        var createdEntities = new List<TransportNeed>(occurrences.Count);
-        foreach (var occurrenceStart in occurrences)
-        {
-            var entity = new TransportNeed
+            var locationCheck = await AdReferenceHelper.LockActiveLocationsAsync(
+                _unitOfWork,
+                userId,
+                model.StartLocationId,
+                model.DestinationLocationId,
+                ct);
+            if (!locationCheck.Found)
             {
-                UserId = userId,
-                StartLocationId = model.StartLocationId ?? Guid.Empty,
-                DestinationLocationId = model.DestinationLocationId ?? Guid.Empty,
-                StartLocation = sharedStartLocation,
-                DestinationLocation = sharedDestLocation,
-                Schedule = schedule,
-                PersonCount = model.PersonCount,
-                Price = model.Price,
-                IsAd = model.IsAd,
-                Description = model.Description,
-                StartAt = occurrenceStart,
-                LuggageSize = RidePreferenceHelper.ParseNullableLuggageSize(model.LuggageSize),
-                PetsAllowed = model.PetsAllowed,
-                SmokingAllowed = model.SmokingAllowed,
-                FlexiblePickup = model.FlexiblePickup
-            };
+                return (
+                    Dto: (TransportNeedModel?)null,
+                    MatchOccurrences: (List<AlertMatchOccurrence>?)null);
+            }
 
-            var added = _unitOfWork.TransportNeeds.Add(entity);
-            createdEntities.Add(added);
-            primary ??= added;
+            var occurrences = OccurrenceHelper.BuildOccurrences(model.StartAt, model.RecurrenceDates);
+            Schedule? schedule = null;
+            if (occurrences.Count > 1)
+            {
+                var scheduleName = string.IsNullOrWhiteSpace(model.ScheduleName)
+                    ? $"Recurring need ({occurrences.Count})"
+                    : model.ScheduleName.Trim();
+                schedule = _unitOfWork.AddSchedule(new Schedule { Name = scheduleName });
+            }
+
+            var sharedStartLocation = model.StartLocationId.HasValue ? null : model.StartLocation?.ToEntity(userId);
+            var sharedDestLocation = model.DestinationLocationId.HasValue ? null : model.DestinationLocation?.ToEntity(userId);
+
+            TransportNeed? primary = null;
+            var createdEntities = new List<TransportNeed>(occurrences.Count);
+            foreach (var occurrenceStart in occurrences)
+            {
+                var entity = new TransportNeed
+                {
+                    UserId = userId,
+                    StartLocationId = model.StartLocationId ?? Guid.Empty,
+                    DestinationLocationId = model.DestinationLocationId ?? Guid.Empty,
+                    StartLocation = sharedStartLocation,
+                    DestinationLocation = sharedDestLocation,
+                    Schedule = schedule,
+                    PersonCount = model.PersonCount,
+                    Price = model.Price,
+                    IsAd = model.IsAd,
+                    Description = model.Description,
+                    StartAt = occurrenceStart,
+                    LuggageSize = RidePreferenceHelper.ParseNullableLuggageSize(model.LuggageSize),
+                    PetsAllowed = model.PetsAllowed,
+                    SmokingAllowed = model.SmokingAllowed,
+                    FlexiblePickup = model.FlexiblePickup
+                };
+
+                var added = _unitOfWork.TransportNeeds.Add(entity);
+                createdEntities.Add(added);
+                primary ??= added;
+            }
+
+            await _unitOfWork.SaveChangesAsync(ct);
+            var dto = await _unitOfWork.TransportNeeds.GetDtoByIdAsync(primary!.Id, userId, ct)
+                      ?? primary.ToDto();
+            var matchOccurrences = model.IsAd
+                ? createdEntities.Select(e => new AlertMatchOccurrence(e.Id, e.StartAt)).ToList()
+                : null;
+
+            return (Dto: (TransportNeedModel?)dto, MatchOccurrences: matchOccurrences);
+        }, cancellationToken);
+
+        if (created.Dto == null)
+        {
+            return null;
         }
 
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-        var dto = await _unitOfWork.TransportNeeds.GetDtoByIdAsync(primary!.Id, userId, cancellationToken)
-                  ?? primary.ToDto();
-
-        if (model.IsAd)
+        if (model.IsAd && created.MatchOccurrences != null)
         {
-            var originCity = dto.StartLocation?.City ?? string.Empty;
-            var destinationCity = dto.DestinationLocation?.City ?? string.Empty;
-            var matchOccurrences = createdEntities.Select(e => new AlertMatchOccurrence(e.Id, e.StartAt)).ToList();
+            var originCity = created.Dto.StartLocation?.City ?? string.Empty;
+            var destinationCity = created.Dto.DestinationLocation?.City ?? string.Empty;
             try
             {
                 await _savedAlertService.NotifyMatchingAlertsAsync(
@@ -141,7 +154,7 @@ public class TransportNeedService : ITransportNeedService
                         destinationCity,
                         model.Price,
                         model.PersonCount,
-                        matchOccurrences),
+                        created.MatchOccurrences),
                     cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -150,11 +163,11 @@ public class TransportNeedService : ITransportNeedService
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Saved alert matching failed for created transport need {TransportNeedId}.", primary!.Id);
+                _logger.LogWarning(ex, "Saved alert matching failed for created transport need {TransportNeedId}.", created.Dto.Id);
             }
         }
 
-        return dto;
+        return created.Dto;
     }
 
     public async Task<ServiceResult<bool>> UpdateAsync(Guid id, UpdateTransportNeedRequest model, Guid userId, CancellationToken cancellationToken = default)
@@ -163,6 +176,17 @@ public class TransportNeedService : ITransportNeedService
         {
             var existing = await _unitOfWork.TransportNeeds.GetByIdForUpdateAsync(id, userId, ct);
             if (existing == null)
+            {
+                return (
+                    Result: ServiceResult.NotFound<bool>("Cannot update. Cannot find id: " + id),
+                    MaterialChanged: false,
+                    RouteLabel: string.Empty,
+                    ChangedFieldsSummary: string.Empty,
+                    ActiveMatches: (IReadOnlyList<ActiveMatchCascadeInfo>)[]);
+            }
+
+            await _unitOfWork.TransportNeeds.LockForUpdateAsync(existing, ct);
+            if (existing.IsDeleted)
             {
                 return (
                     Result: ServiceResult.NotFound<bool>("Cannot update. Cannot find id: " + id),
@@ -355,17 +379,31 @@ public class TransportNeedService : ITransportNeedService
 
         var cascadeState = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
+            var utcNow = DateTime.UtcNow;
             var needs = await _unitOfWork.TransportNeeds.GetFutureByScheduleForDeleteAsync(
                 scheduleId,
                 userId,
-                DateTime.UtcNow,
+                utcNow,
                 ct);
             if (needs.Count == 0)
             {
                 return (Found: false, Cascade: MatchCascadeResult.Empty);
             }
 
-            var needIds = needs.Select(n => n.Id).ToArray();
+            foreach (var need in needs.OrderBy(n => n.Id))
+            {
+                await _unitOfWork.TransportNeeds.LockForUpdateAsync(need, ct);
+            }
+
+            var activeNeeds = needs
+                .Where(n => !n.IsDeleted && n.IsAd && n.StartAt > utcNow)
+                .ToList();
+            if (activeNeeds.Count == 0)
+            {
+                return (Found: false, Cascade: MatchCascadeResult.Empty);
+            }
+
+            var needIds = activeNeeds.Select(n => n.Id).ToArray();
             var activeMatches = await _unitOfWork.Transports.GetActiveMatchInfosForNeedsAsync(needIds, ct);
             var cascade = await _matchLifecycleService.CancelMatchesForDeletedAdAsync(
                 activeMatches,
@@ -374,7 +412,7 @@ public class TransportNeedService : ITransportNeedService
                 "the listing was deleted by its owner.",
                 ct);
 
-            _unitOfWork.TransportNeeds.RemoveRange(needs);
+            _unitOfWork.TransportNeeds.RemoveRange(activeNeeds);
             await _unitOfWork.SaveChangesAsync(ct);
             return (Found: true, Cascade: cascade);
         }, cancellationToken);
