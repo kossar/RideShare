@@ -12,11 +12,13 @@ const sampleFaqs: FaqItemModel[] = [
     id: "faq-1",
     question: "Kuidas lisada sõidusoov?",
     answer: "Vali menüüst Soovid ja klõpsa Tahan küüti.",
+    createdAt: "2026-12-01T00:00:00Z",
   },
   {
     id: "faq-2",
     question: "Kuidas kustutada konto?",
     answer: "Ava Profiil ja klõpsa Kustuta konto.",
+    createdAt: "2026-12-01T00:00:00Z",
   },
 ];
 

@@ -4,11 +4,9 @@ using RideShare.Application.Helpers;
 
 namespace RideShare.Application.Validators;
 
-public class CreateUpdateTransportNeedModelValidator : AbstractValidator<CreateUpdateTransportNeedModel>
+public abstract class TransportNeedRequestValidatorBase<T> : AbstractValidator<T> where T : ITransportNeedRequest
 {
-    public const int MaxAdditionalRecurrenceDates = 11;
-
-    public CreateUpdateTransportNeedModelValidator()
+    protected TransportNeedRequestValidatorBase()
     {
         RuleFor(x => x.StartLocation)
             .NotNull()
@@ -41,6 +39,19 @@ public class CreateUpdateTransportNeedModelValidator : AbstractValidator<CreateU
         RuleFor(x => x.StartAt)
             .NotEqual(default(DateTime));
 
+        RuleFor(x => x.LuggageSize)
+            .Must(RidePreferenceHelper.IsValidLuggageSize)
+            .WithMessage("LuggageSize must be one of: None, Small, Medium, Large.")
+            .When(x => !string.IsNullOrWhiteSpace(x.LuggageSize));
+    }
+}
+
+public class CreateUpdateTransportNeedModelValidator : TransportNeedRequestValidatorBase<CreateUpdateTransportNeedModel>
+{
+    public const int MaxAdditionalRecurrenceDates = 11;
+
+    public CreateUpdateTransportNeedModelValidator()
+    {
         RuleFor(x => x.RecurrenceDates)
             .Must(dates => dates!.Count <= MaxAdditionalRecurrenceDates)
             .WithMessage($"At most {MaxAdditionalRecurrenceDates + 1} total occurrences are allowed.")
@@ -50,18 +61,7 @@ public class CreateUpdateTransportNeedModelValidator : AbstractValidator<CreateU
         RuleFor(x => x.ScheduleName)
             .MaximumLength(128)
             .When(x => x.ScheduleName != null);
-
-        RuleFor(x => x.LuggageSize)
-            .Must(RidePreferenceHelper.IsValidLuggageSize)
-            .WithMessage("LuggageSize must be one of: None, Small, Medium, Large.")
-            .When(x => !string.IsNullOrWhiteSpace(x.LuggageSize));
     }
 }
 
-public class TransportNeedModelValidator : AbstractValidator<TransportNeedModel>
-{
-    public TransportNeedModelValidator()
-    {
-        Include(new CreateUpdateTransportNeedModelValidator());
-    }
-}
+public class UpdateTransportNeedRequestValidator : TransportNeedRequestValidatorBase<UpdateTransportNeedRequest>;

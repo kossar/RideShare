@@ -153,6 +153,7 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
         maxPrice: 15,
         minSeats: 2,
         isActive: true,
+        createdAt: "2026-12-08T00:00:00Z",
       },
     });
 

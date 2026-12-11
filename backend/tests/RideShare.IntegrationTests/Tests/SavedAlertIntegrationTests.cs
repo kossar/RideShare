@@ -67,8 +67,8 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = firstName,
-            Lastname = lastName,
+            FirstName = firstName,
+            LastName = lastName,
             PhoneNumber = "+372 5400 0000"
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);

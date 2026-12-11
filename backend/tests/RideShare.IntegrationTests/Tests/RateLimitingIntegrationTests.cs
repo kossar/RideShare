@@ -67,8 +67,8 @@ public class RateLimitingIntegrationTests : IClassFixture<RideShareWebApplicatio
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Rate",
-            Lastname = "Tester"
+            FirstName = "Rate",
+            LastName = "Tester"
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
         var jwt = await resp.Content.ReadFromJsonAsync<JwtResponse>();

@@ -13,6 +13,7 @@ const sampleProfile: PublicUserProfileModel = {
   memberSince: "2025-11-15T10:00:00Z",
   emailConfirmed: true,
   completedRidesCount: 7,
+  noShowCount: 0,
   averageRating: 4.8,
   reviewCount: 2,
   recentReviews: {
@@ -42,6 +43,7 @@ const sampleProfile: PublicUserProfileModel = {
     pageSize: 10,
     totalCount: 2,
     totalPages: 1,
+    hasMore: false,
   },
 };
 
@@ -106,6 +108,7 @@ describe("PublicProfile page", () => {
           pageSize: 10,
           totalCount: 0,
           totalPages: 0,
+          hasMore: false,
         },
       },
     });
@@ -134,6 +137,7 @@ describe("PublicProfile page", () => {
             pageSize: 10,
             totalCount: 2,
             totalPages: 2,
+            hasMore: true,
           },
         },
       })
@@ -148,6 +152,7 @@ describe("PublicProfile page", () => {
             pageSize: 10,
             totalCount: 2,
             totalPages: 2,
+            hasMore: false,
           },
         },
       });

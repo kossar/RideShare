@@ -36,8 +36,8 @@ export type LoginFormValues = z.infer<ReturnType<typeof createLoginSchema>>;
 export function createRegisterSchema(t: TFunction = defaultT) {
   return z
     .object({
-      firstname: z.string().trim().min(2, t("validation.firstNameMin")),
-      lastname: z.string().trim().min(2, t("validation.lastNameMin")),
+      firstName: z.string().trim().min(2, t("validation.firstNameMin")),
+      lastName: z.string().trim().min(2, t("validation.lastNameMin")),
       phoneNumber: z.string().trim().min(2, t("validation.phoneRequired")),
       email: z.string().trim().email(t("validation.emailInvalid")),
       password: z.string().regex(PASSWORD_REGEX, t("validation.passwordComplexity")),

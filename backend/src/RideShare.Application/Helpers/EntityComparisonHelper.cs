@@ -56,7 +56,7 @@ public static class EntityComparisonHelper
                || existing.Longitude != longitude;
     }
 
-    public static bool HasVehicleChanged(Vehicle? existing, CreateUpdateVehicleModel incoming)
+    public static bool HasVehicleChanged(Vehicle? existing, IVehicleRequest incoming)
     {
         return HasVehicleChanged(existing, incoming.Make, incoming.Model, incoming.Number ?? string.Empty);
     }

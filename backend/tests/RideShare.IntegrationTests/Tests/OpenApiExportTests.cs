@@ -279,6 +279,108 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
             hasOptionalIdempotencyHeader.Should().BeTrue($"{method.ToUpperInvariant()} {path} should declare optional Idempotency-Key header");
             op.GetProperty("responses").TryGetProperty("409", out _).Should().BeTrue($"{method.ToUpperInvariant()} {path} should document 409 Conflict");
         }
+
+        // Every RideShare.Application schema with non-nullable properties must emit OpenAPI required arrays
+        foreach (var schemaProp in schemas.EnumerateObject())
+        {
+            if (!schemaProp.Name.StartsWith("RideShare.Application.", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (!schemaProp.Value.TryGetProperty("properties", out var props))
+            {
+                continue;
+            }
+
+            var expectedRequired = props.EnumerateObject()
+                .Where(p => !p.Value.TryGetProperty("nullable", out var n) || !n.GetBoolean())
+                .Select(p => p.Name)
+                .ToArray();
+
+            if (expectedRequired.Length == 0)
+            {
+                continue;
+            }
+
+            schemaProp.Value.TryGetProperty("required", out var reqProp).Should().BeTrue(
+                $"{schemaProp.Name} has non-nullable properties and must emit a required array");
+            var actualRequired = reqProp.EnumerateArray().Select(e => e.GetString()).ToArray();
+            actualRequired.Should().BeEquivalentTo(
+                expectedRequired,
+                $"{schemaProp.Name} required array must match all non-nullable properties");
+        }
+
+        // PUT endpoints use dedicated Update*Request schemas excluding server-owned read-only fields
+        var putSchemaExpectations = new (string Path, string SchemaName)[]
+        {
+            ("/api/v1/TransportNeeds/{id}", "RideShare.Application.DTOs.TransportNeed.UpdateTransportNeedRequest"),
+            ("/api/v1/TransportOffers/{id}", "RideShare.Application.DTOs.TransportOffer.UpdateTransportOfferRequest"),
+            ("/api/v1/Vehicles/{id}", "RideShare.Application.DTOs.Vehicle.UpdateVehicleRequest")
+        };
+
+        var forbiddenPutFields = new[]
+        {
+            "userId", "scheduleId", "createdAt", "isOwner", "remainingSeatCount", "poster"
+        };
+
+        foreach (var (path, schemaName) in putSchemaExpectations)
+        {
+            var putBodySchema = paths.GetProperty(path)
+                .GetProperty("put")
+                .GetProperty("requestBody")
+                .GetProperty("content")
+                .GetProperty("application/json")
+                .GetProperty("schema");
+
+            var putBodySchemaRef = putBodySchema.TryGetProperty("$ref", out var directRef)
+                ? directRef.GetString()
+                : putBodySchema.GetProperty("allOf")[0].GetProperty("$ref").GetString();
+
+            putBodySchemaRef.Should().Be($"#/components/schemas/{schemaName}");
+
+            var props = schemas.GetProperty(schemaName).GetProperty("properties");
+            foreach (var forbidden in forbiddenPutFields)
+            {
+                props.TryGetProperty(forbidden, out _).Should().BeFalse(
+                    $"{schemaName} must exclude server-owned read-only field '{forbidden}'");
+            }
+        }
+
+        // /mine endpoints declare status enum and 400 ValidationProblemDetails
+        foreach (var minePath in new[] { "/api/v1/TransportNeeds/mine", "/api/v1/TransportOffers/mine" })
+        {
+            var mineOp = paths.GetProperty(minePath).GetProperty("get");
+            mineOp.GetProperty("responses").TryGetProperty("400", out _).Should().BeTrue($"{minePath} should document 400 ValidationProblemDetails");
+            var statusParam = mineOp.GetProperty("parameters").EnumerateArray()
+                .Single(p => p.GetProperty("name").GetString() == "status");
+            var statusEnum = statusParam.GetProperty("schema").GetProperty("enum")
+                .EnumerateArray().Select(e => e.GetString()).ToArray();
+            statusEnum.Should().BeEquivalentTo(["active", "past", "all"]);
+        }
+
+        // MatchStatusChangedEvent SignalR payload schema is exposed in components.schemas
+        const string matchEventSchemaName = "RideShare.Application.DTOs.Transport.MatchStatusChangedEvent";
+        schemas.TryGetProperty(matchEventSchemaName, out var matchEventSchema).Should().BeTrue();
+        matchEventSchema.GetProperty("required").EnumerateArray().Select(e => e.GetString())
+            .Should().BeEquivalentTo(["transportId", "transportNeedId", "transportOfferId", "status", "occurredAtUtc"]);
+        AssertStringEnum(schemas, matchEventSchemaName, "status", ["Submitted", "Accepted", "Denied", "Completed", "Cancelled", "NoShow", "Expired"]);
+
+        // Name casing is aligned across Register, JwtResponse, UserProfile, and PosterContactModel
+        foreach (var identitySchema in new[]
+        {
+            "RideShare.Application.DTOs.Identity.Register",
+            "RideShare.Application.DTOs.Identity.JwtResponse",
+            "RideShare.Application.DTOs.Identity.UserProfile",
+            "RideShare.Application.DTOs.Ad.PosterContactModel"
+        })
+        {
+            var props = schemas.GetProperty(identitySchema).GetProperty("properties");
+            props.TryGetProperty("firstName", out _).Should().BeTrue($"{identitySchema} must use firstName");
+            props.TryGetProperty("lastName", out _).Should().BeTrue($"{identitySchema} must use lastName");
+            props.TryGetProperty("firstname", out _).Should().BeFalse($"{identitySchema} must not use lowercase firstname");
+            props.TryGetProperty("lastname", out _).Should().BeFalse($"{identitySchema} must not use lowercase lastname");
+        }
     }
 
     [Fact]

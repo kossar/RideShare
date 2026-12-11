@@ -97,8 +97,8 @@ internal sealed class AccountService : IAccountService
         {
             Email = trimmedEmail,
             UserName = trimmedEmail,
-            FirstName = dto.Firstname.Trim(),
-            LastName = dto.Lastname.Trim(),
+            FirstName = dto.FirstName.Trim(),
+            LastName = dto.LastName.Trim(),
             PhoneNumber = string.IsNullOrWhiteSpace(dto.PhoneNumber) ? null : dto.PhoneNumber.Trim(),
             CreatedAt = DateTime.UtcNow
         };
@@ -732,8 +732,8 @@ internal sealed class AccountService : IAccountService
             Token = jwt,
             RefreshToken = rawRefreshToken,
             ExpiresAt = expiresAt,
-            Firstname = appUser.FirstName,
-            Lastname = appUser.LastName
+            FirstName = appUser.FirstName,
+            LastName = appUser.LastName
         };
     }
 

@@ -71,6 +71,11 @@ describe("NotificationBell", () => {
       statusCode: 200,
       data: {
         unreadCount: 2,
+        page: 1,
+        pageSize: 30,
+        totalCount: 2,
+        totalPages: 1,
+        hasMore: false,
         items: [
           {
             id: "n-1",
@@ -100,7 +105,17 @@ describe("NotificationBell", () => {
     vi.mocked(NotificationService.markAsRead).mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: { id: "n-1", isRead: true },
+      data: {
+        id: "n-1",
+        type: "OfferReceived",
+        title: "New ride offer received",
+        body: "A driver submitted a ride offer.",
+        linkUrl: "/transportneeds/need-123",
+        relatedTransportId: "tr-1",
+        isRead: true,
+        readAt: "2026-12-06T09:01:00Z",
+        createdAt: "2026-12-06T09:00:00Z",
+      },
     });
 
     const user = userEvent.setup();
@@ -132,6 +147,11 @@ describe("NotificationBell", () => {
       statusCode: 200,
       data: {
         unreadCount: 1,
+        page: 1,
+        pageSize: 30,
+        totalCount: 1,
+        totalPages: 1,
+        hasMore: false,
         items: [
           {
             id: "n-1",
@@ -185,7 +205,15 @@ describe("NotificationBell", () => {
       .mockResolvedValueOnce({
         ok: true,
         statusCode: 200,
-        data: { unreadCount: 0, items: [] },
+        data: {
+          unreadCount: 0,
+          page: 1,
+          pageSize: 30,
+          totalCount: 0,
+          totalPages: 0,
+          hasMore: false,
+          items: [],
+        },
       });
 
     const user = userEvent.setup();
@@ -209,6 +237,11 @@ describe("NotificationBell", () => {
       statusCode: 200,
       data: {
         unreadCount: 1,
+        page: 1,
+        pageSize: 30,
+        totalCount: 1,
+        totalPages: 1,
+        hasMore: false,
         items: [
           {
             id: "n-review-1",
@@ -227,7 +260,17 @@ describe("NotificationBell", () => {
     vi.mocked(NotificationService.markAsRead).mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: { id: "n-review-1", isRead: true },
+      data: {
+        id: "n-review-1",
+        type: "ReviewReminder",
+        title: "Rate your ride: Tallinn → Tartu",
+        body: "Your ride is complete. Leave a rating and review.",
+        linkUrl: null,
+        relatedTransportId: "tr-done-42",
+        isRead: true,
+        readAt: "2026-12-07T18:01:00Z",
+        createdAt: "2026-12-07T18:00:00Z",
+      },
     });
 
     const user = userEvent.setup();
@@ -262,7 +305,15 @@ describe("NotificationBell", () => {
     vi.mocked(NotificationService.getAll).mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: { unreadCount: 0, items: [] },
+      data: {
+        unreadCount: 0,
+        page: 1,
+        pageSize: 30,
+        totalCount: 0,
+        totalPages: 0,
+        hasMore: false,
+        items: [],
+      },
     });
 
     render(
@@ -305,7 +356,15 @@ describe("NotificationBell", () => {
     vi.mocked(NotificationService.getAll).mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: { unreadCount: 0, items: [] },
+      data: {
+        unreadCount: 0,
+        page: 1,
+        pageSize: 30,
+        totalCount: 0,
+        totalPages: 0,
+        hasMore: false,
+        items: [],
+      },
     });
 
     render(

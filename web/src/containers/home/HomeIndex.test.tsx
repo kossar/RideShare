@@ -144,6 +144,8 @@ describe("CardContainer remaining seats & Full badge", () => {
     startAt: "2026-12-20T12:00:00Z",
     createdAt: "2026-12-01T10:00:00Z",
     userCanView: true,
+    posterEmailConfirmed: true,
+    posterReviewCount: 0,
   };
 
   afterEach(async () => {

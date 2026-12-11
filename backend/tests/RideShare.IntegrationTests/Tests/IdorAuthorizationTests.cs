@@ -34,8 +34,8 @@ public class IdorAuthorizationTests : IClassFixture<RideShareWebApplicationFacto
             Email = $"{emailPrefix}-{Guid.NewGuid()}@test.ee",
             Password = "Test1234",
             PasswordConfirmation = "Test1234",
-            Firstname = emailPrefix,
-            Lastname = "User"
+            FirstName = emailPrefix,
+            LastName = "User"
         });
         registerResp.EnsureSuccessStatusCode();
         var jwt = await registerResp.GetResultAsync<JwtResponse>();

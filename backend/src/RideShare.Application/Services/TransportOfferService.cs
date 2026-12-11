@@ -167,7 +167,7 @@ public class TransportOfferService : ITransportOfferService
         return dto;
     }
 
-    public async Task<ServiceResult<bool>> UpdateAsync(Guid id, TransportOfferModel model, Guid userId, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult<bool>> UpdateAsync(Guid id, UpdateTransportOfferRequest model, Guid userId, CancellationToken cancellationToken = default)
     {
         var updateState = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {

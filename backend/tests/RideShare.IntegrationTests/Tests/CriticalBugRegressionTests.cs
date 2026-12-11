@@ -43,8 +43,8 @@ public class CriticalBugRegressionTests : IClassFixture<RideShareWebApplicationF
             Email = $"softdelete-{Guid.NewGuid()}@test.ee",
             Password = "Test1234",
             PasswordConfirmation = "Test1234",
-            Firstname = "Soft",
-            Lastname = "Delete"
+            FirstName = "Soft",
+            LastName = "Delete"
         });
         registerResp.EnsureSuccessStatusCode();
         var jwt = await registerResp.GetResultAsync<JwtResponse>();
@@ -95,8 +95,8 @@ public class CriticalBugRegressionTests : IClassFixture<RideShareWebApplicationF
             Email = $"offer-{Guid.NewGuid()}@test.ee",
             Password = "Test1234",
             PasswordConfirmation = "Test1234",
-            Firstname = "Offer",
-            Lastname = "Owner"
+            FirstName = "Offer",
+            LastName = "Owner"
         });
         registerResp.EnsureSuccessStatusCode();
         var jwt = await registerResp.GetResultAsync<JwtResponse>();

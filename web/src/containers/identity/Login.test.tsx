@@ -18,7 +18,7 @@ describe("Login return URL redirect & rememberMe persistence", () => {
     vi.spyOn(BaseService, "post").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: { token: "jwt-abc", firstname: "Mari", lastname: "Tamm" },
+      data: { token: "jwt-abc", firstName: "Mari", lastName: "Tamm" },
     });
 
     render(
@@ -66,7 +66,7 @@ describe("Login return URL redirect & rememberMe persistence", () => {
     vi.spyOn(BaseService, "post").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: { token: "jwt-abc", firstname: "Mari", lastname: "Tamm" },
+      data: { token: "jwt-abc", firstName: "Mari", lastName: "Tamm" },
     });
 
     render(

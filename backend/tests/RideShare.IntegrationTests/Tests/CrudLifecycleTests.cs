@@ -33,8 +33,8 @@ public class CrudLifecycleTests : IClassFixture<RideShareWebApplicationFactory>
             Email = email,
             Password = "Password1",
             PasswordConfirmation = "Password1",
-            Firstname = "Crud",
-            Lastname = "Tester"
+            FirstName = "Crud",
+            LastName = "Tester"
         });
         resp.EnsureSuccessStatusCode();
         var jwt = await resp.GetResultAsync<JwtResponse>();

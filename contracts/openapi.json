@@ -3462,6 +3462,16 @@
               }
             }
           },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Unauthorized",
             "content": {
@@ -3559,7 +3569,7 @@
               "schema": {
                 "allOf": [
                   {
-                    "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportNeed.TransportNeedModel"
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportNeed.UpdateTransportNeedRequest"
                   }
                 ]
               }
@@ -4048,6 +4058,16 @@
               }
             }
           },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Unauthorized",
             "content": {
@@ -4145,7 +4165,7 @@
               "schema": {
                 "allOf": [
                   {
-                    "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportOffer.TransportOfferModel"
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportOffer.UpdateTransportOfferRequest"
                   }
                 ]
               }
@@ -5881,7 +5901,7 @@
               "schema": {
                 "allOf": [
                   {
-                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.VehicleModel"
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.UpdateVehicleRequest"
                   }
                 ]
               }
@@ -6045,6 +6065,13 @@
         "additionalProperties": { }
       },
       "RideShare.Application.DTOs.Ad.PosterContactModel": {
+        "required": [
+          "contactUnlocked",
+          "emailConfirmed",
+          "firstName",
+          "lastName",
+          "reviewCount"
+        ],
         "type": "object",
         "properties": {
           "firstName": {
@@ -6080,6 +6107,19 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Ad.TransportAdListModel": {
+        "required": [
+          "createdAt",
+          "destinationLocationCity",
+          "id",
+          "isTransportNeed",
+          "personSeatCount",
+          "posterEmailConfirmed",
+          "posterReviewCount",
+          "price",
+          "startAt",
+          "startLocationCity",
+          "userCanView"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -6193,6 +6233,9 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Alert.CreateSavedAlertRequest": {
+        "required": [
+          "adType"
+        ],
         "type": "object",
         "properties": {
           "adType": {
@@ -6235,6 +6278,12 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Alert.SavedAlertModel": {
+        "required": [
+          "adType",
+          "createdAt",
+          "id",
+          "isActive"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -6288,6 +6337,9 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Common.Message": {
+        "required": [
+          "messages"
+        ],
         "type": "object",
         "properties": {
           "messages": {
@@ -6300,6 +6352,14 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Common.PagedResult_BlockedUserModel": {
+        "required": [
+          "hasMore",
+          "items",
+          "page",
+          "pageSize",
+          "totalCount",
+          "totalPages"
+        ],
         "type": "object",
         "properties": {
           "items": {
@@ -6333,6 +6393,14 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Common.PagedResult_CreateUpdateLocationModel": {
+        "required": [
+          "hasMore",
+          "items",
+          "page",
+          "pageSize",
+          "totalCount",
+          "totalPages"
+        ],
         "type": "object",
         "properties": {
           "items": {
@@ -6366,6 +6434,14 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Common.PagedResult_ReviewModel": {
+        "required": [
+          "hasMore",
+          "items",
+          "page",
+          "pageSize",
+          "totalCount",
+          "totalPages"
+        ],
         "type": "object",
         "properties": {
           "items": {
@@ -6399,6 +6475,14 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Common.PagedResult_SavedAlertModel": {
+        "required": [
+          "hasMore",
+          "items",
+          "page",
+          "pageSize",
+          "totalCount",
+          "totalPages"
+        ],
         "type": "object",
         "properties": {
           "items": {
@@ -6432,6 +6516,14 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Common.PagedResult_ScheduleItemModel": {
+        "required": [
+          "hasMore",
+          "items",
+          "page",
+          "pageSize",
+          "totalCount",
+          "totalPages"
+        ],
         "type": "object",
         "properties": {
           "items": {
@@ -6465,6 +6557,14 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Common.PagedResult_SessionModel": {
+        "required": [
+          "hasMore",
+          "items",
+          "page",
+          "pageSize",
+          "totalCount",
+          "totalPages"
+        ],
         "type": "object",
         "properties": {
           "items": {
@@ -6498,6 +6598,14 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Common.PagedResult_TransportAdListModel": {
+        "required": [
+          "hasMore",
+          "items",
+          "page",
+          "pageSize",
+          "totalCount",
+          "totalPages"
+        ],
         "type": "object",
         "properties": {
           "items": {
@@ -6531,6 +6639,14 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Common.PagedResult_UserDeviceModel": {
+        "required": [
+          "hasMore",
+          "items",
+          "page",
+          "pageSize",
+          "totalCount",
+          "totalPages"
+        ],
         "type": "object",
         "properties": {
           "items": {
@@ -6564,6 +6680,14 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Common.PagedResult_VehicleModel": {
+        "required": [
+          "hasMore",
+          "items",
+          "page",
+          "pageSize",
+          "totalCount",
+          "totalPages"
+        ],
         "type": "object",
         "properties": {
           "items": {
@@ -6597,6 +6721,10 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Device.RegisterDeviceRequest": {
+        "required": [
+          "platform",
+          "pushToken"
+        ],
         "type": "object",
         "properties": {
           "platform": {
@@ -6618,6 +6746,12 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Device.UserDeviceModel": {
+        "required": [
+          "createdAt",
+          "id",
+          "lastSeenAt",
+          "platform"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -6648,6 +6782,10 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Faq.CreateUpdateFaqRequest": {
+        "required": [
+          "answer",
+          "question"
+        ],
         "type": "object",
         "properties": {
           "question": {
@@ -6660,6 +6798,12 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Faq.FaqItemModel": {
+        "required": [
+          "answer",
+          "createdAt",
+          "id",
+          "question"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -6685,6 +6829,16 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Identity.AccountDataExportModel": {
+        "required": [
+          "ads",
+          "bookings",
+          "exportedAt",
+          "locations",
+          "notifications",
+          "profile",
+          "reviews",
+          "vehicles"
+        ],
         "type": "object",
         "properties": {
           "exportedAt": {
@@ -6739,6 +6893,13 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Identity.BlockedUserModel": {
+        "required": [
+          "blockedUserId",
+          "createdAt",
+          "firstName",
+          "id",
+          "lastName"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -6763,6 +6924,11 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Identity.ChangePasswordRequest": {
+        "required": [
+          "confirmNewPassword",
+          "currentPassword",
+          "newPassword"
+        ],
         "type": "object",
         "properties": {
           "currentPassword": {
@@ -6778,6 +6944,10 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Identity.ConfirmEmailRequest": {
+        "required": [
+          "email",
+          "token"
+        ],
         "type": "object",
         "properties": {
           "email": {
@@ -6790,6 +6960,9 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Identity.CreateUserBlockRequest": {
+        "required": [
+          "blockedUserId"
+        ],
         "type": "object",
         "properties": {
           "blockedUserId": {
@@ -6800,6 +6973,10 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Identity.ExportedAdsModel": {
+        "required": [
+          "needs",
+          "offers"
+        ],
         "type": "object",
         "properties": {
           "offers": {
@@ -6818,6 +6995,20 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Identity.ExportedBookingModel": {
+        "required": [
+          "createdAt",
+          "destinationCity",
+          "id",
+          "originCity",
+          "price",
+          "role",
+          "seatCount",
+          "startAt",
+          "status",
+          "submittedByYou",
+          "targetAdId",
+          "targetAdType"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -6888,6 +7079,13 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Identity.ExportedLocationModel": {
+        "required": [
+          "address",
+          "city",
+          "country",
+          "createdAt",
+          "id"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -6934,6 +7132,14 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Identity.ExportedNotificationModel": {
+        "required": [
+          "body",
+          "createdAt",
+          "id",
+          "isRead",
+          "title",
+          "type"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -6985,6 +7191,14 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Identity.ExportedProfileModel": {
+        "required": [
+          "createdAt",
+          "email",
+          "emailConfirmed",
+          "firstName",
+          "id",
+          "lastName"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -7020,6 +7234,13 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Identity.ExportedReviewModel": {
+        "required": [
+          "createdAt",
+          "direction",
+          "id",
+          "rating",
+          "transportId"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -7053,6 +7274,17 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Identity.ExportedTransportNeedModel": {
+        "required": [
+          "createdAt",
+          "destinationAddress",
+          "destinationCity",
+          "id",
+          "originAddress",
+          "originCity",
+          "personCount",
+          "price",
+          "startAt"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -7122,6 +7354,18 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Identity.ExportedTransportOfferModel": {
+        "required": [
+          "availableSeatCount",
+          "createdAt",
+          "destinationAddress",
+          "destinationCity",
+          "id",
+          "originAddress",
+          "originCity",
+          "price",
+          "startAt",
+          "vehicleId"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -7195,6 +7439,11 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Identity.ExportedVehicleModel": {
+        "required": [
+          "createdAt",
+          "id",
+          "number"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -7225,6 +7474,9 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Identity.ForgotPasswordRequest": {
+        "required": [
+          "email"
+        ],
         "type": "object",
         "properties": {
           "email": {
@@ -7234,6 +7486,13 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Identity.JwtResponse": {
+        "required": [
+          "expiresAt",
+          "firstName",
+          "lastName",
+          "refreshToken",
+          "token"
+        ],
         "type": "object",
         "properties": {
           "token": {
@@ -7246,16 +7505,20 @@
             "type": "string",
             "format": "date-time"
           },
-          "firstname": {
+          "firstName": {
             "type": "string"
           },
-          "lastname": {
+          "lastName": {
             "type": "string"
           }
         },
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Identity.Login": {
+        "required": [
+          "email",
+          "password"
+        ],
         "type": "object",
         "properties": {
           "email": {
@@ -7282,6 +7545,16 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Identity.PublicUserProfileModel": {
+        "required": [
+          "completedRidesCount",
+          "emailConfirmed",
+          "firstName",
+          "id",
+          "memberSince",
+          "noShowCount",
+          "recentReviews",
+          "reviewCount"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -7326,6 +7599,9 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Identity.RefreshTokenRequest": {
+        "required": [
+          "refreshToken"
+        ],
         "type": "object",
         "properties": {
           "refreshToken": {
@@ -7339,6 +7615,13 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Identity.Register": {
+        "required": [
+          "email",
+          "firstName",
+          "lastName",
+          "password",
+          "passwordConfirmation"
+        ],
         "type": "object",
         "properties": {
           "email": {
@@ -7350,10 +7633,10 @@
           "passwordConfirmation": {
             "type": "string"
           },
-          "firstname": {
+          "firstName": {
             "type": "string"
           },
-          "lastname": {
+          "lastName": {
             "type": "string"
           },
           "phoneNumber": {
@@ -7368,6 +7651,12 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Identity.ResetPasswordRequest": {
+        "required": [
+          "confirmNewPassword",
+          "email",
+          "newPassword",
+          "token"
+        ],
         "type": "object",
         "properties": {
           "email": {
@@ -7386,6 +7675,13 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Identity.SessionModel": {
+        "required": [
+          "createdAt",
+          "deviceName",
+          "expiresAt",
+          "id",
+          "isCurrent"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -7410,6 +7706,11 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Identity.UpdateProfileRequest": {
+        "required": [
+          "email",
+          "firstName",
+          "lastName"
+        ],
         "type": "object",
         "properties": {
           "firstName": {
@@ -7429,6 +7730,15 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Identity.UserProfile": {
+        "required": [
+          "createdAt",
+          "email",
+          "emailConfirmed",
+          "firstName",
+          "lastName",
+          "reviewCount",
+          "upcomingMatchCount"
+        ],
         "type": "object",
         "properties": {
           "firstName": {
@@ -7476,6 +7786,10 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Location.CreateUpdateLocationModel": {
+        "required": [
+          "city",
+          "country"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -7515,6 +7829,14 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Location.GeocodeSuggestionModel": {
+        "required": [
+          "address",
+          "city",
+          "country",
+          "displayName",
+          "latitude",
+          "longitude"
+        ],
         "type": "object",
         "properties": {
           "displayName": {
@@ -7545,6 +7867,16 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Moderation.AdminUserModel": {
+        "required": [
+          "createdAt",
+          "email",
+          "firstName",
+          "id",
+          "isAdmin",
+          "isLockedOut",
+          "lastName",
+          "noShowCount"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -7582,6 +7914,9 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Moderation.CreateReportRequest": {
+        "required": [
+          "reason"
+        ],
         "type": "object",
         "properties": {
           "targetUserId": {
@@ -7609,6 +7944,14 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Moderation.ReportModel": {
+        "required": [
+          "createdAt",
+          "id",
+          "reason",
+          "reporterId",
+          "reporterName",
+          "status"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -7672,6 +8015,9 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Moderation.ResolveReportRequest": {
+        "required": [
+          "status"
+        ],
         "type": "object",
         "properties": {
           "status": {
@@ -7689,6 +8035,9 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Notification.MarkAllReadResponse": {
+        "required": [
+          "markedCount"
+        ],
         "type": "object",
         "properties": {
           "markedCount": {
@@ -7699,6 +8048,14 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Notification.NotificationModel": {
+        "required": [
+          "body",
+          "createdAt",
+          "id",
+          "isRead",
+          "title",
+          "type"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -7750,6 +8107,12 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Notification.NotificationPreferenceItemRequest": {
+        "required": [
+          "emailEnabled",
+          "inAppEnabled",
+          "pushEnabled",
+          "type"
+        ],
         "type": "object",
         "properties": {
           "type": {
@@ -7779,6 +8142,12 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Notification.NotificationPreferenceModel": {
+        "required": [
+          "emailEnabled",
+          "inAppEnabled",
+          "pushEnabled",
+          "type"
+        ],
         "type": "object",
         "properties": {
           "type": {
@@ -7808,6 +8177,9 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Notification.NotificationPreferencesResponse": {
+        "required": [
+          "preferences"
+        ],
         "type": "object",
         "properties": {
           "preferences": {
@@ -7820,6 +8192,15 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Notification.NotificationsResponse": {
+        "required": [
+          "hasMore",
+          "items",
+          "page",
+          "pageSize",
+          "totalCount",
+          "totalPages",
+          "unreadCount"
+        ],
         "type": "object",
         "properties": {
           "items": {
@@ -7857,6 +8238,9 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Notification.UpdateNotificationPreferencesRequest": {
+        "required": [
+          "preferences"
+        ],
         "type": "object",
         "properties": {
           "preferences": {
@@ -7869,6 +8253,10 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Review.CreateReviewRequest": {
+        "required": [
+          "rating",
+          "transportId"
+        ],
         "type": "object",
         "properties": {
           "transportId": {
@@ -7887,6 +8275,15 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Review.ReviewModel": {
+        "required": [
+          "createdAt",
+          "id",
+          "rating",
+          "revieweeId",
+          "reviewerId",
+          "reviewerName",
+          "transportId"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -7924,6 +8321,16 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Review.UserRatingSummaryModel": {
+        "required": [
+          "emailConfirmed",
+          "hasMore",
+          "page",
+          "pageSize",
+          "recentReviews",
+          "reviewCount",
+          "totalCount",
+          "totalPages"
+        ],
         "type": "object",
         "properties": {
           "averageRating": {
@@ -7979,6 +8386,15 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Transport.ChatMessageModel": {
+        "required": [
+          "content",
+          "createdAt",
+          "id",
+          "isOwnMessage",
+          "senderId",
+          "senderName",
+          "transportId"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -8015,6 +8431,10 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Transport.ChatMessagesResponse": {
+        "required": [
+          "hasMore",
+          "items"
+        ],
         "type": "object",
         "properties": {
           "items": {
@@ -8040,6 +8460,9 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Transport.MarkChatMessagesReadResponse": {
+        "required": [
+          "markedCount"
+        ],
         "type": "object",
         "properties": {
           "markedCount": {
@@ -8049,7 +8472,52 @@
         },
         "additionalProperties": false
       },
+      "RideShare.Application.DTOs.Transport.MatchStatusChangedEvent": {
+        "required": [
+          "occurredAtUtc",
+          "status",
+          "transportId",
+          "transportNeedId",
+          "transportOfferId"
+        ],
+        "type": "object",
+        "properties": {
+          "transportId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "transportNeedId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "transportOfferId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "enum": [
+              "Submitted",
+              "Accepted",
+              "Denied",
+              "Completed",
+              "Cancelled",
+              "NoShow",
+              "Expired"
+            ],
+            "type": "string"
+          },
+          "occurredAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
       "RideShare.Application.DTOs.Transport.OfferForNeedRequest": {
+        "required": [
+          "availableSeatCount",
+          "price"
+        ],
         "type": "object",
         "properties": {
           "vehicleId": {
@@ -8091,6 +8559,9 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Transport.RequestForOfferRequest": {
+        "required": [
+          "personCount"
+        ],
         "type": "object",
         "properties": {
           "personCount": {
@@ -8110,6 +8581,24 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Transport.ScheduleItemModel": {
+        "required": [
+          "canComplete",
+          "canReportNoShow",
+          "canReview",
+          "destinationCity",
+          "hasReviewed",
+          "id",
+          "originAddress",
+          "originCity",
+          "price",
+          "role",
+          "seatCount",
+          "startAt",
+          "status",
+          "targetAdId",
+          "targetAdType",
+          "unreadMessageCount"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -8197,6 +8686,9 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Transport.SendChatMessageRequest": {
+        "required": [
+          "content"
+        ],
         "type": "object",
         "properties": {
           "content": {
@@ -8206,6 +8698,23 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Transport.TransportMatchModel": {
+        "required": [
+          "availableSeatCount",
+          "canCancel",
+          "canComplete",
+          "canDecide",
+          "canReportNoShow",
+          "contactUnlocked",
+          "createdAt",
+          "id",
+          "personCount",
+          "price",
+          "status",
+          "submitterUserId",
+          "transportNeedId",
+          "transportOfferId",
+          "unreadMessageCount"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -8303,6 +8812,12 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel": {
+        "required": [
+          "isAd",
+          "personCount",
+          "price",
+          "startAt"
+        ],
         "type": "object",
         "properties": {
           "startLocationId": {
@@ -8388,6 +8903,18 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.TransportNeed.TransportNeedModel": {
+        "required": [
+          "activeMatchCount",
+          "contactUnlocked",
+          "createdAt",
+          "id",
+          "isAd",
+          "isOwner",
+          "personCount",
+          "price",
+          "startAt",
+          "userId"
+        ],
         "type": "object",
         "properties": {
           "startLocationId": {
@@ -8507,7 +9034,93 @@
         },
         "additionalProperties": false
       },
+      "RideShare.Application.DTOs.TransportNeed.UpdateTransportNeedRequest": {
+        "required": [
+          "personCount",
+          "price",
+          "startAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "startLocationId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "destinationLocationId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "startLocation": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+              }
+            ],
+            "nullable": true
+          },
+          "destinationLocation": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+              }
+            ],
+            "nullable": true
+          },
+          "personCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "price": {
+            "type": "number",
+            "format": "double"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "startAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "luggageSize": {
+            "enum": [
+              "None",
+              "Small",
+              "Medium",
+              "Large"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "petsAllowed": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "smokingAllowed": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "flexiblePickup": {
+            "type": "boolean",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel": {
+        "required": [
+          "availableSeatCount",
+          "isAd",
+          "price",
+          "startAt"
+        ],
         "type": "object",
         "properties": {
           "startLocationId": {
@@ -8613,6 +9226,10 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.TransportOffer.StopLocationModel": {
+        "required": [
+          "city",
+          "orderIndex"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -8650,6 +9267,19 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.TransportOffer.TransportOfferModel": {
+        "required": [
+          "activeMatchCount",
+          "availableSeatCount",
+          "contactUnlocked",
+          "createdAt",
+          "id",
+          "isAd",
+          "isOwner",
+          "price",
+          "remainingSeatCount",
+          "startAt",
+          "userId"
+        ],
         "type": "object",
         "properties": {
           "startLocationId": {
@@ -8793,6 +9423,106 @@
         },
         "additionalProperties": false
       },
+      "RideShare.Application.DTOs.TransportOffer.UpdateTransportOfferRequest": {
+        "required": [
+          "availableSeatCount",
+          "price",
+          "startAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "startLocationId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "destinationLocationId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "vehicleId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "startLocation": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+              }
+            ],
+            "nullable": true
+          },
+          "destinationLocation": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+              }
+            ],
+            "nullable": true
+          },
+          "stopLocations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportOffer.StopLocationModel"
+            },
+            "nullable": true
+          },
+          "vehicle": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+              }
+            ],
+            "nullable": true
+          },
+          "availableSeatCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "price": {
+            "type": "number",
+            "format": "double"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "startAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "luggageSize": {
+            "enum": [
+              "None",
+              "Small",
+              "Medium",
+              "Large"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "petsAllowed": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "smokingAllowed": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "flexiblePickup": {
+            "type": "boolean",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel": {
         "type": "object",
         "properties": {
@@ -8816,7 +9546,37 @@
         },
         "additionalProperties": false
       },
+      "RideShare.Application.DTOs.Vehicle.UpdateVehicleRequest": {
+        "required": [
+          "number"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "make": {
+            "type": "string",
+            "nullable": true
+          },
+          "model": {
+            "type": "string",
+            "nullable": true
+          },
+          "number": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "RideShare.Application.DTOs.Vehicle.VehicleModel": {
+        "required": [
+          "id",
+          "number",
+          "userId"
+        ],
         "type": "object",
         "properties": {
           "id": {

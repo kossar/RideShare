@@ -21,8 +21,8 @@ describe("Zod validation schemas", () => {
 
   it("validates registration password policy and confirmation", () => {
     const valid = {
-      firstname: "Ott",
-      lastname: "Kossar",
+      firstName: "Ott",
+      lastName: "Kossar",
       phoneNumber: "5551234",
       email: "ott@rideshare.ee",
       password: "Password1",

@@ -33,8 +33,8 @@ public class SecurityHardeningTests : IClassFixture<RideShareWebApplicationFacto
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Sec",
-            Lastname = "Tester"
+            FirstName = "Sec",
+            LastName = "Tester"
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
         var jwt = await resp.Content.ReadFromJsonAsync<JwtResponse>();

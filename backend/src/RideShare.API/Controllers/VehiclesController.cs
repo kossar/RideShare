@@ -73,9 +73,9 @@ public class VehiclesController : ControllerBase
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> PutVehicle(Guid id, VehicleModel vehicle, CancellationToken cancellationToken)
+    public async Task<IActionResult> PutVehicle(Guid id, UpdateVehicleRequest vehicle, CancellationToken cancellationToken)
     {
-        if (id != vehicle.Id)
+        if (vehicle.Id.HasValue && vehicle.Id.Value != id)
         {
             return this.ValidationProblemResponse(
                 "Route ID does not match payload ID.",

@@ -35,7 +35,15 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
     vi.spyOn(AccountService, "getProfile").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: { firstName: "Mari", lastName: "Tamm", email: "mari@rideshare.ee" },
+      data: {
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+      },
     });
 
     const getPagedSpy = vi.spyOn(BaseService, "getPaged").mockResolvedValue({
@@ -147,7 +155,15 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
     vi.spyOn(AccountService, "getProfile").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: { firstName: "Mari", lastName: "Tamm", email: "mari@rideshare.ee" },
+      data: {
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+      },
     });
     vi.spyOn(BaseService, "getPaged").mockResolvedValue({
       ok: true,
@@ -236,7 +252,23 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
     const offerSpy = vi.spyOn(TransportService, "offerForNeed").mockResolvedValue({
       ok: true,
       statusCode: 201,
-      data: { id: "match-1", status: "Submitted" },
+      data: {
+        id: "match-1",
+        transportNeedId: "need-1",
+        transportOfferId: "offer-1",
+        submitterUserId: "user-1",
+        status: "Submitted",
+        createdAt: "2026-12-08T00:00:00Z",
+        personCount: 1,
+        availableSeatCount: 2,
+        price: 10,
+        contactUnlocked: false,
+        canDecide: false,
+        canCancel: true,
+        canComplete: false,
+        canReportNoShow: false,
+        unreadMessageCount: 0,
+      },
     });
 
     render(

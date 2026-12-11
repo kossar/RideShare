@@ -1,6 +1,6 @@
 namespace RideShare.Application.DTOs.Vehicle;
 
-public class CreateUpdateVehicleModel
+public class CreateUpdateVehicleModel : IVehicleRequest
 {
     public Guid? Id { get; set; }
     public string? Make { get; set; }

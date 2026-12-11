@@ -55,6 +55,7 @@ public class TransportNeedsController : ControllerBase
     [HttpGet("mine")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(PagedResult<TransportAdListModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<PagedResult<TransportAdListModel>>> GetMyTransportNeeds(
         [FromQuery] int page = PaginationParams.DefaultPage,
@@ -62,6 +63,14 @@ public class TransportNeedsController : ControllerBase
         [FromQuery][OpenApiStringEnum("active", "past", "all")] string? status = null,
         CancellationToken cancellationToken = default)
     {
+        if (!string.IsNullOrWhiteSpace(status) && !AdFilterParams.IsValidMyAdStatus(status))
+        {
+            return this.ValidationProblemResponse(
+                "Status must be one of: active, past, all.",
+                field: "status",
+                errorCode: ApiErrorCodes.ValidationFailed);
+        }
+
         var ads = await _transportNeedService.GetUserAdsAsync(User.GetUserId()!.Value, page, pageSize, status, cancellationToken);
         return Ok(ads);
     }
@@ -95,9 +104,9 @@ public class TransportNeedsController : ControllerBase
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> PutTransportNeed(Guid id, TransportNeedModel transportNeed, CancellationToken cancellationToken)
+    public async Task<IActionResult> PutTransportNeed(Guid id, UpdateTransportNeedRequest transportNeed, CancellationToken cancellationToken)
     {
-        if (id != transportNeed.Id)
+        if (transportNeed.Id.HasValue && transportNeed.Id.Value != id)
         {
             return this.ValidationProblemResponse(
                 "Route ID does not match payload ID.",

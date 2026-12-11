@@ -7,6 +7,9 @@ public class AdFilterParams
 {
     public const double DefaultMaxDetourKm = 25.0;
 
+    public static readonly string[] AllowedSortByValues = ["newest", "startAtAsc", "priceAsc", "priceDesc"];
+    public static readonly string[] AllowedMyAdStatusValues = ["active", "past", "all"];
+
     public string? OriginCity { get; set; }
     public string? DestinationCity { get; set; }
     public DateTime? FromDate { get; set; }
@@ -28,6 +31,14 @@ public class AdFilterParams
     public bool? PetsAllowed { get; set; }
     public bool? SmokingAllowed { get; set; }
     public bool? FlexiblePickup { get; set; }
+
+    public static bool IsValidSortBy(string? value) =>
+        !string.IsNullOrWhiteSpace(value)
+        && AllowedSortByValues.Contains(value.Trim(), StringComparer.OrdinalIgnoreCase);
+
+    public static bool IsValidMyAdStatus(string? value) =>
+        !string.IsNullOrWhiteSpace(value)
+        && AllowedMyAdStatusValues.Contains(value.Trim(), StringComparer.OrdinalIgnoreCase);
 
     public bool HasCorridorSearch() =>
         OriginLat.HasValue && OriginLng.HasValue && DestLat.HasValue && DestLng.HasValue;

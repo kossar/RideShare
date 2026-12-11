@@ -35,8 +35,8 @@ public class AccountProfileTests : IClassFixture<RideShareWebApplicationFactory>
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = firstName,
-            Lastname = lastName,
+            FirstName = firstName,
+            LastName = lastName,
             PhoneNumber = phoneNumber
         };
 
@@ -141,8 +141,8 @@ public class AccountProfileTests : IClassFixture<RideShareWebApplicationFactory>
             Email = initialEmail,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Mari",
-            Lastname = "Tamm",
+            FirstName = "Mari",
+            LastName = "Tamm",
             PhoneNumber = "+372 5000 0001"
         });
         registerResp.StatusCode.Should().Be(HttpStatusCode.OK);

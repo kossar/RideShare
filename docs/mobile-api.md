@@ -13,8 +13,10 @@ The machine-readable OpenAPI contract lives at [`contracts/openapi.json`](../con
 - **Timestamps:** All `date-time` fields are serialized as ISO-8601 UTC strings (`Z`). Send UTC timestamps in requests.
 - **UUIDs:** All entity IDs are GUID/UUID strings (`format: uuid`).
 - **Operation IDs:** Every OpenAPI operation defines a unique `operationId` formatted as `<Controller>_<Action>` (for example, `Account_Login`, `Devices_RegisterDevice`, `Transports_Accept`).
-- **Nullability:** Non-nullable C# reference and value types omit `nullable: true`; genuinely optional properties are annotated with `nullable: true`.
-- **Enum Serialization:** All enum values serialize and deserialize as strings (case-insensitive on input where parsed by backend validators; canonical PascalCase/camelCase strings in OpenAPI `enum` lists), never integers.
+- **Nullability & Required Properties:** Non-nullable C# reference and value types omit `nullable: true` and are listed in OpenAPI `required` arrays; genuinely optional properties are annotated with `nullable: true`.
+- **Enum Serialization:** All enum values serialize and deserialize as strings (case-insensitive on input where parsed by backend validators; canonical PascalCase/camelCase strings in OpenAPI `enum` lists), never integers. Invalid enum query values (such as `sortBy` on public listings or `status` on `/mine` endpoints) return `400 ValidationProblemDetails`.
+- **Name Field Casing:** All DTOs (`Register`, `JwtResponse`, `UserProfile`, `PosterContactModel`, `PublicUserProfileModel`, `BlockedUserModel`) use camelCase `firstName` and `lastName`. For backwards compatibility, `POST /api/v1/Account/Register` accepts `firstname`/`lastname` case-insensitively on input.
+- **PUT Update Payloads:** `PUT /api/v1/TransportNeeds/{id}`, `PUT /api/v1/TransportOffers/{id}`, and `PUT /api/v1/Vehicles/{id}` accept dedicated request schemas (`UpdateTransportNeedRequest`, `UpdateTransportOfferRequest`, `UpdateVehicleRequest`) that exclude server-owned read-only fields (`userId`, `scheduleId`, `createdAt`, `isOwner`, `remainingSeatCount`, `poster`). Omitting `id` in the JSON body is allowed; if supplied, it must match the route `id`.
 - **Correlation IDs:** Clients may send `X-Correlation-ID` (max 64 characters matching `[A-Za-z0-9._-]`). The server echoes `X-Correlation-ID` on every HTTP response.
 
 ### Error Responses (RFC 7807 `ProblemDetails`)
@@ -153,7 +155,7 @@ Allowed `type` values (`ENotificationType`):
 #### 3. `MatchStatusChanged`
 Broadcast to `user:<passengerUserId>` and `user:<driverUserId>` whenever a match is created, accepted, declined, cancelled, or completed.
 
-Payload (`MatchStatusChangedEvent`):
+Payload (`MatchStatusChangedEvent`, exposed in OpenAPI `components/schemas/RideShare.Application.DTOs.Transport.MatchStatusChangedEvent`):
 ```json
 {
   "transportId": "3f9a1b2c-1111-2222-3333-444455556666",
@@ -164,7 +166,7 @@ Payload (`MatchStatusChangedEvent`):
 }
 ```
 Allowed `status` values (`ETransportStatus`):
-`Submitted`, `Accepted`, `Denied`, `Completed`, `Cancelled`.
+`Submitted`, `Accepted`, `Denied`, `Completed`, `Cancelled`, `NoShow`, `Expired`.
 
 ---
 

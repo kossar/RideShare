@@ -65,10 +65,12 @@ public partial class ConfigureSwaggerOptions : IConfigureOptions<SwaggerGenOptio
             return null;
         });
         options.SchemaFilter<OpenApiStringEnumFilter>();
+        options.SchemaFilter<RequiredPropertiesSchemaFilter>();
         options.ParameterFilter<OpenApiStringEnumFilter>();
         options.OperationFilter<IdempotencyHeaderOperationFilter>();
         options.OperationFilter<ProblemDetailsResponseFilter>();
         options.OperationFilter<BearerSecurityOperationFilter>();
+        options.DocumentFilter<SignalREventSchemasDocumentFilter>();
 
         options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
         {

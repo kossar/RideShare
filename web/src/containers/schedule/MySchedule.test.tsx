@@ -24,6 +24,11 @@ const sampleSchedule: ScheduleItemModel[] = [
     seatCount: 2,
     counterpartUserId: "user-kati",
     counterpartName: "Kati Kask",
+    unreadMessageCount: 0,
+    canReview: false,
+    hasReviewed: false,
+    canComplete: false,
+    canReportNoShow: false,
   },
   {
     id: "need-2",
@@ -38,6 +43,11 @@ const sampleSchedule: ScheduleItemModel[] = [
     price: 10,
     seatCount: 1,
     counterpartName: null,
+    unreadMessageCount: 0,
+    canReview: false,
+    hasReviewed: false,
+    canComplete: false,
+    canReportNoShow: false,
   },
 ];
 
@@ -209,8 +219,11 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
             price: 12,
             seatCount: 1,
             counterpartName: "Mari Mets",
+            unreadMessageCount: 0,
             canReview: true,
             hasReviewed: false,
+            canComplete: false,
+            canReportNoShow: false,
           },
         ],
         page: 1,
@@ -222,7 +235,15 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
     vi.spyOn(ReviewService, "create").mockResolvedValue({
       ok: true,
       statusCode: 201,
-      data: { id: "rev-1", transportId: "completed-match-1", rating: 5 },
+      data: {
+        id: "rev-1",
+        transportId: "completed-match-1",
+        reviewerId: "user-1",
+        reviewerName: "Jaan Tamm",
+        revieweeId: "user-2",
+        rating: 5,
+        createdAt: "2026-12-08T00:00:00Z",
+      },
     });
 
     const user = userEvent.setup();
@@ -280,6 +301,11 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       price: 12,
       seatCount: 2,
       counterpartName: null,
+      unreadMessageCount: 0,
+      canReview: false,
+      hasReviewed: false,
+      canComplete: false,
+      canReportNoShow: false,
     });
 
     const page1Items = Array.from({ length: 50 }, (_, i) => makeItem(i + 1));
@@ -355,6 +381,11 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       seatCount: 1,
       counterpartUserId: "user-drv",
       counterpartName: "Jaan Tamm",
+      unreadMessageCount: 0,
+      canReview: false,
+      hasReviewed: false,
+      canComplete: false,
+      canReportNoShow: false,
     };
 
     const pagedSpy = vi
@@ -387,7 +418,20 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       statusCode: 200,
       data: {
         id: "match-soon-1",
+        transportNeedId: "need-1",
+        transportOfferId: "offer-soon-1",
+        submitterUserId: "user-1",
         status: "Cancelled",
+        createdAt: "2026-12-01T00:00:00Z",
+        personCount: 1,
+        availableSeatCount: 3,
+        price: 15,
+        contactUnlocked: true,
+        canDecide: false,
+        canCancel: false,
+        canComplete: false,
+        canReportNoShow: false,
+        unreadMessageCount: 0,
         cancellationReason: "Sõit jäi ära",
       },
     });
@@ -439,6 +483,9 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       seatCount: 1,
       counterpartUserId: "user-drv",
       counterpartName: "Jaan Tamm",
+      unreadMessageCount: 0,
+      canReview: false,
+      hasReviewed: false,
       canComplete: true,
       canReportNoShow: true,
     };
@@ -456,6 +503,9 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       seatCount: 1,
       counterpartUserId: "user-drv2",
       counterpartName: "Mari Mets",
+      unreadMessageCount: 0,
+      canReview: false,
+      hasReviewed: false,
       canComplete: false,
       canReportNoShow: false,
     };
@@ -473,6 +523,9 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       seatCount: 1,
       counterpartUserId: "user-pas",
       counterpartName: "Kati Kask",
+      unreadMessageCount: 0,
+      canReview: false,
+      hasReviewed: false,
       canComplete: false,
       canReportNoShow: false,
     };
@@ -536,12 +589,44 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
     const completeSpy = vi.spyOn(TransportService, "complete").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: { id: "match-past-1", status: "Completed" },
+      data: {
+        id: "match-past-1",
+        transportNeedId: "need-past-1",
+        transportOfferId: "offer-past-1",
+        submitterUserId: "user-1",
+        status: "Completed",
+        createdAt: "2026-12-01T00:00:00Z",
+        personCount: 1,
+        availableSeatCount: 3,
+        price: 12,
+        contactUnlocked: true,
+        canDecide: false,
+        canCancel: false,
+        canComplete: false,
+        canReportNoShow: false,
+        unreadMessageCount: 0,
+      },
     });
     const noShowSpy = vi.spyOn(TransportService, "reportNoShow").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: { id: "match-past-1", status: "NoShow" },
+      data: {
+        id: "match-past-1",
+        transportNeedId: "need-past-1",
+        transportOfferId: "offer-past-1",
+        submitterUserId: "user-1",
+        status: "NoShow",
+        createdAt: "2026-12-01T00:00:00Z",
+        personCount: 1,
+        availableSeatCount: 3,
+        price: 12,
+        contactUnlocked: true,
+        canDecide: false,
+        canCancel: false,
+        canComplete: false,
+        canReportNoShow: false,
+        unreadMessageCount: 0,
+      },
     });
 
     render(

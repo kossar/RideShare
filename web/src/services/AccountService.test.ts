@@ -35,8 +35,8 @@ describe("AccountService.validatePassword", () => {
 describe("AccountService.validateRegister", () => {
   const validPayload = {
     email: "user@rideshare.ee",
-    firstname: "Mari",
-    lastname: "Tamm",
+    firstName: "Mari",
+    lastName: "Tamm",
     phoneNumber: "55512345",
     password: "Password1",
     passwordConfirmation: "Password1",
@@ -68,13 +68,13 @@ describe("AccountService API methods", () => {
     const postSpy = vi.spyOn(BaseService, "post").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: { token: "jwt-1", firstname: "Mari", lastname: "Tamm" },
+      data: { token: "jwt-1", firstName: "Mari", lastName: "Tamm" },
     });
 
     const res = await AccountService.register({
       email: "mari@rideshare.ee",
-      firstname: "Mari",
-      lastname: "Tamm",
+      firstName: "Mari",
+      lastName: "Tamm",
       phoneNumber: " +372 5551 2345 ",
       password: "Password1",
       passwordConfirmation: "Password1",
@@ -218,7 +218,7 @@ describe("AccountService API methods", () => {
       .mockResolvedValueOnce({
         ok: true,
         statusCode: 200,
-        data: { token: "jwt-2", refreshToken: "rt-2", firstname: "Mari", lastname: "Tamm" },
+        data: { token: "jwt-2", refreshToken: "rt-2", firstName: "Mari", lastName: "Tamm" },
       })
       .mockResolvedValueOnce({
         ok: true,

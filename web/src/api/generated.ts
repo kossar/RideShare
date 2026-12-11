@@ -1113,22 +1113,22 @@ export interface components {
             [key: string]: unknown;
         };
         "RideShare.Application.DTOs.Ad.PosterContactModel": {
-            firstName?: string;
-            lastName?: string;
+            firstName: string;
+            lastName: string;
             email?: string | null;
             phoneNumber?: string | null;
-            contactUnlocked?: boolean;
-            emailConfirmed?: boolean;
+            contactUnlocked: boolean;
+            emailConfirmed: boolean;
             /** Format: double */
             averageRating?: number | null;
             /** Format: int32 */
-            reviewCount?: number;
+            reviewCount: number;
         };
         "RideShare.Application.DTOs.Ad.TransportAdListModel": {
             /** Format: uuid */
-            id?: string;
-            startLocationCity?: string;
-            destinationLocationCity?: string;
+            id: string;
+            startLocationCity: string;
+            destinationLocationCity: string;
             /** Format: double */
             startLatitude?: number | null;
             /** Format: double */
@@ -1139,25 +1139,25 @@ export interface components {
             destinationLongitude?: number | null;
             stopLocations?: components["schemas"]["RideShare.Application.DTOs.TransportOffer.StopLocationModel"][] | null;
             /** Format: int32 */
-            personSeatCount?: number;
+            personSeatCount: number;
             /** Format: int32 */
             remainingSeatCount?: number | null;
             /** Format: double */
-            price?: number;
-            isTransportNeed?: boolean;
+            price: number;
+            isTransportNeed: boolean;
             /** Format: date-time */
-            startAt?: string;
+            startAt: string;
             /** Format: date-time */
-            createdAt?: string;
+            createdAt: string;
             /** Format: uuid */
             scheduleId?: string | null;
             scheduleName?: string | null;
-            userCanView?: boolean;
-            posterEmailConfirmed?: boolean;
+            userCanView: boolean;
+            posterEmailConfirmed: boolean;
             /** Format: double */
             posterAverageRating?: number | null;
             /** Format: int32 */
-            posterReviewCount?: number;
+            posterReviewCount: number;
             /** @enum {string|null} */
             luggageSize?: "None" | "Small" | "Medium" | "Large" | null;
             petsAllowed?: boolean | null;
@@ -1166,7 +1166,7 @@ export interface components {
         };
         "RideShare.Application.DTOs.Alert.CreateSavedAlertRequest": {
             /** @enum {string} */
-            adType?: "Any" | "Need" | "Offer";
+            adType: "Any" | "Need" | "Offer";
             originCity?: string | null;
             destinationCity?: string | null;
             /** Format: date-time */
@@ -1180,9 +1180,9 @@ export interface components {
         };
         "RideShare.Application.DTOs.Alert.SavedAlertModel": {
             /** Format: uuid */
-            id?: string;
+            id: string;
             /** @enum {string} */
-            adType?: "Any" | "Need" | "Offer";
+            adType: "Any" | "Need" | "Offer";
             originCity?: string | null;
             destinationCity?: string | null;
             /** Format: date-time */
@@ -1193,349 +1193,349 @@ export interface components {
             maxPrice?: number | null;
             /** Format: int32 */
             minSeats?: number | null;
-            isActive?: boolean;
+            isActive: boolean;
             /** Format: date-time */
-            createdAt?: string;
+            createdAt: string;
         };
         "RideShare.Application.DTOs.Common.Message": {
-            messages?: string[];
+            messages: string[];
         };
         "RideShare.Application.DTOs.Common.PagedResult_BlockedUserModel": {
-            items?: components["schemas"]["RideShare.Application.DTOs.Identity.BlockedUserModel"][];
+            items: components["schemas"]["RideShare.Application.DTOs.Identity.BlockedUserModel"][];
             /** Format: int32 */
-            page?: number;
+            page: number;
             /** Format: int32 */
-            pageSize?: number;
+            pageSize: number;
             /** Format: int32 */
-            totalCount?: number;
+            totalCount: number;
             /** Format: int32 */
-            readonly totalPages?: number;
-            readonly hasMore?: boolean;
+            readonly totalPages: number;
+            readonly hasMore: boolean;
         };
         "RideShare.Application.DTOs.Common.PagedResult_CreateUpdateLocationModel": {
-            items?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"][];
+            items: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"][];
             /** Format: int32 */
-            page?: number;
+            page: number;
             /** Format: int32 */
-            pageSize?: number;
+            pageSize: number;
             /** Format: int32 */
-            totalCount?: number;
+            totalCount: number;
             /** Format: int32 */
-            readonly totalPages?: number;
-            readonly hasMore?: boolean;
+            readonly totalPages: number;
+            readonly hasMore: boolean;
         };
         "RideShare.Application.DTOs.Common.PagedResult_ReviewModel": {
-            items?: components["schemas"]["RideShare.Application.DTOs.Review.ReviewModel"][];
+            items: components["schemas"]["RideShare.Application.DTOs.Review.ReviewModel"][];
             /** Format: int32 */
-            page?: number;
+            page: number;
             /** Format: int32 */
-            pageSize?: number;
+            pageSize: number;
             /** Format: int32 */
-            totalCount?: number;
+            totalCount: number;
             /** Format: int32 */
-            readonly totalPages?: number;
-            readonly hasMore?: boolean;
+            readonly totalPages: number;
+            readonly hasMore: boolean;
         };
         "RideShare.Application.DTOs.Common.PagedResult_SavedAlertModel": {
-            items?: components["schemas"]["RideShare.Application.DTOs.Alert.SavedAlertModel"][];
+            items: components["schemas"]["RideShare.Application.DTOs.Alert.SavedAlertModel"][];
             /** Format: int32 */
-            page?: number;
+            page: number;
             /** Format: int32 */
-            pageSize?: number;
+            pageSize: number;
             /** Format: int32 */
-            totalCount?: number;
+            totalCount: number;
             /** Format: int32 */
-            readonly totalPages?: number;
-            readonly hasMore?: boolean;
+            readonly totalPages: number;
+            readonly hasMore: boolean;
         };
         "RideShare.Application.DTOs.Common.PagedResult_ScheduleItemModel": {
-            items?: components["schemas"]["RideShare.Application.DTOs.Transport.ScheduleItemModel"][];
+            items: components["schemas"]["RideShare.Application.DTOs.Transport.ScheduleItemModel"][];
             /** Format: int32 */
-            page?: number;
+            page: number;
             /** Format: int32 */
-            pageSize?: number;
+            pageSize: number;
             /** Format: int32 */
-            totalCount?: number;
+            totalCount: number;
             /** Format: int32 */
-            readonly totalPages?: number;
-            readonly hasMore?: boolean;
+            readonly totalPages: number;
+            readonly hasMore: boolean;
         };
         "RideShare.Application.DTOs.Common.PagedResult_SessionModel": {
-            items?: components["schemas"]["RideShare.Application.DTOs.Identity.SessionModel"][];
+            items: components["schemas"]["RideShare.Application.DTOs.Identity.SessionModel"][];
             /** Format: int32 */
-            page?: number;
+            page: number;
             /** Format: int32 */
-            pageSize?: number;
+            pageSize: number;
             /** Format: int32 */
-            totalCount?: number;
+            totalCount: number;
             /** Format: int32 */
-            readonly totalPages?: number;
-            readonly hasMore?: boolean;
+            readonly totalPages: number;
+            readonly hasMore: boolean;
         };
         "RideShare.Application.DTOs.Common.PagedResult_TransportAdListModel": {
-            items?: components["schemas"]["RideShare.Application.DTOs.Ad.TransportAdListModel"][];
+            items: components["schemas"]["RideShare.Application.DTOs.Ad.TransportAdListModel"][];
             /** Format: int32 */
-            page?: number;
+            page: number;
             /** Format: int32 */
-            pageSize?: number;
+            pageSize: number;
             /** Format: int32 */
-            totalCount?: number;
+            totalCount: number;
             /** Format: int32 */
-            readonly totalPages?: number;
-            readonly hasMore?: boolean;
+            readonly totalPages: number;
+            readonly hasMore: boolean;
         };
         "RideShare.Application.DTOs.Common.PagedResult_UserDeviceModel": {
-            items?: components["schemas"]["RideShare.Application.DTOs.Device.UserDeviceModel"][];
+            items: components["schemas"]["RideShare.Application.DTOs.Device.UserDeviceModel"][];
             /** Format: int32 */
-            page?: number;
+            page: number;
             /** Format: int32 */
-            pageSize?: number;
+            pageSize: number;
             /** Format: int32 */
-            totalCount?: number;
+            totalCount: number;
             /** Format: int32 */
-            readonly totalPages?: number;
-            readonly hasMore?: boolean;
+            readonly totalPages: number;
+            readonly hasMore: boolean;
         };
         "RideShare.Application.DTOs.Common.PagedResult_VehicleModel": {
-            items?: components["schemas"]["RideShare.Application.DTOs.Vehicle.VehicleModel"][];
+            items: components["schemas"]["RideShare.Application.DTOs.Vehicle.VehicleModel"][];
             /** Format: int32 */
-            page?: number;
+            page: number;
             /** Format: int32 */
-            pageSize?: number;
+            pageSize: number;
             /** Format: int32 */
-            totalCount?: number;
+            totalCount: number;
             /** Format: int32 */
-            readonly totalPages?: number;
-            readonly hasMore?: boolean;
+            readonly totalPages: number;
+            readonly hasMore: boolean;
         };
         "RideShare.Application.DTOs.Device.RegisterDeviceRequest": {
             /** @enum {string} */
-            platform?: "iOS" | "Android" | "Web";
-            pushToken?: string;
+            platform: "iOS" | "Android" | "Web";
+            pushToken: string;
             deviceName?: string | null;
         };
         "RideShare.Application.DTOs.Device.UserDeviceModel": {
             /** Format: uuid */
-            id?: string;
+            id: string;
             /** @enum {string} */
-            platform?: "iOS" | "Android" | "Web";
+            platform: "iOS" | "Android" | "Web";
             deviceName?: string | null;
             /** Format: date-time */
-            lastSeenAt?: string;
+            lastSeenAt: string;
             /** Format: date-time */
-            createdAt?: string;
+            createdAt: string;
         };
         "RideShare.Application.DTOs.Faq.CreateUpdateFaqRequest": {
-            question?: string;
-            answer?: string;
+            question: string;
+            answer: string;
         };
         "RideShare.Application.DTOs.Faq.FaqItemModel": {
             /** Format: uuid */
-            id?: string;
-            question?: string;
-            answer?: string;
+            id: string;
+            question: string;
+            answer: string;
             /** Format: date-time */
-            createdAt?: string;
+            createdAt: string;
             /** Format: date-time */
             modifiedAt?: string | null;
         };
         "RideShare.Application.DTOs.Identity.AccountDataExportModel": {
             /** Format: date-time */
-            exportedAt?: string;
-            profile?: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedProfileModel"];
-            vehicles?: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedVehicleModel"][];
-            locations?: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedLocationModel"][];
-            ads?: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedAdsModel"];
-            bookings?: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedBookingModel"][];
-            reviews?: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedReviewModel"][];
-            notifications?: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedNotificationModel"][];
+            exportedAt: string;
+            profile: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedProfileModel"];
+            vehicles: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedVehicleModel"][];
+            locations: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedLocationModel"][];
+            ads: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedAdsModel"];
+            bookings: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedBookingModel"][];
+            reviews: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedReviewModel"][];
+            notifications: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedNotificationModel"][];
         };
         "RideShare.Application.DTOs.Identity.BlockedUserModel": {
             /** Format: uuid */
-            id?: string;
+            id: string;
             /** Format: uuid */
-            blockedUserId?: string;
-            firstName?: string;
-            lastName?: string;
+            blockedUserId: string;
+            firstName: string;
+            lastName: string;
             /** Format: date-time */
-            createdAt?: string;
+            createdAt: string;
         };
         "RideShare.Application.DTOs.Identity.ChangePasswordRequest": {
-            currentPassword?: string;
-            newPassword?: string;
-            confirmNewPassword?: string;
+            currentPassword: string;
+            newPassword: string;
+            confirmNewPassword: string;
         };
         "RideShare.Application.DTOs.Identity.ConfirmEmailRequest": {
-            email?: string;
-            token?: string;
+            email: string;
+            token: string;
         };
         "RideShare.Application.DTOs.Identity.CreateUserBlockRequest": {
             /** Format: uuid */
-            blockedUserId?: string;
+            blockedUserId: string;
         };
         "RideShare.Application.DTOs.Identity.ExportedAdsModel": {
-            offers?: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedTransportOfferModel"][];
-            needs?: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedTransportNeedModel"][];
+            offers: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedTransportOfferModel"][];
+            needs: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedTransportNeedModel"][];
         };
         "RideShare.Application.DTOs.Identity.ExportedBookingModel": {
             /** Format: uuid */
-            id?: string;
+            id: string;
             /** @enum {string} */
-            role?: "Passenger" | "Driver";
+            role: "Passenger" | "Driver";
             /** @enum {string} */
-            status?: "Submitted" | "Accepted" | "Denied" | "Completed" | "Cancelled" | "NoShow" | "Expired";
+            status: "Submitted" | "Accepted" | "Denied" | "Completed" | "Cancelled" | "NoShow" | "Expired";
             /** @enum {string} */
-            targetAdType?: "Need" | "Offer";
+            targetAdType: "Need" | "Offer";
             /** Format: uuid */
-            targetAdId?: string;
-            submittedByYou?: boolean;
-            originCity?: string;
-            destinationCity?: string;
+            targetAdId: string;
+            submittedByYou: boolean;
+            originCity: string;
+            destinationCity: string;
             /** Format: date-time */
-            startAt?: string;
+            startAt: string;
             /** Format: double */
-            price?: number;
+            price: number;
             /** Format: int32 */
-            seatCount?: number;
+            seatCount: number;
             /** Format: date-time */
-            createdAt?: string;
+            createdAt: string;
             /** Format: date-time */
             modifiedAt?: string | null;
         };
         "RideShare.Application.DTOs.Identity.ExportedLocationModel": {
             /** Format: uuid */
-            id?: string;
-            country?: string;
+            id: string;
+            country: string;
             province?: string | null;
-            city?: string;
-            address?: string;
+            city: string;
+            address: string;
             description?: string | null;
             /** Format: double */
             latitude?: number | null;
             /** Format: double */
             longitude?: number | null;
             /** Format: date-time */
-            createdAt?: string;
+            createdAt: string;
             /** Format: date-time */
             modifiedAt?: string | null;
         };
         "RideShare.Application.DTOs.Identity.ExportedNotificationModel": {
             /** Format: uuid */
-            id?: string;
+            id: string;
             /** @enum {string} */
-            type?: "OfferReceived" | "RequestReceived" | "MatchAccepted" | "MatchDeclined" | "MatchCancelled" | "ChatMessageReceived" | "AlertMatched" | "ReviewReminder" | "RideUpdated";
-            title?: string;
-            body?: string;
+            type: "OfferReceived" | "RequestReceived" | "MatchAccepted" | "MatchDeclined" | "MatchCancelled" | "ChatMessageReceived" | "AlertMatched" | "ReviewReminder" | "RideUpdated";
+            title: string;
+            body: string;
             linkUrl?: string | null;
             /** Format: uuid */
             relatedTransportId?: string | null;
-            isRead?: boolean;
+            isRead: boolean;
             /** Format: date-time */
             readAt?: string | null;
             /** Format: date-time */
-            createdAt?: string;
+            createdAt: string;
         };
         "RideShare.Application.DTOs.Identity.ExportedProfileModel": {
             /** Format: uuid */
-            id?: string;
-            firstName?: string;
-            lastName?: string;
-            email?: string;
+            id: string;
+            firstName: string;
+            lastName: string;
+            email: string;
             phoneNumber?: string | null;
-            emailConfirmed?: boolean;
+            emailConfirmed: boolean;
             /** Format: date-time */
-            createdAt?: string;
+            createdAt: string;
             /** Format: date-time */
             modifiedAt?: string | null;
         };
         "RideShare.Application.DTOs.Identity.ExportedReviewModel": {
             /** Format: uuid */
-            id?: string;
+            id: string;
             /** Format: uuid */
-            transportId?: string;
+            transportId: string;
             /** @enum {string} */
-            direction?: "Given" | "Received";
+            direction: "Given" | "Received";
             /** Format: int32 */
-            rating?: number;
+            rating: number;
             comment?: string | null;
             /** Format: date-time */
-            createdAt?: string;
+            createdAt: string;
         };
         "RideShare.Application.DTOs.Identity.ExportedTransportNeedModel": {
             /** Format: uuid */
-            id?: string;
-            originCity?: string;
-            originAddress?: string;
-            destinationCity?: string;
-            destinationAddress?: string;
+            id: string;
+            originCity: string;
+            originAddress: string;
+            destinationCity: string;
+            destinationAddress: string;
             /** Format: int32 */
-            personCount?: number;
+            personCount: number;
             /** Format: double */
-            price?: number;
+            price: number;
             description?: string | null;
             /** Format: date-time */
-            startAt?: string;
+            startAt: string;
             /** @enum {string|null} */
             luggageSize?: "None" | "Small" | "Medium" | "Large" | null;
             petsAllowed?: boolean | null;
             smokingAllowed?: boolean | null;
             flexiblePickup?: boolean | null;
             /** Format: date-time */
-            createdAt?: string;
+            createdAt: string;
             /** Format: date-time */
             modifiedAt?: string | null;
         };
         "RideShare.Application.DTOs.Identity.ExportedTransportOfferModel": {
             /** Format: uuid */
-            id?: string;
-            originCity?: string;
-            originAddress?: string;
-            destinationCity?: string;
-            destinationAddress?: string;
+            id: string;
+            originCity: string;
+            originAddress: string;
+            destinationCity: string;
+            destinationAddress: string;
             /** Format: uuid */
-            vehicleId?: string;
+            vehicleId: string;
             /** Format: int32 */
-            availableSeatCount?: number;
+            availableSeatCount: number;
             /** Format: double */
-            price?: number;
+            price: number;
             description?: string | null;
             /** Format: date-time */
-            startAt?: string;
+            startAt: string;
             /** @enum {string|null} */
             luggageSize?: "None" | "Small" | "Medium" | "Large" | null;
             petsAllowed?: boolean | null;
             smokingAllowed?: boolean | null;
             flexiblePickup?: boolean | null;
             /** Format: date-time */
-            createdAt?: string;
+            createdAt: string;
             /** Format: date-time */
             modifiedAt?: string | null;
         };
         "RideShare.Application.DTOs.Identity.ExportedVehicleModel": {
             /** Format: uuid */
-            id?: string;
+            id: string;
             make?: string | null;
             model?: string | null;
-            number?: string;
+            number: string;
             /** Format: date-time */
-            createdAt?: string;
+            createdAt: string;
             /** Format: date-time */
             modifiedAt?: string | null;
         };
         "RideShare.Application.DTOs.Identity.ForgotPasswordRequest": {
-            email?: string;
+            email: string;
         };
         "RideShare.Application.DTOs.Identity.JwtResponse": {
-            token?: string;
-            refreshToken?: string;
+            token: string;
+            refreshToken: string;
             /** Format: date-time */
-            expiresAt?: string;
-            firstname?: string;
-            lastname?: string;
+            expiresAt: string;
+            firstName: string;
+            lastName: string;
         };
         "RideShare.Application.DTOs.Identity.Login": {
-            email?: string;
-            password?: string;
+            email: string;
+            password: string;
             deviceName?: string | null;
         };
         "RideShare.Application.DTOs.Identity.LogoutRequest": {
@@ -1543,78 +1543,78 @@ export interface components {
         };
         "RideShare.Application.DTOs.Identity.PublicUserProfileModel": {
             /** Format: uuid */
-            id?: string;
-            firstName?: string;
+            id: string;
+            firstName: string;
             /** Format: date-time */
-            memberSince?: string;
-            emailConfirmed?: boolean;
+            memberSince: string;
+            emailConfirmed: boolean;
             /** Format: int32 */
-            completedRidesCount?: number;
+            completedRidesCount: number;
             /** Format: int32 */
-            noShowCount?: number;
+            noShowCount: number;
             /** Format: double */
             averageRating?: number | null;
             /** Format: int32 */
-            reviewCount?: number;
-            recentReviews?: components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_ReviewModel"];
+            reviewCount: number;
+            recentReviews: components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_ReviewModel"];
         };
         "RideShare.Application.DTOs.Identity.RefreshTokenRequest": {
-            refreshToken?: string;
+            refreshToken: string;
             deviceName?: string | null;
         };
         "RideShare.Application.DTOs.Identity.Register": {
-            email?: string;
-            password?: string;
-            passwordConfirmation?: string;
-            firstname?: string;
-            lastname?: string;
+            email: string;
+            password: string;
+            passwordConfirmation: string;
+            firstName: string;
+            lastName: string;
             phoneNumber?: string | null;
             deviceName?: string | null;
         };
         "RideShare.Application.DTOs.Identity.ResetPasswordRequest": {
-            email?: string;
-            token?: string;
-            newPassword?: string;
-            confirmNewPassword?: string;
+            email: string;
+            token: string;
+            newPassword: string;
+            confirmNewPassword: string;
         };
         "RideShare.Application.DTOs.Identity.SessionModel": {
             /** Format: uuid */
-            id?: string;
-            deviceName?: string;
+            id: string;
+            deviceName: string;
             /** Format: date-time */
-            createdAt?: string;
+            createdAt: string;
             /** Format: date-time */
-            expiresAt?: string;
-            isCurrent?: boolean;
+            expiresAt: string;
+            isCurrent: boolean;
         };
         "RideShare.Application.DTOs.Identity.UpdateProfileRequest": {
-            firstName?: string;
-            lastName?: string;
-            email?: string;
+            firstName: string;
+            lastName: string;
+            email: string;
             phoneNumber?: string | null;
         };
         "RideShare.Application.DTOs.Identity.UserProfile": {
-            firstName?: string;
-            lastName?: string;
-            email?: string;
+            firstName: string;
+            lastName: string;
+            email: string;
             phoneNumber?: string | null;
             /** Format: date-time */
-            createdAt?: string;
-            emailConfirmed?: boolean;
+            createdAt: string;
+            emailConfirmed: boolean;
             /** Format: double */
             averageRating?: number | null;
             /** Format: int32 */
-            reviewCount?: number;
+            reviewCount: number;
             /** Format: int32 */
-            upcomingMatchCount?: number;
+            upcomingMatchCount: number;
             jwtResponse?: components["schemas"]["RideShare.Application.DTOs.Identity.JwtResponse"] | null;
         };
         "RideShare.Application.DTOs.Location.CreateUpdateLocationModel": {
             /** Format: uuid */
             id?: string | null;
-            country?: string;
+            country: string;
             province?: string | null;
-            city?: string;
+            city: string;
             address?: string | null;
             description?: string | null;
             /** Format: double */
@@ -1623,29 +1623,29 @@ export interface components {
             longitude?: number | null;
         };
         "RideShare.Application.DTOs.Location.GeocodeSuggestionModel": {
-            displayName?: string;
-            country?: string;
+            displayName: string;
+            country: string;
             province?: string | null;
-            city?: string;
-            address?: string;
+            city: string;
+            address: string;
             /** Format: double */
-            latitude?: number;
+            latitude: number;
             /** Format: double */
-            longitude?: number;
+            longitude: number;
         };
         "RideShare.Application.DTOs.Moderation.AdminUserModel": {
             /** Format: uuid */
-            id?: string;
-            firstName?: string;
-            lastName?: string;
-            email?: string;
+            id: string;
+            firstName: string;
+            lastName: string;
+            email: string;
             phoneNumber?: string | null;
-            isLockedOut?: boolean;
-            isAdmin?: boolean;
+            isLockedOut: boolean;
+            isAdmin: boolean;
             /** Format: int32 */
-            noShowCount?: number;
+            noShowCount: number;
             /** Format: date-time */
-            createdAt?: string;
+            createdAt: string;
         };
         "RideShare.Application.DTOs.Moderation.CreateReportRequest": {
             /** Format: uuid */
@@ -1654,14 +1654,14 @@ export interface components {
             targetAdId?: string | null;
             /** @enum {string|null} */
             targetAdType?: "Need" | "Offer" | null;
-            reason?: string;
+            reason: string;
         };
         "RideShare.Application.DTOs.Moderation.ReportModel": {
             /** Format: uuid */
-            id?: string;
+            id: string;
             /** Format: uuid */
-            reporterId?: string;
-            reporterName?: string;
+            reporterId: string;
+            reporterName: string;
             /** Format: uuid */
             targetUserId?: string | null;
             targetUserName?: string | null;
@@ -1669,135 +1669,135 @@ export interface components {
             targetAdId?: string | null;
             /** @enum {string|null} */
             targetAdType?: "Need" | "Offer" | null;
-            reason?: string;
+            reason: string;
             /** @enum {string} */
-            status?: "Open" | "Resolved" | "Dismissed";
+            status: "Open" | "Resolved" | "Dismissed";
             resolutionNote?: string | null;
             /** Format: date-time */
             resolvedAt?: string | null;
             /** Format: date-time */
-            createdAt?: string;
+            createdAt: string;
         };
         "RideShare.Application.DTOs.Moderation.ResolveReportRequest": {
             /** @enum {string} */
-            status?: "Resolved" | "Dismissed";
+            status: "Resolved" | "Dismissed";
             resolutionNote?: string | null;
         };
         "RideShare.Application.DTOs.Notification.MarkAllReadResponse": {
             /** Format: int32 */
-            markedCount?: number;
+            markedCount: number;
         };
         "RideShare.Application.DTOs.Notification.NotificationModel": {
             /** Format: uuid */
-            id?: string;
+            id: string;
             /** @enum {string} */
-            type?: "OfferReceived" | "RequestReceived" | "MatchAccepted" | "MatchDeclined" | "MatchCancelled" | "ChatMessageReceived" | "AlertMatched" | "ReviewReminder" | "RideUpdated";
-            title?: string;
-            body?: string;
+            type: "OfferReceived" | "RequestReceived" | "MatchAccepted" | "MatchDeclined" | "MatchCancelled" | "ChatMessageReceived" | "AlertMatched" | "ReviewReminder" | "RideUpdated";
+            title: string;
+            body: string;
             linkUrl?: string | null;
             /** Format: uuid */
             relatedTransportId?: string | null;
-            isRead?: boolean;
+            isRead: boolean;
             /** Format: date-time */
             readAt?: string | null;
             /** Format: date-time */
-            createdAt?: string;
+            createdAt: string;
         };
         "RideShare.Application.DTOs.Notification.NotificationPreferenceItemRequest": {
             /** @enum {string} */
-            type?: "OfferReceived" | "RequestReceived" | "MatchAccepted" | "MatchDeclined" | "MatchCancelled" | "ChatMessageReceived" | "AlertMatched" | "ReviewReminder" | "RideUpdated";
-            emailEnabled?: boolean;
-            pushEnabled?: boolean;
-            inAppEnabled?: boolean;
+            type: "OfferReceived" | "RequestReceived" | "MatchAccepted" | "MatchDeclined" | "MatchCancelled" | "ChatMessageReceived" | "AlertMatched" | "ReviewReminder" | "RideUpdated";
+            emailEnabled: boolean;
+            pushEnabled: boolean;
+            inAppEnabled: boolean;
         };
         "RideShare.Application.DTOs.Notification.NotificationPreferenceModel": {
             /** @enum {string} */
-            type?: "OfferReceived" | "RequestReceived" | "MatchAccepted" | "MatchDeclined" | "MatchCancelled" | "ChatMessageReceived" | "AlertMatched" | "ReviewReminder" | "RideUpdated";
-            emailEnabled?: boolean;
-            pushEnabled?: boolean;
-            inAppEnabled?: boolean;
+            type: "OfferReceived" | "RequestReceived" | "MatchAccepted" | "MatchDeclined" | "MatchCancelled" | "ChatMessageReceived" | "AlertMatched" | "ReviewReminder" | "RideUpdated";
+            emailEnabled: boolean;
+            pushEnabled: boolean;
+            inAppEnabled: boolean;
         };
         "RideShare.Application.DTOs.Notification.NotificationPreferencesResponse": {
-            preferences?: components["schemas"]["RideShare.Application.DTOs.Notification.NotificationPreferenceModel"][];
+            preferences: components["schemas"]["RideShare.Application.DTOs.Notification.NotificationPreferenceModel"][];
         };
         "RideShare.Application.DTOs.Notification.NotificationsResponse": {
-            items?: components["schemas"]["RideShare.Application.DTOs.Notification.NotificationModel"][];
+            items: components["schemas"]["RideShare.Application.DTOs.Notification.NotificationModel"][];
             /** Format: int32 */
-            unreadCount?: number;
+            unreadCount: number;
             /** Format: int32 */
-            page?: number;
+            page: number;
             /** Format: int32 */
-            pageSize?: number;
+            pageSize: number;
             /** Format: int32 */
-            totalCount?: number;
+            totalCount: number;
             /** Format: int32 */
-            readonly totalPages?: number;
-            readonly hasMore?: boolean;
+            readonly totalPages: number;
+            readonly hasMore: boolean;
         };
         "RideShare.Application.DTOs.Notification.UpdateNotificationPreferencesRequest": {
-            preferences?: components["schemas"]["RideShare.Application.DTOs.Notification.NotificationPreferenceItemRequest"][];
+            preferences: components["schemas"]["RideShare.Application.DTOs.Notification.NotificationPreferenceItemRequest"][];
         };
         "RideShare.Application.DTOs.Review.CreateReviewRequest": {
             /** Format: uuid */
-            transportId?: string;
+            transportId: string;
             /** Format: int32 */
-            rating?: number;
+            rating: number;
             comment?: string | null;
         };
         "RideShare.Application.DTOs.Review.ReviewModel": {
             /** Format: uuid */
-            id?: string;
+            id: string;
             /** Format: uuid */
-            transportId?: string;
+            transportId: string;
             /** Format: uuid */
-            reviewerId?: string;
-            reviewerName?: string;
+            reviewerId: string;
+            reviewerName: string;
             /** Format: uuid */
-            revieweeId?: string;
+            revieweeId: string;
             /** Format: int32 */
-            rating?: number;
+            rating: number;
             comment?: string | null;
             /** Format: date-time */
-            createdAt?: string;
+            createdAt: string;
         };
         "RideShare.Application.DTOs.Review.UserRatingSummaryModel": {
             /** Format: double */
             averageRating?: number | null;
             /** Format: int32 */
-            reviewCount?: number;
-            emailConfirmed?: boolean;
-            recentReviews?: components["schemas"]["RideShare.Application.DTOs.Review.ReviewModel"][];
+            reviewCount: number;
+            emailConfirmed: boolean;
+            recentReviews: components["schemas"]["RideShare.Application.DTOs.Review.ReviewModel"][];
             /** Format: int32 */
-            page?: number;
+            page: number;
             /** Format: int32 */
-            pageSize?: number;
+            pageSize: number;
             /** Format: int32 */
-            totalCount?: number;
+            totalCount: number;
             /** Format: int32 */
-            readonly totalPages?: number;
-            readonly hasMore?: boolean;
+            readonly totalPages: number;
+            readonly hasMore: boolean;
         };
         "RideShare.Application.DTOs.Transport.CancelTransportRequest": {
             reason?: string | null;
         };
         "RideShare.Application.DTOs.Transport.ChatMessageModel": {
             /** Format: uuid */
-            id?: string;
+            id: string;
             /** Format: uuid */
-            transportId?: string;
+            transportId: string;
             /** Format: uuid */
-            senderId?: string;
-            senderName?: string;
-            content?: string;
+            senderId: string;
+            senderName: string;
+            content: string;
             /** Format: date-time */
-            createdAt?: string;
+            createdAt: string;
             /** Format: date-time */
             readAt?: string | null;
-            isOwnMessage?: boolean;
+            isOwnMessage: boolean;
         };
         "RideShare.Application.DTOs.Transport.ChatMessagesResponse": {
-            items?: components["schemas"]["RideShare.Application.DTOs.Transport.ChatMessageModel"][];
-            hasMore?: boolean;
+            items: components["schemas"]["RideShare.Application.DTOs.Transport.ChatMessageModel"][];
+            hasMore: boolean;
             /** Format: uuid */
             oldestMessageId?: string | null;
             /** Format: uuid */
@@ -1805,16 +1805,28 @@ export interface components {
         };
         "RideShare.Application.DTOs.Transport.MarkChatMessagesReadResponse": {
             /** Format: int32 */
-            markedCount?: number;
+            markedCount: number;
+        };
+        "RideShare.Application.DTOs.Transport.MatchStatusChangedEvent": {
+            /** Format: uuid */
+            transportId: string;
+            /** Format: uuid */
+            transportNeedId: string;
+            /** Format: uuid */
+            transportOfferId: string;
+            /** @enum {string} */
+            status: "Submitted" | "Accepted" | "Denied" | "Completed" | "Cancelled" | "NoShow" | "Expired";
+            /** Format: date-time */
+            occurredAtUtc: string;
         };
         "RideShare.Application.DTOs.Transport.OfferForNeedRequest": {
             /** Format: uuid */
             vehicleId?: string | null;
             vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"] | null;
             /** Format: int32 */
-            availableSeatCount?: number;
+            availableSeatCount: number;
             /** Format: double */
-            price?: number;
+            price: number;
             description?: string | null;
         };
         "RideShare.Application.DTOs.Transport.ReportNoShowRequest": {
@@ -1822,75 +1834,75 @@ export interface components {
         };
         "RideShare.Application.DTOs.Transport.RequestForOfferRequest": {
             /** Format: int32 */
-            personCount?: number;
+            personCount: number;
             /** Format: double */
             price?: number | null;
             description?: string | null;
         };
         "RideShare.Application.DTOs.Transport.ScheduleItemModel": {
             /** Format: uuid */
-            id?: string;
+            id: string;
             /** Format: uuid */
-            targetAdId?: string;
+            targetAdId: string;
             /** @enum {string} */
-            targetAdType?: "Need" | "Offer";
+            targetAdType: "Need" | "Offer";
             /** @enum {string} */
-            role?: "Passenger" | "Driver";
+            role: "Passenger" | "Driver";
             /** @enum {string} */
-            status?: "Open" | "Submitted" | "Accepted" | "Denied" | "Completed" | "Cancelled" | "NoShow" | "Expired";
-            originCity?: string;
-            originAddress?: string;
-            destinationCity?: string;
+            status: "Open" | "Submitted" | "Accepted" | "Denied" | "Completed" | "Cancelled" | "NoShow" | "Expired";
+            originCity: string;
+            originAddress: string;
+            destinationCity: string;
             /** Format: date-time */
-            startAt?: string;
+            startAt: string;
             /** Format: double */
-            price?: number;
+            price: number;
             /** Format: int32 */
-            seatCount?: number;
+            seatCount: number;
             /** Format: uuid */
             counterpartUserId?: string | null;
             counterpartName?: string | null;
             /** Format: int32 */
-            unreadMessageCount?: number;
-            canReview?: boolean;
-            hasReviewed?: boolean;
-            canComplete?: boolean;
-            canReportNoShow?: boolean;
+            unreadMessageCount: number;
+            canReview: boolean;
+            hasReviewed: boolean;
+            canComplete: boolean;
+            canReportNoShow: boolean;
         };
         "RideShare.Application.DTOs.Transport.SendChatMessageRequest": {
-            content?: string;
+            content: string;
         };
         "RideShare.Application.DTOs.Transport.TransportMatchModel": {
             /** Format: uuid */
-            id?: string;
+            id: string;
             /** Format: uuid */
-            transportNeedId?: string;
+            transportNeedId: string;
             /** Format: uuid */
-            transportOfferId?: string;
+            transportOfferId: string;
             /** Format: uuid */
-            submitterUserId?: string;
+            submitterUserId: string;
             /** @enum {string} */
-            status?: "Submitted" | "Accepted" | "Denied" | "Completed" | "Cancelled" | "NoShow" | "Expired";
+            status: "Submitted" | "Accepted" | "Denied" | "Completed" | "Cancelled" | "NoShow" | "Expired";
             /** Format: date-time */
-            createdAt?: string;
+            createdAt: string;
             /** Format: int32 */
-            personCount?: number;
+            personCount: number;
             /** Format: int32 */
-            availableSeatCount?: number;
+            availableSeatCount: number;
             /** Format: double */
-            price?: number;
+            price: number;
             description?: string | null;
             cancellationReason?: string | null;
             noShowReason?: string | null;
             vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"] | null;
             submitter?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"] | null;
-            contactUnlocked?: boolean;
-            canDecide?: boolean;
-            canCancel?: boolean;
-            canComplete?: boolean;
-            canReportNoShow?: boolean;
+            contactUnlocked: boolean;
+            canDecide: boolean;
+            canCancel: boolean;
+            canComplete: boolean;
+            canReportNoShow: boolean;
             /** Format: int32 */
-            unreadMessageCount?: number;
+            unreadMessageCount: number;
         };
         "RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel": {
             /** Format: uuid */
@@ -1900,13 +1912,13 @@ export interface components {
             startLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
             destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
             /** Format: int32 */
-            personCount?: number;
+            personCount: number;
             /** Format: double */
-            price?: number;
-            isAd?: boolean;
+            price: number;
+            isAd: boolean;
             description?: string | null;
             /** Format: date-time */
-            startAt?: string;
+            startAt: string;
             /** @enum {string|null} */
             luggageSize?: "None" | "Small" | "Medium" | "Large" | null;
             petsAllowed?: boolean | null;
@@ -1923,13 +1935,13 @@ export interface components {
             startLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
             destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
             /** Format: int32 */
-            personCount?: number;
+            personCount: number;
             /** Format: double */
-            price?: number;
-            isAd?: boolean;
+            price: number;
+            isAd: boolean;
             description?: string | null;
             /** Format: date-time */
-            startAt?: string;
+            startAt: string;
             /** @enum {string|null} */
             luggageSize?: "None" | "Small" | "Medium" | "Large" | null;
             petsAllowed?: boolean | null;
@@ -1938,18 +1950,40 @@ export interface components {
             recurrenceDates?: string[] | null;
             scheduleName?: string | null;
             /** Format: uuid */
-            id?: string;
+            id: string;
             /** Format: uuid */
-            userId?: string;
+            userId: string;
             /** Format: uuid */
             scheduleId?: string | null;
             /** Format: date-time */
-            createdAt?: string;
-            isOwner?: boolean;
-            contactUnlocked?: boolean;
+            createdAt: string;
+            isOwner: boolean;
+            contactUnlocked: boolean;
             /** Format: int32 */
-            activeMatchCount?: number;
+            activeMatchCount: number;
             poster?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"] | null;
+        };
+        "RideShare.Application.DTOs.TransportNeed.UpdateTransportNeedRequest": {
+            /** Format: uuid */
+            id?: string | null;
+            /** Format: uuid */
+            startLocationId?: string | null;
+            /** Format: uuid */
+            destinationLocationId?: string | null;
+            startLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
+            destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
+            /** Format: int32 */
+            personCount: number;
+            /** Format: double */
+            price: number;
+            description?: string | null;
+            /** Format: date-time */
+            startAt: string;
+            /** @enum {string|null} */
+            luggageSize?: "None" | "Small" | "Medium" | "Large" | null;
+            petsAllowed?: boolean | null;
+            smokingAllowed?: boolean | null;
+            flexiblePickup?: boolean | null;
         };
         "RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel": {
             /** Format: uuid */
@@ -1963,13 +1997,13 @@ export interface components {
             stopLocations?: components["schemas"]["RideShare.Application.DTOs.TransportOffer.StopLocationModel"][] | null;
             vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"] | null;
             /** Format: int32 */
-            availableSeatCount?: number;
+            availableSeatCount: number;
             /** Format: double */
-            price?: number;
-            isAd?: boolean;
+            price: number;
+            isAd: boolean;
             description?: string | null;
             /** Format: date-time */
-            startAt?: string;
+            startAt: string;
             /** @enum {string|null} */
             luggageSize?: "None" | "Small" | "Medium" | "Large" | null;
             petsAllowed?: boolean | null;
@@ -1982,8 +2016,8 @@ export interface components {
             /** Format: uuid */
             id?: string | null;
             /** Format: int32 */
-            orderIndex?: number;
-            city?: string;
+            orderIndex: number;
+            city: string;
             address?: string | null;
             /** Format: double */
             latitude?: number | null;
@@ -2004,13 +2038,13 @@ export interface components {
             stopLocations?: components["schemas"]["RideShare.Application.DTOs.TransportOffer.StopLocationModel"][] | null;
             vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"] | null;
             /** Format: int32 */
-            availableSeatCount?: number;
+            availableSeatCount: number;
             /** Format: double */
-            price?: number;
-            isAd?: boolean;
+            price: number;
+            isAd: boolean;
             description?: string | null;
             /** Format: date-time */
-            startAt?: string;
+            startAt: string;
             /** @enum {string|null} */
             luggageSize?: "None" | "Small" | "Medium" | "Large" | null;
             petsAllowed?: boolean | null;
@@ -2019,20 +2053,46 @@ export interface components {
             recurrenceDates?: string[] | null;
             scheduleName?: string | null;
             /** Format: uuid */
-            id?: string;
+            id: string;
             /** Format: uuid */
-            userId?: string;
+            userId: string;
             /** Format: uuid */
             scheduleId?: string | null;
             /** Format: date-time */
-            createdAt?: string;
-            isOwner?: boolean;
-            contactUnlocked?: boolean;
+            createdAt: string;
+            isOwner: boolean;
+            contactUnlocked: boolean;
             /** Format: int32 */
-            remainingSeatCount?: number;
+            remainingSeatCount: number;
             /** Format: int32 */
-            activeMatchCount?: number;
+            activeMatchCount: number;
             poster?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"] | null;
+        };
+        "RideShare.Application.DTOs.TransportOffer.UpdateTransportOfferRequest": {
+            /** Format: uuid */
+            id?: string | null;
+            /** Format: uuid */
+            startLocationId?: string | null;
+            /** Format: uuid */
+            destinationLocationId?: string | null;
+            /** Format: uuid */
+            vehicleId?: string | null;
+            startLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
+            destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
+            stopLocations?: components["schemas"]["RideShare.Application.DTOs.TransportOffer.StopLocationModel"][] | null;
+            vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"] | null;
+            /** Format: int32 */
+            availableSeatCount: number;
+            /** Format: double */
+            price: number;
+            description?: string | null;
+            /** Format: date-time */
+            startAt: string;
+            /** @enum {string|null} */
+            luggageSize?: "None" | "Small" | "Medium" | "Large" | null;
+            petsAllowed?: boolean | null;
+            smokingAllowed?: boolean | null;
+            flexiblePickup?: boolean | null;
         };
         "RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel": {
             /** Format: uuid */
@@ -2041,14 +2101,21 @@ export interface components {
             model?: string | null;
             number?: string | null;
         };
-        "RideShare.Application.DTOs.Vehicle.VehicleModel": {
+        "RideShare.Application.DTOs.Vehicle.UpdateVehicleRequest": {
             /** Format: uuid */
-            id?: string;
-            /** Format: uuid */
-            userId?: string;
+            id?: string | null;
             make?: string | null;
             model?: string | null;
-            number?: string;
+            number: string;
+        };
+        "RideShare.Application.DTOs.Vehicle.VehicleModel": {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            userId: string;
+            make?: string | null;
+            model?: string | null;
+            number: string;
         };
     };
     responses: never;
@@ -4470,6 +4537,15 @@ export interface operations {
                     "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_TransportAdListModel"];
                 };
             };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
+                };
+            };
             /** @description Unauthorized */
             401: {
                 headers: {
@@ -4532,7 +4608,7 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["RideShare.Application.DTOs.TransportNeed.TransportNeedModel"];
+                "application/json": components["schemas"]["RideShare.Application.DTOs.TransportNeed.UpdateTransportNeedRequest"];
             };
         };
         responses: {
@@ -4799,6 +4875,15 @@ export interface operations {
                     "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_TransportAdListModel"];
                 };
             };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
+                };
+            };
             /** @description Unauthorized */
             401: {
                 headers: {
@@ -4861,7 +4946,7 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["RideShare.Application.DTOs.TransportOffer.TransportOfferModel"];
+                "application/json": components["schemas"]["RideShare.Application.DTOs.TransportOffer.UpdateTransportOfferRequest"];
             };
         };
         responses: {
@@ -6014,7 +6099,7 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["RideShare.Application.DTOs.Vehicle.VehicleModel"];
+                "application/json": components["schemas"]["RideShare.Application.DTOs.Vehicle.UpdateVehicleRequest"];
             };
         };
         responses: {

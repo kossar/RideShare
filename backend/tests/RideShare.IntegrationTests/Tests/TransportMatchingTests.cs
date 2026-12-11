@@ -35,8 +35,8 @@ public class TransportMatchingTests : IClassFixture<RideShareWebApplicationFacto
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = firstName,
-            Lastname = lastName,
+            FirstName = firstName,
+            LastName = lastName,
             PhoneNumber = phone
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -264,15 +264,14 @@ public class TransportMatchingTests : IClassFixture<RideShareWebApplicationFacto
         reqResp.StatusCode.Should().Be(HttpStatusCode.Created);
         var match = await reqResp.Content.ReadFromJsonAsync<TransportMatchModel>();
 
-        // Attempt to hijack counterNeed via PUT with isAd = true must fail with 404
-        var hijackPut = await passengerClient.PutAsJsonAsync($"api/v1/TransportNeeds/{match!.TransportNeedId}", new TransportNeedModel
+        // Attempt to hijack counterNeed via PUT must fail with 404
+        var hijackPut = await passengerClient.PutAsJsonAsync($"api/v1/TransportNeeds/{match!.TransportNeedId}", new UpdateTransportNeedRequest
         {
             Id = match.TransportNeedId,
             StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "HACKED", Address = "X" },
             DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "HACKED", Address = "Y" },
             PersonCount = 1,
             Price = 1m,
-            IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         });
         hijackPut.StatusCode.Should().Be(HttpStatusCode.NotFound);

@@ -34,6 +34,8 @@ const baseOffer: TransportOfferModel = {
   createdAt: "2026-12-01T10:00:00Z",
   isOwner: false,
   contactUnlocked: true,
+  remainingSeatCount: 3,
+  activeMatchCount: 0,
   poster: {
     firstName: "Jaan",
     lastName: "Tamm",
@@ -41,6 +43,7 @@ const baseOffer: TransportOfferModel = {
     phoneNumber: "+372 5551 2345",
     contactUnlocked: true,
     emailConfirmed: true,
+    reviewCount: 0,
   },
   startLocation: {
     id: "loc-1",
@@ -148,6 +151,7 @@ describe("AdDetail page", () => {
         phoneNumber: null,
         contactUnlocked: false,
         emailConfirmed: true,
+        reviewCount: 0,
       },
       startLocation: {
         id: "loc-1",
@@ -287,12 +291,15 @@ describe("AdDetail page", () => {
       createdAt: "2026-12-01T10:00:00Z",
       isOwner: false,
       contactUnlocked: true,
+      activeMatchCount: 0,
       poster: {
         firstName: "Kati",
         lastName: "Kask",
         email: "kati@rideshare.ee",
         phoneNumber: null,
         contactUnlocked: true,
+        emailConfirmed: true,
+        reviewCount: 0,
       },
       startLocation: { id: "l1", country: "Estonia", city: "Tartu", address: "Riia 2" },
       destinationLocation: { id: "l2", country: "Estonia", city: "Tallinn", address: "Narva 5" },
@@ -343,6 +350,7 @@ describe("AdDetail page", () => {
       transportOfferId: "offer-123",
       submitterUserId: "user-2",
       status: "Submitted" as const,
+      createdAt: "2026-12-01T00:00:00Z",
       personCount: 2,
       availableSeatCount: 3,
       price: 15,
@@ -350,9 +358,16 @@ describe("AdDetail page", () => {
         firstName: "Kati",
         lastName: "Kask",
         email: "kati@rideshare.ee",
+        contactUnlocked: true,
+        emailConfirmed: true,
+        reviewCount: 0,
       },
+      contactUnlocked: true,
       canDecide: true,
       canCancel: true,
+      canComplete: false,
+      canReportNoShow: false,
+      unreadMessageCount: 0,
     };
 
     const getSpy = vi
@@ -454,6 +469,7 @@ describe("AdDetail page", () => {
         blockedUserId: "user-1",
         firstName: "Jaan",
         lastName: "Tamm",
+        createdAt: "2026-12-08T00:00:00Z",
       },
     });
 
@@ -554,12 +570,12 @@ describe("AdDetail page", () => {
     const offerWithCoords: TransportOfferModel = {
       ...baseOffer,
       startLocation: {
-        ...baseOffer.startLocation,
+        ...baseOffer.startLocation!,
         latitude: 59.437,
         longitude: 24.7536,
       },
       destinationLocation: {
-        ...baseOffer.destinationLocation,
+        ...baseOffer.destinationLocation!,
         latitude: 58.378,
         longitude: 26.729,
       },
@@ -707,6 +723,7 @@ describe("AdDetail page", () => {
       transportOfferId: "offer-123",
       submitterUserId: "user-2",
       status: "Accepted" as const,
+      createdAt: "2026-12-01T00:00:00Z",
       personCount: 1,
       availableSeatCount: 3,
       price: 15,
@@ -714,9 +731,16 @@ describe("AdDetail page", () => {
         firstName: "Kati",
         lastName: "Kask",
         email: "kati@rideshare.ee",
+        contactUnlocked: true,
+        emailConfirmed: true,
+        reviewCount: 0,
       },
+      contactUnlocked: true,
       canDecide: false,
       canCancel: true,
+      canComplete: false,
+      canReportNoShow: false,
+      unreadMessageCount: 0,
     };
     const ownerOfferWithMatch: TransportOfferModel = {
       ...baseOffer,
@@ -787,6 +811,12 @@ describe("AdDetail page", () => {
         "jwt-owner"
       );
     });
+    const putPayload = putSpy.mock.calls[0]?.[2] as Record<string, unknown>;
+    expect(putPayload).not.toHaveProperty("userId");
+    expect(putPayload).not.toHaveProperty("createdAt");
+    expect(putPayload).not.toHaveProperty("isOwner");
+    expect(putPayload).not.toHaveProperty("remainingSeatCount");
+    expect(putPayload).not.toHaveProperty("poster");
   });
 
   it("displays ordered intermediate stopLocations on detail view and allows editing them", async () => {

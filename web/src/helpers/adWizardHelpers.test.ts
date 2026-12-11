@@ -17,9 +17,45 @@ describe("adWizardHelpers", () => {
       { id: "loc-tallinn", country: "Eesti", city: "Tallinn", address: "Viru 1" },
     ];
     const recentAds: TransportAdListModel[] = [
-      { id: "1", startLocationCity: "Tallinn", destinationLocationCity: "Tartu" },
-      { id: "2", startLocationCity: "Tartu", destinationLocationCity: "Tallinn" },
-      { id: "3", startLocationCity: "Tallinn", destinationLocationCity: "Narva" },
+      {
+        id: "1",
+        startLocationCity: "Tallinn",
+        destinationLocationCity: "Tartu",
+        personSeatCount: 2,
+        price: 10,
+        isTransportNeed: false,
+        startAt: "2027-01-10T10:00:00Z",
+        createdAt: "2026-12-01T10:00:00Z",
+        userCanView: true,
+        posterEmailConfirmed: true,
+        posterReviewCount: 0,
+      },
+      {
+        id: "2",
+        startLocationCity: "Tartu",
+        destinationLocationCity: "Tallinn",
+        personSeatCount: 2,
+        price: 10,
+        isTransportNeed: false,
+        startAt: "2027-01-11T10:00:00Z",
+        createdAt: "2026-12-02T10:00:00Z",
+        userCanView: true,
+        posterEmailConfirmed: true,
+        posterReviewCount: 0,
+      },
+      {
+        id: "3",
+        startLocationCity: "Tallinn",
+        destinationLocationCity: "Narva",
+        personSeatCount: 2,
+        price: 15,
+        isTransportNeed: false,
+        startAt: "2027-01-12T10:00:00Z",
+        createdAt: "2026-12-03T10:00:00Z",
+        userCanView: true,
+        posterEmailConfirmed: true,
+        posterReviewCount: 0,
+      },
     ];
 
     const ranked = rankSavedLocations(locations, recentAds);

@@ -40,7 +40,18 @@ describe("ReportDialog & AdminDashboard", () => {
     vi.mocked(ModerationService.createReport).mockResolvedValue({
       ok: true,
       statusCode: 201,
-      data: { id: "rep-1", status: "Open" },
+      data: {
+        id: "rep-1",
+        reporterId: "u-1",
+        reporterName: "Kertu Kask",
+        targetUserId: "u-bad",
+        targetUserName: "Kurja Kasutaja",
+        targetAdId: "ad-1",
+        targetAdType: "Need",
+        reason: "Sobimatu kuulutus",
+        status: "Open",
+        createdAt: "2026-12-06T09:00:00Z",
+      },
     });
 
     const user = userEvent.setup();
@@ -112,7 +123,18 @@ describe("ReportDialog & AdminDashboard", () => {
     vi.mocked(ModerationService.resolveReport).mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: { id: "rep-1", status: "Resolved" },
+      data: {
+        id: "rep-1",
+        reporterId: "u-1",
+        reporterName: "Kertu Kask",
+        targetUserId: "u-bad",
+        targetUserName: "Kurja Kasutaja",
+        targetAdId: "ad-bad",
+        targetAdType: "Need",
+        reason: "Spam listing",
+        status: "Resolved",
+        createdAt: "2026-12-06T09:00:00Z",
+      },
     });
     vi.mocked(ModerationService.getUsers).mockResolvedValue({
       ok: true,
@@ -125,6 +147,7 @@ describe("ReportDialog & AdminDashboard", () => {
           email: "bad@rideshare.ee",
           isLockedOut: false,
           isAdmin: false,
+          noShowCount: 0,
           createdAt: "2026-12-01T09:00:00Z",
         },
       ],
@@ -132,7 +155,16 @@ describe("ReportDialog & AdminDashboard", () => {
     vi.mocked(ModerationService.lockUser).mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: { id: "u-bad", isLockedOut: true },
+      data: {
+        id: "u-bad",
+        firstName: "Kurja",
+        lastName: "Kasutaja",
+        email: "bad@rideshare.ee",
+        isLockedOut: true,
+        isAdmin: false,
+        noShowCount: 0,
+        createdAt: "2026-12-01T09:00:00Z",
+      },
     });
 
     const user = userEvent.setup();

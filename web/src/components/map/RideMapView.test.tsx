@@ -27,6 +27,9 @@ const ride1: TransportAdListModel = {
   isTransportNeed: false,
   startAt: "2027-12-10T10:00:00Z",
   createdAt: "2026-12-05T08:00:00Z",
+  userCanView: true,
+  posterEmailConfirmed: true,
+  posterReviewCount: 0,
 };
 
 const ride2: TransportAdListModel = {
@@ -42,6 +45,9 @@ const ride2: TransportAdListModel = {
   isTransportNeed: false,
   startAt: "2027-12-11T10:00:00Z",
   createdAt: "2026-12-05T09:00:00Z",
+  userCanView: true,
+  posterEmailConfirmed: true,
+  posterReviewCount: 0,
 };
 
 describe("RideMapView and corridor filter URL sync", () => {

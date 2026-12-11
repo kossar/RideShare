@@ -18,7 +18,15 @@ describe("Saved Route Alerts management in Profile", () => {
     vi.spyOn(AccountService, "getProfile").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: { firstName: "Mari", lastName: "Tamm", email: "mari@rideshare.ee" },
+      data: {
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+      },
     });
 
     const getAlertsSpy = vi.spyOn(AlertService, "getAll").mockResolvedValue({
@@ -34,6 +42,7 @@ describe("Saved Route Alerts management in Profile", () => {
             maxPrice: 15,
             minSeats: 2,
             isActive: true,
+            createdAt: "2026-12-08T00:00:00Z",
           },
         ],
         page: 1,
@@ -51,6 +60,7 @@ describe("Saved Route Alerts management in Profile", () => {
         originCity: "Pärnu",
         destinationCity: "Tallinn",
         isActive: true,
+        createdAt: "2026-12-08T00:00:00Z",
       },
     });
     const removeSpy = vi.spyOn(AlertService, "remove").mockResolvedValue({

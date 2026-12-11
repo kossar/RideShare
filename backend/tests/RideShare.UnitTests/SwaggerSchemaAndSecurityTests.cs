@@ -9,6 +9,7 @@ using RideShare.API.Configuration;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
+using RideShare.Application.DTOs.Transport;
 using Swashbuckle.AspNetCore.SwaggerGen;
 using Xunit;
 
@@ -64,6 +65,66 @@ public class SwaggerSchemaAndSecurityTests
 
         var unattributedOp = ApplyFilter(filter, typeof(MixedSampleController), nameof(MixedSampleController.AnonymousAction));
         unattributedOp.Security.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void RequiredPropertiesSchemaFilter_MarksNonNullableApplicationPropertiesRequired_AndIgnoresExternalTypes()
+    {
+        var filter = new RequiredPropertiesSchemaFilter();
+        var options = new SchemaGeneratorOptions { SupportNonNullableReferenceTypes = true };
+        var resolver = new JsonSerializerDataContractResolver(new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        var generator = new SchemaGenerator(options, resolver);
+
+        var appContext = new SchemaFilterContext(typeof(Login), null, null, null);
+        var appSchema = new OpenApiSchema
+        {
+            Type = "object",
+            Properties = new Dictionary<string, OpenApiSchema>
+            {
+                ["email"] = new() { Type = "string", Nullable = false },
+                ["password"] = new() { Type = "string", Nullable = false },
+                ["deviceName"] = new() { Type = "string", Nullable = true }
+            }
+        };
+
+        filter.Apply(appSchema, appContext);
+        appSchema.Required.Should().BeEquivalentTo(["email", "password"]);
+
+        var externalContext = new SchemaFilterContext(typeof(Microsoft.AspNetCore.Mvc.ProblemDetails), null, null, null);
+        var externalSchema = new OpenApiSchema
+        {
+            Type = "object",
+            Properties = new Dictionary<string, OpenApiSchema>
+            {
+                ["title"] = new() { Type = "string", Nullable = false }
+            }
+        };
+
+        filter.Apply(externalSchema, externalContext);
+        externalSchema.Required.Should().BeNullOrEmpty();
+    }
+
+    [Fact]
+    public void SignalREventSchemasDocumentFilter_RegistersMatchStatusChangedEventSchema()
+    {
+        var filter = new SignalREventSchemasDocumentFilter();
+        var options = new SchemaGeneratorOptions
+        {
+            SupportNonNullableReferenceTypes = true,
+            SchemaIdSelector = ConfigureSwaggerOptions.FormatSchemaId
+        };
+        var generator = new SchemaGenerator(
+            options,
+            new JsonSerializerDataContractResolver(new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));
+        var repo = new SchemaRepository();
+        var doc = new OpenApiDocument();
+        var context = new DocumentFilterContext(Array.Empty<ApiDescription>(), generator, repo);
+
+        filter.Apply(doc, context);
+
+        var schemaId = ConfigureSwaggerOptions.FormatSchemaId(typeof(MatchStatusChangedEvent));
+        repo.Schemas.Should().ContainKey(schemaId);
+        repo.Schemas[schemaId].Properties.Keys.Should().Contain(["transportId", "transportNeedId", "transportOfferId", "status", "occurredAtUtc"]);
     }
 
     private static OpenApiOperation ApplyFilter(BearerSecurityOperationFilter filter, Type controllerType, string methodName)
