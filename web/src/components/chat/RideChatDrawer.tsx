@@ -28,7 +28,28 @@ import { TransportService } from "../../services/TransportService";
 import BlockUserDialog from "../moderation/BlockUserDialog";
 
 const MAX_MESSAGE_LENGTH = 1000;
-const POLL_INTERVAL_MS = 5000;
+export const POLL_INTERVAL_MS = 5000;
+
+const mergeMessages = (
+  prev: ChatMessageModel[],
+  loaded: ChatMessageModel[],
+  activeTransportId: string
+): ChatMessageModel[] => {
+  const loadedIds = new Set(loaded.map((m) => m.id));
+  const preserved = prev.filter((m) => m.transportId === activeTransportId && !loadedIds.has(m.id));
+  if (preserved.length === 0) {
+    return loaded;
+  }
+
+  return [...loaded, ...preserved].sort((a, b) => {
+    const aTime = Date.parse(a.createdAt);
+    const bTime = Date.parse(b.createdAt);
+    if (Number.isNaN(aTime) || Number.isNaN(bTime) || aTime === bTime) {
+      return 0;
+    }
+    return aTime - bTime;
+  });
+};
 
 export interface RideChatDrawerProps {
   open: boolean;
@@ -118,6 +139,7 @@ const RideChatDrawer = ({
     async (silent = false) => {
       const token = tokenRef.current;
       if (!transportId || !hasToken || !token) return;
+      const activeSessionId = sessionIdRef.current;
       const reqId = ++requestIdRef.current;
       if (!silent) {
         setLoading(true);
@@ -125,11 +147,11 @@ const RideChatDrawer = ({
       }
 
       const res = await TransportService.getMessages(transportId, token);
-      if (reqId !== requestIdRef.current) return;
+      if (reqId !== requestIdRef.current || activeSessionId !== sessionIdRef.current) return;
 
       if (res.ok && res.data) {
         const loaded = res.data.items ?? [];
-        setMessages(loaded);
+        setMessages((prev) => mergeMessages(prev, loaded, transportId));
         setLoadError(null);
         const hasUnreadIncoming = loaded.some((m) => !m.isOwnMessage && !m.readAt);
         if (hasUnreadIncoming) {
@@ -156,8 +178,8 @@ const RideChatDrawer = ({
     setUserBlocked(false);
     setLiveReadOnly(false);
     setRideJoined(false);
+    setMessages([]);
     if (!open || !transportId) {
-      setMessages([]);
       setLoadError(null);
       setSendError(null);
       setDraft("");
