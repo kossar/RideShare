@@ -300,7 +300,10 @@ public class AppDbContext : IdentityDbContext<
             .OnDelete(DeleteBehavior.Restrict);
 
         builder.Entity<Review>().Property(r => r.Comment).HasMaxLength(500);
-        builder.Entity<Review>().HasIndex(r => new { r.ReviewerId, r.TransportId }).IsUnique();
+        builder.Entity<Review>()
+            .HasIndex(r => new { r.ReviewerId, r.TransportId })
+            .IsUnique()
+            .HasFilter("\"IsDeleted\" = false");
         builder.Entity<Review>().HasIndex(r => new { r.RevieweeId, r.IsDeleted, r.CreatedAt });
 
         // Report

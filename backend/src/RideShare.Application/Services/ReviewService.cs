@@ -1,4 +1,5 @@
 using System.Text;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Review;
 using RideShare.Application.DTOs.Transport;
@@ -72,7 +73,15 @@ public class ReviewService : IReviewService
         };
 
         _unitOfWork.Reviews.Add(entity);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (UniqueConstraintViolationException)
+        {
+            _unitOfWork.Detach(entity);
+            return ServiceResult.Conflict<ReviewModel>("You have already reviewed this ride.");
+        }
 
         var dto = await _unitOfWork.Reviews.GetDtoByIdAsync(entity.Id, cancellationToken);
         return ServiceResult.Ok(dto!);
