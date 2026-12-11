@@ -84,8 +84,10 @@ describe("OpenAPI generated contract types", () => {
       token: "jwt-token",
       refreshToken: "refresh-token",
       expiresAt: "2026-12-08T00:15:00Z",
+      userId: "user-1",
       firstName: "Test",
       lastName: "User",
+      roles: [],
     };
     const refreshReq: RefreshTokenRequest = {
       refreshToken: "refresh-token",

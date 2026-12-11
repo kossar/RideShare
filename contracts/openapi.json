@@ -7562,7 +7562,9 @@
           "firstName",
           "lastName",
           "refreshToken",
-          "token"
+          "roles",
+          "token",
+          "userId"
         ],
         "type": "object",
         "properties": {
@@ -7576,11 +7578,21 @@
             "type": "string",
             "format": "date-time"
           },
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "firstName": {
             "type": "string"
           },
           "lastName": {
             "type": "string"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "additionalProperties": false
@@ -7804,6 +7816,10 @@
           "preferredLocale": {
             "type": "string",
             "nullable": true
+          },
+          "deviceName": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -7814,12 +7830,18 @@
           "email",
           "emailConfirmed",
           "firstName",
+          "id",
           "lastName",
           "reviewCount",
+          "roles",
           "upcomingMatchCount"
         ],
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
           "firstName": {
             "type": "string"
           },
@@ -7856,6 +7878,12 @@
           "upcomingMatchCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "jwtResponse": {
             "allOf": [

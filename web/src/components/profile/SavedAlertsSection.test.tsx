@@ -19,6 +19,7 @@ describe("Saved Route Alerts management in Profile", () => {
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
@@ -26,6 +27,7 @@ describe("Saved Route Alerts management in Profile", () => {
         emailConfirmed: true,
         reviewCount: 0,
         upcomingMatchCount: 0,
+        roles: [],
       },
     });
 

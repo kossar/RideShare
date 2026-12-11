@@ -432,13 +432,15 @@ internal sealed class AccountService : IAccountService
         var upcomingMatchCount = _matchLifecycleService != null
             ? await _unitOfWork.Transports.GetActiveUpcomingMatchCountForUserAsync(appUser.Id, DateTime.UtcNow, cancellationToken)
             : 0;
-        return AccountResult.Ok(MapToUserProfile(appUser, averageRating, reviewCount, upcomingMatchCount));
+        var roles = (await _userManager.GetRolesAsync(appUser)).ToArray();
+        return AccountResult.Ok(MapToUserProfile(appUser, roles, averageRating, reviewCount, upcomingMatchCount));
     }
 
     public async Task<AccountResult<UserProfile>> UpdateProfileAsync(
         Guid userId,
         UpdateProfileRequest dto,
         string? userAgent = null,
+        Guid? currentSessionId = null,
         CancellationToken cancellationToken = default)
     {
         var trimmedEmail = dto.Email.Trim();
@@ -502,11 +504,18 @@ internal sealed class AccountService : IAccountService
                 if (emailChanged || securityStampRotated)
                 {
                     var now = _timeProvider.GetUtcNow().UtcDateTime;
+                    var deviceName = await ResolveReplacementDeviceNameAsync(
+                        appUser.Id,
+                        dto.DeviceName,
+                        userAgent,
+                        currentSessionId,
+                        now,
+                        ct);
                     await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(appUser.Id, now, ct);
                     await _unitOfWork.UserDevices.SoftDeleteByUserIdAsync(appUser.Id, now, ct);
                     refreshedJwt = await CreateSessionAndJwtResponseAsync(
                         appUser,
-                        ResolveDeviceName(null, userAgent),
+                        deviceName,
                         ct);
                 }
 
@@ -528,12 +537,15 @@ internal sealed class AccountService : IAccountService
             await _realtimeSessionRevoker.DisconnectUserAsync(updateOutcome.User.Id, cancellationToken);
         }
 
+        var roles = updateOutcome.JwtResponse?.Roles
+            ?? (await _userManager.GetRolesAsync(updateOutcome.User)).ToArray();
         var (averageRating, reviewCount) = await _reviewService.GetRatingStatsForUserAsync(updateOutcome.User.Id, cancellationToken);
         var upcomingMatchCount = _matchLifecycleService != null
             ? await _unitOfWork.Transports.GetActiveUpcomingMatchCountForUserAsync(updateOutcome.User.Id, DateTime.UtcNow, cancellationToken)
             : 0;
         return AccountResult.Ok(MapToUserProfile(
             updateOutcome.User,
+            roles,
             averageRating,
             reviewCount,
             upcomingMatchCount,
@@ -578,26 +590,13 @@ internal sealed class AccountService : IAccountService
                     _logger.LogWarning("Failed to update ModifiedAt after password change for user {UserId}", appUser.Id);
                 }
 
-                string deviceName;
-                if (!string.IsNullOrWhiteSpace(dto.DeviceName))
-                {
-                    deviceName = ResolveDeviceName(dto.DeviceName, userAgent);
-                }
-                else if (currentSessionId.HasValue)
-                {
-                    var currentSession = await _unitOfWork.RefreshTokens.GetActiveSessionByIdOrFamilyAsync(
-                        currentSessionId.Value,
-                        appUser.Id,
-                        now,
-                        ct);
-                    deviceName = !string.IsNullOrWhiteSpace(currentSession?.DeviceName)
-                        ? currentSession.DeviceName
-                        : ResolveDeviceName(null, userAgent);
-                }
-                else
-                {
-                    deviceName = ResolveDeviceName(null, userAgent);
-                }
+                var deviceName = await ResolveReplacementDeviceNameAsync(
+                    appUser.Id,
+                    dto.DeviceName,
+                    userAgent,
+                    currentSessionId,
+                    now,
+                    ct);
 
                 await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(appUser.Id, now, ct);
                 await _unitOfWork.UserDevices.SoftDeleteByUserIdAsync(appUser.Id, now, ct);
@@ -915,6 +914,15 @@ internal sealed class AccountService : IAccountService
             .Where(c => c.Type != IdentityExtensions.SessionIdClaimType)
             .Append(new Claim(IdentityExtensions.SessionIdClaimType, familyId.ToString()));
 
+        var roleClaimType = _userManager.Options.ClaimsIdentity.RoleClaimType;
+        var roles = claimsPrincipal.Claims
+            .Where(c => c.Type == roleClaimType
+                || c.Type == ClaimTypes.Role
+                || string.Equals(c.Type, "role", StringComparison.OrdinalIgnoreCase))
+            .Select(c => c.Value)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
         var expiresAt = DateTime.UtcNow.AddMinutes(GetAccessTokenExpireMinutes());
         var jwt = IdentityExtensions.GenerateJwt(
             claims,
@@ -929,8 +937,10 @@ internal sealed class AccountService : IAccountService
             Token = jwt,
             RefreshToken = rawRefreshToken,
             ExpiresAt = expiresAt,
+            UserId = appUser.Id,
             FirstName = appUser.FirstName,
-            LastName = appUser.LastName
+            LastName = appUser.LastName,
+            Roles = roles
         };
     }
 
@@ -1040,6 +1050,35 @@ internal sealed class AccountService : IAccountService
         return Convert.ToHexString(bytes).ToLowerInvariant();
     }
 
+    private async Task<string> ResolveReplacementDeviceNameAsync(
+        Guid userId,
+        string? explicitDeviceName,
+        string? userAgent,
+        Guid? currentSessionId,
+        DateTime utcNow,
+        CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitDeviceName))
+        {
+            return ResolveDeviceName(explicitDeviceName, userAgent);
+        }
+
+        if (currentSessionId.HasValue)
+        {
+            var currentSession = await _unitOfWork.RefreshTokens.GetActiveSessionByIdOrFamilyAsync(
+                currentSessionId.Value,
+                userId,
+                utcNow,
+                cancellationToken);
+            if (!string.IsNullOrWhiteSpace(currentSession?.DeviceName))
+            {
+                return currentSession.DeviceName;
+            }
+        }
+
+        return ResolveDeviceName(null, userAgent);
+    }
+
     private static string ResolveDeviceName(string? explicitDeviceName, string? userAgent)
     {
         if (!string.IsNullOrWhiteSpace(explicitDeviceName))
@@ -1104,6 +1143,7 @@ internal sealed class AccountService : IAccountService
 
     private static UserProfile MapToUserProfile(
         User user,
+        IReadOnlyList<string> roles,
         double? averageRating,
         int reviewCount,
         int upcomingMatchCount,
@@ -1111,6 +1151,7 @@ internal sealed class AccountService : IAccountService
     {
         return new()
         {
+            Id = user.Id,
             FirstName = user.FirstName,
             LastName = user.LastName,
             Email = user.Email ?? string.Empty,
@@ -1121,6 +1162,7 @@ internal sealed class AccountService : IAccountService
             AverageRating = averageRating,
             ReviewCount = reviewCount,
             UpcomingMatchCount = upcomingMatchCount,
+            Roles = roles,
             JwtResponse = jwtResponse
         };
     }

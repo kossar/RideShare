@@ -30,5 +30,9 @@ public class UpdateProfileRequestValidator : AbstractValidator<UpdateProfileRequ
             .Must(SupportedLocales.IsValidOrEmpty)
             .WithMessage("PreferredLocale must be a supported locale (e.g. 'et' or 'en-GB').")
             .When(x => x.PreferredLocale != null);
+
+        RuleFor(x => x.DeviceName)
+            .MaximumLength(256)
+            .When(x => !string.IsNullOrWhiteSpace(x.DeviceName));
     }
 }

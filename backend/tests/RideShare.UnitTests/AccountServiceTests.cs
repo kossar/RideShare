@@ -76,6 +76,7 @@ public class AccountServiceTests
     {
         var user = CreateUser("user@rideshare.ee", firstName: "Mari", lastName: "Tamm");
         var harness = CreateHarness(user);
+        harness.UserManager.RolesByUserId[user.Id] = ["Admin"];
 
         var result = await harness.Service.LoginAsync(
             new Login { Email = user.Email!, Password = "Password1!" },
@@ -83,8 +84,10 @@ public class AccountServiceTests
 
         result.Outcome.Should().Be(AccountOutcome.Success);
         result.Data.Should().NotBeNull();
-        result.Data!.FirstName.Should().Be("Mari");
+        result.Data!.UserId.Should().Be(user.Id);
+        result.Data.FirstName.Should().Be("Mari");
         result.Data.LastName.Should().Be("Tamm");
+        result.Data.Roles.Should().BeEquivalentTo(["Admin"]);
         result.Data.RefreshToken.Should().NotBeNullOrWhiteSpace();
 
         var jwt = new JwtSecurityTokenHandler().ReadJwtToken(result.Data.Token);
@@ -174,10 +177,13 @@ public class AccountServiceTests
 
         result.Outcome.Should().Be(AccountOutcome.Success);
         result.Data.Should().NotBeNull();
-        result.Data!.FirstName.Should().Be("Liis");
+        result.Data!.UserId.Should().NotBe(Guid.Empty);
+        result.Data.FirstName.Should().Be("Liis");
         result.Data.LastName.Should().Be("Lepp");
+        result.Data.Roles.Should().BeEmpty();
 
         var createdUser = harness.UserManager.UsersById.Values.Should().ContainSingle().Subject;
+        result.Data.UserId.Should().Be(createdUser.Id);
         createdUser.Email.Should().Be("newuser@rideshare.ee");
         createdUser.PhoneNumber.Should().BeNull();
 
@@ -567,6 +573,7 @@ public class AccountServiceTests
         var user = CreateUser("mari@rideshare.ee", firstName: "Mari", lastName: "Maasikas");
         user.EmailConfirmed = true;
         var harness = CreateHarness(user);
+        harness.UserManager.RolesByUserId[user.Id] = ["Admin"];
         harness.ReviewService.StatsByUser[user.Id] = (4.8, 12);
 
         var found = await harness.Service.GetProfileAsync(user.Id);
@@ -574,10 +581,12 @@ public class AccountServiceTests
 
         missing.Outcome.Should().Be(AccountOutcome.NotFound);
         found.Outcome.Should().Be(AccountOutcome.Success);
-        found.Data!.Email.Should().Be("mari@rideshare.ee");
+        found.Data!.Id.Should().Be(user.Id);
+        found.Data.Email.Should().Be("mari@rideshare.ee");
         found.Data.EmailConfirmed.Should().BeTrue();
         found.Data.AverageRating.Should().Be(4.8);
         found.Data.ReviewCount.Should().Be(12);
+        found.Data.Roles.Should().BeEquivalentTo(["Admin"]);
     }
 
     [Fact]
@@ -605,11 +614,13 @@ public class AccountServiceTests
             PhoneNumber = " +372 5551 2345 "
         });
         sameEmailResult.Outcome.Should().Be(AccountOutcome.Success);
-        sameEmailResult.Data!.FirstName.Should().Be("Updated");
+        sameEmailResult.Data!.Id.Should().Be(user.Id);
+        sameEmailResult.Data.FirstName.Should().Be("Updated");
         sameEmailResult.Data.LastName.Should().Be("User");
         sameEmailResult.Data.Email.Should().Be("user@rideshare.ee");
         sameEmailResult.Data.PhoneNumber.Should().Be("+372 5551 2345");
         sameEmailResult.Data.ReviewCount.Should().Be(2);
+        sameEmailResult.Data.Roles.Should().BeEmpty();
         sameEmailResult.Data.JwtResponse.Should().BeNull();
         harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().BeEmpty();
 
@@ -624,18 +635,75 @@ public class AccountServiceTests
             },
             userAgent: "Mozilla/5.0 (Windows NT 10.0) Chrome/130.0.0.0");
         emailChangedResult.Outcome.Should().Be(AccountOutcome.Success);
-        emailChangedResult.Data!.Email.Should().Be("updated@rideshare.ee");
+        emailChangedResult.Data!.Id.Should().Be(user.Id);
+        emailChangedResult.Data.Email.Should().Be("updated@rideshare.ee");
         emailChangedResult.Data.JwtResponse.Should().NotBeNull();
-        emailChangedResult.Data.JwtResponse!.Token.Should().NotBeNullOrWhiteSpace();
+        emailChangedResult.Data.JwtResponse!.UserId.Should().Be(user.Id);
+        emailChangedResult.Data.JwtResponse.Token.Should().NotBeNullOrWhiteSpace();
         emailChangedResult.Data.JwtResponse.RefreshToken.Should().NotBeNullOrWhiteSpace();
         emailChangedResult.Data.JwtResponse.FirstName.Should().Be("Updated");
         emailChangedResult.Data.JwtResponse.LastName.Should().Be("User");
+        emailChangedResult.Data.JwtResponse.Roles.Should().BeEmpty();
         harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().ContainSingle().Which.Should().Be(user.Id);
         harness.UnitOfWork.RefreshTokenRepo.Tokens.Should().ContainSingle()
             .Which.DeviceName.Should().Be("Chrome on Windows");
         var refreshedJwt = new JwtSecurityTokenHandler().ReadJwtToken(emailChangedResult.Data.JwtResponse.Token);
         refreshedJwt.Claims.Should().Contain(c =>
             c.Type == "AspNet.Identity.SecurityStamp" && c.Value == user.SecurityStamp);
+    }
+
+    [Fact]
+    public async Task UpdateProfileAsync_PreservesExplicitOrExistingSessionDeviceNameOnEmailChange()
+    {
+        var user = CreateUser("user@rideshare.ee");
+        var harness = CreateHarness(user);
+        harness.UserManager.RolesByUserId[user.Id] = ["Admin"];
+        var familyId = Guid.NewGuid();
+        var now = harness.TimeProvider.GetUtcNow().UtcDateTime;
+
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = familyId,
+            TokenHash = HashToken("existing-token"),
+            DeviceName = "Ott's iPhone 15 Pro",
+            ExpiresAt = now.AddDays(30)
+        });
+
+        var preservedResult = await harness.Service.UpdateProfileAsync(
+            user.Id,
+            new UpdateProfileRequest
+            {
+                FirstName = "Test",
+                LastName = "User",
+                Email = "updated1@rideshare.ee"
+            },
+            userAgent: "Dart/3.5 (dart:io)",
+            currentSessionId: familyId);
+
+        preservedResult.Outcome.Should().Be(AccountOutcome.Success);
+        preservedResult.Data!.Id.Should().Be(user.Id);
+        preservedResult.Data.Roles.Should().BeEquivalentTo(["Admin"]);
+        preservedResult.Data.JwtResponse!.UserId.Should().Be(user.Id);
+        preservedResult.Data.JwtResponse.Roles.Should().BeEquivalentTo(["Admin"]);
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Last().DeviceName.Should().Be("Ott's iPhone 15 Pro");
+
+        var nextFamilyId = harness.UnitOfWork.RefreshTokenRepo.Tokens.Last().FamilyId;
+        var explicitResult = await harness.Service.UpdateProfileAsync(
+            user.Id,
+            new UpdateProfileRequest
+            {
+                FirstName = "Test",
+                LastName = "User",
+                Email = "updated2@rideshare.ee",
+                DeviceName = "  Ott's Pixel 9  "
+            },
+            userAgent: "Dart/3.5 (dart:io)",
+            currentSessionId: nextFamilyId);
+
+        explicitResult.Outcome.Should().Be(AccountOutcome.Success);
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Last().DeviceName.Should().Be("Ott's Pixel 9");
     }
 
     [Fact]
@@ -1235,6 +1303,7 @@ public class AccountServiceTests
     private sealed class FakeUserManager : UserManager<User>
     {
         public Dictionary<Guid, User> UsersById { get; } = [];
+        public Dictionary<Guid, List<string>> RolesByUserId { get; } = [];
         public IdentityResult CreateResultOverride { get; set; } = IdentityResult.Success;
         public IdentityResult ChangePasswordResultOverride { get; set; } = IdentityResult.Success;
         public IdentityResult ConfirmEmailResultOverride { get; set; } = IdentityResult.Success;
@@ -1362,13 +1431,20 @@ public class AccountServiceTests
 
             return Task.FromResult(ResetPasswordResultOverride);
         }
+
+        public override Task<IList<string>> GetRolesAsync(User user) =>
+            Task.FromResult<IList<string>>(
+                RolesByUserId.TryGetValue(user.Id, out var roles)
+                    ? [.. roles]
+                    : []);
     }
 
     private sealed class FakeSignInManager : SignInManager<User>
     {
+        private readonly FakeUserManager _fakeUserManager;
         public SignInResult SignInResultOverride { get; set; } = SignInResult.Success;
 
-        public FakeSignInManager(UserManager<User> userManager)
+        public FakeSignInManager(FakeUserManager userManager)
             : base(
                 userManager,
                 new HttpContextAccessor(),
@@ -1378,6 +1454,7 @@ public class AccountServiceTests
                 new StubAuthenticationSchemeProvider(),
                 new DefaultUserConfirmation<User>())
         {
+            _fakeUserManager = userManager;
         }
 
         public override Task<SignInResult> CheckPasswordSignInAsync(User user, string password, bool lockoutOnFailure) =>
@@ -1390,6 +1467,13 @@ public class AccountServiceTests
                 new(ClaimTypes.NameIdentifier, user.Id.ToString()),
                 new(ClaimTypes.Email, user.Email ?? string.Empty)
             };
+            if (_fakeUserManager.RolesByUserId.TryGetValue(user.Id, out var roles))
+            {
+                foreach (var role in roles)
+                {
+                    claims.Add(new Claim(ClaimTypes.Role, role));
+                }
+            }
             if (!string.IsNullOrEmpty(user.SecurityStamp))
             {
                 claims.Add(new Claim("AspNet.Identity.SecurityStamp", user.SecurityStamp));

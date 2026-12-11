@@ -276,7 +276,12 @@ public class AccountController : ControllerBase
         }
 
         var userAgent = Request.Headers.UserAgent.ToString();
-        var result = await _accountService.UpdateProfileAsync(userId.Value, dto, userAgent, cancellationToken);
+        var result = await _accountService.UpdateProfileAsync(
+            userId.Value,
+            dto,
+            userAgent,
+            User.GetSessionId(),
+            cancellationToken);
         return ToActionResult(result);
     }
 
