@@ -986,4 +986,96 @@ describe("RideMatchingSection", () => {
     expect(await screen.findByText(/^Aegunud$/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Esita soov$/i })).not.toBeInTheDocument();
   });
+
+  it("paginates owner matches across pages and clamps back when totalPages shrinks", async () => {
+    const user = userEvent.setup();
+    const page1Match: TransportMatchModel = {
+      ...submittedMatch,
+      id: "match-p1",
+      description: "Page 1 request",
+      canDecide: true,
+    };
+    const page2Match: TransportMatchModel = {
+      ...submittedMatch,
+      id: "match-p2",
+      description: "Page 2 request",
+      canDecide: true,
+    };
+
+    const declineSpy = vi.spyOn(TransportService, "decline").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { ...page2Match, status: "Denied", canDecide: false, canCancel: false },
+    });
+
+    const getSpy = vi
+      .spyOn(TransportService, "getForOffer")
+      .mockImplementation(async (_offerId, _jwt, page = 1) => {
+        const declinedCount = declineSpy.mock.calls.length;
+        if (page === 2) {
+          if (declinedCount > 0) {
+            return {
+              ok: true,
+              statusCode: 200,
+              data: {
+                items: [],
+                page: 2,
+                pageSize: 50,
+                totalCount: 1,
+                totalPages: 1,
+                hasMore: false,
+              },
+            };
+          }
+          return {
+            ok: true,
+            statusCode: 200,
+            data: {
+              items: [page2Match],
+              page: 2,
+              pageSize: 50,
+              totalCount: 2,
+              totalPages: 2,
+              hasMore: false,
+            },
+          };
+        }
+
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: [page1Match],
+            page: 1,
+            pageSize: 50,
+            totalCount: declinedCount > 0 ? 1 : 2,
+            totalPages: declinedCount > 0 ? 1 : 2,
+            hasMore: declinedCount === 0,
+          },
+        };
+      });
+
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={true}
+          defaultCount={3}
+          defaultPrice={15}
+          jwt="jwt-driver"
+        />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("Page 1 request")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Go to page 2" }));
+    expect(await screen.findByText("Page 2 request")).toBeInTheDocument();
+    expect(getSpy).toHaveBeenCalledWith("offer-1", "jwt-driver", 2);
+
+    // Declining last match on page 2 shrinks totalPages to 1 -> clamps back to page 1
+    await user.click(screen.getByRole("button", { name: /^Keeldu$/i }));
+    expect(await screen.findByText("Page 1 request")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Go to page 2" })).not.toBeInTheDocument();
+  });
 });

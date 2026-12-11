@@ -102,14 +102,19 @@ const RideMatchingSection = ({
       if (reqId !== requestIdRef.current) return;
 
       if (res.ok && res.data) {
-        const items = res.data.items ?? [];
-        setMatches(items);
-        setTotalPages(Math.max(1, res.data.totalPages ?? 1));
+        const nextTotalPages = Math.max(1, res.data.totalPages ?? 1);
+        setTotalPages(nextTotalPages);
         setLoadError(null);
-        const activeCount = items.filter(
-          (m) => m.status === "Submitted" || m.status === "Accepted"
-        ).length;
-        onActiveMatchCountChangeRef.current?.(activeCount);
+        if (page > nextTotalPages) {
+          setPage(nextTotalPages);
+        } else {
+          const items = res.data.items ?? [];
+          setMatches(items);
+          const activeCount = items.filter(
+            (m) => m.status === "Submitted" || m.status === "Accepted"
+          ).length;
+          onActiveMatchCountChangeRef.current?.(activeCount);
+        }
       } else if (!options?.silent) {
         setLoadError(res.messages?.filter(Boolean).join(" ") || "");
       }

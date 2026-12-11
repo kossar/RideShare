@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReportModel } from "../../api/types";
 import ReportDialog from "../../components/moderation/ReportDialog";
 import { AppContextProvider } from "../../context/AppContext";
 import { ModerationService } from "../../services/ModerationService";
@@ -213,5 +214,216 @@ describe("ReportDialog & AdminDashboard", () => {
     await waitFor(() => {
       expect(ModerationService.lockUser).toHaveBeenCalledWith("u-bad", adminJwt);
     });
+  });
+
+  it("paginates reports and users, resets page on filter/search, and clamps when totalPages shrinks", async () => {
+    const adminJwt = makeFakeJwt({
+      "http://schemas.microsoft.com/ws/2008/06/identity/claims/role": "Admin",
+    });
+
+    const page1Report: ReportModel = {
+      id: "rep-1",
+      reporterId: "u-1",
+      reporterName: "Kertu Kask",
+      reason: "Page 1 report",
+      status: "Open",
+      createdAt: "2026-12-06T09:00:00Z",
+    };
+    const page2Report: ReportModel = {
+      id: "rep-2",
+      reporterId: "u-2",
+      reporterName: "Mikk Mets",
+      reason: "Page 2 report",
+      status: "Open",
+      createdAt: "2026-12-06T08:00:00Z",
+    };
+
+    vi.mocked(ModerationService.getReports).mockImplementation(async (_jwt, status, page = 1) => {
+      if (status === "Resolved") {
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: [{ ...page2Report, status: "Resolved" }],
+            page: 1,
+            pageSize: 50,
+            totalCount: 1,
+            totalPages: 1,
+            hasMore: false,
+          },
+        };
+      }
+
+      if (page === 2) {
+        // First time on page 2 returns page2Report; after resolving rep-2, totalPages shrinks to 1
+        const resolvedCalls = vi.mocked(ModerationService.resolveReport).mock.calls.length;
+        if (resolvedCalls > 0) {
+          return {
+            ok: true,
+            statusCode: 200,
+            data: {
+              items: [],
+              page: 2,
+              pageSize: 50,
+              totalCount: 1,
+              totalPages: 1,
+              hasMore: false,
+            },
+          };
+        }
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: [page2Report],
+            page: 2,
+            pageSize: 50,
+            totalCount: 2,
+            totalPages: 2,
+            hasMore: false,
+          },
+        };
+      }
+
+      const resolvedCalls = vi.mocked(ModerationService.resolveReport).mock.calls.length;
+      return {
+        ok: true,
+        statusCode: 200,
+        data: {
+          items: [page1Report],
+          page: 1,
+          pageSize: 50,
+          totalCount: resolvedCalls > 0 ? 1 : 2,
+          totalPages: resolvedCalls > 0 ? 1 : 2,
+          hasMore: resolvedCalls === 0,
+        },
+      };
+    });
+
+    vi.mocked(ModerationService.resolveReport).mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { ...page2Report, status: "Resolved" },
+    });
+
+    vi.mocked(ModerationService.getUsers).mockImplementation(async (_jwt, search, page = 1) => {
+      if (search === "mari") {
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: [
+              {
+                id: "u-mari",
+                firstName: "Mari",
+                lastName: "Tamm",
+                email: "mari@rideshare.ee",
+                isLockedOut: false,
+                isAdmin: false,
+                noShowCount: 0,
+                createdAt: "2026-12-01T09:00:00Z",
+              },
+            ],
+            page: 1,
+            pageSize: 50,
+            totalCount: 1,
+            totalPages: 1,
+            hasMore: false,
+          },
+        };
+      }
+
+      if (page === 2) {
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: [
+              {
+                id: "u-2",
+                firstName: "Teine",
+                lastName: "Kasutaja",
+                email: "page2@rideshare.ee",
+                isLockedOut: false,
+                isAdmin: false,
+                noShowCount: 0,
+                createdAt: "2026-12-01T09:00:00Z",
+              },
+            ],
+            page: 2,
+            pageSize: 50,
+            totalCount: 2,
+            totalPages: 2,
+            hasMore: false,
+          },
+        };
+      }
+
+      return {
+        ok: true,
+        statusCode: 200,
+        data: {
+          items: [
+            {
+              id: "u-1",
+              firstName: "Esimene",
+              lastName: "Kasutaja",
+              email: "page1@rideshare.ee",
+              isLockedOut: false,
+              isAdmin: false,
+              noShowCount: 0,
+              createdAt: "2026-12-01T09:00:00Z",
+            },
+          ],
+          page: 1,
+          pageSize: 50,
+          totalCount: 2,
+          totalPages: 2,
+          hasMore: true,
+        },
+      };
+    });
+
+    const user = userEvent.setup();
+    render(
+      <AppContextProvider
+        value={{
+          auth: { token: adminJwt, firstname: "Admin", lastname: "Mod" },
+          setState: vi.fn(),
+        }}
+      >
+        <MemoryRouter>
+          <AdminDashboard />
+        </MemoryRouter>
+      </AppContextProvider>
+    );
+
+    expect(await screen.findByText("Page 1 report")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Go to page 2" }));
+    expect(await screen.findByText("Page 2 report")).toBeInTheDocument();
+    expect(ModerationService.getReports).toHaveBeenCalledWith(adminJwt, "Open", 2);
+
+    // Resolving last report on page 2 shrinks totalPages to 1 -> clamps back to page 1
+    await user.click(screen.getByRole("button", { name: /^Lahenda$/i }));
+    expect(await screen.findByText("Page 1 report")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Go to page 2" })).not.toBeInTheDocument();
+
+    // Switching report filter chip resets reportsPage to 1
+    await user.click(screen.getByRole("button", { name: /^Lahendatud$/i }));
+    await waitFor(() => {
+      expect(ModerationService.getReports).toHaveBeenCalledWith(adminJwt, "Resolved", 1);
+    });
+
+    // Users tab pagination and search page reset
+    await user.click(screen.getByRole("tab", { name: /Kasutajad/i }));
+    expect(await screen.findByText("page1@rideshare.ee")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Go to page 2" }));
+    expect(await screen.findByText("page2@rideshare.ee")).toBeInTheDocument();
+    expect(ModerationService.getUsers).toHaveBeenCalledWith(adminJwt, "", 2);
+
+    await user.type(screen.getByPlaceholderText(/Otsi nime või e-posti järgi/i), "mari");
+    await user.click(screen.getByRole("button", { name: /^Otsi$/i }));
+    expect(await screen.findByText("mari@rideshare.ee")).toBeInTheDocument();
+    expect(ModerationService.getUsers).toHaveBeenCalledWith(adminJwt, "mari", 1);
   });
 });

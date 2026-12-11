@@ -86,8 +86,13 @@ const AdminDashboard = () => {
     setReportsLoading(true);
     const res = await ModerationService.getReports(jwt, reportFilter, reportsPage);
     if (res.ok && res.data) {
-      setReports(res.data.items ?? []);
-      setReportsTotalPages(Math.max(1, res.data.totalPages ?? 1));
+      const nextTotalPages = Math.max(1, res.data.totalPages ?? 1);
+      setReportsTotalPages(nextTotalPages);
+      if (reportsPage > nextTotalPages) {
+        setReportsPage(nextTotalPages);
+      } else {
+        setReports(res.data.items ?? []);
+      }
     } else {
       setFeedback({
         type: "error",
@@ -104,8 +109,13 @@ const AdminDashboard = () => {
     const res = await ModerationService.getUsers(jwt, submittedUserSearch, usersPage);
     if (reqId !== usersReqIdRef.current) return;
     if (res.ok && res.data) {
-      setUsers(res.data.items ?? []);
-      setUsersTotalPages(Math.max(1, res.data.totalPages ?? 1));
+      const nextTotalPages = Math.max(1, res.data.totalPages ?? 1);
+      setUsersTotalPages(nextTotalPages);
+      if (usersPage > nextTotalPages) {
+        setUsersPage(nextTotalPages);
+      } else {
+        setUsers(res.data.items ?? []);
+      }
     } else {
       setFeedback({
         type: "error",
