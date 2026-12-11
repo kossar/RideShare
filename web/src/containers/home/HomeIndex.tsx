@@ -87,7 +87,7 @@ const HomeIndex = () => {
                     </Button>
                   }
                 >
-                  {loadError || t("errors.serverUnreachable")}
+                  {loadError || t("errors.requestFailed")}
                 </Alert>
               )
             ) : items.length === 0 ? (

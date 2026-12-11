@@ -88,7 +88,7 @@ describe("BaseService error handling", () => {
     getSpy.mockRestore();
   });
 
-  it("notifies connectivity handler on network/5xx errors, ignores cancellations, and clears on response", async () => {
+  it("notifies connectivity handler only on network errors, ignores cancellations, and clears on HTTP responses including 5xx", async () => {
     const axiosInstance = (
       BaseService as unknown as { axios: { defaults: { adapter?: AxiosAdapter } } }
     ).axios;
@@ -101,7 +101,9 @@ describe("BaseService error handling", () => {
       axiosInstance.defaults.adapter = async (config) => {
         throw new AxiosError("Network Error", "ERR_NETWORK", config);
       };
-      await BaseService.getAll("TransportOffers");
+      const networkResult = await BaseService.getAll("TransportOffers");
+      expect(networkResult.ok).toBe(false);
+      expect(networkResult.statusCode).toBe(0);
       expect(connectivityHandler).toHaveBeenLastCalledWith(true);
 
       // 2. Canceled request -> should not invoke handler
@@ -112,7 +114,23 @@ describe("BaseService error handling", () => {
       await BaseService.getAll("TransportOffers");
       expect(connectivityHandler).not.toHaveBeenCalled();
 
-      // 3. 503 Service Unavailable -> unreachable = true
+      // 3. 500 Internal Server Error -> server is reachable -> unreachable = false
+      axiosInstance.defaults.adapter = async (config) => {
+        throw new AxiosError("Internal Server Error", "ERR_BAD_RESPONSE", config, undefined, {
+          status: 500,
+          statusText: "Internal Server Error",
+          headers: new AxiosHeaders(),
+          config,
+          data: { title: "An unexpected error occurred." },
+        });
+      };
+      const serverErrorResult = await BaseService.getAll("TransportOffers");
+      expect(serverErrorResult.ok).toBe(false);
+      expect(serverErrorResult.statusCode).toBe(500);
+      expect(connectivityHandler).toHaveBeenLastCalledWith(false);
+
+      // 4. 503 Service Unavailable -> server is reachable -> unreachable = false
+      connectivityHandler.mockClear();
       axiosInstance.defaults.adapter = async (config) => {
         throw new AxiosError("Service Unavailable", "ERR_BAD_RESPONSE", config, undefined, {
           status: 503,
@@ -122,10 +140,13 @@ describe("BaseService error handling", () => {
           data: {},
         });
       };
-      await BaseService.getAll("TransportOffers");
-      expect(connectivityHandler).toHaveBeenLastCalledWith(true);
+      const unavailableResult = await BaseService.getAll("TransportOffers");
+      expect(unavailableResult.ok).toBe(false);
+      expect(unavailableResult.statusCode).toBe(503);
+      expect(connectivityHandler).toHaveBeenLastCalledWith(false);
 
-      // 4. 404 Not Found -> server is reachable -> unreachable = false
+      // 5. 404 Not Found -> server is reachable -> unreachable = false
+      connectivityHandler.mockClear();
       axiosInstance.defaults.adapter = async (config) => {
         throw new AxiosError("Not Found", "ERR_BAD_REQUEST", config, undefined, {
           status: 404,
@@ -138,7 +159,7 @@ describe("BaseService error handling", () => {
       await BaseService.getAll("TransportOffers");
       expect(connectivityHandler).toHaveBeenLastCalledWith(false);
 
-      // 5. 401 Unauthorized with Authorization header -> server reachable (false) AND triggers unauthorized handler
+      // 6. 401 Unauthorized with Authorization header -> server reachable (false) AND triggers unauthorized handler
       const unauthorizedHandler = vi.fn();
       BaseService.setUnauthorizedHandler(unauthorizedHandler);
       connectivityHandler.mockClear();
@@ -155,7 +176,7 @@ describe("BaseService error handling", () => {
       expect(connectivityHandler).toHaveBeenLastCalledWith(false);
       expect(unauthorizedHandler).toHaveBeenCalledTimes(1);
 
-      // 6. 200 OK -> server is reachable -> unreachable = false
+      // 7. 200 OK -> server is reachable -> unreachable = false
       connectivityHandler.mockClear();
       axiosInstance.defaults.adapter = async (config) => ({
         data: [],

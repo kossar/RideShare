@@ -41,7 +41,7 @@ export abstract class BaseService {
       async (error: AxiosError) => {
         if (!Axios.isCancel(error) && error?.code !== "ERR_CANCELED") {
           const status = error.response?.status;
-          if (!error.response || (typeof status === "number" && status >= 500)) {
+          if (!error.response) {
             BaseService.onConnectivityChange?.(true);
           } else {
             BaseService.onConnectivityChange?.(false);

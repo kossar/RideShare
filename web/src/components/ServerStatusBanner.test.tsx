@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { AxiosAdapter, AxiosError, AxiosHeaders } from "axios";
+import { useEffect, useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { vi } from "vitest";
 import { AppContextProvider } from "../context/AppContext";
@@ -14,6 +15,7 @@ describe("ServerStatusBanner & connectivity error deduplication", () => {
   const originalMatchMedia = window.matchMedia;
 
   afterEach(() => {
+    BaseService.setConnectivityHandler(undefined);
     Object.defineProperty(window, "matchMedia", {
       writable: true,
       configurable: true,
@@ -152,5 +154,104 @@ describe("ServerStatusBanner & connectivity error deduplication", () => {
     await user.click(screen.getByRole("button", { name: /Proovi uuesti/i }));
     expect(await screen.findByText("Kuidas liituda?")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  async function withHomeBannerHarness(adapter: AxiosAdapter, runAssertions: () => Promise<void>) {
+    const axiosInstance = (
+      BaseService as unknown as { axios: { defaults: { adapter?: AxiosAdapter } } }
+    ).axios;
+    const originalAdapter = axiosInstance.defaults.adapter;
+    axiosInstance.defaults.adapter = adapter;
+
+    const Harness = () => {
+      const [serverUnreachable, setServerUnreachable] = useState(false);
+      const [connectivityRetryTick, setConnectivityRetryTick] = useState(0);
+
+      useEffect(() => {
+        BaseService.setConnectivityHandler((unreachable) => {
+          setServerUnreachable(unreachable);
+        });
+        return () => {
+          BaseService.setConnectivityHandler(undefined);
+        };
+      }, []);
+
+      return (
+        <MemoryRouter>
+          <AppContextProvider
+            value={{
+              auth: { token: null, firstname: "", lastname: "" },
+              setState: vi.fn(),
+              serverUnreachable,
+              connectivityRetryTick,
+            }}
+          >
+            <ServerStatusBanner
+              visible={serverUnreachable}
+              onRetry={() => setConnectivityRetryTick((n) => n + 1)}
+            />
+            <HomeIndex />
+          </AppContextProvider>
+        </MemoryRouter>
+      );
+    };
+
+    try {
+      render(<Harness />);
+      await runAssertions();
+    } finally {
+      axiosInstance.defaults.adapter = originalAdapter;
+    }
+  }
+
+  it("shows HomeIndex endpoint error alert with Retry and keeps ServerStatusBanner hidden on HTTP 500", async () => {
+    const user = userEvent.setup();
+    let attempt = 0;
+
+    await withHomeBannerHarness(
+      async (config) => {
+        attempt += 1;
+        if (attempt === 1) {
+          throw new AxiosError("Internal Server Error", "ERR_BAD_RESPONSE", config, undefined, {
+            status: 500,
+            statusText: "Internal Server Error",
+            headers: new AxiosHeaders(),
+            config,
+            data: { title: "Failed to load latest listings." },
+          });
+        }
+        return {
+          data: [],
+          status: 200,
+          statusText: "OK",
+          headers: new AxiosHeaders(),
+          config,
+        };
+      },
+      async () => {
+        const alert = await screen.findByRole("alert");
+        expect(alert).toHaveTextContent("Failed to load latest listings.");
+        expect(screen.queryByText(/Server ei ole kättesaadav/i)).not.toBeInTheDocument();
+        expect(screen.getAllByRole("alert")).toHaveLength(1);
+
+        await user.click(screen.getByRole("button", { name: /Proovi uuesti/i }));
+        expect(await screen.findByText(/Hetkel aktiivseid kuulutusi ei ole/i)).toBeInTheDocument();
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+        expect(attempt).toBe(2);
+      }
+    );
+  });
+
+  it("shows ServerStatusBanner and suppresses HomeIndex local alert when a network error occurs without response", async () => {
+    await withHomeBannerHarness(
+      async (config) => {
+        throw new AxiosError("Network Error", "ERR_NETWORK", config);
+      },
+      async () => {
+        const alert = await screen.findByRole("alert");
+        expect(alert).toHaveTextContent(/Server ei ole kättesaadav/i);
+        expect(screen.getAllByRole("alert")).toHaveLength(1);
+      }
+    );
   });
 });
