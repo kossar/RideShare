@@ -1,0 +1,216 @@
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Device;
+using RideShare.Application.DTOs.Notification;
+using RideShare.Application.DTOs.Transport;
+using RideShare.Application.Interfaces;
+using RideShare.Application.Services;
+using RideShare.Domain.Entities;
+using RideShare.Domain.Enums;
+using Xunit;
+
+namespace RideShare.UnitTests;
+
+public class NotificationServiceTests
+{
+    [Fact]
+    public async Task NotifyAsync_WhenSaveChangesThrows_DetachesAddedNotificationBeforeRethrowing()
+    {
+        var uow = new StubUnitOfWork { ThrowOnNextSave = true };
+        var service = new NotificationService(
+            uow,
+            new StubEmailSender(),
+            NullLogger<NotificationService>.Instance);
+
+        var act = () => service.NotifyAsync(
+            Guid.NewGuid(),
+            ENotificationType.OfferReceived,
+            "Offer",
+            "Body");
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        uow.NotificationRepo.Pending.Should().BeEmpty();
+        uow.DetachedEntities.Should().ContainSingle().Which.Should().BeOfType<Notification>();
+    }
+
+    [Fact]
+    public async Task NotifyManyAsync_WhenSaveChangesThrows_DetachesAllAddedNotificationsBeforeRethrowing()
+    {
+        var uow = new StubUnitOfWork { ThrowOnNextSave = true };
+        var service = new NotificationService(
+            uow,
+            new StubEmailSender(),
+            NullLogger<NotificationService>.Instance);
+
+        var recipients = new[]
+        {
+            new NotificationRecipientPayload(Guid.NewGuid(), "a@test.ee", "A", "Title", "Body 1"),
+            new NotificationRecipientPayload(Guid.NewGuid(), "b@test.ee", "B", "Title", "Body 2")
+        };
+
+        var act = () => service.NotifyManyAsync(ENotificationType.ReviewReminder, recipients);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        uow.NotificationRepo.Pending.Should().BeEmpty();
+        uow.DetachedEntities.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task NotifyAsync_WhenRealtimeNotifierThrows_StillCompletesAndSendsEmail()
+    {
+        var userId = Guid.NewGuid();
+        var uow = new StubUnitOfWork();
+        uow.NotificationRepo.Recipients[userId] = new NotificationRecipientInfo(userId, "user@test.ee", "Test User");
+        var emailSender = new StubEmailSender();
+        var service = new NotificationService(
+            uow,
+            emailSender,
+            NullLogger<NotificationService>.Instance,
+            new ThrowingRealtimeNotifier());
+
+        await service.NotifyAsync(
+            userId,
+            ENotificationType.ChatMessageReceived,
+            "New message",
+            "Hello");
+
+        uow.NotificationRepo.Persisted.Should().ContainSingle();
+        emailSender.Sent.Should().ContainSingle(m => m.ToEmail == "user@test.ee");
+    }
+
+    private sealed class ThrowingRealtimeNotifier : IRealtimeNotifier
+    {
+        public Task NotifyChatMessageReceivedAsync(Guid transportId, ChatMessageModel message, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Simulated realtime failure.");
+
+        public Task NotifyNotificationCreatedAsync(Guid recipientUserId, NotificationModel notification, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Simulated realtime failure.");
+
+        public Task NotifyMatchStatusChangedAsync(IReadOnlyCollection<Guid> participantUserIds, MatchStatusChangedEvent matchStatusChanged, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Simulated realtime failure.");
+    }
+
+    private sealed class StubEmailSender : IEmailSender
+    {
+        public List<EmailMessage> Sent { get; } = [];
+
+        public Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
+        {
+            Sent.Add(message);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class StubUnitOfWork : IUnitOfWork
+    {
+        public bool ThrowOnNextSave { get; set; }
+        public List<object> DetachedEntities { get; } = [];
+        public StubNotificationRepository NotificationRepo { get; } = new();
+        public StubNotificationPreferenceRepository PreferenceRepo { get; } = new();
+        public StubUserDeviceRepository DeviceRepo { get; } = new();
+
+        public ILocationRepository Locations => throw new NotSupportedException();
+        public IVehicleRepository Vehicles => throw new NotSupportedException();
+        public ITransportNeedRepository TransportNeeds => throw new NotSupportedException();
+        public ITransportOfferRepository TransportOffers => throw new NotSupportedException();
+        public ITransportRepository Transports => throw new NotSupportedException();
+        public IChatMessageRepository ChatMessages => throw new NotSupportedException();
+        public INotificationRepository Notifications => NotificationRepo;
+        public INotificationPreferenceRepository NotificationPreferences => PreferenceRepo;
+        public IUserDeviceRepository UserDevices => DeviceRepo;
+        public IReviewRepository Reviews => throw new NotSupportedException();
+        public IReportRepository Reports => throw new NotSupportedException();
+        public IFaqRepository Faqs => throw new NotSupportedException();
+        public ISavedAlertRepository SavedAlerts => throw new NotSupportedException();
+        public IUserBlockRepository UserBlocks => throw new NotSupportedException();
+        public IRefreshTokenRepository RefreshTokens => throw new NotSupportedException();
+        public IUserRepository Users => throw new NotSupportedException();
+
+        public Schedule AddSchedule(Schedule schedule) => throw new NotSupportedException();
+
+        public void Detach(object entity)
+        {
+            DetachedEntities.Add(entity);
+            if (entity is Notification n)
+            {
+                NotificationRepo.Pending.Remove(n);
+            }
+        }
+
+        public void ClearChangeTracker() => NotificationRepo.Pending.Clear();
+
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            if (ThrowOnNextSave)
+            {
+                ThrowOnNextSave = false;
+                throw new InvalidOperationException("Simulated transient DB failure.");
+            }
+
+            var saved = NotificationRepo.Pending.Count;
+            NotificationRepo.Persisted.AddRange(NotificationRepo.Pending);
+            NotificationRepo.Pending.Clear();
+            return Task.FromResult(saved);
+        }
+
+        public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) =>
+            action(cancellationToken);
+    }
+
+    private sealed class StubNotificationRepository : INotificationRepository
+    {
+        public List<Notification> Pending { get; } = [];
+        public List<Notification> Persisted { get; } = [];
+        public Dictionary<Guid, NotificationRecipientInfo> Recipients { get; } = [];
+
+        public Notification Add(Notification notification)
+        {
+            Pending.Add(notification);
+            return notification;
+        }
+
+        public Task<NotificationRecipientInfo?> GetRecipientInfoAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Recipients.GetValueOrDefault(userId));
+
+        public Task<PagedResult<NotificationModel>> GetForUserAsync(Guid userId, int page, int pageSize, bool unreadOnly = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> GetUnreadCountAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Notification?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> MarkAllAsReadAsync(Guid userId, DateTime readAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<HashSet<Guid>> GetNotifiedUserIdsForTransportAsync(Guid transportId, Guid passengerUserId, Guid driverUserId, ENotificationType type, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class StubNotificationPreferenceRepository : INotificationPreferenceRepository
+    {
+        public Task<NotificationChannelPreference> GetEffectivePreferenceAsync(Guid userId, ENotificationType type, CancellationToken cancellationToken = default) =>
+            Task.FromResult(NotificationChannelPreference.Default);
+
+        public Task<IReadOnlyDictionary<Guid, NotificationChannelPreference>> GetEffectivePreferencesAsync(IReadOnlyCollection<Guid> userIds, ENotificationType type, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, NotificationChannelPreference>>(
+                userIds.ToDictionary(id => id, _ => NotificationChannelPreference.Default));
+
+        public Task<IReadOnlyList<UserNotificationPreference>> GetAllForUserReadOnlyAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<UserNotificationPreference>> GetAllForUserForUpdateAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public UserNotificationPreference Add(UserNotificationPreference preference) => throw new NotSupportedException();
+        public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class StubUserDeviceRepository : IUserDeviceRepository
+    {
+        public Task<IReadOnlyList<UserPushTarget>> GetPushTargetsForUserAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<UserPushTarget>>([]);
+
+        public Task<IReadOnlyList<UserPushTarget>> GetPushTargetsForUsersAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<UserPushTarget>>([]);
+
+        public Task<PagedResult<UserDeviceModel>> GetPagedForUserAsync(Guid userId, int page, int pageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<UserDevice?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<UserDevice?> GetActiveByPushTokenAsync(string pushToken, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<UserDevice?> GetActiveByUserAndPushTokenAsync(Guid userId, string pushToken, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public UserDevice Add(UserDevice device) => throw new NotSupportedException();
+        public void Detach(UserDevice device) => throw new NotSupportedException();
+        public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> SoftDeleteBySessionFamilyAsync(Guid userId, Guid sessionFamilyId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> SoftDeleteOtherSessionFamiliesAsync(Guid userId, Guid currentSessionFamilyId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+}

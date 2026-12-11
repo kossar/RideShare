@@ -22,6 +22,8 @@ public interface IUnitOfWork
     IUserRepository Users { get; }
 
     Schedule AddSchedule(Schedule schedule);
+    void Detach(object entity);
+    void ClearChangeTracker();
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
     Task<T> ExecuteInTransactionAsync<T>(
         Func<CancellationToken, Task<T>> action,

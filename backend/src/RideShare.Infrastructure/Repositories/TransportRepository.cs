@@ -557,6 +557,48 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         return true;
     }
 
+    public async Task<IReadOnlyList<DueRideCompletionInfo>> GetPendingReviewRemindersAsync(
+        int batchSize,
+        CancellationToken cancellationToken = default)
+    {
+        var query = ReadOnlyQueryable
+            .Where(t => t.Status == ETransportStatus.Completed
+                        && t.ReviewRemindersProcessedAt == null
+                        && t.TransportNeed != null
+                        && t.TransportOffer != null)
+            .OrderBy(t => t.ModifiedAt ?? t.CreatedAt)
+            .ThenBy(t => t.Id)
+            .Take(batchSize);
+
+        return await ProjectDueCompletionInfo(query).ToListAsync(cancellationToken);
+    }
+
+    public async Task MarkReviewRemindersProcessedAsync(
+        Guid transportId,
+        DateTime processedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (DbContext.Database.IsRelational())
+        {
+            await DbSet
+                .Where(t => t.Id == transportId && !t.IsDeleted && t.ReviewRemindersProcessedAt == null)
+                .ExecuteUpdateAsync(
+                    setters => setters.SetProperty(t => t.ReviewRemindersProcessedAt, processedAtUtc),
+                    cancellationToken);
+            return;
+        }
+
+        var entity = await Queryable
+            .FirstOrDefaultAsync(t => t.Id == transportId && t.ReviewRemindersProcessedAt == null, cancellationToken);
+        if (entity == null)
+        {
+            return;
+        }
+
+        entity.ReviewRemindersProcessedAt = processedAtUtc;
+        await DbContext.SaveChangesAsync(cancellationToken);
+    }
+
     public async Task<bool> TryReportNoShowAsync(
         Transport transport,
         ETransportStatus expectedStatus,

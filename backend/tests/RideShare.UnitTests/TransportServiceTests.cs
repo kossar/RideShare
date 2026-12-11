@@ -230,6 +230,48 @@ public class TransportServiceTests
         dupResult.ErrorCode.Should().Be("already_no_show");
     }
 
+    [Fact]
+    public async Task DecisionAndNoShowMutations_WhenNotificationOrRealtimeThrowsPostCommit_StillReturnSuccess()
+    {
+        var acceptHarness = CreateOfferMatchHarness(ETransportStatus.Submitted);
+        acceptHarness.Notifications.ThrowOnNotify = true;
+        acceptHarness.Realtime.ThrowOnBroadcast = true;
+        var acceptResult = await acceptHarness.Service.AcceptAsync(acceptHarness.Transport.Id, acceptHarness.DriverId);
+        acceptResult.Outcome.Should().Be(ServiceOutcome.Success);
+        acceptResult.Data!.Status.Should().Be("Accepted");
+        acceptHarness.UnitOfWork.ClearChangeTrackerCalls.Should().Be(1);
+
+        var declineHarness = CreateOfferMatchHarness(ETransportStatus.Submitted);
+        declineHarness.Notifications.ThrowOnNotify = true;
+        declineHarness.Realtime.ThrowOnBroadcast = true;
+        var declineResult = await declineHarness.Service.DeclineAsync(declineHarness.Transport.Id, declineHarness.DriverId);
+        declineResult.Outcome.Should().Be(ServiceOutcome.Success);
+        declineResult.Data!.Status.Should().Be("Denied");
+        declineHarness.UnitOfWork.ClearChangeTrackerCalls.Should().Be(1);
+
+        var cancelHarness = CreateOfferMatchHarness(ETransportStatus.Accepted);
+        cancelHarness.Notifications.ThrowOnNotify = true;
+        cancelHarness.Realtime.ThrowOnBroadcast = true;
+        var cancelResult = await cancelHarness.Service.CancelAsync(
+            cancelHarness.Transport.Id,
+            new CancelTransportRequest { Reason = "Schedule change" },
+            cancelHarness.PassengerId);
+        cancelResult.Outcome.Should().Be(ServiceOutcome.Success);
+        cancelResult.Data!.Status.Should().Be("Cancelled");
+        cancelHarness.UnitOfWork.ClearChangeTrackerCalls.Should().Be(1);
+
+        var noShowHarness = CreateOfferMatchHarness(ETransportStatus.Accepted, DateTime.UtcNow.AddHours(-2));
+        noShowHarness.Notifications.ThrowOnNotify = true;
+        noShowHarness.Realtime.ThrowOnBroadcast = true;
+        var noShowResult = await noShowHarness.Service.ReportNoShowAsync(
+            noShowHarness.Transport.Id,
+            new ReportNoShowRequest { Reason = "Did not show" },
+            noShowHarness.PassengerId);
+        noShowResult.Outcome.Should().Be(ServiceOutcome.Success);
+        noShowResult.Data!.Status.Should().Be("NoShow");
+        noShowHarness.UnitOfWork.ClearChangeTrackerCalls.Should().Be(1);
+    }
+
     private static TestHarness CreateOfferMatchHarness(ETransportStatus initialStatus, DateTime? startAt = null)
     {
         var effectiveStartAt = startAt ?? DateTime.UtcNow.AddDays(2);
@@ -299,6 +341,7 @@ public class TransportServiceTests
     private sealed class StubUnitOfWork(Transport transport) : IUnitOfWork
     {
         public int TransactionCount { get; private set; }
+        public int ClearChangeTrackerCalls { get; private set; }
         public StubTransportRepository TransportRepo { get; } = new(transport);
         public StubNotificationRepository NotificationRepo { get; } = new();
         public StubReviewRepository ReviewRepo { get; } = new();
@@ -322,6 +365,8 @@ public class TransportServiceTests
         public IUserRepository Users => throw new NotSupportedException();
 
         public Schedule AddSchedule(Schedule schedule) => throw new NotSupportedException();
+        public void Detach(object entity) { }
+        public void ClearChangeTracker() => ClearChangeTrackerCalls++;
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
 
         public Task<T> ExecuteInTransactionAsync<T>(
@@ -429,6 +474,9 @@ public class TransportServiceTests
                 transport.TransportNeedId,
                 transport.TransportOfferId));
         }
+
+        public Task<IReadOnlyList<DueRideCompletionInfo>> GetPendingReviewRemindersAsync(int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task MarkReviewRemindersProcessedAsync(Guid transportId, DateTime processedAtUtc, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task<bool> TryReportNoShowAsync(Transport target, ETransportStatus expectedStatus, Guid reportedByUserId, DateTime reportedAtUtc, string? reason, CancellationToken cancellationToken = default)
         {
             TransitionCalls++;
@@ -502,11 +550,17 @@ public class TransportServiceTests
 
     private sealed class RecordingRealtimeNotifier : IRealtimeNotifier
     {
+        public bool ThrowOnBroadcast { get; set; }
         public List<(IReadOnlyCollection<Guid> Participants, MatchStatusChangedEvent Event)> StatusEvents { get; } = [];
         public Task NotifyChatMessageReceivedAsync(Guid transportId, ChatMessageModel message, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task NotifyNotificationCreatedAsync(Guid recipientUserId, RideShare.Application.DTOs.Notification.NotificationModel notification, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task NotifyMatchStatusChangedAsync(IReadOnlyCollection<Guid> participantUserIds, MatchStatusChangedEvent matchStatusChanged, CancellationToken cancellationToken = default)
         {
+            if (ThrowOnBroadcast)
+            {
+                throw new InvalidOperationException("Simulated realtime failure.");
+            }
+
             StatusEvents.Add((participantUserIds, matchStatusChanged));
             return Task.CompletedTask;
         }
@@ -514,6 +568,7 @@ public class TransportServiceTests
 
     private sealed class StubNotificationService : INotificationService
     {
+        public bool ThrowOnNotify { get; set; }
         public int SentCalls { get; private set; }
         public Guid? LastRecipientId { get; private set; }
         public List<(ENotificationType Type, IReadOnlyList<NotificationRecipientPayload> Recipients)> ManyBatches { get; } = [];
@@ -527,6 +582,11 @@ public class TransportServiceTests
             Guid? relatedTransportId = null,
             CancellationToken cancellationToken = default)
         {
+            if (ThrowOnNotify)
+            {
+                throw new InvalidOperationException("Simulated notification DB failure.");
+            }
+
             SentCalls++;
             LastRecipientId = recipientUserId;
             return Task.CompletedTask;

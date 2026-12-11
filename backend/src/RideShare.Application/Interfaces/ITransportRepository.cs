@@ -121,6 +121,15 @@ public interface ITransportRepository
         Guid transportId,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<DueRideCompletionInfo>> GetPendingReviewRemindersAsync(
+        int batchSize,
+        CancellationToken cancellationToken = default);
+
+    Task MarkReviewRemindersProcessedAsync(
+        Guid transportId,
+        DateTime processedAtUtc,
+        CancellationToken cancellationToken = default);
+
     Task<bool> TryReportNoShowAsync(
         Transport transport,
         ETransportStatus expectedStatus,

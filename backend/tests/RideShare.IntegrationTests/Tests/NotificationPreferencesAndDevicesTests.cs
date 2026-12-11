@@ -668,6 +668,8 @@ public partial class NotificationPreferencesAndDevicesTests : IClassFixture<Ride
         public IRefreshTokenRepository RefreshTokens => inner.RefreshTokens;
         public IUserRepository Users => inner.Users;
         public Schedule AddSchedule(Schedule schedule) => inner.AddSchedule(schedule);
+        public void Detach(object entity) => inner.Detach(entity);
+        public void ClearChangeTracker() => inner.ClearChangeTracker();
 
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {

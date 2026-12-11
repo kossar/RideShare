@@ -7,6 +7,8 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -542,5 +544,162 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
 
         // Duplicate no-show returns 409 Conflict
         (await driver.PostAsync($"api/v1/Transports/{match.Id}/no-show", null)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task BackgroundSweep_WhenFirstRideNotificationSaveFails_IsolatesChangeTracker_CompletesSecondRide_AndRetriesFirstOnNextSweep()
+    {
+        var emailRecorder = new RecordingEmailSender();
+        var interceptor = new FailFirstNotificationBatchSaveInterceptor();
+        using var factory = _baseFactory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IEmailSender>();
+                services.AddSingleton<IEmailSender>(emailRecorder);
+                services.AddSingleton<IDbContextOptionsConfiguration<AppDbContext>>(
+                    new AddSaveChangesInterceptorConfiguration(interceptor));
+            });
+        });
+
+        using var driver = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passenger = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var driverEmail = $"iso-drv-{Guid.NewGuid():N}@rideshare.ee";
+        var passengerEmail = $"iso-pas-{Guid.NewGuid():N}@rideshare.ee";
+        var driverToken = await RegisterAsync(driver, driverEmail, "Marten", "Mägi");
+        var passengerToken = await RegisterAsync(passenger, passengerEmail, "Liis", "Lepp");
+        driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+
+        // Create two overdue accepted rides (ride1 departs earlier than ride2)
+        var offer1 = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111ISO" },
+            AvailableSeatCount = 2,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddHours(2)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var match1 = await (await passenger.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer1!.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 12m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await driver.PostAsync($"api/v1/Transports/{match1!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        offer1.StartAt = DateTime.UtcNow.AddHours(-10);
+        (await driver.PutAsJsonAsync($"api/v1/TransportOffers/{offer1.Id}", offer1)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var offer2 = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 2" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 2" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "222ISO" },
+            AvailableSeatCount = 2,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddHours(3)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var match2 = await (await passenger.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer2!.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await driver.PostAsync($"api/v1/Transports/{match2!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        offer2.StartAt = DateTime.UtcNow.AddHours(-8);
+        (await driver.PutAsJsonAsync($"api/v1/TransportOffers/{offer2.Id}", offer2)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // Arm the fault right before the completion sweep
+        interceptor.Arm();
+
+        using (var sweepScope = factory.Services.CreateScope())
+        {
+            var completionService = sweepScope.ServiceProvider.GetRequiredService<Application.Services.IRideCompletionService>();
+            var db = sweepScope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+            var count = await completionService.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100);
+            count.Should().Be(2);
+
+            // ChangeTracker must not contain any leaked Added notifications from the failed first ride
+            db.ChangeTracker.Entries<Domain.Entities.Notification>()
+                .Where(e => e.State == EntityState.Added)
+                .Should().BeEmpty();
+        }
+
+        // After Sweep 1: both rides are Completed, only match2 has ReviewReminder notifications & processed marker
+        using (var checkScope = factory.Services.CreateScope())
+        {
+            var db = checkScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var entity1 = await db.Transports.AsNoTracking().SingleAsync(t => t.Id == match1.Id);
+            var entity2 = await db.Transports.AsNoTracking().SingleAsync(t => t.Id == match2.Id);
+
+            entity1.Status.Should().Be(ETransportStatus.Completed);
+            entity1.ReviewRemindersProcessedAt.Should().BeNull();
+            entity2.Status.Should().Be(ETransportStatus.Completed);
+            entity2.ReviewRemindersProcessedAt.Should().NotBeNull();
+
+            var remindersAfterFirstSweep = await db.Notifications.AsNoTracking()
+                .Where(n => n.Type == ENotificationType.ReviewReminder)
+                .ToListAsync();
+            remindersAfterFirstSweep.Should().HaveCount(2);
+            remindersAfterFirstSweep.Should().OnlyContain(n => n.RelatedTransportId == match2.Id);
+        }
+
+        // Sweep 2 retries match1's pending review reminders cleanly without duplicating match2's reminders
+        using (var retryScope = factory.Services.CreateScope())
+        {
+            var completionService = retryScope.ServiceProvider.GetRequiredService<Application.Services.IRideCompletionService>();
+            var retryCount = await completionService.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100);
+            retryCount.Should().Be(0);
+        }
+
+        using (var finalScope = factory.Services.CreateScope())
+        {
+            var db = finalScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var entity1 = await db.Transports.AsNoTracking().SingleAsync(t => t.Id == match1.Id);
+            entity1.ReviewRemindersProcessedAt.Should().NotBeNull();
+
+            var allReminders = await db.Notifications.AsNoTracking()
+                .Where(n => n.Type == ENotificationType.ReviewReminder)
+                .ToListAsync();
+            allReminders.Count(n => n.RelatedTransportId == match1.Id).Should().Be(2);
+            allReminders.Count(n => n.RelatedTransportId == match2.Id).Should().Be(2);
+        }
+
+        emailRecorder.Sent.Count(e => e.ToEmail == driverEmail && e.Subject.Contains("Rate your ride", StringComparison.Ordinal))
+            .Should().Be(2);
+        emailRecorder.Sent.Count(e => e.ToEmail == passengerEmail && e.Subject.Contains("Rate your ride", StringComparison.Ordinal))
+            .Should().Be(2);
+    }
+
+    private sealed class AddSaveChangesInterceptorConfiguration(IInterceptor interceptor)
+        : IDbContextOptionsConfiguration<AppDbContext>
+    {
+        public void Configure(IServiceProvider serviceProvider, DbContextOptionsBuilder optionsBuilder) =>
+            optionsBuilder.AddInterceptors(interceptor);
+    }
+
+    private sealed class FailFirstNotificationBatchSaveInterceptor : SaveChangesInterceptor
+    {
+        private int _armed;
+
+        public void Arm() => Interlocked.Exchange(ref _armed, 1);
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (eventData.Context != null
+                && eventData.Context.ChangeTracker.Entries<Domain.Entities.Notification>().Any(e => e.State == EntityState.Added)
+                && Interlocked.CompareExchange(ref _armed, 0, 1) == 1)
+            {
+                throw new DbUpdateException("Simulated transient notification save failure.");
+            }
+
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
     }
 }

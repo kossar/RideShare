@@ -136,7 +136,7 @@ public class TransportService : ITransportService
             return ServiceResult.Conflict<TransportMatchModel>("You already have an active offer for this ride need.");
         }
 
-        await _notificationService.NotifyAsync(
+        await NotifySafelyAsync(
             need.UserId,
             ENotificationType.OfferReceived,
             "New ride offer received",
@@ -145,7 +145,7 @@ public class TransportService : ITransportService
             transport.Id,
             cancellationToken);
 
-        await BroadcastMatchStatusChangedAsync(
+        await BroadcastMatchStatusChangedSafelyAsync(
             transport.Id,
             need.Id,
             counterOffer.Id,
@@ -231,7 +231,7 @@ public class TransportService : ITransportService
             return ServiceResult.Conflict<TransportMatchModel>("You already have an active request for this ride offer.");
         }
 
-        await _notificationService.NotifyAsync(
+        await NotifySafelyAsync(
             offer.UserId,
             ENotificationType.RequestReceived,
             "New seat request received",
@@ -240,7 +240,7 @@ public class TransportService : ITransportService
             transport.Id,
             cancellationToken);
 
-        await BroadcastMatchStatusChangedAsync(
+        await BroadcastMatchStatusChangedSafelyAsync(
             transport.Id,
             counterNeed.Id,
             offer.Id,
@@ -511,7 +511,7 @@ public class TransportService : ITransportService
         }
 
         var commitInfo = outcome.CommitInfo!;
-        await BroadcastMatchStatusChangedAsync(
+        await BroadcastMatchStatusChangedSafelyAsync(
             commitInfo.TransportId,
             commitInfo.TransportNeedId,
             commitInfo.TransportOfferId,
@@ -527,13 +527,21 @@ public class TransportService : ITransportService
                 cancellationToken);
             if (dueInfo != null)
             {
-                await ReviewReminderHelper.SendReviewRemindersSafelyAsync(
+                var remindersSent = await ReviewReminderHelper.SendReviewRemindersSafelyAsync(
                     _unitOfWork,
                     _notificationService,
                     _logger,
                     dueInfo,
                     cancellationToken);
+                if (remindersSent)
+                {
+                    await MarkReviewRemindersProcessedSafelyAsync(commitInfo.TransportId, cancellationToken);
+                }
             }
+        }
+        else
+        {
+            await MarkReviewRemindersProcessedSafelyAsync(commitInfo.TransportId, cancellationToken);
         }
 
         var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(commitInfo.TransportId, actingUserId, cancellationToken);
@@ -656,7 +664,7 @@ public class TransportService : ITransportService
         var commitInfo = outcome.CommitInfo!;
         if (commitInfo.NotifyRecipientId != actingUserId)
         {
-            await _notificationService.NotifyAsync(
+            await NotifySafelyAsync(
                 commitInfo.NotifyRecipientId,
                 commitInfo.NotificationType,
                 commitInfo.NotificationTitle,
@@ -666,7 +674,7 @@ public class TransportService : ITransportService
                 cancellationToken);
         }
 
-        await BroadcastMatchStatusChangedAsync(
+        await BroadcastMatchStatusChangedSafelyAsync(
             commitInfo.TransportId,
             commitInfo.TransportNeedId,
             commitInfo.TransportOfferId,
@@ -722,7 +730,7 @@ public class TransportService : ITransportService
         }
 
         var commitInfo = outcome.CommitInfo!;
-        await _notificationService.NotifyAsync(
+        await NotifySafelyAsync(
             commitInfo.NotifyRecipientId,
             commitInfo.NotificationType,
             commitInfo.NotificationTitle,
@@ -731,7 +739,7 @@ public class TransportService : ITransportService
             commitInfo.TransportId,
             cancellationToken);
 
-        await BroadcastMatchStatusChangedAsync(
+        await BroadcastMatchStatusChangedSafelyAsync(
             commitInfo.TransportId,
             commitInfo.TransportNeedId,
             commitInfo.TransportOfferId,
@@ -851,7 +859,68 @@ public class TransportService : ITransportService
         return _unitOfWork.Transports.GetSchedulePagedAsync(userId, normalizedPage, normalizedPageSize, includePast, cancellationToken);
     }
 
-    private Task BroadcastMatchStatusChangedAsync(
+    private async Task NotifySafelyAsync(
+        Guid recipientUserId,
+        ENotificationType type,
+        string title,
+        string body,
+        string? linkUrl,
+        Guid transportId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _notificationService.NotifyAsync(
+                recipientUserId,
+                type,
+                title,
+                body,
+                linkUrl,
+                transportId,
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _unitOfWork.ClearChangeTracker();
+            _logger.LogWarning(
+                ex,
+                "Failed to send {NotificationType} notification for transport {TransportId} to user {RecipientUserId}.",
+                type,
+                transportId,
+                recipientUserId);
+        }
+    }
+
+    private async Task MarkReviewRemindersProcessedSafelyAsync(
+        Guid transportId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _unitOfWork.Transports.MarkReviewRemindersProcessedAsync(
+                transportId,
+                DateTime.UtcNow,
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _unitOfWork.ClearChangeTracker();
+            _logger.LogWarning(
+                ex,
+                "Failed to record review reminder completion state for transport {TransportId}.",
+                transportId);
+        }
+    }
+
+    private async Task BroadcastMatchStatusChangedSafelyAsync(
         Guid transportId,
         Guid transportNeedId,
         Guid transportOfferId,
@@ -860,15 +929,30 @@ public class TransportService : ITransportService
         Guid driverUserId,
         CancellationToken cancellationToken)
     {
-        return _realtimeNotifier.NotifyMatchStatusChangedAsync(
-            [passengerUserId, driverUserId],
-            new MatchStatusChangedEvent(
-                transportId,
-                transportNeedId,
-                transportOfferId,
-                status.ToString(),
-                DateTime.UtcNow),
-            cancellationToken);
+        try
+        {
+            await _realtimeNotifier.NotifyMatchStatusChangedAsync(
+                [passengerUserId, driverUserId],
+                new MatchStatusChangedEvent(
+                    transportId,
+                    transportNeedId,
+                    transportOfferId,
+                    status.ToString(),
+                    DateTime.UtcNow),
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Failed to broadcast realtime status change {Status} for transport {TransportId}.",
+                status,
+                transportId);
+        }
     }
 
     private static Guid ResolveDeciderUserId(Transport transport)

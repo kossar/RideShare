@@ -114,6 +114,8 @@ public class DeviceServiceTests
         public IRefreshTokenRepository RefreshTokens => throw new NotSupportedException();
         public IUserRepository Users => throw new NotSupportedException();
         public Schedule AddSchedule(Schedule schedule) => throw new NotSupportedException();
+        public void Detach(object entity) { }
+        public void ClearChangeTracker() { }
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(1);
         public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) =>
             action(cancellationToken);
@@ -163,6 +165,8 @@ public class DeviceServiceTests
         public IRefreshTokenRepository RefreshTokens => throw new NotSupportedException();
         public IUserRepository Users => throw new NotSupportedException();
         public Schedule AddSchedule(Schedule schedule) => throw new NotSupportedException();
+        public void Detach(object entity) { }
+        public void ClearChangeTracker() { }
         public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) =>
             action(cancellationToken);
 

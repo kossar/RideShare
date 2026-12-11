@@ -649,6 +649,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("NoShowReportedByUserId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("ReviewRemindersProcessedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
@@ -685,6 +688,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                         .HasFilter("\"IsDeleted\" = false AND \"Status\" = 60");
 
                     b.HasIndex(new[] { "TransportOfferId", "IsDeleted", "Status" }, "IX_Transports_Offer_IsDeleted_Status");
+
+                    b.HasIndex(new[] { "IsDeleted", "Status", "ReviewRemindersProcessedAt" }, "IX_Transports_PendingReviewReminders")
+                        .HasFilter("\"IsDeleted\" = false AND \"Status\" = 40 AND \"ReviewRemindersProcessedAt\" IS NULL");
 
                     b.HasIndex(new[] { "TransportNeedId" }, "IX_Transports_TransportNeedId");
 

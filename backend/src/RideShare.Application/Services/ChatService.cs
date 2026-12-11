@@ -1,4 +1,6 @@
 using System.Text;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.Interfaces;
@@ -15,15 +17,18 @@ public class ChatService : IChatService
     private readonly IUnitOfWork _unitOfWork;
     private readonly INotificationService _notificationService;
     private readonly IRealtimeNotifier _realtimeNotifier;
+    private readonly ILogger<ChatService> _logger;
 
     public ChatService(
         IUnitOfWork unitOfWork,
         INotificationService notificationService,
-        IRealtimeNotifier? realtimeNotifier = null)
+        IRealtimeNotifier? realtimeNotifier = null,
+        ILogger<ChatService>? logger = null)
     {
         _unitOfWork = unitOfWork;
         _notificationService = notificationService;
         _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
+        _logger = logger ?? NullLogger<ChatService>.Instance;
     }
 
     public async Task<ServiceResult<ChatMessagesResponse>> GetMessagesAsync(
@@ -173,7 +178,22 @@ public class ChatService : IChatService
             ReadAt = dto.ReadAt,
             IsOwnMessage = false
         };
-        await _realtimeNotifier.NotifyChatMessageReceivedAsync(access.Id, broadcastDto, cancellationToken);
+        try
+        {
+            await _realtimeNotifier.NotifyChatMessageReceivedAsync(access.Id, broadcastDto, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Failed to broadcast realtime chat message {MessageId} for transport {TransportId}.",
+                dto.Id,
+                access.Id);
+        }
 
         var senderLabel = string.IsNullOrWhiteSpace(dto.SenderName) ? "Ride participant" : dto.SenderName;
         var preview = sanitized.Length <= 120 ? sanitized : $"{sanitized[..117]}...";
@@ -181,14 +201,31 @@ public class ChatService : IChatService
             ? $"/transportneeds/{access.TargetAdId}"
             : $"/transportoffers/{access.TargetAdId}";
 
-        await _notificationService.NotifyAsync(
-            recipientUserId,
-            ENotificationType.ChatMessageReceived,
-            $"New message from {senderLabel}",
-            preview,
-            linkUrl,
-            access.Id,
-            cancellationToken);
+        try
+        {
+            await _notificationService.NotifyAsync(
+                recipientUserId,
+                ENotificationType.ChatMessageReceived,
+                $"New message from {senderLabel}",
+                preview,
+                linkUrl,
+                access.Id,
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _unitOfWork.ClearChangeTracker();
+            _logger.LogWarning(
+                ex,
+                "Failed to send chat notification for message {MessageId} on transport {TransportId} to user {RecipientUserId}.",
+                dto.Id,
+                access.Id,
+                recipientUserId);
+        }
 
         return ServiceResult.Ok(dto!);
     }
