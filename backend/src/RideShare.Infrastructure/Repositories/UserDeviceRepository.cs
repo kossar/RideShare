@@ -41,6 +41,7 @@ public class UserDeviceRepository : BaseRepository<UserDevice>, IUserDeviceRepos
                 Id = d.Id,
                 Platform = d.Platform.ToString(),
                 DeviceName = d.DeviceName,
+                Locale = d.Locale,
                 LastSeenAt = d.LastSeenAt,
                 CreatedAt = d.CreatedAt
             })
@@ -88,7 +89,7 @@ public class UserDeviceRepository : BaseRepository<UserDevice>, IUserDeviceRepos
                 && !d.User.IsDeleted
                 && (!d.User.LockoutEnabled || d.User.LockoutEnd == null || d.User.LockoutEnd <= nowOffset))
             .OrderByDescending(d => d.LastSeenAt)
-            .Select(d => new UserPushTarget(d.UserId, d.Platform.ToString(), d.PushToken))
+            .Select(d => new UserPushTarget(d.UserId, d.Platform.ToString(), d.PushToken, d.Locale))
             .ToListAsync(cancellationToken);
     }
 
@@ -108,7 +109,7 @@ public class UserDeviceRepository : BaseRepository<UserDevice>, IUserDeviceRepos
                 && !d.User.IsDeleted
                 && (!d.User.LockoutEnabled || d.User.LockoutEnd == null || d.User.LockoutEnd <= nowOffset))
             .OrderByDescending(d => d.LastSeenAt)
-            .Select(d => new UserPushTarget(d.UserId, d.Platform.ToString(), d.PushToken))
+            .Select(d => new UserPushTarget(d.UserId, d.Platform.ToString(), d.PushToken, d.Locale))
             .ToListAsync(cancellationToken);
     }
 

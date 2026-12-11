@@ -1,6 +1,7 @@
 using System.Text;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.Interfaces;
@@ -195,19 +196,26 @@ public class ChatService : IChatService
                 access.Id);
         }
 
-        var senderLabel = string.IsNullOrWhiteSpace(dto.SenderName) ? "Ride participant" : dto.SenderName;
         var preview = sanitized.Length <= 120 ? sanitized : $"{sanitized[..117]}...";
         var linkUrl = access.IsNeedAd
             ? $"/transportneeds/{access.TargetAdId}"
             : $"/transportoffers/{access.TargetAdId}";
+        var templateParams = new Dictionary<string, string>
+        {
+            ["preview"] = preview
+        };
+        if (!string.IsNullOrWhiteSpace(dto.SenderName))
+        {
+            templateParams["senderName"] = dto.SenderName.Trim();
+        }
+        var chatTemplate = new NotificationTemplate(NotificationContentKey.ChatMessageReceived, templateParams);
 
         try
         {
-            await _notificationService.NotifyAsync(
+            await _notificationService.NotifyTemplatedAsync(
                 recipientUserId,
                 ENotificationType.ChatMessageReceived,
-                $"New message from {senderLabel}",
-                preview,
+                chatTemplate,
                 linkUrl,
                 access.Id,
                 cancellationToken);

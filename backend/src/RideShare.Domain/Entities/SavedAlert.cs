@@ -13,6 +13,7 @@ public class SavedAlert : DomainEntity
     public string? DestinationCity { get; set; }
     public DateTime? FromDate { get; set; }
     public DateTime? ToDate { get; set; }
+    public bool IsToDateWholeDay { get; set; }
     public decimal? MaxPrice { get; set; }
     public int? MinSeats { get; set; }
     public bool IsActive { get; set; } = true;

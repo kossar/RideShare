@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Enums;
@@ -295,24 +296,22 @@ public class RideCompletionService : IRideCompletionService
 
         try
         {
-            var hasRoute = !string.IsNullOrWhiteSpace(match.OriginCity)
-                           && !string.IsNullOrWhiteSpace(match.DestinationCity);
-            var routeLabel = hasRoute
-                ? $"{match.OriginCity.Trim()} → {match.DestinationCity.Trim()}"
-                : "your ride";
             var isDriverOffer = match.SubmitterUserId == match.OfferUserId;
-            var title = isDriverOffer
-                ? $"Ride offer expired: {routeLabel}"
-                : $"Ride request expired: {routeLabel}";
-            var body = isDriverOffer
-                ? $"Your pending ride offer ({routeLabel}) expired because the departure time passed without confirmation."
-                : $"Your pending seat request ({routeLabel}) expired because the departure time passed without confirmation.";
+            var templateParams = new Dictionary<string, string>();
+            if (!string.IsNullOrWhiteSpace(match.OriginCity) && !string.IsNullOrWhiteSpace(match.DestinationCity))
+            {
+                templateParams["originCity"] = match.OriginCity.Trim();
+                templateParams["destinationCity"] = match.DestinationCity.Trim();
+            }
 
-            await _notificationService.NotifyAsync(
+            var template = new NotificationTemplate(
+                isDriverOffer ? NotificationContentKey.RideOfferExpired : NotificationContentKey.RideRequestExpired,
+                templateParams);
+
+            await _notificationService.NotifyTemplatedAsync(
                 match.SubmitterUserId,
                 ENotificationType.RideUpdated,
-                title,
-                body,
+                template,
                 "/my-schedule",
                 match.TransportId,
                 cancellationToken);

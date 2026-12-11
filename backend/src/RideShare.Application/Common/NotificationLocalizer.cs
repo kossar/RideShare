@@ -1,0 +1,365 @@
+using System.Globalization;
+using System.Text.Json;
+
+namespace RideShare.Application.Common;
+
+public enum NotificationContentKey
+{
+    AlertMatchedOffer,
+    AlertMatchedNeed,
+    OfferReceived,
+    RequestReceived,
+    MatchAccepted,
+    MatchDeclined,
+    MatchCancelled,
+    NoShowReported,
+    ChatMessageReceived,
+    RideOfferExpired,
+    RideRequestExpired,
+    ReviewReminder,
+    MatchCancelledByCascade,
+    RideDetailsUpdated
+}
+
+public sealed record NotificationTemplate(
+    NotificationContentKey Key,
+    IReadOnlyDictionary<string, string> Params)
+{
+    public string TemplateKey => Key switch
+    {
+        NotificationContentKey.AlertMatchedOffer => "notification.alertMatchedOffer",
+        NotificationContentKey.AlertMatchedNeed => "notification.alertMatchedNeed",
+        NotificationContentKey.OfferReceived => "notification.offerReceived",
+        NotificationContentKey.RequestReceived => "notification.requestReceived",
+        NotificationContentKey.MatchAccepted => "notification.matchAccepted",
+        NotificationContentKey.MatchDeclined => "notification.matchDeclined",
+        NotificationContentKey.MatchCancelled => "notification.matchCancelled",
+        NotificationContentKey.NoShowReported => "notification.noShowReported",
+        NotificationContentKey.ChatMessageReceived => "notification.chatMessageReceived",
+        NotificationContentKey.RideOfferExpired => "notification.rideOfferExpired",
+        NotificationContentKey.RideRequestExpired => "notification.rideRequestExpired",
+        NotificationContentKey.ReviewReminder => "notification.reviewReminder",
+        NotificationContentKey.MatchCancelledByCascade => "notification.matchCancelledByCascade",
+        NotificationContentKey.RideDetailsUpdated => "notification.rideDetailsUpdated",
+        _ => "notification.generic"
+    };
+
+    public static string? SerializeParams(IReadOnlyDictionary<string, string>? parameters) =>
+        parameters is { Count: > 0 } ? JsonSerializer.Serialize(parameters) : null;
+
+    public static Dictionary<string, string>? DeserializeParams(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<Dictionary<string, string>>(json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+}
+
+public sealed record LocalizedNotificationText(
+    string Title,
+    string Body,
+    string TemplateKey,
+    IReadOnlyDictionary<string, string> TemplateParams);
+
+public static class NotificationLocalizer
+{
+    public static LocalizedNotificationText Render(NotificationTemplate template, string? locale)
+    {
+        var effectiveLocale = SupportedLocales.ResolveEffectiveLocale(locale);
+        var isEstonian = effectiveLocale == SupportedLocales.Estonian;
+        var p = template.Params;
+
+        var (title, body) = template.Key switch
+        {
+            NotificationContentKey.AlertMatchedOffer => RenderAlertMatched(p, isEstonian, isOffer: true),
+            NotificationContentKey.AlertMatchedNeed => RenderAlertMatched(p, isEstonian, isOffer: false),
+            NotificationContentKey.OfferReceived => isEstonian
+                ? ("Uus sõidupakkumine", "Juht esitas sõidupakkumise sinu sõidusoovile.")
+                : ("New ride offer received", "A driver submitted a ride offer for your ride need."),
+            NotificationContentKey.RequestReceived => isEstonian
+                ? ("Uus kohasoov", "Reisija küsis kohta sinu sõidupakkumisel.")
+                : ("New seat request received", "A passenger requested a seat on your ride offer."),
+            NotificationContentKey.MatchAccepted => isEstonian
+                ? ("Sõidupäring kinnitatud", "Sinu sõidusoov või pakkumine võeti vastu.")
+                : ("Ride match accepted", "Your ride request or offer was accepted."),
+            NotificationContentKey.MatchDeclined => isEstonian
+                ? ("Sõidupäring tagasi lükatud", "Sinu sõidusoov või pakkumine lükati tagasi.")
+                : ("Ride match declined", "Your ride request or offer was declined."),
+            NotificationContentKey.MatchCancelled => RenderMatchCancelled(p, isEstonian),
+            NotificationContentKey.NoShowReported => RenderNoShowReported(p, isEstonian),
+            NotificationContentKey.ChatMessageReceived => RenderChatMessage(p, isEstonian),
+            NotificationContentKey.RideOfferExpired => RenderRideExpired(p, isEstonian, isOffer: true),
+            NotificationContentKey.RideRequestExpired => RenderRideExpired(p, isEstonian, isOffer: false),
+            NotificationContentKey.ReviewReminder => RenderReviewReminder(p, isEstonian),
+            NotificationContentKey.MatchCancelledByCascade => RenderCascadeCancelled(p, isEstonian),
+            NotificationContentKey.RideDetailsUpdated => RenderRideDetailsUpdated(p, isEstonian),
+            _ => (string.Empty, string.Empty)
+        };
+
+        return new LocalizedNotificationText(title, body, template.TemplateKey, template.Params);
+    }
+
+    private static (string Title, string Body) RenderAlertMatched(
+        IReadOnlyDictionary<string, string> p,
+        bool isEstonian,
+        bool isOffer)
+    {
+        var origin = p.GetValueOrDefault("originCity") ?? string.Empty;
+        var dest = p.GetValueOrDefault("destinationCity") ?? string.Empty;
+        var routeLabel = $"{origin} → {dest}";
+
+        var locale = isEstonian ? SupportedLocales.Estonian : SupportedLocales.EnglishUk;
+        var culture = SupportedLocales.GetCultureInfo(locale);
+
+        var formattedDate = string.Empty;
+        if (p.TryGetValue("startAtUtc", out var rawStartAt)
+            && DateTime.TryParse(rawStartAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var startAtUtc))
+        {
+            var tz = SupportedLocales.GetDisplayTimeZone(locale);
+            var localTime = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(startAtUtc, DateTimeKind.Utc), tz);
+            var tzOffset = tz.GetUtcOffset(localTime);
+            var offsetText = tzOffset == TimeSpan.Zero
+                ? "UTC"
+                : $"UTC{(tzOffset >= TimeSpan.Zero ? "+" : "-")}{tzOffset:hh\\:mm}";
+            var datePattern = isEstonian ? "dd.MM.yyyy HH:mm" : "yyyy-MM-dd HH:mm";
+            formattedDate = $"{localTime.ToString(datePattern, culture)} ({offsetText})";
+        }
+
+        var formattedPrice = string.Empty;
+        if (p.TryGetValue("price", out var rawPrice)
+            && decimal.TryParse(rawPrice, NumberStyles.Number, CultureInfo.InvariantCulture, out var price))
+        {
+            formattedPrice = FormatEuroPrice(price, culture, isEstonian);
+        }
+
+        var count = 0;
+        if (p.TryGetValue("count", out var rawCount))
+        {
+            int.TryParse(rawCount, NumberStyles.Integer, CultureInfo.InvariantCulture, out count);
+        }
+
+        if (isEstonian)
+        {
+            var title = isOffer
+                ? $"Uus sõidupakkumine: {routeLabel}"
+                : $"Uus sõidusoov: {routeLabel}";
+            var adWord = isOffer ? "sõidupakkumine" : "sõidusoov";
+            var unitWord = isOffer
+                ? (count == 1 ? "koht" : "kohta")
+                : (count == 1 ? "reisija" : "reisijat");
+            var body = $"Uus {adWord} marsruudil {origin} → {dest} ({formattedDate}, {formattedPrice}, {count} {unitWord}) vastas sinu salvestatud teavitusele.";
+            return (title, body);
+        }
+        else
+        {
+            var title = isOffer
+                ? $"New ride offer: {routeLabel}"
+                : $"New ride request: {routeLabel}";
+            var adWord = isOffer ? "ride offer" : "ride request";
+            var unitWord = isOffer ? "seats" : "passengers";
+            var body = $"A new {adWord} from {origin} to {dest} on {formattedDate} ({formattedPrice}, {count} {unitWord}) matched your saved alert.";
+            return (title, body);
+        }
+    }
+
+    private static string FormatEuroPrice(decimal price, CultureInfo culture, bool isEstonian)
+    {
+        var nfi = (NumberFormatInfo)culture.NumberFormat.Clone();
+        nfi.CurrencySymbol = "€";
+        var hasFraction = price % 1m != 0m;
+        var numeric = price.ToString(hasFraction ? "0.##" : "0", nfi);
+        return isEstonian ? $"{numeric} €" : $"€{numeric}";
+    }
+
+    private static (string Title, string Body) RenderMatchCancelled(IReadOnlyDictionary<string, string> p, bool isEstonian)
+    {
+        var reason = p.GetValueOrDefault("reason");
+        if (isEstonian)
+        {
+            return (
+                "Sõit tühistatud",
+                string.IsNullOrWhiteSpace(reason)
+                    ? "Teine osapool tühistas kinnitatud sõidu."
+                    : $"Teine osapool tühistas kinnitatud sõidu. Põhjus: {reason}");
+        }
+
+        return (
+            "Ride match cancelled",
+            string.IsNullOrWhiteSpace(reason)
+                ? "A matched ride was cancelled by the other participant."
+                : $"A matched ride was cancelled by the other participant. Reason: {reason}");
+    }
+
+    private static (string Title, string Body) RenderNoShowReported(IReadOnlyDictionary<string, string> p, bool isEstonian)
+    {
+        var reason = p.GetValueOrDefault("reason");
+        if (isEstonian)
+        {
+            return (
+                "Mitteilmumisest teatatud",
+                string.IsNullOrWhiteSpace(reason)
+                    ? "Sinu sõidukaaslane teatas selle sõidu mitteilmumisest."
+                    : $"Sinu sõidukaaslane teatas selle sõidu mitteilmumisest. Põhjus: {reason}");
+        }
+
+        return (
+            "No-show reported",
+            string.IsNullOrWhiteSpace(reason)
+                ? "Your ride companion reported a no-show for this ride."
+                : $"Your ride companion reported a no-show for this ride. Reason: {reason}");
+    }
+
+    private static (string Title, string Body) RenderChatMessage(IReadOnlyDictionary<string, string> p, bool isEstonian)
+    {
+        var sender = p.GetValueOrDefault("senderName");
+        var preview = p.GetValueOrDefault("preview") ?? string.Empty;
+        if (isEstonian)
+        {
+            var senderLabel = string.IsNullOrWhiteSpace(sender) ? "Sõidukaaslane" : sender;
+            return ($"Uus sõnum: {senderLabel}", preview);
+        }
+
+        var enSender = string.IsNullOrWhiteSpace(sender) ? "Ride participant" : sender;
+        return ($"New message from {enSender}", preview);
+    }
+
+    private static (string Title, string Body) RenderRideExpired(
+        IReadOnlyDictionary<string, string> p,
+        bool isEstonian,
+        bool isOffer)
+    {
+        var origin = p.GetValueOrDefault("originCity");
+        var dest = p.GetValueOrDefault("destinationCity");
+        var hasRoute = !string.IsNullOrWhiteSpace(origin) && !string.IsNullOrWhiteSpace(dest);
+
+        if (isEstonian)
+        {
+            var route = hasRoute ? $"{origin!.Trim()} → {dest!.Trim()}" : "sinu sõit";
+            var title = isOffer ? $"Sõidupakkumine aegus: {route}" : $"Kohasoov aegus: {route}";
+            var body = isOffer
+                ? $"Sinu ootel sõidupakkumine ({route}) aegus, kuna väljumisaeg möödus ilma kinnituseta."
+                : $"Sinu ootel kohasoov ({route}) aegus, kuna väljumisaeg möödus ilma kinnituseta.";
+            return (title, body);
+        }
+        else
+        {
+            var route = hasRoute ? $"{origin!.Trim()} → {dest!.Trim()}" : "your ride";
+            var title = isOffer ? $"Ride offer expired: {route}" : $"Ride request expired: {route}";
+            var body = isOffer
+                ? $"Your pending ride offer ({route}) expired because the departure time passed without confirmation."
+                : $"Your pending seat request ({route}) expired because the departure time passed without confirmation.";
+            return (title, body);
+        }
+    }
+
+    private static (string Title, string Body) RenderReviewReminder(IReadOnlyDictionary<string, string> p, bool isEstonian)
+    {
+        var origin = p.GetValueOrDefault("originCity");
+        var dest = p.GetValueOrDefault("destinationCity");
+        var hasRoute = !string.IsNullOrWhiteSpace(origin) && !string.IsNullOrWhiteSpace(dest);
+        var counterpart = p.GetValueOrDefault("counterpartName");
+
+        if (isEstonian)
+        {
+            var route = hasRoute ? $"{origin!.Trim()} → {dest!.Trim()}" : "hiljutine sõit";
+            var title = $"Hinda oma sõitu: {route}";
+            var body = string.IsNullOrWhiteSpace(counterpart)
+                ? $"Sinu sõit ({route}) on lõppenud. Jäta hinnang ja tagasiside, et aidata kogukonda."
+                : $"Sinu sõit ({route}) kasutajaga {counterpart.Trim()} on lõppenud. Jäta hinnang ja tagasiside, et aidata kogukonda.";
+            return (title, body);
+        }
+        else
+        {
+            var route = hasRoute ? $"{origin!.Trim()} → {dest!.Trim()}" : "your recent ride";
+            var title = $"Rate your ride: {route}";
+            var body = string.IsNullOrWhiteSpace(counterpart)
+                ? $"Your ride ({route}) is complete. Leave a rating and review to help the community."
+                : $"Your ride ({route}) with {counterpart.Trim()} is complete. Leave a rating and review to help the community.";
+            return (title, body);
+        }
+    }
+
+    private static (string Title, string Body) RenderCascadeCancelled(IReadOnlyDictionary<string, string> p, bool isEstonian)
+    {
+        var origin = p.GetValueOrDefault("originCity");
+        var dest = p.GetValueOrDefault("destinationCity");
+        var hasRoute = !string.IsNullOrWhiteSpace(origin) && !string.IsNullOrWhiteSpace(dest);
+        var reasonKey = p.GetValueOrDefault("reasonKey");
+        var fallbackReason = p.GetValueOrDefault("reason") ?? string.Empty;
+
+        if (isEstonian)
+        {
+            var route = hasRoute ? $"{origin!.Trim()} → {dest!.Trim()}" : "tulevane sõit";
+            var reason = reasonKey switch
+            {
+                "listingDeletedByOwner" => "kuulutuse omanik kustutas kuulutuse.",
+                "accountDeletedByParticipant" => "teine osapool kustutas oma konto.",
+                "listingRemovedByModeration" => "administraator eemaldas kuulutuse.",
+                "accountLockedByModeration" => "teise osapoole konto peatati modereerimise käigus.",
+                _ => fallbackReason
+            };
+            return ("Sõit tühistatud", $"Sinu sõit ({route}) tühistati, kuna {reason}");
+        }
+        else
+        {
+            var route = hasRoute ? $"{origin!.Trim()} → {dest!.Trim()}" : "upcoming ride";
+            var reason = reasonKey switch
+            {
+                "listingDeletedByOwner" => "the listing was deleted by its owner.",
+                "accountDeletedByParticipant" => "the other participant deleted their account.",
+                "listingRemovedByModeration" => "the listing was removed by an administrator.",
+                "accountLockedByModeration" => "the other participant's account was suspended by moderation.",
+                _ => fallbackReason
+            };
+            return ("Ride match cancelled", $"Your ride match ({route}) was cancelled because {reason}");
+        }
+    }
+
+    private static (string Title, string Body) RenderRideDetailsUpdated(IReadOnlyDictionary<string, string> p, bool isEstonian)
+    {
+        var origin = p.GetValueOrDefault("originCity");
+        var dest = p.GetValueOrDefault("destinationCity");
+        var hasRoute = !string.IsNullOrWhiteSpace(origin) && !string.IsNullOrWhiteSpace(dest);
+        var rawFieldKeys = (p.GetValueOrDefault("changedFields") ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        if (isEstonian)
+        {
+            var route = hasRoute ? $"{origin!.Trim()} → {dest!.Trim()}" : "sinu sõit";
+            var localizedFields = string.Join(", ", rawFieldKeys.Select(k => LocalizeChangedField(k, isEstonian: true)));
+            return (
+                $"Sõidu andmed uuendatud: {route}",
+                $"Kuulutuse omanik muutis sõidu ({route}) andmeid: {localizedFields}. Palun vaata sõidu üksikasjad üle.");
+        }
+        else
+        {
+            var route = hasRoute ? $"{origin!.Trim()} → {dest!.Trim()}" : "your ride";
+            var localizedFields = string.Join(", ", rawFieldKeys.Select(k => LocalizeChangedField(k, isEstonian: false)));
+            return (
+                $"Ride details updated: {route}",
+                $"The listing owner updated {localizedFields} for {route}. Please review the ride details.");
+        }
+    }
+
+    private static string LocalizeChangedField(string key, bool isEstonian) => key switch
+    {
+        "departureTime" => isEstonian ? "väljumisaega" : "departure time",
+        "originLocation" => isEstonian ? "lähtekohta" : "origin location",
+        "destinationLocation" => isEstonian ? "sihtkohta" : "destination location",
+        "price" => isEstonian ? "hinda" : "price",
+        "passengerCount" => isEstonian ? "reisijate arvu" : "passenger count",
+        "vehicle" => isEstonian ? "sõidukit" : "vehicle",
+        "intermediateStops" => isEstonian ? "vahepeatusi" : "intermediate stops",
+        _ => key
+    };
+}

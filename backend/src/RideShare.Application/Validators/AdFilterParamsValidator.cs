@@ -1,4 +1,5 @@
 using FluentValidation;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.Helpers;
 
@@ -24,9 +25,19 @@ public class AdFilterParamsValidator : AbstractValidator<AdFilterParams>
             .InclusiveBetween(1, 50)
             .When(x => x.MinSeats.HasValue);
 
+        RuleFor(x => x.FromDate)
+            .Must(d => !d!.Value.IsUnspecified)
+            .WithMessage("FromDate must specify an explicit UTC offset or be in 'yyyy-MM-dd' format.")
+            .When(x => x.FromDate.HasValue);
+
+        RuleFor(x => x.ToDate)
+            .Must(d => !d!.Value.IsUnspecified)
+            .WithMessage("ToDate must specify an explicit UTC offset or be in 'yyyy-MM-dd' format.")
+            .When(x => x.ToDate.HasValue);
+
         RuleFor(x => x)
-            .Must(x => AdFilterParams.ToUtc(x.FromDate!.Value) <= AdFilterParams.ToUtc(x.ToDate!.Value))
-            .When(x => x.FromDate.HasValue && x.ToDate.HasValue)
+            .Must(x => IsValidDateRange(x.FromDate!.Value, x.ToDate!.Value))
+            .When(x => x.FromDate.HasValue && x.ToDate.HasValue && !x.FromDate.Value.IsUnspecified && !x.ToDate.Value.IsUnspecified)
             .WithMessage("FromDate must be less than or equal to ToDate.");
 
         RuleFor(x => x.OriginLat)
@@ -74,5 +85,12 @@ public class AdFilterParamsValidator : AbstractValidator<AdFilterParams>
             .Must(RidePreferenceHelper.IsValidLuggageSize)
             .WithMessage("LuggageSize must be one of: None, Small, Medium, Large.")
             .When(x => !string.IsNullOrWhiteSpace(x.LuggageSize));
+    }
+
+    internal static bool IsValidDateRange(ApiDateInput fromDate, ApiDateInput toDate)
+    {
+        var fromUtc = fromDate.UtcDateTime;
+        var (toBound, isExclusive) = ApiDateInput.GetToDateBound(toDate.Value, toDate.IsDateOnly);
+        return isExclusive ? fromUtc < toBound : fromUtc <= toBound;
     }
 }

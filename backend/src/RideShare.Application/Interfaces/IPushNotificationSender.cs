@@ -8,7 +8,9 @@ public sealed record PushNotificationMessage(
     string Body,
     string? LinkUrl = null,
     Guid? RelatedTransportId = null,
-    string? NotificationType = null);
+    string? NotificationType = null,
+    string? TemplateKey = null,
+    IReadOnlyDictionary<string, string>? TemplateParams = null);
 
 public interface IPushNotificationSender
 {

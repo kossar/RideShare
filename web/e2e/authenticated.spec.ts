@@ -363,6 +363,16 @@ async function setupAuthenticatedMockApi(page: Page) {
       return json(200, active.map((n) => toListModel(n, true)));
     }
 
+    if (path === "/Transports/schedule" && method === "GET") {
+      return json(200, {
+        items: [],
+        page: 1,
+        pageSize: 5,
+        totalCount: 0,
+        totalPages: 1,
+      });
+    }
+
     if (path === "/TransportNeeds/mine" && method === "GET") {
       const status = url.searchParams.get("status") ?? "active";
       const now = Date.now();

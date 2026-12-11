@@ -7,7 +7,8 @@ namespace RideShare.Application.Interfaces;
 public sealed record UserPushTarget(
     Guid UserId,
     string Platform,
-    string PushToken);
+    string PushToken,
+    string? Locale = null);
 
 public interface IUserDeviceRepository
 {

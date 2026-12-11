@@ -13,5 +13,6 @@ public class UserDevice : DomainEntity
     public EDevicePlatform Platform { get; set; }
     public string PushToken { get; set; } = default!;
     public string? DeviceName { get; set; }
+    public string? Locale { get; set; }
     public DateTime LastSeenAt { get; set; }
 }

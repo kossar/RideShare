@@ -281,6 +281,7 @@ builder.Services.AddSingleton<ProblemDetailsFactory, RideShareProblemDetailsFact
 
 builder.Services.AddControllers(options =>
 {
+    options.ModelBinderProviders.Insert(0, new ApiDateInputModelBinderProvider());
     options.Filters.Add<FluentValidationActionFilter>();
 }).ConfigureApiBehaviorOptions(options =>
 {
@@ -387,7 +388,9 @@ builder.Services.Configure<RequestLocalizationOptions>(options =>
     var appSupportedCultures = new[]
     {
         new CultureInfo("et"),
-        new CultureInfo("en-GB")
+        new CultureInfo("et-EE"),
+        new CultureInfo("en-GB"),
+        new CultureInfo("en")
     };
     options.SupportedCultures = appSupportedCultures;
     options.SupportedUICultures = appSupportedCultures;
@@ -396,7 +399,8 @@ builder.Services.Configure<RequestLocalizationOptions>(options =>
     options.RequestCultureProviders = new List<IRequestCultureProvider>
     {
         new QueryStringRequestCultureProvider(),
-        new CookieRequestCultureProvider()
+        new CookieRequestCultureProvider(),
+        new AcceptLanguageHeaderRequestCultureProvider()
     };
 });
 

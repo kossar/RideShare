@@ -16,4 +16,8 @@
     <ProjectReference Include="..\RideShare.Application\RideShare.Application.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="RideShare.UnitTests" />
+  </ItemGroup>
+
 </Project>

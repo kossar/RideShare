@@ -1313,6 +1313,7 @@ export interface components {
             platform: "iOS" | "Android" | "Web";
             pushToken: string;
             deviceName?: string | null;
+            locale?: string | null;
         };
         "RideShare.Application.DTOs.Device.UserDeviceModel": {
             /** Format: uuid */
@@ -1320,6 +1321,7 @@ export interface components {
             /** @enum {string} */
             platform: "iOS" | "Android" | "Web";
             deviceName?: string | null;
+            locale?: string | null;
             /** Format: date-time */
             lastSeenAt: string;
             /** Format: date-time */
@@ -1571,6 +1573,7 @@ export interface components {
             lastName: string;
             phoneNumber?: string | null;
             deviceName?: string | null;
+            preferredLocale?: string | null;
         };
         "RideShare.Application.DTOs.Identity.ResetPasswordRequest": {
             email: string;
@@ -1593,12 +1596,14 @@ export interface components {
             lastName: string;
             email: string;
             phoneNumber?: string | null;
+            preferredLocale?: string | null;
         };
         "RideShare.Application.DTOs.Identity.UserProfile": {
             firstName: string;
             lastName: string;
             email: string;
             phoneNumber?: string | null;
+            preferredLocale?: string | null;
             /** Format: date-time */
             createdAt: string;
             emailConfirmed: boolean;
@@ -1695,6 +1700,10 @@ export interface components {
             type: "OfferReceived" | "RequestReceived" | "MatchAccepted" | "MatchDeclined" | "MatchCancelled" | "ChatMessageReceived" | "AlertMatched" | "ReviewReminder" | "RideUpdated";
             title: string;
             body: string;
+            templateKey?: string | null;
+            templateParams?: {
+                [key: string]: string;
+            } | null;
             linkUrl?: string | null;
             /** Format: uuid */
             relatedTransportId?: string | null;

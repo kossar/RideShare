@@ -112,7 +112,7 @@ public class SavedAlertRepository : BaseRepository<SavedAlert>, ISavedAlertRepos
         DateTime maxStartAtUtc,
         CancellationToken cancellationToken = default)
     {
-        var minDateFloor = minStartAtUtc.Date.AddDays(-1);
+        var minDateFloor = minStartAtUtc.Date.AddDays(-2);
 
         var query = ReadOnlyQueryable
             .Where(a => a.IsActive
@@ -155,7 +155,9 @@ public class SavedAlertRepository : BaseRepository<SavedAlert>, ISavedAlertRepos
                 a.OriginCity,
                 a.DestinationCity,
                 a.FromDate,
-                a.ToDate))
+                a.ToDate,
+                a.IsToDateWholeDay,
+                a.User.PreferredLocale))
             .ToListAsync(cancellationToken);
     }
 

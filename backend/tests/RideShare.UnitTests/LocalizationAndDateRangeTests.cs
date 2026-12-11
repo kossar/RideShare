@@ -1,0 +1,375 @@
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using RideShare.Application.Common;
+using RideShare.Application.DTOs.Ad;
+using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Device;
+using RideShare.Application.DTOs.Notification;
+using RideShare.Application.DTOs.Transport;
+using RideShare.Application.Interfaces;
+using RideShare.Application.Services;
+using RideShare.Application.Validators;
+using RideShare.Domain.Entities;
+using RideShare.Domain.Enums;
+using RideShare.Infrastructure.Repositories;
+using Xunit;
+
+namespace RideShare.UnitTests;
+
+public class LocalizationAndDateRangeTests
+{
+    [Theory]
+    [InlineData("2027-05-12", true, "2027-05-12T00:00:00Z")]
+    [InlineData("2027-05-12T00:00:00Z", false, "2027-05-12T00:00:00Z")]
+    [InlineData("2027-05-12T00:00:00+02:00", false, "2027-05-11T22:00:00Z")]
+    [InlineData("2027-05-12T00:00:00+03:00", false, "2027-05-11T21:00:00Z")]
+    [InlineData("2027-05-12T15:30:00+02:00", false, "2027-05-12T13:30:00Z")]
+    public void ApiDateInput_TryParse_AcceptsDateOnlyAndOffsetTimestamps(
+        string raw,
+        bool expectedDateOnly,
+        string expectedUtcIso)
+    {
+        var ok = ApiDateInput.TryParse(raw, out var parsed, out var error);
+
+        ok.Should().BeTrue();
+        error.Should().BeNull();
+        parsed.IsDateOnly.Should().Be(expectedDateOnly);
+        parsed.IsUnspecified.Should().BeFalse();
+        parsed.UtcDateTime.Should().Be(DateTime.Parse(expectedUtcIso, null, System.Globalization.DateTimeStyles.AdjustToUniversal));
+    }
+
+    [Theory]
+    [InlineData("2027-05-12T00:00:00")]
+    [InlineData("2027-05-12T15:30:00")]
+    [InlineData("not-a-date")]
+    [InlineData("")]
+    public void ApiDateInput_TryParse_RejectsOffsetLessTimestampsAndInvalidStrings(string raw)
+    {
+        var ok = ApiDateInput.TryParse(raw, out _, out var error);
+
+        ok.Should().BeFalse();
+        error.Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public void ApiDateInput_TypeConverter_SupportsScalarStringConversionAndRejectsUnspecified()
+    {
+        var converter = System.ComponentModel.TypeDescriptor.GetConverter(typeof(ApiDateInput));
+
+        converter.CanConvertFrom(typeof(string)).Should().BeTrue();
+        converter.CanConvertTo(typeof(string)).Should().BeTrue();
+
+        var dateOnly = (ApiDateInput)converter.ConvertFromInvariantString("2027-05-12")!;
+        dateOnly.IsDateOnly.Should().BeTrue();
+        converter.ConvertToInvariantString(dateOnly).Should().Be("2027-05-12");
+
+        var offset = (ApiDateInput)converter.ConvertFromInvariantString("2027-05-12T00:00:00+02:00")!;
+        offset.IsDateOnly.Should().BeFalse();
+        offset.UtcDateTime.Should().Be(new DateTime(2027, 5, 11, 22, 0, 0, DateTimeKind.Utc));
+
+        var act = () => converter.ConvertFromInvariantString("2027-05-12T00:00:00");
+        act.Should().Throw<FormatException>();
+    }
+
+    [Fact]
+    public void AdFilterParams_ToUtc_ThrowsOnUnspecifiedKind()
+    {
+        var unspecified = new DateTime(2027, 5, 12, 10, 0, 0, DateTimeKind.Unspecified);
+
+        var act = () => AdFilterParams.ToUtc(unspecified);
+
+        act.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void TransportAdQueryHelper_GetToDateBound_HandlesDateOnlyUtcMidnightLocalOffsetMidnightAndExactTimestamps()
+    {
+        // 1. Explicit date-only -> whole UTC day [2027-05-12T00:00Z, 2027-05-13T00:00Z)
+        var dateOnlyBound = TransportAdQueryHelper.GetToDateBound(
+            new DateTimeOffset(2027, 5, 12, 0, 0, 0, TimeSpan.Zero),
+            isDateOnly: true);
+        dateOnlyBound.EndBoundary.Should().Be(new DateTime(2027, 5, 13, 0, 0, 0, DateTimeKind.Utc));
+        dateOnlyBound.IsExclusive.Should().BeTrue();
+
+        // 2. Explicit UTC midnight -> exact timestamp <= 2027-05-12T00:00Z (NOT extended by 24 hours)
+        var utcMidnightBound = TransportAdQueryHelper.GetToDateBound(
+            new DateTimeOffset(2027, 5, 12, 0, 0, 0, TimeSpan.Zero),
+            isDateOnly: false);
+        utcMidnightBound.EndBoundary.Should().Be(new DateTime(2027, 5, 12, 0, 0, 0, DateTimeKind.Utc));
+        utcMidnightBound.IsExclusive.Should().BeFalse();
+
+        // 3. Local-offset midnight (+02:00) -> whole local day < 2027-05-13T00:00+02:00 (2027-05-12T22:00Z)
+        var plus2Bound = TransportAdQueryHelper.GetToDateBound(
+            new DateTimeOffset(2027, 5, 12, 0, 0, 0, TimeSpan.FromHours(2)),
+            isDateOnly: false);
+        plus2Bound.EndBoundary.Should().Be(new DateTime(2027, 5, 12, 22, 0, 0, DateTimeKind.Utc));
+        plus2Bound.IsExclusive.Should().BeTrue();
+
+        // 4. Local-offset midnight (+03:00) -> whole local day < 2027-05-13T00:00+03:00 (2027-05-12T21:00Z)
+        var plus3Bound = TransportAdQueryHelper.GetToDateBound(
+            new DateTimeOffset(2027, 5, 12, 0, 0, 0, TimeSpan.FromHours(3)),
+            isDateOnly: false);
+        plus3Bound.EndBoundary.Should().Be(new DateTime(2027, 5, 12, 21, 0, 0, DateTimeKind.Utc));
+        plus3Bound.IsExclusive.Should().BeTrue();
+
+        // 5. Exact timestamp (+02:00 non-midnight) -> exact UTC instant <= 2027-05-12T13:30Z
+        var exactBound = TransportAdQueryHelper.GetToDateBound(
+            new DateTimeOffset(2027, 5, 12, 15, 30, 0, TimeSpan.FromHours(2)),
+            isDateOnly: false);
+        exactBound.EndBoundary.Should().Be(new DateTime(2027, 5, 12, 13, 30, 0, DateTimeKind.Utc));
+        exactBound.IsExclusive.Should().BeFalse();
+    }
+
+    [Fact]
+    public void SavedAlertService_MatchesDateRange_AlignsWithGetToDateBoundAcrossAllBoundTypes()
+    {
+        // UTC midnight cutoff: exact timestamp only (NOT extended 24h)
+        var utcMidnight = new DateTimeOffset(2027, 5, 12, 0, 0, 0, TimeSpan.Zero);
+        SavedAlertService.MatchesDateRange(new DateTime(2027, 5, 12, 0, 0, 0, DateTimeKind.Utc), null, utcMidnight, isToDateOnly: false)
+            .Should().BeTrue();
+        SavedAlertService.MatchesDateRange(new DateTime(2027, 5, 12, 0, 0, 1, DateTimeKind.Utc), null, utcMidnight, isToDateOnly: false)
+            .Should().BeFalse();
+
+        // Local-offset midnight (+02:00): covers [2027-05-11T22:00Z, 2027-05-12T22:00Z)
+        var plus2From = new DateTimeOffset(2027, 5, 12, 0, 0, 0, TimeSpan.FromHours(2));
+        var plus2To = new DateTimeOffset(2027, 5, 12, 0, 0, 0, TimeSpan.FromHours(2));
+        SavedAlertService.MatchesDateRange(new DateTime(2027, 5, 11, 21, 59, 59, DateTimeKind.Utc), plus2From, plus2To)
+            .Should().BeFalse();
+        SavedAlertService.MatchesDateRange(new DateTime(2027, 5, 11, 22, 0, 0, DateTimeKind.Utc), plus2From, plus2To)
+            .Should().BeTrue();
+        SavedAlertService.MatchesDateRange(new DateTime(2027, 5, 12, 21, 59, 59, DateTimeKind.Utc), plus2From, plus2To)
+            .Should().BeTrue();
+        SavedAlertService.MatchesDateRange(new DateTime(2027, 5, 12, 22, 0, 0, DateTimeKind.Utc), plus2From, plus2To)
+            .Should().BeFalse();
+
+        // Local-offset midnight (+03:00): covers [2027-05-11T21:00Z, 2027-05-12T21:00Z)
+        var plus3From = new DateTimeOffset(2027, 5, 12, 0, 0, 0, TimeSpan.FromHours(3));
+        var plus3To = new DateTimeOffset(2027, 5, 12, 0, 0, 0, TimeSpan.FromHours(3));
+        SavedAlertService.MatchesDateRange(new DateTime(2027, 5, 11, 21, 0, 0, DateTimeKind.Utc), plus3From, plus3To)
+            .Should().BeTrue();
+        SavedAlertService.MatchesDateRange(new DateTime(2027, 5, 12, 20, 59, 59, DateTimeKind.Utc), plus3From, plus3To)
+            .Should().BeTrue();
+        SavedAlertService.MatchesDateRange(new DateTime(2027, 5, 12, 21, 0, 0, DateTimeKind.Utc), plus3From, plus3To)
+            .Should().BeFalse();
+
+        // Exact timestamp (+02:00 non-midnight)
+        var exactTo = new DateTimeOffset(2027, 5, 12, 15, 30, 0, TimeSpan.FromHours(2)); // 13:30Z
+        SavedAlertService.MatchesDateRange(new DateTime(2027, 5, 12, 13, 30, 0, DateTimeKind.Utc), null, exactTo)
+            .Should().BeTrue();
+        SavedAlertService.MatchesDateRange(new DateTime(2027, 5, 12, 13, 30, 1, DateTimeKind.Utc), null, exactTo)
+            .Should().BeFalse();
+    }
+
+    [Fact]
+    public void TransportValidators_RejectUnspecifiedAndDefaultStartAtAndRecurrenceDates()
+    {
+        var needValidator = new CreateUpdateTransportNeedModelValidator();
+        var offerValidator = new CreateUpdateTransportOfferModelValidator();
+
+        var needWithUnspecified = new RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel
+        {
+            StartLocationId = Guid.NewGuid(),
+            DestinationLocationId = Guid.NewGuid(),
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = true,
+            StartAt = new DateTime(2027, 5, 12, 10, 0, 0, DateTimeKind.Unspecified)
+        };
+        needValidator.Validate(needWithUnspecified).IsValid.Should().BeFalse();
+
+        needWithUnspecified.StartAt = DateTime.UtcNow.AddDays(1);
+        needWithUnspecified.RecurrenceDates = [new DateTime(2027, 5, 13, 10, 0, 0, DateTimeKind.Unspecified)];
+        needValidator.Validate(needWithUnspecified).IsValid.Should().BeFalse();
+
+        var offerWithUnspecified = new RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel
+        {
+            StartLocationId = Guid.NewGuid(),
+            DestinationLocationId = Guid.NewGuid(),
+            VehicleId = Guid.NewGuid(),
+            AvailableSeatCount = 2,
+            Price = 10m,
+            IsAd = true,
+            StartAt = new DateTime(2027, 5, 12, 10, 0, 0, DateTimeKind.Unspecified)
+        };
+        offerValidator.Validate(offerWithUnspecified).IsValid.Should().BeFalse();
+
+        offerWithUnspecified.StartAt = DateTime.UtcNow.AddDays(1);
+        offerWithUnspecified.RecurrenceDates = [default];
+        offerValidator.Validate(offerWithUnspecified).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void NotificationLocalizer_RendersLocalizedEstonianAndEnglishMessagesWithoutHardcodedUtcOrEuroPrefix()
+    {
+        var alertTemplate = new NotificationTemplate(
+            NotificationContentKey.AlertMatchedOffer,
+            new Dictionary<string, string>
+            {
+                ["originCity"] = "Tallinn",
+                ["destinationCity"] = "Tartu",
+                ["startAtUtc"] = "2027-07-10T09:00:00.0000000Z",
+                ["price"] = "12.5",
+                ["count"] = "2",
+                ["adType"] = "Offer"
+            });
+
+        var etAlert = NotificationLocalizer.Render(alertTemplate, "et-EE");
+        etAlert.Title.Should().Be("Uus sõidupakkumine: Tallinn → Tartu");
+        etAlert.Body.Should().Contain("10.07.2027 12:00 (UTC+03:00)");
+        etAlert.Body.Should().Contain("12,5 €");
+        etAlert.Body.Should().NotContain("matched your saved alert");
+
+        var enAlert = NotificationLocalizer.Render(alertTemplate, "en-GB");
+        enAlert.Title.Should().Be("New ride offer: Tallinn → Tartu");
+        enAlert.Body.Should().Contain("2027-07-10 09:00 (UTC)");
+        enAlert.Body.Should().Contain("€12.5");
+    }
+
+    [Fact]
+    public async Task NotificationService_NotifyTemplatedAsync_UsesUserPreferredLocaleAndDeviceLocale()
+    {
+        var userId = Guid.NewGuid();
+        var uow = new LocaleStubUnitOfWork();
+        uow.NotificationRepo.Recipients[userId] = new NotificationRecipientInfo(userId, "kati@test.ee", "Kati Kask", "et");
+        uow.DeviceRepo.Targets.Add(new UserPushTarget(userId, "iOS", "ios-et-token", "et"));
+        uow.DeviceRepo.Targets.Add(new UserPushTarget(userId, "Android", "android-en-token", "en-GB"));
+
+        var emailSender = new RecordingEmailSender();
+        var pushSender = new RecordingPushSender();
+        var service = new NotificationService(
+            uow,
+            emailSender,
+            NullLogger<NotificationService>.Instance,
+            pushNotificationSender: pushSender);
+
+        var template = new NotificationTemplate(
+            NotificationContentKey.ChatMessageReceived,
+            new Dictionary<string, string>
+            {
+                ["senderName"] = "Marten",
+                ["preview"] = "Olen kohal!"
+            });
+
+        await service.NotifyTemplatedAsync(
+            userId,
+            ENotificationType.ChatMessageReceived,
+            template,
+            "/transportoffers/1",
+            Guid.NewGuid());
+
+        // In-app + email use user's PreferredLocale ("et")
+        uow.NotificationRepo.Persisted.Should().ContainSingle(n =>
+            n.Title == "Uus sõnum: Marten"
+            && n.Body == "Olen kohal!"
+            && n.TemplateKey == "notification.chatMessageReceived");
+        emailSender.Sent.Should().ContainSingle(e => e.Subject == "[Tahan Küüti] Uus sõnum: Marten");
+
+        // Push targets each use their own device locale
+        pushSender.Sent.Should().ContainSingle(p => p.PushToken == "ios-et-token" && p.Title == "Uus sõnum: Marten");
+        pushSender.Sent.Should().ContainSingle(p => p.PushToken == "android-en-token" && p.Title == "New message from Marten");
+        pushSender.Sent.Should().OnlyContain(p => p.TemplateKey == "notification.chatMessageReceived" && p.TemplateParams != null);
+    }
+
+    private sealed class RecordingEmailSender : IEmailSender
+    {
+        public List<EmailMessage> Sent { get; } = [];
+        public Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
+        {
+            Sent.Add(message);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class RecordingPushSender : IPushNotificationSender
+    {
+        public List<PushNotificationMessage> Sent { get; } = [];
+        public Task SendAsync(PushNotificationMessage message, CancellationToken cancellationToken = default)
+        {
+            Sent.Add(message);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class LocaleStubUnitOfWork : IUnitOfWork
+    {
+        public LocaleStubNotificationRepo NotificationRepo { get; } = new();
+        public LocaleStubPreferenceRepo PreferenceRepo { get; } = new();
+        public LocaleStubDeviceRepo DeviceRepo { get; } = new();
+
+        public ILocationRepository Locations => throw new NotSupportedException();
+        public IVehicleRepository Vehicles => throw new NotSupportedException();
+        public ITransportNeedRepository TransportNeeds => throw new NotSupportedException();
+        public ITransportOfferRepository TransportOffers => throw new NotSupportedException();
+        public ITransportRepository Transports => throw new NotSupportedException();
+        public IChatMessageRepository ChatMessages => throw new NotSupportedException();
+        public INotificationRepository Notifications => NotificationRepo;
+        public INotificationPreferenceRepository NotificationPreferences => PreferenceRepo;
+        public IUserDeviceRepository UserDevices => DeviceRepo;
+        public IReviewRepository Reviews => throw new NotSupportedException();
+        public IReportRepository Reports => throw new NotSupportedException();
+        public IFaqRepository Faqs => throw new NotSupportedException();
+        public ISavedAlertRepository SavedAlerts => throw new NotSupportedException();
+        public IUserBlockRepository UserBlocks => throw new NotSupportedException();
+        public IRefreshTokenRepository RefreshTokens => throw new NotSupportedException();
+        public IUserRepository Users => throw new NotSupportedException();
+        public Schedule AddSchedule(Schedule schedule) => throw new NotSupportedException();
+        public void Detach(object entity) { }
+        public void ClearChangeTracker() { }
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            NotificationRepo.Persisted.AddRange(NotificationRepo.Pending);
+            NotificationRepo.Pending.Clear();
+            return Task.FromResult(NotificationRepo.Persisted.Count);
+        }
+        public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) =>
+            action(cancellationToken);
+    }
+
+    private sealed class LocaleStubNotificationRepo : INotificationRepository
+    {
+        public Dictionary<Guid, NotificationRecipientInfo> Recipients { get; } = [];
+        public List<Notification> Pending { get; } = [];
+        public List<Notification> Persisted { get; } = [];
+
+        public Notification Add(Notification notification) { Pending.Add(notification); return notification; }
+        public Task<NotificationRecipientInfo?> GetRecipientInfoAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Recipients.GetValueOrDefault(userId));
+        public Task<IReadOnlyDictionary<Guid, string?>> GetPreferredLocalesAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, string?>>(userIds.ToDictionary(id => id, id => Recipients.GetValueOrDefault(id)?.PreferredLocale));
+        public Task<PagedResult<NotificationModel>> GetForUserAsync(Guid userId, int page, int pageSize, bool unreadOnly = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> GetUnreadCountAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Notification?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> MarkAllAsReadAsync(Guid userId, DateTime readAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<HashSet<Guid>> GetNotifiedUserIdsForTransportAsync(Guid transportId, Guid passengerUserId, Guid driverUserId, ENotificationType type, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class LocaleStubPreferenceRepo : INotificationPreferenceRepository
+    {
+        public Task<NotificationChannelPreference> GetEffectivePreferenceAsync(Guid userId, ENotificationType type, CancellationToken cancellationToken = default) =>
+            Task.FromResult(NotificationChannelPreference.Default);
+        public Task<IReadOnlyDictionary<Guid, NotificationChannelPreference>> GetEffectivePreferencesAsync(IReadOnlyCollection<Guid> userIds, ENotificationType type, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, NotificationChannelPreference>>(userIds.ToDictionary(id => id, _ => NotificationChannelPreference.Default));
+        public Task<IReadOnlyList<UserNotificationPreference>> GetAllForUserReadOnlyAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<UserNotificationPreference>> GetAllForUserForUpdateAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public UserNotificationPreference Add(UserNotificationPreference preference) => throw new NotSupportedException();
+        public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class LocaleStubDeviceRepo : IUserDeviceRepository
+    {
+        public List<UserPushTarget> Targets { get; } = [];
+        public Task<IReadOnlyList<UserPushTarget>> GetPushTargetsForUserAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<UserPushTarget>>(Targets.Where(t => t.UserId == userId).ToList());
+        public Task<IReadOnlyList<UserPushTarget>> GetPushTargetsForUsersAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<UserPushTarget>>(Targets.Where(t => userIds.Contains(t.UserId)).ToList());
+        public Task<PagedResult<UserDeviceModel>> GetPagedForUserAsync(Guid userId, int page, int pageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<UserDevice?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<UserDevice?> GetActiveByPushTokenAsync(string pushToken, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<UserDevice?> GetActiveByUserAndPushTokenAsync(Guid userId, string pushToken, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public UserDevice Add(UserDevice device) => throw new NotSupportedException();
+        public void Detach(UserDevice device) => throw new NotSupportedException();
+        public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> SoftDeleteBySessionFamilyAsync(Guid userId, Guid sessionFamilyId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> SoftDeleteOtherSessionFamiliesAsync(Guid userId, Guid currentSessionFamilyId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+}
