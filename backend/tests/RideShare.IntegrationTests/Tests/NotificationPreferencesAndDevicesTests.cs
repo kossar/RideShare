@@ -2,13 +2,17 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.RegularExpressions;
 using FluentAssertions;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
+using RideShare.API.Configuration;
 using RideShare.Application.Common;
 using RideShare.Application.DTOs.Alert;
 using RideShare.Application.DTOs.Common;
@@ -24,6 +28,7 @@ using RideShare.Application.Interfaces;
 using RideShare.Application.Services;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
+using RideShare.Domain.Identity;
 using RideShare.Infrastructure.Persistence;
 using RideShare.Infrastructure.Repositories;
 using RideShare.IntegrationTests.Factories;
@@ -31,7 +36,7 @@ using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
 
-public class NotificationPreferencesAndDevicesTests : IClassFixture<RideShareWebApplicationFactory>
+public partial class NotificationPreferencesAndDevicesTests : IClassFixture<RideShareWebApplicationFactory>
 {
     private readonly RideShareWebApplicationFactory _baseFactory;
 
@@ -431,6 +436,215 @@ public class NotificationPreferencesAndDevicesTests : IClassFixture<RideShareWeb
         registered.DeviceName.Should().Be("Retried Device");
         db.ChangeTracker.Entries<UserDevice>().Should().ContainSingle(e => e.Entity.Id == existingDeviceId);
         (await db.UserDevices.CountAsync(d => !d.IsDeleted && d.PushToken == pushToken)).Should().Be(1);
+    }
+
+    [GeneratedRegex(@"https?://\S+/identity/reset-password\?\S+")]
+    private static partial Regex ResetUrlRegex();
+
+    [Fact]
+    public async Task SessionRevocations_PasswordChangesResets_AndLockouts_DeactivateUserDevicesAndStopPushDispatches()
+    {
+        var (factory, emailRecorder, pushRecorder) = CreateFactoryWithRecorders();
+        using var _f = factory;
+        using var client1 = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var client2 = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var client3 = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var adminClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var userEmail = $"devrev-{Guid.NewGuid():N}@rideshare.ee";
+        var adminEmail = $"devrev-admin-{Guid.NewGuid():N}@rideshare.ee";
+
+        var regResp = await client1.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = userEmail,
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            FirstName = "Kati",
+            LastName = "Kask",
+            DeviceName = "Phone 1"
+        });
+        regResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var session1 = (await regResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+
+        var login2Resp = await client2.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = userEmail,
+            Password = "Password1!",
+            DeviceName = "Tablet 2"
+        });
+        login2Resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var session2 = (await login2Resp.Content.ReadFromJsonAsync<JwtResponse>())!;
+
+        var login3Resp = await client3.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = userEmail,
+            Password = "Password1!",
+            DeviceName = "Phone 3"
+        });
+        login3Resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var session3 = (await login3Resp.Content.ReadFromJsonAsync<JwtResponse>())!;
+
+        client1.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session1.Token);
+        client2.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session2.Token);
+        client3.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session3.Token);
+
+        var push1 = $"push-1-{Guid.NewGuid():N}";
+        var push2 = $"push-2-{Guid.NewGuid():N}";
+        var push3 = $"push-3-{Guid.NewGuid():N}";
+        var pushLegacy = $"push-legacy-{Guid.NewGuid():N}";
+
+        (await client1.PostAsJsonAsync("api/v1/Devices", new RegisterDeviceRequest { Platform = "iOS", PushToken = push1, DeviceName = "Phone 1" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client2.PostAsJsonAsync("api/v1/Devices", new RegisterDeviceRequest { Platform = "Android", PushToken = push2, DeviceName = "Tablet 2" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client3.PostAsJsonAsync("api/v1/Devices", new RegisterDeviceRequest { Platform = "iOS", PushToken = push3, DeviceName = "Phone 3" })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        Guid userId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            userId = await db.Users.Where(u => u.Email == userEmail).Select(u => u.Id).SingleAsync();
+            db.UserDevices.Add(new UserDevice
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                SessionFamilyId = null,
+                Platform = EDevicePlatform.Web,
+                PushToken = pushLegacy,
+                DeviceName = "Legacy Browser",
+                LastSeenAt = DateTime.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+
+        async Task<List<string>> DispatchNotificationAndCollectTokensAsync(string title)
+        {
+            var beforeCount = pushRecorder.Sent.Count;
+            using var scope = factory.Services.CreateScope();
+            var notificationService = scope.ServiceProvider.GetRequiredService<INotificationService>();
+            await notificationService.NotifyAsync(userId, ENotificationType.OfferReceived, title, "Test push body");
+            return pushRecorder.Sent.Skip(beforeCount).Where(p => p.UserId == userId).Select(p => p.PushToken).ToList();
+        }
+
+        // All 4 devices initially receive pushes
+        (await DispatchNotificationAndCollectTokensAsync("Before revocations"))
+            .Should().BeEquivalentTo([push1, push2, push3, pushLegacy]);
+
+        // 1. RevokeSessionAsync (Session 3) -> only push3 stops receiving pushes
+        var session3Id = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler()
+            .ReadJwtToken(session3.Token)
+            .Claims.First(c => c.Type == IdentityExtensions.SessionIdClaimType).Value;
+        (await client1.DeleteAsync($"api/v1/Account/Sessions/{session3Id}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await DispatchNotificationAndCollectTokensAsync("After RevokeSession(3)"))
+            .Should().BeEquivalentTo([push1, push2, pushLegacy]);
+
+        // 2. RevokeOtherSessionsAsync from Session 1 -> push2 & pushLegacy are soft-deleted, only push1 stays active
+        (await client1.DeleteAsync("api/v1/Account/Sessions")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await DispatchNotificationAndCollectTokensAsync("After RevokeOtherSessions(1)"))
+            .Should().BeEquivalentTo([push1]);
+
+        // 3. LogoutAsync from Session 1 -> push1 stops receiving pushes
+        (await client1.PostAsJsonAsync("api/v1/Account/Logout", new LogoutRequest { RefreshToken = session1.RefreshToken }))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await DispatchNotificationAndCollectTokensAsync("After Logout(1)"))
+            .Should().BeEmpty();
+
+        // 4. ChangePasswordAsync -> soft-deletes registered devices
+        var login4Resp = await client1.PostAsJsonAsync("api/v1/Account/Login", new Login { Email = userEmail, Password = "Password1!" });
+        login4Resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var session4 = (await login4Resp.Content.ReadFromJsonAsync<JwtResponse>())!;
+        client1.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session4.Token);
+        var push4 = $"push-4-{Guid.NewGuid():N}";
+        (await client1.PostAsJsonAsync("api/v1/Devices", new RegisterDeviceRequest { Platform = "Android", PushToken = push4 })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var chgResp = await client1.PostAsJsonAsync("api/v1/Account/ChangePassword", new ChangePasswordRequest
+        {
+            CurrentPassword = "Password1!",
+            NewPassword = "Password2!",
+            ConfirmNewPassword = "Password2!"
+        });
+        chgResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var sessionAfterChg = (await chgResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+        (await DispatchNotificationAndCollectTokensAsync("After ChangePassword")).Should().BeEmpty();
+
+        // 5. ResetPasswordAsync -> soft-deletes registered devices
+        client1.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", sessionAfterChg.Token);
+        var push5 = $"push-5-{Guid.NewGuid():N}";
+        (await client1.PostAsJsonAsync("api/v1/Devices", new RegisterDeviceRequest { Platform = "iOS", PushToken = push5 })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await client1.PostAsJsonAsync("api/v1/Account/ForgotPassword", new ForgotPasswordRequest { Email = userEmail }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        var resetEmail = emailRecorder.Sent.Last(e => e.ToEmail == userEmail && e.Body.Contains("/identity/reset-password?", StringComparison.Ordinal));
+        var resetQuery = QueryHelpers.ParseQuery(new Uri(ResetUrlRegex().Match(resetEmail.Body).Value).Query);
+        (await client1.PostAsJsonAsync("api/v1/Account/ResetPassword", new ResetPasswordRequest
+        {
+            Email = resetQuery["email"].ToString(),
+            Token = resetQuery["token"].ToString(),
+            NewPassword = "Password3!",
+            ConfirmNewPassword = "Password3!"
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await DispatchNotificationAndCollectTokensAsync("After ResetPassword")).Should().BeEmpty();
+
+        // 6. Admin LockUser -> soft-deletes registered devices (and stays inactive even after unlock)
+        var adminReg = await adminClient.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = adminEmail,
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            FirstName = "Admin",
+            LastName = "User"
+        });
+        adminReg.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<Role>>();
+            if (!await roleManager.RoleExistsAsync("Admin"))
+            {
+                await roleManager.CreateAsync(new Role { Name = "Admin", DisplayName = "Admin" });
+            }
+
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+            var adminUser = await userManager.FindByEmailAsync(adminEmail);
+            await userManager.AddToRoleAsync(adminUser!, "Admin");
+        }
+        var adminLogin = await (await adminClient.PostAsJsonAsync("api/v1/Account/Login", new Login { Email = adminEmail, Password = "Password1!" }))
+            .Content.ReadFromJsonAsync<JwtResponse>();
+        adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminLogin!.Token);
+
+        var session6 = await (await client1.PostAsJsonAsync("api/v1/Account/Login", new Login { Email = userEmail, Password = "Password3!" }))
+            .Content.ReadFromJsonAsync<JwtResponse>();
+        client1.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session6!.Token);
+        var push6 = $"push-6-{Guid.NewGuid():N}";
+        (await client1.PostAsJsonAsync("api/v1/Devices", new RegisterDeviceRequest { Platform = "Android", PushToken = push6 })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await adminClient.PostAsync($"api/v1/Admin/users/{userId}/lock", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await DispatchNotificationAndCollectTokensAsync("After Admin Lock")).Should().BeEmpty();
+
+        (await adminClient.PostAsync($"api/v1/Admin/users/{userId}/unlock", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await DispatchNotificationAndCollectTokensAsync("After Admin Unlock")).Should().BeEmpty();
+
+        // 7. Failed-login lockout (5x wrong password) -> soft-deletes registered devices
+        var session7 = await (await client1.PostAsJsonAsync("api/v1/Account/Login", new Login { Email = userEmail, Password = "Password3!" }))
+            .Content.ReadFromJsonAsync<JwtResponse>();
+        client1.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session7!.Token);
+        var push7 = $"push-7-{Guid.NewGuid():N}";
+        (await client1.PostAsJsonAsync("api/v1/Devices", new RegisterDeviceRequest { Platform = "iOS", PushToken = push7 })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using var anonClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        HttpStatusCode lastLoginStatus = HttpStatusCode.OK;
+        for (var i = 0; i < 5; i++)
+        {
+            var attempt = await anonClient.PostAsJsonAsync("api/v1/Account/Login", new Login { Email = userEmail, Password = "WrongPassword99!" });
+            lastLoginStatus = attempt.StatusCode;
+        }
+        lastLoginStatus.Should().Be(HttpStatusCode.Locked);
+        (await DispatchNotificationAndCollectTokensAsync("After Failed Login Lockout")).Should().BeEmpty();
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var activeDevices = await db.UserDevices.CountAsync(d => d.UserId == userId && !d.IsDeleted);
+            activeDevices.Should().Be(0);
+        }
     }
 
     private sealed class RacingFirstSaveUnitOfWork(IUnitOfWork inner, Action onFirstSave) : IUnitOfWork

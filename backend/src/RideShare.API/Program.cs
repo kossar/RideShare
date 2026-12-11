@@ -59,6 +59,9 @@ builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddApplication();
 builder.Services.TryAddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<RefreshTokenGraceCache>();
+builder.Services.AddSingleton<SignalRConnectionRegistry>();
+builder.Services.AddSingleton<IRealtimeSessionRevoker>(sp => sp.GetRequiredService<SignalRConnectionRegistry>());
+builder.Services.AddScoped<TokenSessionValidator>();
 builder.Services.AddScoped<IAccountService, AccountService>();
 builder.Services.AddScoped<IRealtimeNotifier, SignalRRealtimeNotifier>();
 builder.Services.AddScoped<IdempotencyFilter>();
@@ -143,32 +146,13 @@ builder.Services
             },
             OnTokenValidated = async context =>
             {
-                var userId = context.Principal?.GetUserId();
-                if (!userId.HasValue)
+                var sessionValidator = context.HttpContext.RequestServices.GetRequiredService<TokenSessionValidator>();
+                var validation = await sessionValidator.ValidateAsync(
+                    context.Principal,
+                    context.HttpContext.RequestAborted);
+                if (!validation.IsValid)
                 {
-                    context.Fail("Invalid user token.");
-                    return;
-                }
-
-                var userManager = context.HttpContext.RequestServices.GetRequiredService<UserManager<User>>();
-                var user = await userManager.FindByIdAsync(userId.Value.ToString());
-                if (user == null || user.IsDeleted)
-                {
-                    context.Fail("User account is no longer active.");
-                    return;
-                }
-
-                var tokenSecurityStamp = context.Principal?.FindFirst("AspNet.Identity.SecurityStamp")?.Value;
-                if (!string.IsNullOrEmpty(user.SecurityStamp)
-                    && !string.Equals(tokenSecurityStamp, user.SecurityStamp, StringComparison.Ordinal))
-                {
-                    context.Fail("Token security stamp is no longer valid.");
-                    return;
-                }
-
-                if (await userManager.IsLockedOutAsync(user))
-                {
-                    context.Fail("User account is suspended.");
+                    context.Fail(validation.FailureReason!);
                 }
             },
             OnChallenge = async context =>

@@ -26,6 +26,7 @@ internal sealed class AccountService : IAccountService
     private readonly RefreshTokenGraceCache _refreshGraceCache;
     private readonly TimeProvider _timeProvider;
     private readonly IMatchLifecycleService? _matchLifecycleService;
+    private readonly IRealtimeSessionRevoker _realtimeSessionRevoker;
 
     public AccountService(
         SignInManager<User> signInManager,
@@ -38,7 +39,8 @@ internal sealed class AccountService : IAccountService
         IAccountDataExportRepository accountDataExportRepository,
         RefreshTokenGraceCache? refreshGraceCache = null,
         TimeProvider? timeProvider = null,
-        IMatchLifecycleService? matchLifecycleService = null)
+        IMatchLifecycleService? matchLifecycleService = null,
+        IRealtimeSessionRevoker? realtimeSessionRevoker = null)
     {
         _signInManager = signInManager;
         _userManager = userManager;
@@ -51,6 +53,7 @@ internal sealed class AccountService : IAccountService
         _refreshGraceCache = refreshGraceCache ?? new RefreshTokenGraceCache();
         _timeProvider = timeProvider ?? TimeProvider.System;
         _matchLifecycleService = matchLifecycleService;
+        _realtimeSessionRevoker = realtimeSessionRevoker ?? NullRealtimeSessionRevoker.Instance;
     }
 
     public async Task<AccountResult<JwtResponse>> LoginAsync(
@@ -68,6 +71,12 @@ internal sealed class AccountService : IAccountService
         var result = await _signInManager.CheckPasswordSignInAsync(appUser, dto.Password, lockoutOnFailure: true);
         if (result.IsLockedOut)
         {
+            var now = _timeProvider.GetUtcNow().UtcDateTime;
+            await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(appUser.Id, now, cancellationToken);
+            await _unitOfWork.UserDevices.SoftDeleteByUserIdAsync(appUser.Id, now, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            await _realtimeSessionRevoker.DisconnectUserAsync(appUser.Id, cancellationToken);
+
             _logger.LogWarning("WebApi login blocked: user {UserId} is locked out", appUser.Id);
             return AccountResult.LockedOut<JwtResponse>(
                 "Account is temporarily locked due to multiple failed login attempts.",
@@ -167,22 +176,24 @@ internal sealed class AccountService : IAccountService
                     }
 
                     await _unitOfWork.RefreshTokens.RevokeFamilyAsync(existing.FamilyId, existing.UserId, now, ct);
+                    await _unitOfWork.UserDevices.SoftDeleteBySessionFamilyAsync(existing.UserId, existing.FamilyId, now, ct);
                     await _unitOfWork.SaveChangesAsync(ct);
                     _refreshGraceCache.Remove(tokenHash);
-                    return RefreshRotationResult.Fail(RefreshRotationStatus.ReuseDetected, existing.FamilyId);
+                    return RefreshRotationResult.Fail(RefreshRotationStatus.ReuseDetected, existing.FamilyId, existing.UserId);
                 }
 
                 if (existing.ExpiresAt <= now)
                 {
-                    return RefreshRotationResult.Fail(RefreshRotationStatus.Expired, existing.FamilyId);
+                    return RefreshRotationResult.Fail(RefreshRotationStatus.Expired, existing.FamilyId, existing.UserId);
                 }
 
                 var user = await _userManager.FindByIdAsync(existing.UserId.ToString());
                 if (user == null || user.IsDeleted || await _userManager.IsLockedOutAsync(user))
                 {
                     await _unitOfWork.RefreshTokens.RevokeFamilyAsync(existing.FamilyId, existing.UserId, now, ct);
+                    await _unitOfWork.UserDevices.SoftDeleteByUserIdAsync(existing.UserId, now, ct);
                     await _unitOfWork.SaveChangesAsync(ct);
-                    return RefreshRotationResult.Fail(RefreshRotationStatus.UserInactive, existing.FamilyId);
+                    return RefreshRotationResult.Fail(RefreshRotationStatus.UserInactive, existing.FamilyId, existing.UserId);
                 }
 
                 var newRawToken = GenerateRefreshToken();
@@ -208,9 +219,10 @@ internal sealed class AccountService : IAccountService
                     }
 
                     await _unitOfWork.RefreshTokens.RevokeFamilyAsync(existing.FamilyId, existing.UserId, retryNow, ct);
+                    await _unitOfWork.UserDevices.SoftDeleteBySessionFamilyAsync(existing.UserId, existing.FamilyId, retryNow, ct);
                     await _unitOfWork.SaveChangesAsync(ct);
                     _refreshGraceCache.Remove(tokenHash);
-                    return RefreshRotationResult.Fail(RefreshRotationStatus.ReuseDetected, existing.FamilyId);
+                    return RefreshRotationResult.Fail(RefreshRotationStatus.ReuseDetected, existing.FamilyId, existing.UserId);
                 }
 
                 var deviceName = !string.IsNullOrWhiteSpace(dto.DeviceName)
@@ -244,7 +256,7 @@ internal sealed class AccountService : IAccountService
                     cachedGraceEntryAdded = true;
                 }
 
-                return new RefreshRotationResult(RefreshRotationStatus.Succeeded, user, existing.FamilyId, newRawToken);
+                return new RefreshRotationResult(RefreshRotationStatus.Succeeded, user, existing.UserId, existing.FamilyId, newRawToken);
             }, cancellationToken);
         }
         catch
@@ -263,9 +275,21 @@ internal sealed class AccountService : IAccountService
         {
             if (rotationResult.Status == RefreshRotationStatus.ReuseDetected)
             {
+                if (rotationResult.UserId != Guid.Empty)
+                {
+                    await _realtimeSessionRevoker.DisconnectSessionAsync(
+                        rotationResult.UserId,
+                        rotationResult.FamilyId,
+                        cancellationToken);
+                }
+
                 _logger.LogWarning(
                     "Refresh token reuse detected for token family {FamilyId}; revoked entire session family",
                     rotationResult.FamilyId);
+            }
+            else if (rotationResult.Status == RefreshRotationStatus.UserInactive && rotationResult.UserId != Guid.Empty)
+            {
+                await _realtimeSessionRevoker.DisconnectUserAsync(rotationResult.UserId, cancellationToken);
             }
 
             return AccountResult.Unauthorized<JwtResponse>(invalidTokenMessage, ApiErrorCodes.InvalidRefreshToken);
@@ -298,7 +322,9 @@ internal sealed class AccountService : IAccountService
             if (existing != null && (!authenticatedUserId.HasValue || existing.UserId == authenticatedUserId.Value))
             {
                 await _unitOfWork.RefreshTokens.RevokeFamilyAsync(existing.FamilyId, existing.UserId, now, cancellationToken);
+                await _unitOfWork.UserDevices.SoftDeleteBySessionFamilyAsync(existing.UserId, existing.FamilyId, now, cancellationToken);
                 await _unitOfWork.SaveChangesAsync(cancellationToken);
+                await _realtimeSessionRevoker.DisconnectSessionAsync(existing.UserId, existing.FamilyId, cancellationToken);
             }
 
             return AccountResult.Ok(true);
@@ -309,13 +335,18 @@ internal sealed class AccountService : IAccountService
             if (authenticatedSessionId.HasValue)
             {
                 await _unitOfWork.RefreshTokens.RevokeFamilyAsync(authenticatedSessionId.Value, authenticatedUserId.Value, now, cancellationToken);
+                await _unitOfWork.UserDevices.SoftDeleteBySessionFamilyAsync(authenticatedUserId.Value, authenticatedSessionId.Value, now, cancellationToken);
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+                await _realtimeSessionRevoker.DisconnectSessionAsync(authenticatedUserId.Value, authenticatedSessionId.Value, cancellationToken);
             }
             else
             {
                 await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(authenticatedUserId.Value, now, cancellationToken);
+                await _unitOfWork.UserDevices.SoftDeleteByUserIdAsync(authenticatedUserId.Value, now, cancellationToken);
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+                await _realtimeSessionRevoker.DisconnectUserAsync(authenticatedUserId.Value, cancellationToken);
             }
 
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
             return AccountResult.Ok(true);
         }
 
@@ -357,7 +388,9 @@ internal sealed class AccountService : IAccountService
         }
 
         await _unitOfWork.RefreshTokens.RevokeFamilyAsync(session.FamilyId, userId, now, cancellationToken);
+        await _unitOfWork.UserDevices.SoftDeleteBySessionFamilyAsync(userId, session.FamilyId, now, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+        await _realtimeSessionRevoker.DisconnectSessionAsync(userId, session.FamilyId, cancellationToken);
         return AccountResult.Ok(true);
     }
 
@@ -370,13 +403,18 @@ internal sealed class AccountService : IAccountService
         if (currentSessionId.HasValue)
         {
             await _unitOfWork.RefreshTokens.RevokeOtherFamiliesAsync(userId, currentSessionId.Value, now, cancellationToken);
+            await _unitOfWork.UserDevices.SoftDeleteOtherSessionFamiliesAsync(userId, currentSessionId.Value, now, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            await _realtimeSessionRevoker.DisconnectOtherSessionsAsync(userId, currentSessionId.Value, cancellationToken);
         }
         else
         {
             await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(userId, now, cancellationToken);
+            await _unitOfWork.UserDevices.SoftDeleteByUserIdAsync(userId, now, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            await _realtimeSessionRevoker.DisconnectUserAsync(userId, cancellationToken);
         }
 
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
         return AccountResult.Ok(true);
     }
 
@@ -457,7 +495,9 @@ internal sealed class AccountService : IAccountService
                 var securityStampRotated = !string.Equals(initialSecurityStamp, appUser.SecurityStamp, StringComparison.Ordinal);
                 if (emailChanged || securityStampRotated)
                 {
-                    await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(appUser.Id, _timeProvider.GetUtcNow().UtcDateTime, ct);
+                    var now = _timeProvider.GetUtcNow().UtcDateTime;
+                    await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(appUser.Id, now, ct);
+                    await _unitOfWork.UserDevices.SoftDeleteByUserIdAsync(appUser.Id, now, ct);
                     refreshedJwt = await CreateSessionAndJwtResponseAsync(
                         appUser,
                         ResolveDeviceName(null, userAgent),
@@ -475,6 +515,11 @@ internal sealed class AccountService : IAccountService
         if (updateOutcome.User == null)
         {
             return AccountResult.NotFound<UserProfile>("User profile not found.");
+        }
+
+        if (updateOutcome.JwtResponse != null)
+        {
+            await _realtimeSessionRevoker.DisconnectUserAsync(updateOutcome.User.Id, cancellationToken);
         }
 
         var (averageRating, reviewCount) = await _reviewService.GetRatingStatsForUserAsync(updateOutcome.User.Id, cancellationToken);
@@ -539,10 +584,12 @@ internal sealed class AccountService : IAccountService
         }
 
         await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(appUser.Id, now, cancellationToken);
+        await _unitOfWork.UserDevices.SoftDeleteByUserIdAsync(appUser.Id, now, cancellationToken);
         var response = await CreateSessionAndJwtResponseAsync(
             appUser,
             deviceName,
             cancellationToken);
+        await _realtimeSessionRevoker.DisconnectUserAsync(appUser.Id, cancellationToken);
         _logger.LogInformation("Password changed successfully for user {UserId}", appUser.Id);
         return AccountResult.Ok(response);
     }
@@ -673,7 +720,9 @@ internal sealed class AccountService : IAccountService
         }
 
         await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(appUser.Id, now, cancellationToken);
+        await _unitOfWork.UserDevices.SoftDeleteByUserIdAsync(appUser.Id, now, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+        await _realtimeSessionRevoker.DisconnectUserAsync(appUser.Id, cancellationToken);
 
         _logger.LogInformation("Password reset succeeded for user {UserId}", appUser.Id);
         return AccountResult.Ok(new Message("Your password has been reset successfully."));
@@ -777,6 +826,8 @@ internal sealed class AccountService : IAccountService
         {
             return AccountResult.NotFound<bool>("User profile not found.");
         }
+
+        await _realtimeSessionRevoker.DisconnectUserAsync(userId, cancellationToken);
 
         if (_matchLifecycleService != null)
         {
@@ -917,14 +968,16 @@ internal sealed class AccountService : IAccountService
         if (user == null || user.IsDeleted || await _userManager.IsLockedOutAsync(user))
         {
             await _unitOfWork.RefreshTokens.RevokeFamilyAsync(existing.FamilyId, existing.UserId, now, cancellationToken);
+            await _unitOfWork.UserDevices.SoftDeleteByUserIdAsync(existing.UserId, now, cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
             _refreshGraceCache.Remove(tokenHash);
-            return RefreshRotationResult.Fail(RefreshRotationStatus.UserInactive, existing.FamilyId);
+            return RefreshRotationResult.Fail(RefreshRotationStatus.UserInactive, existing.FamilyId, existing.UserId);
         }
 
         return new RefreshRotationResult(
             RefreshRotationStatus.GraceReplay,
             user,
+            existing.UserId,
             existing.FamilyId,
             cached.NewRawToken);
     }
@@ -995,11 +1048,12 @@ internal sealed class AccountService : IAccountService
     private sealed record RefreshRotationResult(
         RefreshRotationStatus Status,
         User? User,
+        Guid UserId,
         Guid FamilyId,
         string? NewRawToken)
     {
-        public static RefreshRotationResult Fail(RefreshRotationStatus status, Guid familyId) =>
-            new(status, null, familyId, null);
+        public static RefreshRotationResult Fail(RefreshRotationStatus status, Guid familyId, Guid userId = default) =>
+            new(status, null, userId, familyId, null);
     }
 
     private static UserProfile MapToUserProfile(

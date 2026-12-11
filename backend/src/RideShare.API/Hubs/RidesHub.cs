@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using RideShare.API.Configuration;
+using RideShare.API.Services;
 using RideShare.Application.Interfaces;
 
 namespace RideShare.API.Hubs;
@@ -34,14 +35,22 @@ public sealed class RidesHub : Hub
     }
 
     private readonly IUnitOfWork _unitOfWork;
+    private readonly TokenSessionValidator _sessionValidator;
+    private readonly SignalRConnectionRegistry _connectionRegistry;
     private readonly ILogger<RidesHub> _logger;
 
     /// <summary>
     /// Initializes a new instance of <see cref="RidesHub"/>.
     /// </summary>
-    public RidesHub(IUnitOfWork unitOfWork, ILogger<RidesHub> logger)
+    public RidesHub(
+        IUnitOfWork unitOfWork,
+        TokenSessionValidator sessionValidator,
+        SignalRConnectionRegistry connectionRegistry,
+        ILogger<RidesHub> logger)
     {
         _unitOfWork = unitOfWork;
+        _sessionValidator = sessionValidator;
+        _connectionRegistry = connectionRegistry;
         _logger = logger;
     }
 
@@ -59,8 +68,24 @@ public sealed class RidesHub : Hub
     public override async Task OnConnectedAsync()
     {
         var userId = Context.User?.GetUserId();
-        if (!userId.HasValue)
+        var sessionId = Context.User?.GetSessionId();
+        if (!userId.HasValue || !sessionId.HasValue)
         {
+            Context.Abort();
+            return;
+        }
+
+        _connectionRegistry.Register(Context.ConnectionId, userId.Value, sessionId.Value, Context);
+
+        var validation = await _sessionValidator.ValidateAsync(Context.User, Context.ConnectionAborted);
+        if (!validation.IsValid)
+        {
+            _connectionRegistry.Unregister(Context.ConnectionId);
+            _logger.LogWarning(
+                "Aborted SignalR connection {ConnectionId} for user {UserId} during connect: {Reason}",
+                Context.ConnectionId,
+                userId.Value,
+                validation.FailureReason);
             Context.Abort();
             return;
         }
@@ -73,6 +98,13 @@ public sealed class RidesHub : Hub
         await base.OnConnectedAsync();
     }
 
+    /// <inheritdoc />
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        _connectionRegistry.Unregister(Context.ConnectionId);
+        await base.OnDisconnectedAsync(exception);
+    }
+
     /// <summary>
     /// Subscribes the authenticated connection to real-time updates for a ride match after verifying participant authorization.
     /// </summary>
@@ -82,6 +114,18 @@ public sealed class RidesHub : Hub
         if (!userId.HasValue)
         {
             throw new HubException("Authentication required.");
+        }
+
+        var validation = await _sessionValidator.ValidateAsync(Context.User, Context.ConnectionAborted);
+        if (!validation.IsValid)
+        {
+            _logger.LogWarning(
+                "Rejected SignalR JoinRide for user {UserId} on transport {TransportId}: {Reason}",
+                userId.Value,
+                transportId,
+                validation.FailureReason);
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, GetUserGroupName(userId.Value));
+            throw new HubException(validation.FailureReason ?? "Session is no longer active.");
         }
 
         if (transportId == Guid.Empty)

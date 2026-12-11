@@ -44,4 +44,16 @@ public interface IUserDeviceRepository
         Guid userId,
         DateTime deletedAtUtc,
         CancellationToken cancellationToken = default);
+
+    Task<int> SoftDeleteBySessionFamilyAsync(
+        Guid userId,
+        Guid sessionFamilyId,
+        DateTime deletedAtUtc,
+        CancellationToken cancellationToken = default);
+
+    Task<int> SoftDeleteOtherSessionFamiliesAsync(
+        Guid userId,
+        Guid currentSessionFamilyId,
+        DateTime deletedAtUtc,
+        CancellationToken cancellationToken = default);
 }

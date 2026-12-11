@@ -847,6 +847,80 @@ public class AccountServiceTests
         deleteAgain.Outcome.Should().Be(AccountOutcome.NotFound);
     }
 
+    [Fact]
+    public async Task SessionRevocationsPasswordChangesAndLockout_SoftDeleteDevicesAndDisconnectRealtimeSessions()
+    {
+        var user = CreateUser("revoker@rideshare.ee");
+        var harness = CreateHarness(user);
+        var family1 = Guid.NewGuid();
+        var family2 = Guid.NewGuid();
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = family1,
+            TokenHash = HashToken("rt-1"),
+            ExpiresAt = DateTime.UtcNow.AddDays(30)
+        });
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = family2,
+            TokenHash = HashToken("rt-2"),
+            ExpiresAt = DateTime.UtcNow.AddDays(30)
+        });
+
+        // 1. RevokeSessionAsync
+        (await harness.Service.RevokeSessionAsync(user.Id, family1)).Outcome.Should().Be(AccountOutcome.Success);
+        harness.UnitOfWork.UserDeviceRepo.SoftDeletedSessionFamilies.Should().Contain((user.Id, family1));
+        harness.RealtimeRevoker.DisconnectedSessions.Should().Contain((user.Id, family1));
+
+        // 2. RevokeOtherSessionsAsync
+        (await harness.Service.RevokeOtherSessionsAsync(user.Id, family2)).Outcome.Should().Be(AccountOutcome.Success);
+        harness.UnitOfWork.UserDeviceRepo.SoftDeletedOtherSessionFamilies.Should().Contain((user.Id, family2));
+        harness.RealtimeRevoker.DisconnectedOtherSessions.Should().Contain((user.Id, family2));
+
+        // 3. LogoutAsync by refreshToken
+        (await harness.Service.LogoutAsync(new LogoutRequest { RefreshToken = "rt-2" }, null, null)).Outcome.Should().Be(AccountOutcome.Success);
+        harness.UnitOfWork.UserDeviceRepo.SoftDeletedSessionFamilies.Should().Contain((user.Id, family2));
+        harness.RealtimeRevoker.DisconnectedSessions.Should().Contain((user.Id, family2));
+
+        // 4. ChangePasswordAsync
+        (await harness.Service.ChangePasswordAsync(user.Id, new ChangePasswordRequest
+        {
+            CurrentPassword = "Password1!",
+            NewPassword = "NewPassword2!",
+            ConfirmNewPassword = "NewPassword2!"
+        })).Outcome.Should().Be(AccountOutcome.Success);
+        harness.UnitOfWork.UserDeviceRepo.SoftDeletedUsers.Should().Contain(user.Id);
+        harness.RealtimeRevoker.DisconnectedUsers.Should().Contain(user.Id);
+
+        // 5. ResetPasswordAsync
+        harness.UnitOfWork.UserDeviceRepo.SoftDeletedUsers.Clear();
+        harness.RealtimeRevoker.DisconnectedUsers.Clear();
+        (await harness.Service.ResetPasswordAsync(new ResetPasswordRequest
+        {
+            Email = user.Email!,
+            Token = "reset-token",
+            NewPassword = "AnotherPassword3!",
+            ConfirmNewPassword = "AnotherPassword3!"
+        })).Outcome.Should().Be(AccountOutcome.Success);
+        harness.UnitOfWork.UserDeviceRepo.SoftDeletedUsers.Should().Contain(user.Id);
+        harness.RealtimeRevoker.DisconnectedUsers.Should().Contain(user.Id);
+
+        // 6. LoginAsync lockout
+        harness.UnitOfWork.UserDeviceRepo.SoftDeletedUsers.Clear();
+        harness.RealtimeRevoker.DisconnectedUsers.Clear();
+        harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Clear();
+        harness.SignInManager.SignInResultOverride = SignInResult.LockedOut;
+        (await harness.Service.LoginAsync(new Login { Email = user.Email!, Password = "Wrong" }))
+            .Outcome.Should().Be(AccountOutcome.LockedOut);
+        harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().Contain(user.Id);
+        harness.UnitOfWork.UserDeviceRepo.SoftDeletedUsers.Should().Contain(user.Id);
+        harness.RealtimeRevoker.DisconnectedUsers.Should().Contain(user.Id);
+    }
+
     private static User CreateUser(
         string email,
         string firstName = "Test",
@@ -878,6 +952,7 @@ public class AccountServiceTests
         var exportRepo = new StubAccountDataExportRepository();
         var graceCache = new RefreshTokenGraceCache();
         var timeProvider = new MutableTimeProvider();
+        var realtimeRevoker = new RecordingRealtimeSessionRevoker();
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -900,9 +975,10 @@ public class AccountServiceTests
             emailSender,
             exportRepo,
             graceCache,
-            timeProvider);
+            timeProvider,
+            realtimeSessionRevoker: realtimeRevoker);
 
-        return new TestHarness(service, userManager, signInManager, uow, reviewService, emailSender, exportRepo, graceCache, timeProvider);
+        return new TestHarness(service, userManager, signInManager, uow, reviewService, emailSender, exportRepo, graceCache, timeProvider, realtimeRevoker);
     }
 
     private sealed record TestHarness(
@@ -914,7 +990,33 @@ public class AccountServiceTests
         RecordingEmailSender EmailSender,
         StubAccountDataExportRepository ExportRepo,
         RefreshTokenGraceCache GraceCache,
-        MutableTimeProvider TimeProvider);
+        MutableTimeProvider TimeProvider,
+        RecordingRealtimeSessionRevoker RealtimeRevoker);
+
+    private sealed class RecordingRealtimeSessionRevoker : IRealtimeSessionRevoker
+    {
+        public List<Guid> DisconnectedUsers { get; } = [];
+        public List<(Guid UserId, Guid SessionFamilyId)> DisconnectedSessions { get; } = [];
+        public List<(Guid UserId, Guid CurrentSessionFamilyId)> DisconnectedOtherSessions { get; } = [];
+
+        public Task DisconnectUserAsync(Guid userId, CancellationToken cancellationToken = default)
+        {
+            DisconnectedUsers.Add(userId);
+            return Task.CompletedTask;
+        }
+
+        public Task DisconnectSessionAsync(Guid userId, Guid sessionFamilyId, CancellationToken cancellationToken = default)
+        {
+            DisconnectedSessions.Add((userId, sessionFamilyId));
+            return Task.CompletedTask;
+        }
+
+        public Task DisconnectOtherSessionsAsync(Guid userId, Guid currentSessionFamilyId, CancellationToken cancellationToken = default)
+        {
+            DisconnectedOtherSessions.Add((userId, currentSessionFamilyId));
+            return Task.CompletedTask;
+        }
+    }
 
     private sealed class MutableTimeProvider : TimeProvider
     {
@@ -1221,6 +1323,13 @@ public class AccountServiceTests
                 t.RevokedAt == null &&
                 t.ExpiresAt > utcNow));
 
+        public Task<bool> IsSessionActiveAsync(Guid userId, Guid familyId, DateTime utcNow, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Tokens.Any(t =>
+                t.UserId == userId &&
+                t.FamilyId == familyId &&
+                t.RevokedAt == null &&
+                t.ExpiresAt > utcNow));
+
         public Task<PagedResult<SessionModel>> GetActiveSessionsAsync(Guid userId, Guid? currentSessionId, DateTime utcNow, int page, int pageSize, CancellationToken cancellationToken = default) =>
             Task.FromResult(new PagedResult<SessionModel>());
 
@@ -1295,9 +1404,21 @@ public class AccountServiceTests
     private sealed class StubUserDeviceRepository : IUserDeviceRepository
     {
         public List<Guid> SoftDeletedUsers { get; } = [];
+        public List<(Guid UserId, Guid SessionFamilyId)> SoftDeletedSessionFamilies { get; } = [];
+        public List<(Guid UserId, Guid CurrentSessionFamilyId)> SoftDeletedOtherSessionFamilies { get; } = [];
         public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default)
         {
             SoftDeletedUsers.Add(userId);
+            return Task.FromResult(1);
+        }
+        public Task<int> SoftDeleteBySessionFamilyAsync(Guid userId, Guid sessionFamilyId, DateTime deletedAtUtc, CancellationToken cancellationToken = default)
+        {
+            SoftDeletedSessionFamilies.Add((userId, sessionFamilyId));
+            return Task.FromResult(1);
+        }
+        public Task<int> SoftDeleteOtherSessionFamiliesAsync(Guid userId, Guid currentSessionFamilyId, DateTime deletedAtUtc, CancellationToken cancellationToken = default)
+        {
+            SoftDeletedOtherSessionFamilies.Add((userId, currentSessionFamilyId));
             return Task.FromResult(1);
         }
         public Task<PagedResult<RideShare.Application.DTOs.Device.UserDeviceModel>> GetPagedForUserAsync(Guid userId, int page, int pageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();

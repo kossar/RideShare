@@ -1,12 +1,21 @@
 using System.Collections.Concurrent;
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.RegularExpressions;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using RideShare.API.Configuration;
 using RideShare.API.Hubs;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
@@ -14,12 +23,15 @@ using RideShare.Application.DTOs.Notification;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.Vehicle;
+using RideShare.Application.Interfaces;
+using RideShare.Domain.Identity;
+using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
 using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
 
-public class RidesHubIntegrationTests : IClassFixture<RideShareWebApplicationFactory>
+public partial class RidesHubIntegrationTests : IClassFixture<RideShareWebApplicationFactory>
 {
     private readonly RideShareWebApplicationFactory _factory;
 
@@ -295,5 +307,424 @@ public class RidesHubIntegrationTests : IClassFixture<RideShareWebApplicationFac
         bystanderMessages.Should().BeEmpty();
         bystanderNotifications.Should().BeEmpty();
         bystanderStatuses.Should().BeEmpty();
+    }
+
+    private sealed class RecordingEmailSender : IEmailSender
+    {
+        public ConcurrentQueue<EmailMessage> Sent { get; } = new();
+
+        public Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
+        {
+            Sent.Enqueue(message);
+            return Task.CompletedTask;
+        }
+    }
+
+    [GeneratedRegex(@"https?://\S+/identity/reset-password\?\S+")]
+    private static partial Regex ResetUrlRegex();
+
+    private static HubConnection CreateHubConnectionForServer(
+        TestServer server,
+        string? token,
+        bool webSocketQueryTokenOnly = false)
+    {
+        var hubUri = webSocketQueryTokenOnly
+            ? new Uri(server.BaseAddress, $"/hubs/rides?access_token={Uri.EscapeDataString(token ?? string.Empty)}")
+            : new Uri(server.BaseAddress, "/hubs/rides");
+
+        return new HubConnectionBuilder()
+            .WithUrl(hubUri, options =>
+            {
+                options.HttpMessageHandlerFactory = _ => server.CreateHandler();
+                if (!webSocketQueryTokenOnly)
+                {
+                    options.AccessTokenProvider = () => Task.FromResult(token);
+                }
+
+                if (webSocketQueryTokenOnly)
+                {
+                    options.Transports = HttpTransportType.WebSockets;
+                    options.SkipNegotiation = true;
+                    options.WebSocketFactory = async (context, cancellationToken) =>
+                    {
+                        var wsClient = server.CreateWebSocketClient();
+                        return await wsClient.ConnectAsync(context.Uri, cancellationToken);
+                    };
+                }
+            })
+            .Build();
+    }
+
+    private static async Task WaitForDisconnectedAsync(
+        HubConnection connection,
+        TaskCompletionSource<bool> closedSignal,
+        TimeSpan? timeout = null)
+    {
+        var effectiveTimeout = timeout ?? TimeSpan.FromSeconds(5);
+        await Task.WhenAny(closedSignal.Task, Task.Delay(effectiveTimeout));
+
+        var deadline = DateTime.UtcNow + effectiveTimeout;
+        while (connection.State != HubConnectionState.Disconnected && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(25);
+        }
+
+        connection.State.Should().Be(HubConnectionState.Disconnected);
+    }
+
+    [Fact]
+    public async Task ActiveWebSocketConnections_AreDisconnectedAndRejected_OnLogoutSessionRevocationPasswordResetAndLockout()
+    {
+        var emailRecorder = new RecordingEmailSender();
+        using var factory = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("test_database_name", $"hubrev_{Guid.NewGuid():N}");
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IEmailSender>();
+                services.AddSingleton<IEmailSender>(emailRecorder);
+            });
+        });
+
+        using var passengerClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passengerClient2 = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passengerClient3 = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var driverClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var adminClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var passengerEmail = $"hubp-{Guid.NewGuid():N}@rideshare.ee";
+        var driverEmail = $"hubd-{Guid.NewGuid():N}@rideshare.ee";
+        var adminEmail = $"huba-{Guid.NewGuid():N}@rideshare.ee";
+
+        var session1 = await (await passengerClient.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = passengerEmail,
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            FirstName = "Liis",
+            LastName = "Lepp",
+            PhoneNumber = "+372 5400 1001"
+        })).Content.ReadFromJsonAsync<JwtResponse>();
+        var session2 = await (await passengerClient2.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = passengerEmail,
+            Password = "Password1!"
+        })).Content.ReadFromJsonAsync<JwtResponse>();
+        var session3 = await (await passengerClient3.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = passengerEmail,
+            Password = "Password1!"
+        })).Content.ReadFromJsonAsync<JwtResponse>();
+
+        var driverToken = await RegisterAsync(driverClient, driverEmail, "+372 5400 1002", "Kaur", "Kask");
+
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session1!.Token);
+        passengerClient2.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session2!.Token);
+        passengerClient3.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session3!.Token);
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+
+        // Create a ride match so we can verify JoinRide + ChatMessageReceived isolation
+        var need = await (await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            PersonCount = 1,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        })).Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        var match = await (await driverClient.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need!.Id}", new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "777HUB" },
+            AvailableSeatCount = 2,
+            Price = 15m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        var matchId = match!.Id;
+
+        await using var ws1 = CreateHubConnectionForServer(factory.Server, session1.Token, webSocketQueryTokenOnly: true);
+        await using var ws2 = CreateHubConnectionForServer(factory.Server, session2.Token, webSocketQueryTokenOnly: true);
+        await using var ws3 = CreateHubConnectionForServer(factory.Server, session3.Token, webSocketQueryTokenOnly: true);
+
+        var ws1Closed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ws2Closed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ws3Closed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        ws1.Closed += _ => { ws1Closed.TrySetResult(true); return Task.CompletedTask; };
+        ws2.Closed += _ => { ws2Closed.TrySetResult(true); return Task.CompletedTask; };
+        ws3.Closed += _ => { ws3Closed.TrySetResult(true); return Task.CompletedTask; };
+
+        var ws1Messages = new ConcurrentQueue<ChatMessageModel>();
+        var ws2Messages = new ConcurrentQueue<ChatMessageModel>();
+        var ws3Messages = new ConcurrentQueue<ChatMessageModel>();
+
+        ws1.On<ChatMessageModel>(RidesHub.Events.ChatMessageReceived, m => ws1Messages.Enqueue(m));
+        ws2.On<ChatMessageModel>(RidesHub.Events.ChatMessageReceived, m => ws2Messages.Enqueue(m));
+        ws3.On<ChatMessageModel>(RidesHub.Events.ChatMessageReceived, m => ws3Messages.Enqueue(m));
+
+        await ws1.StartAsync();
+        await ws2.StartAsync();
+        await ws3.StartAsync();
+
+        await ws1.InvokeAsync("JoinRide", matchId);
+        await ws2.InvokeAsync("JoinRide", matchId);
+        await ws3.InvokeAsync("JoinRide", matchId);
+
+        // 1. Revoke single session (session3) from session1 -> ws3 disconnects, ws1 & ws2 remain active
+        var session3Id = new JwtSecurityTokenHandler()
+            .ReadJwtToken(session3.Token)
+            .Claims.First(c => c.Type == IdentityExtensions.SessionIdClaimType).Value;
+        (await passengerClient.DeleteAsync($"api/v1/Account/Sessions/{session3Id}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        await WaitForDisconnectedAsync(ws3, ws3Closed);
+        ws1.State.Should().Be(HubConnectionState.Connected);
+        ws2.State.Should().Be(HubConnectionState.Connected);
+
+        // Reconnect with revoked session3 JWT is rejected with 401
+        await using var ws3Reconnect = CreateHubConnectionForServer(factory.Server, session3.Token);
+        var ws3Ex = await Assert.ThrowsAsync<HttpRequestException>(() => ws3Reconnect.StartAsync());
+        ws3Ex.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // Driver sends chat message -> ws1 and ws2 receive it, ws3 does NOT
+        (await driverClient.PostAsJsonAsync($"api/v1/Transports/{matchId}/messages", new SendChatMessageRequest { Content = "Msg after revoke 3" }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        await WaitForEventAsync(ws1Messages, m => m.Content == "Msg after revoke 3");
+        await WaitForEventAsync(ws2Messages, m => m.Content == "Msg after revoke 3");
+        ws3Messages.Should().NotContain(m => m.Content == "Msg after revoke 3");
+
+        // 2. RevokeOtherSessions from session1 -> ws2 disconnects, ws1 stays active
+        (await passengerClient.DeleteAsync("api/v1/Account/Sessions")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await WaitForDisconnectedAsync(ws2, ws2Closed);
+        ws1.State.Should().Be(HubConnectionState.Connected);
+
+        (await driverClient.PostAsJsonAsync($"api/v1/Transports/{matchId}/messages", new SendChatMessageRequest { Content = "Msg after revoke others" }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        await WaitForEventAsync(ws1Messages, m => m.Content == "Msg after revoke others");
+        ws2Messages.Should().NotContain(m => m.Content == "Msg after revoke others");
+
+        // 3. Logout from session1 -> ws1 disconnects and reconnect is rejected
+        (await passengerClient.PostAsJsonAsync("api/v1/Account/Logout", new LogoutRequest())).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await WaitForDisconnectedAsync(ws1, ws1Closed);
+
+        await using var ws1Reconnect = CreateHubConnectionForServer(factory.Server, session1.Token);
+        (await Assert.ThrowsAsync<HttpRequestException>(() => ws1Reconnect.StartAsync()))
+            .StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // 4. ChangePassword disconnects active WebSocket
+        var session4 = await (await passengerClient.PostAsJsonAsync("api/v1/Account/Login", new Login { Email = passengerEmail, Password = "Password1!" }))
+            .Content.ReadFromJsonAsync<JwtResponse>();
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session4!.Token);
+        await using var ws4 = CreateHubConnectionForServer(factory.Server, session4.Token, webSocketQueryTokenOnly: true);
+        var ws4Closed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ws4.Closed += _ => { ws4Closed.TrySetResult(true); return Task.CompletedTask; };
+        await ws4.StartAsync();
+
+        var chgResp = await passengerClient.PostAsJsonAsync("api/v1/Account/ChangePassword", new ChangePasswordRequest
+        {
+            CurrentPassword = "Password1!",
+            NewPassword = "Password2!",
+            ConfirmNewPassword = "Password2!"
+        });
+        chgResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var sessionAfterChg = (await chgResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+        await WaitForDisconnectedAsync(ws4, ws4Closed);
+
+        await using var ws4Reconnect = CreateHubConnectionForServer(factory.Server, session4.Token);
+        (await Assert.ThrowsAsync<HttpRequestException>(() => ws4Reconnect.StartAsync()))
+            .StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // 5. ResetPassword disconnects active WebSocket
+        await using var ws5 = CreateHubConnectionForServer(factory.Server, sessionAfterChg.Token, webSocketQueryTokenOnly: true);
+        var ws5Closed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ws5.Closed += _ => { ws5Closed.TrySetResult(true); return Task.CompletedTask; };
+        await ws5.StartAsync();
+
+        (await passengerClient.PostAsJsonAsync("api/v1/Account/ForgotPassword", new ForgotPasswordRequest { Email = passengerEmail }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        var resetEmail = emailRecorder.Sent.Last(e => e.ToEmail == passengerEmail && e.Body.Contains("/identity/reset-password?", StringComparison.Ordinal));
+        var resetQuery = QueryHelpers.ParseQuery(new Uri(ResetUrlRegex().Match(resetEmail.Body).Value).Query);
+        (await passengerClient.PostAsJsonAsync("api/v1/Account/ResetPassword", new ResetPasswordRequest
+        {
+            Email = resetQuery["email"].ToString(),
+            Token = resetQuery["token"].ToString(),
+            NewPassword = "Password3!",
+            ConfirmNewPassword = "Password3!"
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await WaitForDisconnectedAsync(ws5, ws5Closed);
+
+        // 6. Admin LockUser disconnects active WebSocket
+        await RegisterAsync(adminClient, adminEmail, "+372 5400 1003", "Admin", "Mod");
+        Guid passengerUserId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<Role>>();
+            if (!await roleManager.RoleExistsAsync("Admin"))
+            {
+                await roleManager.CreateAsync(new Role { Name = "Admin", DisplayName = "Admin" });
+            }
+
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+            var adminUser = await userManager.FindByEmailAsync(adminEmail);
+            await userManager.AddToRoleAsync(adminUser!, "Admin");
+            passengerUserId = (await userManager.FindByEmailAsync(passengerEmail))!.Id;
+        }
+        var adminJwt = (await (await adminClient.PostAsJsonAsync("api/v1/Account/Login", new Login { Email = adminEmail, Password = "Password1!" }))
+            .Content.ReadFromJsonAsync<JwtResponse>())!;
+        adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminJwt.Token);
+
+        var session6 = (await (await passengerClient.PostAsJsonAsync("api/v1/Account/Login", new Login { Email = passengerEmail, Password = "Password3!" }))
+            .Content.ReadFromJsonAsync<JwtResponse>())!;
+        await using var ws6 = CreateHubConnectionForServer(factory.Server, session6.Token, webSocketQueryTokenOnly: true);
+        var ws6Closed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ws6.Closed += _ => { ws6Closed.TrySetResult(true); return Task.CompletedTask; };
+        await ws6.StartAsync();
+
+        (await adminClient.PostAsync($"api/v1/Admin/users/{passengerUserId}/lock", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await WaitForDisconnectedAsync(ws6, ws6Closed);
+
+        await using var ws6Reconnect = CreateHubConnectionForServer(factory.Server, session6.Token);
+        (await Assert.ThrowsAsync<HttpRequestException>(() => ws6Reconnect.StartAsync()))
+            .StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // 7. Failed-login lockout disconnects active WebSocket
+        (await adminClient.PostAsync($"api/v1/Admin/users/{passengerUserId}/unlock", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var session7 = (await (await passengerClient.PostAsJsonAsync("api/v1/Account/Login", new Login { Email = passengerEmail, Password = "Password3!" }))
+            .Content.ReadFromJsonAsync<JwtResponse>())!;
+        await using var ws7 = CreateHubConnectionForServer(factory.Server, session7.Token, webSocketQueryTokenOnly: true);
+        var ws7Closed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ws7.Closed += _ => { ws7Closed.TrySetResult(true); return Task.CompletedTask; };
+        await ws7.StartAsync();
+
+        using var anonClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        HttpStatusCode lastStatus = HttpStatusCode.OK;
+        for (var i = 0; i < 5; i++)
+        {
+            var resp = await anonClient.PostAsJsonAsync("api/v1/Account/Login", new Login { Email = passengerEmail, Password = "WrongPassword99!" });
+            lastStatus = resp.StatusCode;
+        }
+        lastStatus.Should().Be(HttpStatusCode.Locked);
+        await WaitForDisconnectedAsync(ws7, ws7Closed);
+    }
+
+    [Fact]
+    public async Task RidesHub_JoinRide_EnforcesSessionRevocationSecurityStampDeletionAndLockoutOnOpenSocket()
+    {
+        using var passengerClient = CreateClient();
+        using var driverClient = CreateClient();
+
+        var passengerEmail = $"jr-p-{Guid.NewGuid():N}@rideshare.ee";
+        var driverEmail = $"jr-d-{Guid.NewGuid():N}@rideshare.ee";
+
+        var passengerToken = await RegisterAsync(passengerClient, passengerEmail, "+372 5400 2001", "Mari", "Mets");
+        var driverToken = await RegisterAsync(driverClient, driverEmail, "+372 5400 2002", "Jaan", "Juur");
+
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+
+        var need = await (await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            PersonCount = 1,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        })).Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        var match = await (await driverClient.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need!.Id}", new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "888HUB" },
+            AvailableSeatCount = 2,
+            Price = 12m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        var matchId = match!.Id;
+
+        Guid passengerUserId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+            passengerUserId = (await userManager.FindByEmailAsync(passengerEmail))!.Id;
+        }
+
+        // Case 1: Session revoked out-of-band on open WebSocket -> JoinRide throws HubException
+        await using (var wsRevoked = CreateHubConnection(passengerToken, webSocketQueryTokenOnly: true))
+        {
+            await wsRevoked.StartAsync();
+
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var tokens = await db.RefreshTokens.Where(t => t.UserId == passengerUserId && t.RevokedAt == null).ToListAsync();
+                foreach (var t in tokens)
+                {
+                    t.RevokedAt = DateTime.UtcNow;
+                }
+                await db.SaveChangesAsync();
+            }
+
+            await Assert.ThrowsAsync<HubException>(() => wsRevoked.InvokeAsync("JoinRide", matchId));
+        }
+
+        // Re-login for Case 2: SecurityStamp rotated out-of-band -> JoinRide throws HubException
+        var token2 = (await (await passengerClient.PostAsJsonAsync("api/v1/Account/Login", new Login { Email = passengerEmail, Password = "Password1!" }))
+            .Content.ReadFromJsonAsync<JwtResponse>())!.Token;
+        await using (var wsStamp = CreateHubConnection(token2, webSocketQueryTokenOnly: true))
+        {
+            await wsStamp.StartAsync();
+
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+                var user = await userManager.FindByIdAsync(passengerUserId.ToString());
+                await userManager.UpdateSecurityStampAsync(user!);
+            }
+
+            await Assert.ThrowsAsync<HubException>(() => wsStamp.InvokeAsync("JoinRide", matchId));
+        }
+
+        // Re-login for Case 3: User locked out out-of-band -> JoinRide throws HubException
+        var token3 = (await (await passengerClient.PostAsJsonAsync("api/v1/Account/Login", new Login { Email = passengerEmail, Password = "Password1!" }))
+            .Content.ReadFromJsonAsync<JwtResponse>())!.Token;
+        await using (var wsLocked = CreateHubConnection(token3, webSocketQueryTokenOnly: true))
+        {
+            await wsLocked.StartAsync();
+
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+                var user = await userManager.FindByIdAsync(passengerUserId.ToString());
+                await userManager.SetLockoutEnabledAsync(user!, true);
+                await userManager.SetLockoutEndDateAsync(user!, DateTimeOffset.UtcNow.AddMinutes(30));
+            }
+
+            await Assert.ThrowsAsync<HubException>(() => wsLocked.InvokeAsync("JoinRide", matchId));
+        }
+
+        // Unlock & re-login for Case 4: User soft-deleted out-of-band -> JoinRide throws HubException
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+            var user = await userManager.FindByIdAsync(passengerUserId.ToString());
+            await userManager.SetLockoutEndDateAsync(user!, null);
+        }
+
+        var token4 = (await (await passengerClient.PostAsJsonAsync("api/v1/Account/Login", new Login { Email = passengerEmail, Password = "Password1!" }))
+            .Content.ReadFromJsonAsync<JwtResponse>())!.Token;
+        await using (var wsDeleted = CreateHubConnection(token4, webSocketQueryTokenOnly: true))
+        {
+            await wsDeleted.StartAsync();
+
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var user = await db.Users.SingleAsync(u => u.Id == passengerUserId);
+                user.IsDeleted = true;
+                user.DeletedAt = DateTime.UtcNow;
+                await db.SaveChangesAsync();
+            }
+
+            await Assert.ThrowsAsync<HubException>(() => wsDeleted.InvokeAsync("JoinRide", matchId));
+        }
     }
 }

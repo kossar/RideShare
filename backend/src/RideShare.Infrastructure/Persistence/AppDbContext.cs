@@ -405,6 +405,9 @@ public class AppDbContext : IdentityDbContext<
         builder.Entity<UserDevice>()
             .HasIndex(d => new { d.UserId, d.IsDeleted, d.LastSeenAt }, "IX_UserDevices_User_IsDeleted_LastSeenAt");
 
+        builder.Entity<UserDevice>()
+            .HasIndex(d => new { d.UserId, d.SessionFamilyId, d.IsDeleted }, "IX_UserDevices_User_SessionFamily_IsDeleted");
+
         // IdempotencyRecord
         builder.Entity<IdempotencyRecord>()
             .HasOne<User>()

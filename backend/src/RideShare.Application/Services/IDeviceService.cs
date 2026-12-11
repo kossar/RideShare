@@ -14,6 +14,7 @@ public interface IDeviceService
     Task<UserDeviceModel> RegisterAsync(
         Guid actingUserId,
         RegisterDeviceRequest request,
+        Guid? sessionFamilyId = null,
         CancellationToken cancellationToken = default);
 
     Task<ServiceResult<bool>> UnregisterByIdAsync(

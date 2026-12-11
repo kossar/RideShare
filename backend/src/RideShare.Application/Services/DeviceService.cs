@@ -31,6 +31,7 @@ public class DeviceService : IDeviceService
     public async Task<UserDeviceModel> RegisterAsync(
         Guid actingUserId,
         RegisterDeviceRequest request,
+        Guid? sessionFamilyId = null,
         CancellationToken cancellationToken = default)
     {
         var platform = Enum.Parse<EDevicePlatform>(request.Platform.Trim(), ignoreCase: true);
@@ -43,7 +44,7 @@ public class DeviceService : IDeviceService
         var existing = await _unitOfWork.UserDevices.GetActiveByPushTokenAsync(normalizedToken, cancellationToken);
         if (existing != null)
         {
-            ApplyDeviceRegistration(existing, actingUserId, platform, normalizedDeviceName, now);
+            ApplyDeviceRegistration(existing, actingUserId, sessionFamilyId, platform, normalizedDeviceName, now);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
             return ToModel(existing);
         }
@@ -52,6 +53,7 @@ public class DeviceService : IDeviceService
         {
             Id = Guid.NewGuid(),
             UserId = actingUserId,
+            SessionFamilyId = sessionFamilyId,
             Platform = platform,
             PushToken = normalizedToken,
             DeviceName = normalizedDeviceName,
@@ -74,7 +76,7 @@ public class DeviceService : IDeviceService
                 throw;
             }
 
-            ApplyDeviceRegistration(concurrent, actingUserId, platform, normalizedDeviceName, now);
+            ApplyDeviceRegistration(concurrent, actingUserId, sessionFamilyId, platform, normalizedDeviceName, now);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
             return ToModel(concurrent);
         }
@@ -129,12 +131,14 @@ public class DeviceService : IDeviceService
     private static void ApplyDeviceRegistration(
         UserDevice device,
         Guid actingUserId,
+        Guid? sessionFamilyId,
         EDevicePlatform platform,
         string? normalizedDeviceName,
         DateTime nowUtc)
     {
         var sameUser = device.UserId == actingUserId;
         device.UserId = actingUserId;
+        device.SessionFamilyId = sameUser ? (sessionFamilyId ?? device.SessionFamilyId) : sessionFamilyId;
         device.Platform = platform;
         device.DeviceName = sameUser ? (normalizedDeviceName ?? device.DeviceName) : normalizedDeviceName;
         device.LastSeenAt = nowUtc;

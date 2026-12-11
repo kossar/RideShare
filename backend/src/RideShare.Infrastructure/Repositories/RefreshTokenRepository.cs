@@ -67,6 +67,20 @@ public class RefreshTokenRepository : BaseRepository<RefreshToken>, IRefreshToke
             cancellationToken);
     }
 
+    public Task<bool> IsSessionActiveAsync(
+        Guid userId,
+        Guid familyId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default)
+    {
+        return ReadOnlyQueryable.AnyAsync(
+            t => t.UserId == userId
+                 && t.FamilyId == familyId
+                 && t.RevokedAt == null
+                 && t.ExpiresAt > utcNow,
+            cancellationToken);
+    }
+
     public async Task<PagedResult<SessionModel>> GetActiveSessionsAsync(
         Guid userId,
         Guid? currentSessionId,

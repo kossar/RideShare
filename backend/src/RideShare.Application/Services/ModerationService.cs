@@ -15,11 +15,16 @@ public class ModerationService : IModerationService
     private const int MaxLimit = 100;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IMatchLifecycleService _matchLifecycleService;
+    private readonly IRealtimeSessionRevoker _realtimeSessionRevoker;
 
-    public ModerationService(IUnitOfWork unitOfWork, IMatchLifecycleService matchLifecycleService)
+    public ModerationService(
+        IUnitOfWork unitOfWork,
+        IMatchLifecycleService matchLifecycleService,
+        IRealtimeSessionRevoker? realtimeSessionRevoker = null)
     {
         _unitOfWork = unitOfWork;
         _matchLifecycleService = matchLifecycleService;
+        _realtimeSessionRevoker = realtimeSessionRevoker ?? NullRealtimeSessionRevoker.Instance;
     }
 
     public async Task<ServiceResult<ReportModel>> CreateReportAsync(
@@ -278,6 +283,7 @@ public class ModerationService : IModerationService
 
                 var now = DateTime.UtcNow;
                 await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(targetUserId, now, ct);
+                await _unitOfWork.UserDevices.SoftDeleteByUserIdAsync(targetUserId, now, ct);
 
                 var cascade = await _matchLifecycleService.CancelActiveMatchesAndFutureAdsForUserAsync(
                     targetUserId,
@@ -295,6 +301,7 @@ public class ModerationService : IModerationService
             return ex.Result;
         }
 
+        await _realtimeSessionRevoker.DisconnectUserAsync(targetUserId, cancellationToken);
         await _matchLifecycleService.DispatchCancellationNotificationsAsync(outcome.Cascade, cancellationToken);
         return outcome.Result;
     }
