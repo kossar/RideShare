@@ -132,13 +132,13 @@ public class AccountDataExportTests : IClassFixture<RideShareWebApplicationFacto
         requestResp.StatusCode.Should().Be(HttpStatusCode.Created);
         var matchAB = await requestResp.Content.ReadFromJsonAsync<TransportMatchModel>();
 
-        // Move offerA departure into the past before accepting so User A can review the ride
+        // Accept before departure, then move offerA departure into the past so User A can review the ride
+        (await userAClient.PostAsync($"api/v1/Transports/{matchAB!.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
         offerA.StartAt = DateTime.UtcNow.AddHours(-3);
         (await userAClient.PutAsJsonAsync($"api/v1/TransportOffers/{offerA.Id}", offerA))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
-
-        (await userAClient.PostAsync($"api/v1/Transports/{matchAB!.Id}/accept", null))
-            .StatusCode.Should().Be(HttpStatusCode.OK);
 
         var reviewResp = await userAClient.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
         {
