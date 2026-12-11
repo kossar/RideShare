@@ -17,6 +17,7 @@ public class Transport : DomainEntity
     public Guid? NoShowReportedByUserId { get; set; }
     public DateTime? NoShowReportedAt { get; set; }
     public string? NoShowReason { get; set; }
+    public DateTime? ReviewRemindersProcessedAt { get; set; }
 
     public ICollection<ChatMessage>? ChatMessages { get; set; }
     public ICollection<Review>? Reviews { get; set; }

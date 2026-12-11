@@ -51,6 +51,10 @@ public class UnitOfWork : IUnitOfWork
 
     public Schedule AddSchedule(Schedule schedule) => _dbContext.Schedule.Add(schedule).Entity;
 
+    public void Detach(object entity) => _dbContext.Entry(entity).State = EntityState.Detached;
+
+    public void ClearChangeTracker() => _dbContext.ChangeTracker.Clear();
+
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         try

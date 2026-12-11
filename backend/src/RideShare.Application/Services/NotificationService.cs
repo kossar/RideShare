@@ -175,9 +175,17 @@ public class NotificationService : INotificationService
             };
 
             _unitOfWork.Notifications.Add(entity);
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            try
+            {
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+            catch
+            {
+                _unitOfWork.Detach(entity);
+                throw;
+            }
 
-            await _realtimeNotifier.NotifyNotificationCreatedAsync(
+            await SendRealtimeNotificationSafelyAsync(
                 recipientUserId,
                 ToModel(entity),
                 cancellationToken);
@@ -320,11 +328,23 @@ public class NotificationService : INotificationService
 
         if (createdNotifications.Count > 0)
         {
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            try
+            {
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+            catch
+            {
+                foreach (var created in createdNotifications)
+                {
+                    _unitOfWork.Detach(created);
+                }
+
+                throw;
+            }
 
             foreach (var created in createdNotifications)
             {
-                await _realtimeNotifier.NotifyNotificationCreatedAsync(
+                await SendRealtimeNotificationSafelyAsync(
                     created.UserId,
                     ToModel(created),
                     cancellationToken);
@@ -339,6 +359,32 @@ public class NotificationService : INotificationService
         foreach (var push in pushPayloads)
         {
             await SendPushSafelyAsync(type, push, cancellationToken);
+        }
+    }
+
+    private async Task SendRealtimeNotificationSafelyAsync(
+        Guid recipientUserId,
+        NotificationModel model,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _realtimeNotifier.NotifyNotificationCreatedAsync(
+                recipientUserId,
+                model,
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Failed to push realtime notification {NotificationId} for user {UserId}.",
+                model.Id,
+                recipientUserId);
         }
     }
 

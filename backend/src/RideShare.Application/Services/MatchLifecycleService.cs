@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Enums;
@@ -10,15 +12,18 @@ public class MatchLifecycleService : IMatchLifecycleService
     private readonly IUnitOfWork _unitOfWork;
     private readonly INotificationService _notificationService;
     private readonly IRealtimeNotifier _realtimeNotifier;
+    private readonly ILogger<MatchLifecycleService> _logger;
 
     public MatchLifecycleService(
         IUnitOfWork unitOfWork,
         INotificationService notificationService,
-        IRealtimeNotifier? realtimeNotifier = null)
+        IRealtimeNotifier? realtimeNotifier = null,
+        ILogger<MatchLifecycleService>? logger = null)
     {
         _unitOfWork = unitOfWork;
         _notificationService = notificationService;
         _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
+        _logger = logger ?? NullLogger<MatchLifecycleService>.Instance;
     }
 
     public async Task<MatchCascadeResult> CancelMatchesForDeletedAdAsync(
@@ -183,7 +188,7 @@ public class MatchLifecycleService : IMatchLifecycleService
     {
         if (cascade.Notifications.Count > 0)
         {
-            await _notificationService.NotifyManyAsync(
+            await NotifyManySafelyAsync(
                 ENotificationType.MatchCancelled,
                 cascade.Notifications,
                 cancellationToken);
@@ -191,10 +196,24 @@ public class MatchLifecycleService : IMatchLifecycleService
 
         foreach (var (passengerUserId, driverUserId, evt) in cascade.RealtimeEvents)
         {
-            await _realtimeNotifier.NotifyMatchStatusChangedAsync(
-                [passengerUserId, driverUserId],
-                evt,
-                cancellationToken);
+            try
+            {
+                await _realtimeNotifier.NotifyMatchStatusChangedAsync(
+                    [passengerUserId, driverUserId],
+                    evt,
+                    cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "Failed to broadcast cancellation status change for transport {TransportId}.",
+                    evt.TransportId);
+            }
         }
     }
 
@@ -242,10 +261,37 @@ public class MatchLifecycleService : IMatchLifecycleService
 
         if (payloads.Count > 0)
         {
-            await _notificationService.NotifyManyAsync(
+            await NotifyManySafelyAsync(
                 ENotificationType.RideUpdated,
                 payloads,
                 cancellationToken);
+        }
+    }
+
+    private async Task NotifyManySafelyAsync(
+        ENotificationType type,
+        IReadOnlyList<NotificationRecipientPayload> payloads,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _notificationService.NotifyManyAsync(
+                type,
+                payloads,
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _unitOfWork.ClearChangeTracker();
+            _logger.LogWarning(
+                ex,
+                "Failed to dispatch {NotificationType} notifications for {RecipientCount} recipient(s).",
+                type,
+                payloads.Count);
         }
     }
 

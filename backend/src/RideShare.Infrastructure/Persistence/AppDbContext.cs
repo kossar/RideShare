@@ -121,6 +121,10 @@ public class AppDbContext : IdentityDbContext<
             .HasIndex(t => t.NoShowReportedByUserId, "IX_Transports_NoShowReportedByUserId")
             .HasFilter("\"IsDeleted\" = false AND \"Status\" = 60");
 
+        builder.Entity<Transport>()
+            .HasIndex(t => new { t.IsDeleted, t.Status, t.ReviewRemindersProcessedAt }, "IX_Transports_PendingReviewReminders")
+            .HasFilter("\"IsDeleted\" = false AND \"Status\" = 40 AND \"ReviewRemindersProcessedAt\" IS NULL");
+
         // TransportNeed
         builder.Entity<TransportNeed>()
             .HasOne(t => t.StartLocation)

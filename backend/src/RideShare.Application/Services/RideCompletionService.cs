@@ -42,6 +42,11 @@ public class RideCompletionService : IRideCompletionService
         var effectiveBatchSize = batchSize <= 0 ? DefaultBatchSize : Math.Min(batchSize, MaxBatchSize);
         var cutoffUtc = nowUtc - effectiveGrace;
 
+        await RetryPendingReviewRemindersAsync(
+            nowUtc,
+            effectiveBatchSize,
+            cancellationToken);
+
         var totalCompleted = await CompleteDueAcceptedRidesAsync(
             cutoffUtc,
             nowUtc,
@@ -54,6 +59,90 @@ public class RideCompletionService : IRideCompletionService
             cancellationToken);
 
         return totalCompleted + totalExpired;
+    }
+
+    private async Task RetryPendingReviewRemindersAsync(
+        DateTime nowUtc,
+        int effectiveBatchSize,
+        CancellationToken cancellationToken)
+    {
+        var attemptedIds = new HashSet<Guid>();
+
+        for (var batchIndex = 0; batchIndex < MaxBatchesPerSweep; batchIndex++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var pendingRides = await _unitOfWork.Transports.GetPendingReviewRemindersAsync(
+                effectiveBatchSize,
+                cancellationToken);
+
+            if (pendingRides.Count == 0)
+            {
+                break;
+            }
+
+            var processedInBatch = 0;
+            foreach (var ride in pendingRides)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                if (!attemptedIds.Add(ride.TransportId))
+                {
+                    continue;
+                }
+
+                if (await ProcessReviewRemindersForCompletedRideAsync(ride, nowUtc, cancellationToken))
+                {
+                    processedInBatch++;
+                }
+            }
+
+            if (pendingRides.Count < effectiveBatchSize || processedInBatch == 0)
+            {
+                break;
+            }
+        }
+    }
+
+    private async Task<bool> ProcessReviewRemindersForCompletedRideAsync(
+        DueRideCompletionInfo ride,
+        DateTime nowUtc,
+        CancellationToken cancellationToken)
+    {
+        var remindersHandled = ride.PassengerUserId == ride.DriverUserId
+            || await ReviewReminderHelper.SendReviewRemindersSafelyAsync(
+                _unitOfWork,
+                _notificationService,
+                _logger,
+                ride,
+                cancellationToken);
+
+        if (!remindersHandled)
+        {
+            return false;
+        }
+
+        try
+        {
+            await _unitOfWork.Transports.MarkReviewRemindersProcessedAsync(
+                ride.TransportId,
+                nowUtc,
+                cancellationToken);
+            return true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _unitOfWork.ClearChangeTracker();
+            _logger.LogWarning(
+                ex,
+                "Failed to record review reminder completion state for transport {TransportId}.",
+                ride.TransportId);
+            return false;
+        }
     }
 
     private async Task<int> CompleteDueAcceptedRidesAsync(
@@ -96,7 +185,7 @@ public class RideCompletionService : IRideCompletionService
                 transitionedInBatch++;
                 totalCompleted++;
 
-                await _realtimeNotifier.NotifyMatchStatusChangedAsync(
+                await BroadcastMatchStatusChangedSafelyAsync(
                     [ride.PassengerUserId, ride.DriverUserId],
                     new MatchStatusChangedEvent(
                         ride.TransportId,
@@ -106,17 +195,7 @@ public class RideCompletionService : IRideCompletionService
                         nowUtc),
                     cancellationToken);
 
-                if (ride.PassengerUserId == ride.DriverUserId)
-                {
-                    continue;
-                }
-
-                await ReviewReminderHelper.SendReviewRemindersSafelyAsync(
-                    _unitOfWork,
-                    _notificationService,
-                    _logger,
-                    ride,
-                    cancellationToken);
+                await ProcessReviewRemindersForCompletedRideAsync(ride, nowUtc, cancellationToken);
             }
 
             if (dueRides.Count < effectiveBatchSize || transitionedInBatch == 0)
@@ -175,7 +254,7 @@ public class RideCompletionService : IRideCompletionService
                 transitionedInBatch++;
                 totalExpired++;
 
-                await _realtimeNotifier.NotifyMatchStatusChangedAsync(
+                await BroadcastMatchStatusChangedSafelyAsync(
                     [match.NeedUserId, match.OfferUserId],
                     new MatchStatusChangedEvent(
                         match.TransportId,
@@ -244,10 +323,37 @@ public class RideCompletionService : IRideCompletionService
         }
         catch (Exception ex)
         {
+            _unitOfWork.ClearChangeTracker();
             _logger.LogWarning(
                 ex,
                 "Failed to send expiration notification for submitted transport {TransportId}.",
                 match.TransportId);
+        }
+    }
+
+    private async Task BroadcastMatchStatusChangedSafelyAsync(
+        IReadOnlyCollection<Guid> participantUserIds,
+        MatchStatusChangedEvent matchStatusChanged,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _realtimeNotifier.NotifyMatchStatusChangedAsync(
+                participantUserIds,
+                matchStatusChanged,
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Failed to broadcast realtime status change {Status} for transport {TransportId}.",
+                matchStatusChanged.Status,
+                matchStatusChanged.TransportId);
         }
     }
 }

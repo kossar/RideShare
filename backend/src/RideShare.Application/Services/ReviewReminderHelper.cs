@@ -6,7 +6,7 @@ namespace RideShare.Application.Services;
 
 internal static class ReviewReminderHelper
 {
-    public static async Task SendReviewRemindersSafelyAsync(
+    public static async Task<bool> SendReviewRemindersSafelyAsync(
         IUnitOfWork unitOfWork,
         INotificationService notificationService,
         ILogger logger,
@@ -71,6 +71,8 @@ internal static class ReviewReminderHelper
                     recipients,
                     cancellationToken);
             }
+
+            return true;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -78,10 +80,12 @@ internal static class ReviewReminderHelper
         }
         catch (Exception ex)
         {
+            unitOfWork.ClearChangeTracker();
             logger.LogWarning(
                 ex,
                 "Failed to enqueue review reminder notifications for completed transport {TransportId}.",
                 ride.TransportId);
+            return false;
         }
     }
 

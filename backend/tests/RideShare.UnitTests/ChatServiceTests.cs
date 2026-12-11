@@ -103,9 +103,37 @@ public class ChatServiceTests
         uow.SaveChangesCalls.Should().Be(1);
     }
 
+    [Fact]
+    public async Task SendMessageAsync_WhenNotificationOrRealtimeThrows_StillCommitsAndReturnsSuccess()
+    {
+        var transportId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var access = new TransportChatAccessInfo(transportId, ETransportStatus.Accepted, passengerId, driverId, Guid.NewGuid(), true);
+
+        var chatRepo = new StubChatMessageRepository();
+        var uow = new StubUnitOfWork(access, chatRepo);
+        var notifier = new StubNotificationService { ThrowOnNotify = true };
+        var realtime = new ThrowingRealtimeNotifier();
+        var service = new ChatService(uow, notifier, realtime);
+
+        var result = await service.SendMessageAsync(
+            transportId,
+            new SendChatMessageRequest { Content = "Hello, on my way!" },
+            passengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        result.Data.Should().NotBeNull();
+        result.Data!.Content.Should().Be("Hello, on my way!");
+        chatRepo.AddedMessages.Should().ContainSingle();
+        uow.SaveChangesCalls.Should().Be(1);
+        uow.ClearChangeTrackerCalls.Should().Be(1);
+    }
+
     private sealed class StubChatMessageRepository : IChatMessageRepository
     {
         public IReadOnlyList<ChatMessageModel> Messages { get; set; } = [];
+        public List<ChatMessage> AddedMessages { get; } = [];
         public bool ReturnNullOnCursorLookup { get; set; }
         public int MarkResult { get; set; }
         public int MarkIncomingCalls { get; private set; }
@@ -120,8 +148,25 @@ public class ChatServiceTests
             return Task.FromResult<ChatMessagesResponse?>(new ChatMessagesResponse { Items = Messages });
         }
 
-        public Task<ChatMessageModel?> GetDtoByIdAsync(Guid messageId, Guid viewerUserId, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
+        public Task<ChatMessageModel?> GetDtoByIdAsync(Guid messageId, Guid viewerUserId, CancellationToken cancellationToken = default)
+        {
+            var added = AddedMessages.FirstOrDefault(m => m.Id == messageId);
+            if (added == null)
+            {
+                return Task.FromResult<ChatMessageModel?>(null);
+            }
+
+            return Task.FromResult<ChatMessageModel?>(new ChatMessageModel
+            {
+                Id = added.Id,
+                TransportId = added.TransportId,
+                SenderId = added.SenderId,
+                SenderName = "Passenger",
+                Content = added.Content,
+                CreatedAt = DateTime.UtcNow,
+                IsOwnMessage = added.SenderId == viewerUserId
+            });
+        }
 
         public Task<int> MarkIncomingAsReadAsync(Guid transportId, Guid readerUserId, DateTime readAtUtc, CancellationToken cancellationToken = default)
         {
@@ -129,12 +174,22 @@ public class ChatServiceTests
             return Task.FromResult(MarkResult);
         }
 
-        public ChatMessage Add(ChatMessage message) => throw new NotSupportedException();
+        public ChatMessage Add(ChatMessage message)
+        {
+            if (message.Id == Guid.Empty)
+            {
+                message.Id = Guid.NewGuid();
+            }
+
+            AddedMessages.Add(message);
+            return message;
+        }
     }
 
     private sealed class StubUnitOfWork(TransportChatAccessInfo? access, StubChatMessageRepository chatRepo) : IUnitOfWork
     {
         public int SaveChangesCalls { get; private set; }
+        public int ClearChangeTrackerCalls { get; private set; }
         public ITransportRepository Transports { get; } = new StubTransportRepository(access);
         public IChatMessageRepository ChatMessages => chatRepo;
 
@@ -149,11 +204,13 @@ public class ChatServiceTests
         public IReportRepository Reports => throw new NotSupportedException();
         public IFaqRepository Faqs => throw new NotSupportedException();
         public ISavedAlertRepository SavedAlerts => throw new NotSupportedException();
-        public IUserBlockRepository UserBlocks => throw new NotSupportedException();
+        public IUserBlockRepository UserBlocks { get; } = new StubUserBlockRepository();
         public IRefreshTokenRepository RefreshTokens => throw new NotSupportedException();
         public IUserRepository Users => throw new NotSupportedException();
 
         public Schedule AddSchedule(Schedule schedule) => throw new NotSupportedException();
+        public void Detach(object entity) { }
+        public void ClearChangeTracker() => ClearChangeTrackerCalls++;
 
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {
@@ -185,6 +242,8 @@ public class ChatServiceTests
         public Task<IReadOnlyList<DueRideCompletionInfo>> GetDueForCompletionAsync(DateTime cutoffUtc, int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> TryMarkAsCompletedAsync(Guid transportId, DateTime completedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<DueRideCompletionInfo?> GetDueCompletionInfoByIdAsync(Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<DueRideCompletionInfo>> GetPendingReviewRemindersAsync(int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task MarkReviewRemindersProcessedAsync(Guid transportId, DateTime processedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> TryReportNoShowAsync(Transport transport, ETransportStatus expectedStatus, Guid reportedByUserId, DateTime reportedAtUtc, string? reason, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<OverdueSubmittedMatchInfo>> GetOverdueSubmittedAsync(DateTime utcNow, int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> TryMarkAsExpiredAsync(Guid transportId, DateTime expiredAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -204,14 +263,52 @@ public class ChatServiceTests
         public Transport Add(Transport transport) => throw new NotSupportedException();
     }
 
+    private sealed class StubUserBlockRepository : IUserBlockRepository
+    {
+        public Task<bool> IsBlockedAsync(Guid blockerUserId, Guid blockedUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        public Task<PagedResult<RideShare.Application.DTOs.Identity.BlockedUserModel>> GetPagedByBlockerAsync(Guid blockerId, int page, int pageSize, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<RideShare.Application.DTOs.Identity.BlockedUserModel?> GetDtoByIdAsync(Guid id, Guid blockerId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<UserBlock?> GetActiveBlockAsync(Guid blockerId, Guid targetId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<bool> ActiveUserExistsAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public UserBlock Add(UserBlock block) => throw new NotSupportedException();
+        public void Remove(UserBlock block) => throw new NotSupportedException();
+    }
+
+    private sealed class ThrowingRealtimeNotifier : IRealtimeNotifier
+    {
+        public Task NotifyChatMessageReceivedAsync(Guid transportId, ChatMessageModel message, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Simulated realtime failure.");
+
+        public Task NotifyNotificationCreatedAsync(Guid recipientUserId, NotificationModel notification, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task NotifyMatchStatusChangedAsync(IReadOnlyCollection<Guid> participantUserIds, MatchStatusChangedEvent matchStatusChanged, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+    }
+
     private sealed class StubNotificationService : INotificationService
     {
+        public bool ThrowOnNotify { get; set; }
         public Task<NotificationsResponse> GetForUserAsync(Guid userId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, bool unreadOnly = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult<NotificationModel>> MarkAsReadAsync(Guid notificationId, Guid actingUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<MarkAllReadResponse> MarkAllAsReadAsync(Guid actingUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<NotificationPreferencesResponse> GetPreferencesAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<NotificationPreferencesResponse> UpdatePreferencesAsync(Guid userId, UpdateNotificationPreferencesRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task NotifyAsync(Guid recipientUserId, ENotificationType type, string title, string body, string? linkUrl = null, Guid? relatedTransportId = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task NotifyAsync(Guid recipientUserId, ENotificationType type, string title, string body, string? linkUrl = null, Guid? relatedTransportId = null, CancellationToken cancellationToken = default) =>
+            ThrowOnNotify ? throw new InvalidOperationException("Simulated notification DB failure.") : Task.CompletedTask;
         public Task NotifyManyAsync(ENotificationType type, IReadOnlyList<NotificationRecipientPayload> recipients, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 }

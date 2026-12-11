@@ -147,8 +147,18 @@ public class RideCompletionServiceTests
 
         count.Should().Be(2);
         uow.TransportRepo.CompletedIds.Should().BeEquivalentTo([failingTransportId, succeedingTransportId]);
+        uow.ClearChangeTrackerCalls.Should().Be(1);
+        uow.TransportRepo.ProcessedReminderIds.Should().ContainSingle().Which.Should().Be(succeedingTransportId);
         notifier.Batches.Should().ContainSingle();
         notifier.Batches[0].Recipients.Should().OnlyContain(r => r.RelatedTransportId == succeedingTransportId);
+
+        // Next sweep retries the failed reminder cleanly without duplicating the succeeded ride's reminders
+        var retryCount = await service.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100, FixedNow.AddMinutes(5));
+
+        retryCount.Should().Be(0);
+        uow.TransportRepo.ProcessedReminderIds.Should().BeEquivalentTo([failingTransportId, succeedingTransportId]);
+        notifier.Batches.Should().HaveCount(2);
+        notifier.Batches[1].Recipients.Should().OnlyContain(r => r.RelatedTransportId == failingTransportId);
     }
 
     [Fact]
@@ -366,7 +376,10 @@ public class RideCompletionServiceTests
         public IUserBlockRepository UserBlocks => throw new NotSupportedException();
         public IRefreshTokenRepository RefreshTokens => throw new NotSupportedException();
         public IUserRepository Users => throw new NotSupportedException();
+        public int ClearChangeTrackerCalls { get; private set; }
         public Schedule AddSchedule(Schedule schedule) => throw new NotSupportedException();
+        public void Detach(object entity) { }
+        public void ClearChangeTracker() => ClearChangeTrackerCalls++;
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
         public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) =>
             action(cancellationToken);
@@ -408,9 +421,25 @@ public class RideCompletionServiceTests
 
         public List<OverdueSubmittedMatchInfo> OverdueSubmitted { get; } = [];
         public List<Guid> ExpiredIds { get; } = [];
+        public HashSet<Guid> ProcessedReminderIds { get; } = [];
 
         public Task<DueRideCompletionInfo?> GetDueCompletionInfoByIdAsync(Guid transportId, CancellationToken cancellationToken = default) =>
             Task.FromResult<DueRideCompletionInfo?>(DueRides.FirstOrDefault(r => r.TransportId == transportId));
+
+        public Task<IReadOnlyList<DueRideCompletionInfo>> GetPendingReviewRemindersAsync(int batchSize, CancellationToken cancellationToken = default)
+        {
+            IReadOnlyList<DueRideCompletionInfo> result = DueRides
+                .Where(r => CompletedIds.Contains(r.TransportId) && !ProcessedReminderIds.Contains(r.TransportId))
+                .Take(batchSize)
+                .ToList();
+            return Task.FromResult(result);
+        }
+
+        public Task MarkReviewRemindersProcessedAsync(Guid transportId, DateTime processedAtUtc, CancellationToken cancellationToken = default)
+        {
+            ProcessedReminderIds.Add(transportId);
+            return Task.CompletedTask;
+        }
 
         public Task<bool> TryReportNoShowAsync(Transport transport, ETransportStatus expectedStatus, Guid reportedByUserId, DateTime reportedAtUtc, string? reason, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
