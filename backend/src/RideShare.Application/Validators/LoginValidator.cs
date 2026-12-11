@@ -12,7 +12,8 @@ public class LoginValidator : AbstractValidator<Login>
             .MaximumLength(128);
 
         RuleFor(x => x.Password)
-            .NotEmpty();
+            .NotEmpty()
+            .MaximumLength(128);
 
         RuleFor(x => x.DeviceName)
             .MaximumLength(256)

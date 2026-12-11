@@ -25,6 +25,20 @@ public class ValidatorTests
     }
 
     [Fact]
+    public void LoginValidator_EnforcesPasswordMaximumLengthOf128()
+    {
+        var validator = new LoginValidator();
+
+        validator.Validate(new Login { Email = "a@b.ee", Password = new string('p', 128) }).IsValid.Should().BeTrue();
+
+        var overLimitResult = validator.Validate(new Login { Email = "a@b.ee", Password = new string('p', 129) });
+        overLimitResult.IsValid.Should().BeFalse();
+        overLimitResult.Errors.Should().Contain(e =>
+            e.PropertyName == nameof(Login.Password) &&
+            e.ErrorCode == "MaximumLengthValidator");
+    }
+
+    [Fact]
     public void RegisterValidator_EnforcesEmailNamesPasswordAndConfirmation()
     {
         var validator = new RegisterValidator();
@@ -57,6 +71,55 @@ public class ValidatorTests
 
         valid.PhoneNumber = new string('9', 65);
         validator.Validate(valid).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void RegisterValidator_EnforcesPasswordAndConfirmationMaximumLengthOf128()
+    {
+        var validator = new RegisterValidator();
+        var maxPassword = "P1" + new string('a', 126);
+        var overMaxPassword = "P1" + new string('a', 127);
+
+        var atLimit = new Register
+        {
+            Email = "user@rideshare.ee",
+            FirstName = "Ott",
+            LastName = "Kossar",
+            Password = maxPassword,
+            PasswordConfirmation = maxPassword
+        };
+        validator.Validate(atLimit).IsValid.Should().BeTrue();
+
+        var bothOverLimit = new Register
+        {
+            Email = "user@rideshare.ee",
+            FirstName = "Ott",
+            LastName = "Kossar",
+            Password = overMaxPassword,
+            PasswordConfirmation = overMaxPassword
+        };
+        var bothOverResult = validator.Validate(bothOverLimit);
+        bothOverResult.IsValid.Should().BeFalse();
+        bothOverResult.Errors.Should().Contain(e =>
+            e.PropertyName == nameof(Register.Password) &&
+            e.ErrorCode == "MaximumLengthValidator");
+        bothOverResult.Errors.Should().Contain(e =>
+            e.PropertyName == nameof(Register.PasswordConfirmation) &&
+            e.ErrorCode == "MaximumLengthValidator");
+
+        var confirmationOnlyOverLimit = new Register
+        {
+            Email = "user@rideshare.ee",
+            FirstName = "Ott",
+            LastName = "Kossar",
+            Password = "Password1",
+            PasswordConfirmation = overMaxPassword
+        };
+        var confirmationOnlyResult = validator.Validate(confirmationOnlyOverLimit);
+        confirmationOnlyResult.IsValid.Should().BeFalse();
+        confirmationOnlyResult.Errors.Should().Contain(e =>
+            e.PropertyName == nameof(Register.PasswordConfirmation) &&
+            e.ErrorCode == "MaximumLengthValidator");
     }
 
     [Fact]

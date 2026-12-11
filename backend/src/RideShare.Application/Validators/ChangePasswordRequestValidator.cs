@@ -8,16 +8,19 @@ public class ChangePasswordRequestValidator : AbstractValidator<ChangePasswordRe
     public ChangePasswordRequestValidator()
     {
         RuleFor(x => x.CurrentPassword)
-            .NotEmpty();
+            .NotEmpty()
+            .MaximumLength(128);
 
         RuleFor(x => x.NewPassword)
             .NotEmpty()
             .MinimumLength(8)
+            .MaximumLength(128)
             .NotEqual(x => x.CurrentPassword)
             .WithMessage("New password must be different from the current password.");
 
         RuleFor(x => x.ConfirmNewPassword)
             .NotEmpty()
+            .MaximumLength(128)
             .Equal(x => x.NewPassword)
             .WithMessage("Passwords do not match.");
     }

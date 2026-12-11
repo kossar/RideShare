@@ -85,4 +85,66 @@ public class ValidationIntegrationTests : IClassFixture<RideShareWebApplicationF
         Assert.True(problem.Errors.ContainsKey("PersonCount"));
         Assert.True(problem.Errors.ContainsKey("Price"));
     }
+
+    [Fact]
+    public async Task AuthEndpoints_WithOverlongPasswords_ReturnValidationProblemDetails400()
+    {
+        using var factory = _factory.WithWebHostBuilder(b =>
+            b.UseSetting("test_database_name", Guid.NewGuid().ToString()));
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var overlongPassword = "P1" + new string('x', 127);
+
+        // Login with >128 character password
+        var loginOverlongResp = await client.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = "test@user2.ee",
+            Password = overlongPassword
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, loginOverlongResp.StatusCode);
+        Assert.Equal("application/problem+json", loginOverlongResp.Content.Headers.ContentType?.MediaType);
+        var loginProblem = await loginOverlongResp.GetResultAsync<ValidationProblemDetails>();
+        Assert.Equal(400, loginProblem.Status);
+        Assert.True(loginProblem.Errors.ContainsKey("Password"));
+
+        // Register with >128 character password and confirmation
+        var registerOverlongResp = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = $"overlong-{Guid.NewGuid():N}@test.ee",
+            FirstName = "Mari",
+            LastName = "Tamm",
+            Password = overlongPassword,
+            PasswordConfirmation = overlongPassword
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, registerOverlongResp.StatusCode);
+        Assert.Equal("application/problem+json", registerOverlongResp.Content.Headers.ContentType?.MediaType);
+        var registerProblem = await registerOverlongResp.GetResultAsync<ValidationProblemDetails>();
+        Assert.Equal(400, registerProblem.Status);
+        Assert.True(registerProblem.Errors.ContainsKey("Password"));
+        Assert.True(registerProblem.Errors.ContainsKey("PasswordConfirmation"));
+
+        // ChangePassword with >128 character passwords
+        var loginResp = await client.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = "test@user2.ee",
+            Password = "Test123"
+        });
+        loginResp.EnsureSuccessStatusCode();
+        var jwt = await loginResp.GetResultAsync<JwtResponse>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt.Token);
+
+        var changeOverlongResp = await client.PostAsJsonAsync("api/v1/Account/ChangePassword", new ChangePasswordRequest
+        {
+            CurrentPassword = overlongPassword,
+            NewPassword = overlongPassword + "2",
+            ConfirmNewPassword = overlongPassword + "2"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, changeOverlongResp.StatusCode);
+        Assert.Equal("application/problem+json", changeOverlongResp.Content.Headers.ContentType?.MediaType);
+        var changeProblem = await changeOverlongResp.GetResultAsync<ValidationProblemDetails>();
+        Assert.Equal(400, changeProblem.Status);
+        Assert.True(changeProblem.Errors.ContainsKey("CurrentPassword"));
+        Assert.True(changeProblem.Errors.ContainsKey("NewPassword"));
+        Assert.True(changeProblem.Errors.ContainsKey("ConfirmNewPassword"));
+    }
 }
