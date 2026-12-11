@@ -130,4 +130,71 @@ public class ChangePasswordRequestValidatorTests
             e.PropertyName == nameof(ChangePasswordRequest.ConfirmNewPassword) &&
             e.ErrorMessage == "Passwords do not match.");
     }
+
+    [Fact]
+    public void Validate_MaximumLengthBoundaryOf128Characters_Succeeds()
+    {
+        var maxCurrent = "Old1" + new string('a', 124);
+        var maxNew = "New1" + new string('b', 124);
+        var request = new ChangePasswordRequest
+        {
+            CurrentPassword = maxCurrent,
+            NewPassword = maxNew,
+            ConfirmNewPassword = maxNew
+        };
+
+        var result = _validator.Validate(request);
+
+        result.IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Validate_CurrentPasswordExceeding128Characters_Fails()
+    {
+        var request = new ChangePasswordRequest
+        {
+            CurrentPassword = new string('a', 129),
+            NewPassword = "NewPassword2!",
+            ConfirmNewPassword = "NewPassword2!"
+        };
+
+        var result = _validator.Validate(request);
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().Contain(e =>
+            e.PropertyName == nameof(ChangePasswordRequest.CurrentPassword) &&
+            e.ErrorCode == "MaximumLengthValidator");
+    }
+
+    [Fact]
+    public void Validate_NewPasswordAndConfirmationExceeding128Characters_Fail()
+    {
+        var overMax = new string('b', 129);
+        var bothOverResult = _validator.Validate(new ChangePasswordRequest
+        {
+            CurrentPassword = "OldPassword1!",
+            NewPassword = overMax,
+            ConfirmNewPassword = overMax
+        });
+
+        bothOverResult.IsValid.Should().BeFalse();
+        bothOverResult.Errors.Should().Contain(e =>
+            e.PropertyName == nameof(ChangePasswordRequest.NewPassword) &&
+            e.ErrorCode == "MaximumLengthValidator");
+        bothOverResult.Errors.Should().Contain(e =>
+            e.PropertyName == nameof(ChangePasswordRequest.ConfirmNewPassword) &&
+            e.ErrorCode == "MaximumLengthValidator");
+
+        var confirmationOnlyOverResult = _validator.Validate(new ChangePasswordRequest
+        {
+            CurrentPassword = "OldPassword1!",
+            NewPassword = "NewPassword2!",
+            ConfirmNewPassword = overMax
+        });
+
+        confirmationOnlyOverResult.IsValid.Should().BeFalse();
+        confirmationOnlyOverResult.Errors.Should().Contain(e =>
+            e.PropertyName == nameof(ChangePasswordRequest.ConfirmNewPassword) &&
+            e.ErrorCode == "MaximumLengthValidator");
+    }
 }
