@@ -12,8 +12,8 @@ public class AdFilterParams
 
     public string? OriginCity { get; set; }
     public string? DestinationCity { get; set; }
-    public DateTime? FromDate { get; set; }
-    public DateTime? ToDate { get; set; }
+    public ApiDateInput? FromDate { get; set; }
+    public ApiDateInput? ToDate { get; set; }
     public decimal? MaxPrice { get; set; }
     public int? MinSeats { get; set; }
 
@@ -45,10 +45,14 @@ public class AdFilterParams
 
     public double GetEffectiveMaxDetourKm() => MaxDetourKm ?? DefaultMaxDetourKm;
 
+    public static DateTime ToUtc(ApiDateInput value) => value.UtcDateTime;
+
+    public static DateTime ToUtc(DateTimeOffset value) => value.UtcDateTime;
+
     public static DateTime ToUtc(DateTime value) => value.Kind switch
     {
         DateTimeKind.Utc => value,
         DateTimeKind.Local => value.ToUniversalTime(),
-        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+        _ => throw new ArgumentException("DateTime value must specify Utc or Local kind.", nameof(value))
     };
 }

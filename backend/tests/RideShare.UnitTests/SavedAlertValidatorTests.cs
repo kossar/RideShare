@@ -95,11 +95,24 @@ public class SavedAlertValidatorTests
         SavedAlertService.MatchesCity("Tartu", "Tallinn").Should().BeFalse();
         SavedAlertService.MatchesCity("Tartu", null).Should().BeTrue();
 
-        var fromDate = new DateTime(2027, 5, 10, 0, 0, 0, DateTimeKind.Utc);
-        var toDate = new DateTime(2027, 5, 12, 0, 0, 0, DateTimeKind.Utc);
-        SavedAlertService.MatchesDateRange(new DateTime(2027, 5, 12, 18, 30, 0, DateTimeKind.Utc), fromDate, toDate)
-            .Should().BeTrue();
-        SavedAlertService.MatchesDateRange(new DateTime(2027, 5, 13, 0, 0, 0, DateTimeKind.Utc), fromDate, toDate)
-            .Should().BeFalse();
+        var fromDate = new DateTimeOffset(2027, 5, 10, 0, 0, 0, TimeSpan.Zero);
+        var toDate = new DateTimeOffset(2027, 5, 12, 0, 0, 0, TimeSpan.Zero);
+        SavedAlertService.MatchesDateRange(
+            new DateTime(2027, 5, 12, 18, 30, 0, DateTimeKind.Utc),
+            fromDate,
+            toDate,
+            isToDateOnly: true).Should().BeTrue();
+        SavedAlertService.MatchesDateRange(
+            new DateTime(2027, 5, 13, 0, 0, 0, DateTimeKind.Utc),
+            fromDate,
+            toDate,
+            isToDateOnly: true).Should().BeFalse();
+
+        // Explicit UTC midnight is NOT extended by 24 hours
+        SavedAlertService.MatchesDateRange(
+            new DateTime(2027, 5, 12, 18, 30, 0, DateTimeKind.Utc),
+            fromDate,
+            toDate,
+            isToDateOnly: false).Should().BeFalse();
     }
 }

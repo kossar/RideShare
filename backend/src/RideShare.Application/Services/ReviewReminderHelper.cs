@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using RideShare.Application.Common;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Enums;
 
@@ -26,26 +27,20 @@ internal static class ReviewReminderHelper
                 ride.TransportId,
                 cancellationToken);
 
-            var hasRoute = !string.IsNullOrWhiteSpace(ride.OriginCity)
-                           && !string.IsNullOrWhiteSpace(ride.DestinationCity);
-            var routeLabel = hasRoute
-                ? $"{ride.OriginCity.Trim()} → {ride.DestinationCity.Trim()}"
-                : "your recent ride";
-            var title = $"Rate your ride: {routeLabel}";
             var linkUrl = $"/my-schedule?reviewTransportId={ride.TransportId}";
-
             var recipients = new List<NotificationRecipientPayload>(2);
 
             if (!ride.PassengerIsDeleted
                 && !alreadyNotified.Contains(ride.PassengerUserId)
                 && !alreadyReviewed.Contains(ride.PassengerUserId))
             {
-                recipients.Add(new NotificationRecipientPayload(
+                recipients.Add(BuildRecipient(
                     ride.PassengerUserId,
                     ride.PassengerEmail,
                     ride.PassengerFullName,
-                    title,
-                    BuildReminderBody(routeLabel, ride.DriverFullName),
+                    ride.OriginCity,
+                    ride.DestinationCity,
+                    ride.DriverFullName,
                     linkUrl,
                     ride.TransportId));
             }
@@ -54,19 +49,20 @@ internal static class ReviewReminderHelper
                 && !alreadyNotified.Contains(ride.DriverUserId)
                 && !alreadyReviewed.Contains(ride.DriverUserId))
             {
-                recipients.Add(new NotificationRecipientPayload(
+                recipients.Add(BuildRecipient(
                     ride.DriverUserId,
                     ride.DriverEmail,
                     ride.DriverFullName,
-                    title,
-                    BuildReminderBody(routeLabel, ride.PassengerFullName),
+                    ride.OriginCity,
+                    ride.DestinationCity,
+                    ride.PassengerFullName,
                     linkUrl,
                     ride.TransportId));
             }
 
             if (recipients.Count > 0)
             {
-                await notificationService.NotifyManyAsync(
+                await notificationService.NotifyManyTemplatedAsync(
                     ENotificationType.ReviewReminder,
                     recipients,
                     cancellationToken);
@@ -89,10 +85,39 @@ internal static class ReviewReminderHelper
         }
     }
 
-    private static string BuildReminderBody(string routeLabel, string counterpartName)
+    private static NotificationRecipientPayload BuildRecipient(
+        Guid userId,
+        string? email,
+        string fullName,
+        string? originCity,
+        string? destinationCity,
+        string counterpartName,
+        string linkUrl,
+        Guid transportId)
     {
-        return string.IsNullOrWhiteSpace(counterpartName)
-            ? $"Your ride ({routeLabel}) is complete. Leave a rating and review to help the community."
-            : $"Your ride ({routeLabel}) with {counterpartName.Trim()} is complete. Leave a rating and review to help the community.";
+        var templateParams = new Dictionary<string, string>();
+        if (!string.IsNullOrWhiteSpace(originCity) && !string.IsNullOrWhiteSpace(destinationCity))
+        {
+            templateParams["originCity"] = originCity.Trim();
+            templateParams["destinationCity"] = destinationCity.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(counterpartName))
+        {
+            templateParams["counterpartName"] = counterpartName.Trim();
+        }
+
+        var template = new NotificationTemplate(NotificationContentKey.ReviewReminder, templateParams);
+        var rendered = NotificationLocalizer.Render(template, SupportedLocales.DefaultLocale);
+
+        return new NotificationRecipientPayload(
+            userId,
+            email,
+            fullName,
+            rendered.Title,
+            rendered.Body,
+            linkUrl,
+            transportId,
+            Template: template);
     }
 }

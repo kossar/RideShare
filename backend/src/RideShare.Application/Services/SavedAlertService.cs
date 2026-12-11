@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Alert;
 using RideShare.Application.DTOs.Common;
@@ -67,8 +68,11 @@ public class SavedAlertService : ISavedAlertService
             AdType = adType,
             OriginCity = originCity,
             DestinationCity = destinationCity,
-            FromDate = request.FromDate.HasValue ? AdFilterParams.ToUtc(request.FromDate.Value) : null,
-            ToDate = request.ToDate.HasValue ? AdFilterParams.ToUtc(request.ToDate.Value) : null,
+            FromDate = request.FromDate?.UtcDateTime,
+            ToDate = request.ToDate?.UtcDateTime,
+            IsToDateWholeDay = request.ToDate.HasValue && ApiDateInput.IsWholeDayToDate(
+                request.ToDate.Value.Value,
+                request.ToDate.Value.IsDateOnly),
             MaxPrice = request.MaxPrice,
             MinSeats = request.MinSeats,
             IsActive = true
@@ -151,7 +155,7 @@ public class SavedAlertService : ISavedAlertService
             }
 
             var matchingOccurrence = futureOccurrences.FirstOrDefault(o =>
-                MatchesDateRange(o.StartAtUtc, candidate.FromDate, candidate.ToDate));
+                MatchesDateRange(o.StartAtUtc, candidate.FromDate, candidate.ToDate, candidate.IsToDateWholeDay));
             if (matchingOccurrence == null)
             {
                 continue;
@@ -165,31 +169,39 @@ public class SavedAlertService : ISavedAlertService
             return;
         }
 
-        var adLabel = context.AdType == EAlertAdType.Offer ? "ride offer" : "ride request";
         var routePrefix = context.AdType == EAlertAdType.Offer ? "/transportoffers" : "/transportneeds";
-        var unitLabel = context.AdType == EAlertAdType.Offer ? "seats" : "passengers";
-        var routeLabel = $"{originCity} → {destinationCity}";
-        var title = context.AdType == EAlertAdType.Offer
-            ? $"New ride offer: {routeLabel}"
-            : $"New ride request: {routeLabel}";
+        var contentKey = context.AdType == EAlertAdType.Offer
+            ? NotificationContentKey.AlertMatchedOffer
+            : NotificationContentKey.AlertMatchedNeed;
 
         var notifications = new List<NotificationRecipientPayload>(matchedByUser.Count);
         foreach (var (_, (candidate, occurrence)) in matchedByUser)
         {
-            var body = string.Create(
-                CultureInfo.InvariantCulture,
-                $"A new {adLabel} from {originCity} to {destinationCity} on {occurrence.StartAtUtc:yyyy-MM-dd HH:mm} UTC (€{context.Price:0.##}, {context.SeatOrPersonCount} {unitLabel}) matched your saved alert.");
+            var template = new NotificationTemplate(
+                contentKey,
+                new Dictionary<string, string>
+                {
+                    ["originCity"] = originCity,
+                    ["destinationCity"] = destinationCity,
+                    ["startAtUtc"] = DateTime.SpecifyKind(occurrence.StartAtUtc, DateTimeKind.Utc).ToString("O", CultureInfo.InvariantCulture),
+                    ["price"] = context.Price.ToString("0.##", CultureInfo.InvariantCulture),
+                    ["count"] = context.SeatOrPersonCount.ToString(CultureInfo.InvariantCulture),
+                    ["adType"] = context.AdType.ToString()
+                });
+            var rendered = NotificationLocalizer.Render(template, candidate.PreferredLocale);
 
             notifications.Add(new NotificationRecipientPayload(
                 candidate.UserId,
                 candidate.Email,
                 candidate.FullName,
-                title,
-                body,
-                $"{routePrefix}/{occurrence.AdId}"));
+                rendered.Title,
+                rendered.Body,
+                $"{routePrefix}/{occurrence.AdId}",
+                Template: template,
+                PreferredLocale: candidate.PreferredLocale));
         }
 
-        await _notificationService.NotifyManyAsync(
+        await _notificationService.NotifyManyTemplatedAsync(
             ENotificationType.AlertMatched,
             notifications,
             cancellationToken);
@@ -212,30 +224,44 @@ public class SavedAlertService : ISavedAlertService
         return adCity.Contains(alertCity.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
-    public static bool MatchesDateRange(DateTime startAtUtc, DateTime? fromDateUtc, DateTime? toDateUtc)
+    public static bool MatchesDateRange(
+        DateTime startAtUtc,
+        DateTimeOffset? fromDate,
+        DateTimeOffset? toDate,
+        bool isToDateOnly = false)
     {
-        if (fromDateUtc.HasValue && startAtUtc < AdFilterParams.ToUtc(fromDateUtc.Value))
+        var normalizedStart = AdFilterParams.ToUtc(startAtUtc);
+        if (fromDate.HasValue && normalizedStart < fromDate.Value.UtcDateTime)
         {
             return false;
         }
 
-        if (toDateUtc.HasValue)
+        if (toDate.HasValue)
         {
-            var toUtc = AdFilterParams.ToUtc(toDateUtc.Value);
-            if (toUtc.TimeOfDay == TimeSpan.Zero && toUtc.Date < DateTime.MaxValue.Date)
-            {
-                if (startAtUtc >= toUtc.AddDays(1))
-                {
-                    return false;
-                }
-            }
-            else if (startAtUtc > toUtc)
+            var (endBound, isExclusive) = ApiDateInput.GetToDateBound(toDate.Value, isToDateOnly);
+            if (isExclusive ? normalizedStart >= endBound : normalizedStart > endBound)
             {
                 return false;
             }
         }
 
         return true;
+    }
+
+    public static bool MatchesDateRange(
+        DateTime startAtUtc,
+        DateTime? fromDateUtc,
+        DateTime? toDateUtc,
+        bool isToDateWholeDay = false)
+    {
+        DateTimeOffset? fromOffset = fromDateUtc.HasValue
+            ? new DateTimeOffset(AdFilterParams.ToUtc(fromDateUtc.Value), TimeSpan.Zero)
+            : null;
+        DateTimeOffset? toOffset = toDateUtc.HasValue
+            ? new DateTimeOffset(AdFilterParams.ToUtc(toDateUtc.Value), TimeSpan.Zero)
+            : null;
+
+        return MatchesDateRange(startAtUtc, fromOffset, toOffset, isToDateWholeDay);
     }
 
     private static EAlertAdType ParseAdType(string? raw)

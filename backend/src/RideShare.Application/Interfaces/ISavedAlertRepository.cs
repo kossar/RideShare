@@ -13,7 +13,9 @@ public sealed record SavedAlertMatchCandidate(
     string? OriginCity,
     string? DestinationCity,
     DateTime? FromDate,
-    DateTime? ToDate);
+    DateTime? ToDate,
+    bool IsToDateWholeDay = false,
+    string? PreferredLocale = null);
 
 public interface ISavedAlertRepository
 {

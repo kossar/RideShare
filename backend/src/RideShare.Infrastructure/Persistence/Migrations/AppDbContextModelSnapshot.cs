@@ -272,10 +272,10 @@ namespace RideShare.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("UserId", "IsDeleted", "CreatedAt");
 
-                    b.HasIndex(new[] { "UserId", "IsDeleted", "IsSnapshot", "CreatedAt" }, "IX_Location_UserId_IsDeleted_IsSnapshot_CreatedAt");
-
                     b.HasIndex(new[] { "Latitude", "Longitude" }, "IX_Location_Coordinates")
                         .HasFilter("\"Latitude\" IS NOT NULL AND \"Longitude\" IS NOT NULL");
+
+                    b.HasIndex(new[] { "UserId", "IsDeleted", "IsSnapshot", "CreatedAt" }, "IX_Location_UserId_IsDeleted_IsSnapshot_CreatedAt");
 
                     b.ToTable("Location");
                 });
@@ -312,6 +312,14 @@ namespace RideShare.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid?>("RelatedTransportId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("TemplateKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("TemplateParamsJson")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -559,6 +567,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean");
 
                     b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsToDateWholeDay")
                         .HasColumnType("boolean");
 
                     b.Property<decimal?>("MaxPrice")
@@ -968,6 +979,10 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("LastSeenAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Locale")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
                     b.Property<DateTime?>("ModifiedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1195,6 +1210,10 @@ namespace RideShare.Infrastructure.Persistence.Migrations
 
                     b.Property<bool>("PhoneNumberConfirmed")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("PreferredLocale")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
 
                     b.Property<string>("SecurityStamp")
                         .HasColumnType("text");

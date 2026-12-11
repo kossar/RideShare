@@ -3171,7 +3171,21 @@
             }
           },
           {
-            "name": "FromDate",
+            "name": "FromDate.IsDateOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "FromDate.IsUnspecified",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "FromDate.UtcDateTime",
             "in": "query",
             "schema": {
               "type": "string",
@@ -3179,7 +3193,21 @@
             }
           },
           {
-            "name": "ToDate",
+            "name": "ToDate.IsDateOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "ToDate.IsUnspecified",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "ToDate.UtcDateTime",
             "in": "query",
             "schema": {
               "type": "string",
@@ -3767,7 +3795,21 @@
             }
           },
           {
-            "name": "FromDate",
+            "name": "FromDate.IsDateOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "FromDate.IsUnspecified",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "FromDate.UtcDateTime",
             "in": "query",
             "schema": {
               "type": "string",
@@ -3775,7 +3817,21 @@
             }
           },
           {
-            "name": "ToDate",
+            "name": "ToDate.IsDateOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "ToDate.IsUnspecified",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "ToDate.UtcDateTime",
             "in": "query",
             "schema": {
               "type": "string",
@@ -6741,6 +6797,10 @@
           "deviceName": {
             "type": "string",
             "nullable": true
+          },
+          "locale": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -6767,6 +6827,10 @@
             "type": "string"
           },
           "deviceName": {
+            "type": "string",
+            "nullable": true
+          },
+          "locale": {
             "type": "string",
             "nullable": true
           },
@@ -7650,6 +7714,10 @@
           "deviceName": {
             "type": "string",
             "nullable": true
+          },
+          "preferredLocale": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -7729,6 +7797,10 @@
           "phoneNumber": {
             "type": "string",
             "nullable": true
+          },
+          "preferredLocale": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -7755,6 +7827,10 @@
             "type": "string"
           },
           "phoneNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "preferredLocale": {
             "type": "string",
             "nullable": true
           },
@@ -8085,6 +8161,17 @@
           },
           "body": {
             "type": "string"
+          },
+          "templateKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "templateParams": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "nullable": true
           },
           "linkUrl": {
             "type": "string",

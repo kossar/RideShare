@@ -45,7 +45,7 @@ const UpcomingRidesSidebar = () => {
         return;
       }
       if (res.ok && res.data) {
-        setItems(res.data.items);
+        setItems(Array.isArray(res.data.items) ? res.data.items : []);
       } else {
         setLoadError(res.messages?.filter(Boolean).join(" ") || "");
       }

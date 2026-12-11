@@ -1,4 +1,5 @@
 using FluentValidation;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Identity;
 
 namespace RideShare.Application.Validators;
@@ -23,5 +24,11 @@ public class UpdateProfileRequestValidator : AbstractValidator<UpdateProfileRequ
         RuleFor(x => x.PhoneNumber)
             .MaximumLength(64)
             .When(x => !string.IsNullOrWhiteSpace(x.PhoneNumber));
+
+        RuleFor(x => x.PreferredLocale)
+            .MaximumLength(16)
+            .Must(SupportedLocales.IsValidOrEmpty)
+            .WithMessage("PreferredLocale must be a supported locale (e.g. 'et' or 'en-GB').")
+            .When(x => x.PreferredLocale != null);
     }
 }

@@ -9,4 +9,5 @@ public class Register
     public string LastName { get; set; } = default!;
     public string? PhoneNumber { get; set; }
     public string? DeviceName { get; set; }
+    public string? PreferredLocale { get; set; }
 }

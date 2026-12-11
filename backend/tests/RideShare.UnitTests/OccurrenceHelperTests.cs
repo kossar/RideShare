@@ -18,15 +18,13 @@ public class OccurrenceHelperTests
     }
 
     [Fact]
-    public void BuildOccurrences_WithEmptyRecurrenceDates_ReturnsSinglePrimaryUtcDate()
+    public void BuildOccurrences_WithUnspecifiedKind_ThrowsArgumentException()
     {
         var primary = new DateTime(2027, 5, 10, 9, 30, 0, DateTimeKind.Unspecified);
 
-        var result = OccurrenceHelper.BuildOccurrences(primary, []);
+        var act = () => OccurrenceHelper.BuildOccurrences(primary, []);
 
-        result.Should().HaveCount(1);
-        result[0].Should().Be(new DateTime(2027, 5, 10, 9, 30, 0, DateTimeKind.Utc));
-        result[0].Kind.Should().Be(DateTimeKind.Utc);
+        act.Should().Throw<ArgumentException>();
     }
 
     [Fact]
@@ -35,7 +33,7 @@ public class OccurrenceHelperTests
         var primary = new DateTime(2027, 5, 15, 10, 0, 0, DateTimeKind.Utc);
         var earlier = new DateTime(2027, 5, 12, 10, 0, 0, DateTimeKind.Utc);
         var later = new DateTime(2027, 5, 20, 10, 0, 0, DateTimeKind.Utc);
-        var duplicatePrimary = new DateTime(2027, 5, 15, 10, 0, 0, DateTimeKind.Unspecified);
+        var duplicatePrimary = new DateTime(2027, 5, 15, 10, 0, 0, DateTimeKind.Utc);
         var duplicateEarlier = new DateTime(2027, 5, 12, 10, 0, 0, DateTimeKind.Utc);
 
         var result = OccurrenceHelper.BuildOccurrences(

@@ -1,4 +1,5 @@
 using FluentValidation;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Identity;
 
 namespace RideShare.Application.Validators;
@@ -38,5 +39,11 @@ public class RegisterValidator : AbstractValidator<Register>
         RuleFor(x => x.DeviceName)
             .MaximumLength(256)
             .When(x => !string.IsNullOrWhiteSpace(x.DeviceName));
+
+        RuleFor(x => x.PreferredLocale)
+            .MaximumLength(16)
+            .Must(SupportedLocales.IsValidOrEmpty)
+            .WithMessage("PreferredLocale must be a supported locale (e.g. 'et' or 'en-GB').")
+            .When(x => x.PreferredLocale != null);
     }
 }

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Enums;
@@ -59,13 +60,11 @@ public class MatchLifecycleService : IMatchLifecycleService
 
             if (!counterpart.IsDeleted)
             {
-                var routeLabel = BuildRouteLabel(match.OriginCity, match.DestinationCity);
-                notifications.Add(new NotificationRecipientPayload(
-                    counterpart.UserId,
-                    counterpart.Email,
-                    counterpart.FullName,
-                    "Ride match cancelled",
-                    $"Your ride match ({routeLabel}) was cancelled because {notificationBodyReason}",
+                notifications.Add(BuildCascadeCancelledPayload(
+                    counterpart,
+                    match.OriginCity,
+                    match.DestinationCity,
+                    notificationBodyReason,
                     "/my-schedule",
                     match.TransportId));
             }
@@ -147,7 +146,6 @@ public class MatchLifecycleService : IMatchLifecycleService
 
             if (!counterpart.IsDeleted)
             {
-                var routeLabel = BuildRouteLabel(match.OriginCity, match.DestinationCity);
                 var targetAdDeleted =
                     (!match.IsNeedAd && deletedOfferIds.Contains(match.TransportOfferId))
                     || (match.IsNeedAd && deletedNeedIds.Contains(match.TransportNeedId));
@@ -157,12 +155,11 @@ public class MatchLifecycleService : IMatchLifecycleService
                         ? $"/transportneeds/{match.TransportNeedId}"
                         : $"/transportoffers/{match.TransportOfferId}";
 
-                notifications.Add(new NotificationRecipientPayload(
-                    counterpart.UserId,
-                    counterpart.Email,
-                    counterpart.FullName,
-                    "Ride match cancelled",
-                    $"Your ride match ({routeLabel}) was cancelled because {notificationBodyReason}",
+                notifications.Add(BuildCascadeCancelledPayload(
+                    counterpart,
+                    match.OriginCity,
+                    match.DestinationCity,
+                    notificationBodyReason,
                     linkUrl,
                     match.TransportId));
             }
@@ -249,14 +246,28 @@ public class MatchLifecycleService : IMatchLifecycleService
                 continue;
             }
 
+            var templateParams = new Dictionary<string, string>
+            {
+                ["changedFields"] = changedFieldsSummary
+            };
+            if (!string.IsNullOrWhiteSpace(match.OriginCity) && !string.IsNullOrWhiteSpace(match.DestinationCity))
+            {
+                templateParams["originCity"] = match.OriginCity.Trim();
+                templateParams["destinationCity"] = match.DestinationCity.Trim();
+            }
+
+            var template = new NotificationTemplate(NotificationContentKey.RideDetailsUpdated, templateParams);
+            var rendered = NotificationLocalizer.Render(template, SupportedLocales.DefaultLocale);
+
             payloads.Add(new NotificationRecipientPayload(
                 counterpart.UserId,
                 counterpart.Email,
                 counterpart.FullName,
-                $"Ride details updated: {routeLabel}",
-                $"The listing owner updated {changedFieldsSummary} for {routeLabel}. Please review the ride details.",
+                rendered.Title,
+                rendered.Body,
                 linkUrl,
-                match.TransportId));
+                match.TransportId,
+                Template: template));
         }
 
         if (payloads.Count > 0)
@@ -275,7 +286,7 @@ public class MatchLifecycleService : IMatchLifecycleService
     {
         try
         {
-            await _notificationService.NotifyManyAsync(
+            await _notificationService.NotifyManyTemplatedAsync(
                 type,
                 payloads,
                 cancellationToken);
@@ -295,15 +306,53 @@ public class MatchLifecycleService : IMatchLifecycleService
         }
     }
 
-    private static string BuildRouteLabel(string? origin, string? destination)
+    private static NotificationRecipientPayload BuildCascadeCancelledPayload(
+        ActiveMatchParticipantInfo counterpart,
+        string? originCity,
+        string? destinationCity,
+        string notificationBodyReason,
+        string linkUrl,
+        Guid transportId)
     {
-        if (!string.IsNullOrWhiteSpace(origin) && !string.IsNullOrWhiteSpace(destination))
+        var templateParams = new Dictionary<string, string>
         {
-            return $"{origin.Trim()} → {destination.Trim()}";
+            ["reason"] = notificationBodyReason
+        };
+        if (!string.IsNullOrWhiteSpace(originCity) && !string.IsNullOrWhiteSpace(destinationCity))
+        {
+            templateParams["originCity"] = originCity.Trim();
+            templateParams["destinationCity"] = destinationCity.Trim();
         }
 
-        return "upcoming ride";
+        var reasonKey = ResolveCascadeReasonKey(notificationBodyReason);
+        if (reasonKey != null)
+        {
+            templateParams["reasonKey"] = reasonKey;
+        }
+
+        var template = new NotificationTemplate(NotificationContentKey.MatchCancelledByCascade, templateParams);
+        var rendered = NotificationLocalizer.Render(template, SupportedLocales.DefaultLocale);
+
+        return new NotificationRecipientPayload(
+            counterpart.UserId,
+            counterpart.Email,
+            counterpart.FullName,
+            rendered.Title,
+            rendered.Body,
+            linkUrl,
+            transportId,
+            Template: template);
     }
+
+    private static string? ResolveCascadeReasonKey(string notificationBodyReason) =>
+        notificationBodyReason.Trim() switch
+        {
+            "the listing was deleted by its owner." => "listingDeletedByOwner",
+            "the other participant deleted their account." => "accountDeletedByParticipant",
+            "the listing was removed by moderation." => "listingRemovedByModeration",
+            "the other participant's account was suspended." => "accountLockedByModeration",
+            _ => null
+        };
 
     private static string Truncate(string value, int maxLength) =>
         value.Length <= maxLength ? value : value[..maxLength];

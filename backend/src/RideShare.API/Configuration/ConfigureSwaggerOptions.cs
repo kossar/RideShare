@@ -71,6 +71,17 @@ public partial class ConfigureSwaggerOptions : IConfigureOptions<SwaggerGenOptio
         options.OperationFilter<ProblemDetailsResponseFilter>();
         options.OperationFilter<BearerSecurityOperationFilter>();
         options.DocumentFilter<SignalREventSchemasDocumentFilter>();
+        options.MapType<RideShare.Application.Common.ApiDateInput>(() => new OpenApiSchema
+        {
+            Type = "string",
+            Format = "date-time"
+        });
+        options.MapType<RideShare.Application.Common.ApiDateInput?>(() => new OpenApiSchema
+        {
+            Type = "string",
+            Format = "date-time",
+            Nullable = true
+        });
 
         options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
         {

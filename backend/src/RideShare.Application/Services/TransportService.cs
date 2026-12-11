@@ -136,11 +136,10 @@ public class TransportService : ITransportService
             return ServiceResult.Conflict<TransportMatchModel>("You already have an active offer for this ride need.");
         }
 
-        await NotifySafelyAsync(
+        await NotifyTemplatedSafelyAsync(
             need.UserId,
             ENotificationType.OfferReceived,
-            "New ride offer received",
-            "A driver submitted a ride offer for your ride need.",
+            new NotificationTemplate(NotificationContentKey.OfferReceived, new Dictionary<string, string>()),
             $"/transportneeds/{need.Id}",
             transport.Id,
             cancellationToken);
@@ -231,11 +230,10 @@ public class TransportService : ITransportService
             return ServiceResult.Conflict<TransportMatchModel>("You already have an active request for this ride offer.");
         }
 
-        await NotifySafelyAsync(
+        await NotifyTemplatedSafelyAsync(
             offer.UserId,
             ENotificationType.RequestReceived,
-            "New seat request received",
-            "A passenger requested a seat on your ride offer.",
+            new NotificationTemplate(NotificationContentKey.RequestReceived, new Dictionary<string, string>()),
             $"/transportoffers/{offer.Id}",
             transport.Id,
             cancellationToken);
@@ -313,8 +311,7 @@ public class TransportService : ITransportService
             buildCommitInfo: (transport, _) => new DecisionCommitInfo(
                 transport.UserId,
                 ENotificationType.MatchAccepted,
-                "Ride match accepted",
-                "Your ride request or offer was accepted.",
+                new NotificationTemplate(NotificationContentKey.MatchAccepted, new Dictionary<string, string>()),
                 ResolveTargetAdLink(transport),
                 transport.Id,
                 transport.TransportNeedId,
@@ -364,8 +361,7 @@ public class TransportService : ITransportService
             buildCommitInfo: (transport, _) => new DecisionCommitInfo(
                 transport.UserId,
                 ENotificationType.MatchDeclined,
-                "Ride match declined",
-                "Your ride request or offer was declined.",
+                new NotificationTemplate(NotificationContentKey.MatchDeclined, new Dictionary<string, string>()),
                 ResolveTargetAdLink(transport),
                 transport.Id,
                 transport.TransportNeedId,
@@ -385,9 +381,10 @@ public class TransportService : ITransportService
         var normalizedReason = string.IsNullOrWhiteSpace(request?.Reason)
             ? null
             : request.Reason.Trim();
-        var notificationBody = normalizedReason == null
-            ? "A matched ride was cancelled by the other participant."
-            : $"A matched ride was cancelled by the other participant. Reason: {normalizedReason}";
+        var cancelParams = normalizedReason == null
+            ? new Dictionary<string, string>()
+            : new Dictionary<string, string> { ["reason"] = normalizedReason };
+        var cancelTemplate = new NotificationTemplate(NotificationContentKey.MatchCancelled, cancelParams);
 
         return ExecuteDecisionAsync(
             transportId,
@@ -424,8 +421,7 @@ public class TransportService : ITransportService
             buildCommitInfo: (transport, deciderUserId) => new DecisionCommitInfo(
                 actingUserId == transport.UserId ? deciderUserId : transport.UserId,
                 ENotificationType.MatchCancelled,
-                "Ride match cancelled",
-                notificationBody,
+                cancelTemplate,
                 ResolveTargetAdLink(transport),
                 transport.Id,
                 transport.TransportNeedId,
@@ -492,8 +488,7 @@ public class TransportService : ITransportService
                     CommitInfo: new DecisionCommitInfo(
                         Guid.Empty,
                         ENotificationType.ReviewReminder,
-                        string.Empty,
-                        string.Empty,
+                        null,
                         string.Empty,
                         transport.Id,
                         transport.TransportNeedId,
@@ -557,9 +552,10 @@ public class TransportService : ITransportService
         var normalizedReason = string.IsNullOrWhiteSpace(request?.Reason)
             ? null
             : request.Reason.Trim();
-        var notificationBody = normalizedReason == null
-            ? "Your ride companion reported a no-show for this ride."
-            : $"Your ride companion reported a no-show for this ride. Reason: {normalizedReason}";
+        var noShowParams = normalizedReason == null
+            ? new Dictionary<string, string>()
+            : new Dictionary<string, string> { ["reason"] = normalizedReason };
+        var noShowTemplate = new NotificationTemplate(NotificationContentKey.NoShowReported, noShowParams);
 
         var outcome = await ExecuteLockedParticipantActionAsync<DecisionCommitInfo>(
             transportId,
@@ -643,8 +639,7 @@ public class TransportService : ITransportService
                     CommitInfo: new DecisionCommitInfo(
                         counterpartUserId,
                         ENotificationType.RideUpdated,
-                        "No-show reported",
-                        notificationBody,
+                        noShowTemplate,
                         "/my-schedule",
                         transport.Id,
                         transport.TransportNeedId,
@@ -662,13 +657,12 @@ public class TransportService : ITransportService
         }
 
         var commitInfo = outcome.CommitInfo!;
-        if (commitInfo.NotifyRecipientId != actingUserId)
+        if (commitInfo.NotifyRecipientId != actingUserId && commitInfo.Template != null)
         {
-            await NotifySafelyAsync(
+            await NotifyTemplatedSafelyAsync(
                 commitInfo.NotifyRecipientId,
                 commitInfo.NotificationType,
-                commitInfo.NotificationTitle,
-                commitInfo.NotificationBody,
+                commitInfo.Template,
                 commitInfo.NotifyLink,
                 commitInfo.TransportId,
                 cancellationToken);
@@ -690,8 +684,7 @@ public class TransportService : ITransportService
     private sealed record DecisionCommitInfo(
         Guid NotifyRecipientId,
         ENotificationType NotificationType,
-        string NotificationTitle,
-        string NotificationBody,
+        NotificationTemplate? Template,
         string NotifyLink,
         Guid TransportId,
         Guid TransportNeedId,
@@ -730,14 +723,16 @@ public class TransportService : ITransportService
         }
 
         var commitInfo = outcome.CommitInfo!;
-        await NotifySafelyAsync(
-            commitInfo.NotifyRecipientId,
-            commitInfo.NotificationType,
-            commitInfo.NotificationTitle,
-            commitInfo.NotificationBody,
-            commitInfo.NotifyLink,
-            commitInfo.TransportId,
-            cancellationToken);
+        if (commitInfo.Template != null)
+        {
+            await NotifyTemplatedSafelyAsync(
+                commitInfo.NotifyRecipientId,
+                commitInfo.NotificationType,
+                commitInfo.Template,
+                commitInfo.NotifyLink,
+                commitInfo.TransportId,
+                cancellationToken);
+        }
 
         await BroadcastMatchStatusChangedSafelyAsync(
             commitInfo.TransportId,
@@ -859,22 +854,20 @@ public class TransportService : ITransportService
         return _unitOfWork.Transports.GetSchedulePagedAsync(userId, normalizedPage, normalizedPageSize, includePast, cancellationToken);
     }
 
-    private async Task NotifySafelyAsync(
+    private async Task NotifyTemplatedSafelyAsync(
         Guid recipientUserId,
         ENotificationType type,
-        string title,
-        string body,
+        NotificationTemplate template,
         string? linkUrl,
         Guid transportId,
         CancellationToken cancellationToken)
     {
         try
         {
-            await _notificationService.NotifyAsync(
+            await _notificationService.NotifyTemplatedAsync(
                 recipientUserId,
                 type,
-                title,
-                body,
+                template,
                 linkUrl,
                 transportId,
                 cancellationToken);

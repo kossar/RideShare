@@ -11,6 +11,8 @@ public class Notification : DomainEntity
     public ENotificationType Type { get; set; }
     public string Title { get; set; } = default!;
     public string Body { get; set; } = default!;
+    public string? TemplateKey { get; set; }
+    public string? TemplateParamsJson { get; set; }
     public string? LinkUrl { get; set; }
     public Guid? RelatedTransportId { get; set; }
     public DateTime? ReadAt { get; set; }

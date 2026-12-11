@@ -161,8 +161,13 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             .Content.ReadFromJsonAsync<TransportNeedModel>();
         var need2Id = myNeeds.Items[1].Id;
 
-        // Update occurrence #1 with Unspecified DateTimeKind and changed start city
+        // Offset-less Unspecified DateTimeKind is rejected with 400 ValidationProblemDetails
         need1!.StartAt = DateTime.SpecifyKind(DateTime.UtcNow.AddDays(6), DateTimeKind.Unspecified);
+        (await user.PutAsJsonAsync($"api/v1/TransportNeeds/{need1.Id}", need1))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Update occurrence #1 with Local DateTimeKind (offset-aware) and changed start city
+        need1.StartAt = DateTime.SpecifyKind(DateTime.UtcNow.AddDays(6), DateTimeKind.Local);
         need1.StartLocation!.City = "Pärnu";
         (await user.PutAsJsonAsync($"api/v1/TransportNeeds/{need1.Id}", need1))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
@@ -202,6 +207,10 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
         var offer2Id = myOffers.Items[1].Id;
 
         offer1!.StartAt = DateTime.SpecifyKind(DateTime.UtcNow.AddDays(7), DateTimeKind.Unspecified);
+        (await user.PutAsJsonAsync($"api/v1/TransportOffers/{offer1.Id}", offer1))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        offer1.StartAt = DateTime.SpecifyKind(DateTime.UtcNow.AddDays(7), DateTimeKind.Local);
         offer1.DestinationLocation!.City = "Narva";
         offer1.Vehicle!.Make = "Audi";
         (await user.PutAsJsonAsync($"api/v1/TransportOffers/{offer1.Id}", offer1))

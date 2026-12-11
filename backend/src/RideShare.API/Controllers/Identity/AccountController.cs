@@ -1,9 +1,11 @@
 using Asp.Versioning;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Localization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using RideShare.API.Configuration;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Transport;
@@ -62,6 +64,15 @@ public class AccountController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<JwtResponse>> Register([FromBody] Register dto, CancellationToken cancellationToken)
     {
+        if (string.IsNullOrWhiteSpace(dto.PreferredLocale))
+        {
+            var cultureFeature = HttpContext.Features.Get<IRequestCultureFeature>();
+            if (cultureFeature?.Provider != null)
+            {
+                dto.PreferredLocale = SupportedLocales.NormalizeOrNull(cultureFeature.RequestCulture.UICulture.Name);
+            }
+        }
+
         var userAgent = Request.Headers.UserAgent.ToString();
         var result = await _accountService.RegisterAsync(dto, userAgent, cancellationToken);
         return ToActionResult(result);

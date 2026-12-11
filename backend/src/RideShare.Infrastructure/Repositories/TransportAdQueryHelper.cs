@@ -1,3 +1,4 @@
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.Helpers;
@@ -25,18 +26,11 @@ internal static class TransportAdQueryHelper
 {
     public const int MaxCorridorCandidates = 1000;
 
-    public static (DateTime EndBoundary, bool IsExclusive) GetToDateBound(DateTime toDate)
-    {
-        var toUtc = AdFilterParams.ToUtc(toDate);
-        if (toDate.Kind == DateTimeKind.Unspecified
-            && toUtc.TimeOfDay == TimeSpan.Zero
-            && toUtc.Date < DateTime.MaxValue.Date)
-        {
-            return (toUtc.AddDays(1), true);
-        }
+    public static (DateTime EndBoundary, bool IsExclusive) GetToDateBound(ApiDateInput toDate) =>
+        ApiDateInput.GetToDateBound(toDate.Value, toDate.IsDateOnly);
 
-        return (toUtc, false);
-    }
+    public static (DateTime EndBoundary, bool IsExclusive) GetToDateBound(DateTimeOffset toDate, bool isDateOnly = false) =>
+        ApiDateInput.GetToDateBound(toDate, isDateOnly);
 
     public static (List<Guid> PageIds, int TotalCount) FilterAndPageCorridorCandidates(
         IEnumerable<CorridorCandidate> candidates,

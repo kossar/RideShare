@@ -1,4 +1,5 @@
 using FluentValidation;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.Helpers;
 
@@ -56,7 +57,8 @@ public abstract class TransportOfferRequestValidatorBase<T> : AbstractValidator<
             .When(x => x.Description != null);
 
         RuleFor(x => x.StartAt)
-            .NotEqual(default(DateTime));
+            .Must(ApiDateInput.IsValidUtcInstant)
+            .WithMessage("StartAt must be a valid timestamp with an explicit UTC offset (e.g. 'Z' or '+02:00').");
 
         RuleFor(x => x.LuggageSize)
             .Must(RidePreferenceHelper.IsValidLuggageSize)
@@ -74,7 +76,9 @@ public class CreateUpdateTransportOfferModelValidator : TransportOfferRequestVal
         RuleFor(x => x.RecurrenceDates)
             .Must(dates => dates!.Count <= MaxAdditionalRecurrenceDates)
             .WithMessage($"At most {MaxAdditionalRecurrenceDates + 1} total occurrences are allowed.")
-            .ForEach(d => d.NotEqual(default(DateTime)))
+            .ForEach(d => d
+                .Must(ApiDateInput.IsValidUtcInstant)
+                .WithMessage("Each recurrence date must be a valid timestamp with an explicit UTC offset (e.g. 'Z' or '+02:00')."))
             .When(x => x.RecurrenceDates != null);
 
         RuleFor(x => x.ScheduleName)

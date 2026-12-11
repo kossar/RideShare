@@ -39,12 +39,13 @@ public class DeviceService : IDeviceService
         var normalizedDeviceName = string.IsNullOrWhiteSpace(request.DeviceName)
             ? null
             : Truncate(request.DeviceName.Trim(), 256);
+        var normalizedLocale = SupportedLocales.NormalizeOrNull(request.Locale);
         var now = DateTime.UtcNow;
 
         var existing = await _unitOfWork.UserDevices.GetActiveByPushTokenAsync(normalizedToken, cancellationToken);
         if (existing != null)
         {
-            ApplyDeviceRegistration(existing, actingUserId, sessionFamilyId, platform, normalizedDeviceName, now);
+            ApplyDeviceRegistration(existing, actingUserId, sessionFamilyId, platform, normalizedDeviceName, normalizedLocale, request.Locale != null, now);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
             return ToModel(existing);
         }
@@ -57,6 +58,7 @@ public class DeviceService : IDeviceService
             Platform = platform,
             PushToken = normalizedToken,
             DeviceName = normalizedDeviceName,
+            Locale = normalizedLocale,
             LastSeenAt = now
         };
 
@@ -76,7 +78,7 @@ public class DeviceService : IDeviceService
                 throw;
             }
 
-            ApplyDeviceRegistration(concurrent, actingUserId, sessionFamilyId, platform, normalizedDeviceName, now);
+            ApplyDeviceRegistration(concurrent, actingUserId, sessionFamilyId, platform, normalizedDeviceName, normalizedLocale, request.Locale != null, now);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
             return ToModel(concurrent);
         }
@@ -134,6 +136,8 @@ public class DeviceService : IDeviceService
         Guid? sessionFamilyId,
         EDevicePlatform platform,
         string? normalizedDeviceName,
+        string? normalizedLocale,
+        bool hasExplicitLocale,
         DateTime nowUtc)
     {
         var sameUser = device.UserId == actingUserId;
@@ -141,6 +145,9 @@ public class DeviceService : IDeviceService
         device.SessionFamilyId = sameUser ? (sessionFamilyId ?? device.SessionFamilyId) : sessionFamilyId;
         device.Platform = platform;
         device.DeviceName = sameUser ? (normalizedDeviceName ?? device.DeviceName) : normalizedDeviceName;
+        device.Locale = sameUser
+            ? (hasExplicitLocale ? normalizedLocale : device.Locale)
+            : normalizedLocale;
         device.LastSeenAt = nowUtc;
     }
 
@@ -155,6 +162,7 @@ public class DeviceService : IDeviceService
         Id = device.Id,
         Platform = device.Platform.ToString(),
         DeviceName = device.DeviceName,
+        Locale = device.Locale,
         LastSeenAt = device.LastSeenAt,
         CreatedAt = device.CreatedAt
     };

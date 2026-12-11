@@ -212,17 +212,17 @@ public class TransportNeedService : ITransportNeedService
             var changedFields = new List<string>(5);
             if (Math.Abs((existing.StartAt - normalizedStartAt).TotalMilliseconds) >= 1)
             {
-                changedFields.Add("departure time");
+                changedFields.Add("departureTime");
             }
 
             if (startResult.Changed)
             {
-                changedFields.Add("origin location");
+                changedFields.Add("originLocation");
             }
 
             if (destResult.Changed)
             {
-                changedFields.Add("destination location");
+                changedFields.Add("destinationLocation");
             }
 
             if (existing.Price != model.Price)
@@ -232,7 +232,7 @@ public class TransportNeedService : ITransportNeedService
 
             if (existing.PersonCount != model.PersonCount)
             {
-                changedFields.Add("passenger count");
+                changedFields.Add("passengerCount");
             }
 
             existing.PersonCount = model.PersonCount;

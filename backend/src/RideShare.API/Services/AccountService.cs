@@ -4,6 +4,7 @@ using System.Text;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using RideShare.API.Configuration;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.Interfaces;
@@ -115,6 +116,7 @@ internal sealed class AccountService : IAccountService
             FirstName = dto.FirstName.Trim(),
             LastName = dto.LastName.Trim(),
             PhoneNumber = string.IsNullOrWhiteSpace(dto.PhoneNumber) ? null : dto.PhoneNumber.Trim(),
+            PreferredLocale = SupportedLocales.NormalizeOrNull(dto.PreferredLocale),
             CreatedAt = DateTime.UtcNow
         };
 
@@ -482,6 +484,10 @@ internal sealed class AccountService : IAccountService
                 appUser.FirstName = dto.FirstName.Trim();
                 appUser.LastName = dto.LastName.Trim();
                 appUser.PhoneNumber = string.IsNullOrWhiteSpace(dto.PhoneNumber) ? null : dto.PhoneNumber.Trim();
+                if (dto.PreferredLocale != null)
+                {
+                    appUser.PreferredLocale = SupportedLocales.NormalizeOrNull(dto.PreferredLocale);
+                }
                 appUser.ModifiedAt = DateTime.UtcNow;
 
                 var updateResult = await _userManager.UpdateAsync(appUser);
@@ -771,6 +777,7 @@ internal sealed class AccountService : IAccountService
                 appUser.FirstName = "Deleted";
                 appUser.LastName = "User";
                 appUser.PhoneNumber = null;
+                appUser.PreferredLocale = null;
                 appUser.PhoneNumberConfirmed = false;
                 appUser.EmailConfirmed = false;
                 appUser.IsDeleted = true;
@@ -1069,6 +1076,7 @@ internal sealed class AccountService : IAccountService
             LastName = user.LastName,
             Email = user.Email ?? string.Empty,
             PhoneNumber = user.PhoneNumber,
+            PreferredLocale = user.PreferredLocale,
             CreatedAt = user.CreatedAt,
             EmailConfirmed = user.EmailConfirmed,
             AverageRating = averageRating,

@@ -71,6 +71,7 @@ public class AppDbContext : IdentityDbContext<
         builder.Entity<User>().Property(u => u.LastName).HasMaxLength(128);
         builder.Entity<User>().Property(u => u.Email).HasMaxLength(128);
         builder.Entity<User>().Property(u => u.PhoneNumber).HasMaxLength(64);
+        builder.Entity<User>().Property(u => u.PreferredLocale).HasMaxLength(16);
         builder.Entity<Role>().Property(r => r.DisplayName).HasMaxLength(64);
 
         // Transport
@@ -277,6 +278,8 @@ public class AppDbContext : IdentityDbContext<
 
         builder.Entity<Notification>().Property(n => n.Title).HasMaxLength(160).IsRequired();
         builder.Entity<Notification>().Property(n => n.Body).HasMaxLength(512).IsRequired();
+        builder.Entity<Notification>().Property(n => n.TemplateKey).HasMaxLength(64);
+        builder.Entity<Notification>().Property(n => n.TemplateParamsJson).HasMaxLength(2048);
         builder.Entity<Notification>().Property(n => n.LinkUrl).HasMaxLength(256);
         builder.Entity<Notification>().HasIndex(n => new { n.UserId, n.IsDeleted, n.ReadAt, n.CreatedAt });
 
@@ -403,6 +406,7 @@ public class AppDbContext : IdentityDbContext<
 
         builder.Entity<UserDevice>().Property(d => d.PushToken).HasMaxLength(512).IsRequired();
         builder.Entity<UserDevice>().Property(d => d.DeviceName).HasMaxLength(256);
+        builder.Entity<UserDevice>().Property(d => d.Locale).HasMaxLength(16);
 
         builder.Entity<UserDevice>()
             .HasIndex(d => d.PushToken, "IX_UserDevices_Active_PushToken")

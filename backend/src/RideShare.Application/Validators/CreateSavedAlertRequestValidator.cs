@@ -1,5 +1,4 @@
 using FluentValidation;
-using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Alert;
 
 namespace RideShare.Application.Validators;
@@ -36,9 +35,19 @@ public class CreateSavedAlertRequestValidator : AbstractValidator<CreateSavedAle
             .InclusiveBetween(1, 50)
             .When(x => x.MinSeats.HasValue);
 
+        RuleFor(x => x.FromDate)
+            .Must(d => !d!.Value.IsUnspecified)
+            .WithMessage("FromDate must specify an explicit UTC offset or be in 'yyyy-MM-dd' format.")
+            .When(x => x.FromDate.HasValue);
+
+        RuleFor(x => x.ToDate)
+            .Must(d => !d!.Value.IsUnspecified)
+            .WithMessage("ToDate must specify an explicit UTC offset or be in 'yyyy-MM-dd' format.")
+            .When(x => x.ToDate.HasValue);
+
         RuleFor(x => x)
-            .Must(x => AdFilterParams.ToUtc(x.FromDate!.Value) <= AdFilterParams.ToUtc(x.ToDate!.Value))
-            .When(x => x.FromDate.HasValue && x.ToDate.HasValue)
+            .Must(x => AdFilterParamsValidator.IsValidDateRange(x.FromDate!.Value, x.ToDate!.Value))
+            .When(x => x.FromDate.HasValue && x.ToDate.HasValue && !x.FromDate.Value.IsUnspecified && !x.ToDate.Value.IsUnspecified)
             .WithMessage("FromDate must be less than or equal to ToDate.");
     }
 }

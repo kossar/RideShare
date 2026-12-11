@@ -1,3 +1,4 @@
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Notification;
 using RideShare.Application.DTOs.Transport;
@@ -12,7 +13,9 @@ public sealed record NotificationRecipientPayload(
     string Title,
     string Body,
     string? LinkUrl = null,
-    Guid? RelatedTransportId = null);
+    Guid? RelatedTransportId = null,
+    NotificationTemplate? Template = null,
+    string? PreferredLocale = null);
 
 public interface INotificationService
 {
@@ -54,4 +57,29 @@ public interface INotificationService
         ENotificationType type,
         IReadOnlyList<NotificationRecipientPayload> recipients,
         CancellationToken cancellationToken = default);
+
+    Task NotifyTemplatedAsync(
+        Guid recipientUserId,
+        ENotificationType type,
+        NotificationTemplate notificationTemplate,
+        string? linkUrl = null,
+        Guid? relatedTransportId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var rendered = NotificationLocalizer.Render(notificationTemplate, SupportedLocales.DefaultLocale);
+        return NotifyAsync(
+            recipientUserId,
+            type,
+            rendered.Title,
+            rendered.Body,
+            linkUrl,
+            relatedTransportId,
+            cancellationToken);
+    }
+
+    Task NotifyManyTemplatedAsync(
+        ENotificationType type,
+        IReadOnlyList<NotificationRecipientPayload> recipients,
+        CancellationToken cancellationToken = default) =>
+        NotifyManyAsync(type, recipients, cancellationToken);
 }
