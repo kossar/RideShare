@@ -164,4 +164,68 @@ public class ChangePasswordTests : IClassFixture<RideShareWebApplicationFactory>
             .Content.ReadFromJsonAsync<PagedResult<SessionModel>>())!;
         sessionsAfterSecondChange.Items.Should().ContainSingle(s => s.DeviceName == "iPhone 16 Pro (Personal)" && s.IsCurrent);
     }
+
+    [Fact]
+    public async Task ChangePassword_RevokesAllPriorRefreshTokensAcrossSessions_AndIssuesWorkingReplacementSession()
+    {
+        var email = $"chgpwd_rt_{Guid.NewGuid():N}@test.com";
+        var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var regResp = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = email,
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            FirstName = "Session",
+            LastName = "Tester",
+            DeviceName = "Device One"
+        });
+        regResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var session1 = (await regResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+
+        var secondLoginResp = await client.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = email,
+            Password = "Password1!",
+            DeviceName = "Device Two"
+        });
+        secondLoginResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var session2 = (await secondLoginResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session1.Token);
+        var changeResp = await client.PostAsJsonAsync("api/v1/Account/ChangePassword", new ChangePasswordRequest
+        {
+            CurrentPassword = "Password1!",
+            NewPassword = "NewPassword2!",
+            ConfirmNewPassword = "NewPassword2!"
+        });
+        changeResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var replacementSession = (await changeResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+
+        // Prior refresh tokens from all sessions are rejected on Refresh
+        using var anonClient = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var refreshSession1 = await anonClient.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = session1.RefreshToken!
+        });
+        refreshSession1.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        var refreshSession2 = await anonClient.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = session2.RefreshToken!
+        });
+        refreshSession2.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // Replacement refresh token works and is the only active session
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", replacementSession.Token);
+        var sessions = (await (await client.GetAsync("api/v1/Account/Sessions"))
+            .Content.ReadFromJsonAsync<PagedResult<SessionModel>>())!;
+        sessions.Items.Should().ContainSingle(s => s.DeviceName == "Device One" && s.IsCurrent);
+
+        var refreshReplacement = await anonClient.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = replacementSession.RefreshToken!
+        });
+        refreshReplacement.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
 }
