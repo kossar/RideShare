@@ -438,6 +438,216 @@ public partial class NotificationPreferencesAndDevicesTests : IClassFixture<Ride
         (await db.UserDevices.CountAsync(d => !d.IsDeleted && d.PushToken == pushToken)).Should().Be(1);
     }
 
+    [Fact]
+    public async Task UpdatePreferences_RecoversWithRealEfCoreChangeTracker_WhenUniqueConstraintViolationOccurs()
+    {
+        var (factory, _, _) = CreateFactoryWithRecorders();
+        using var _f = factory;
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var email = $"pref-race-{Guid.NewGuid():N}@rideshare.ee";
+        var tokenJwt = await RegisterAsync(client, email, "+372 5400 0098", "Tarmo", "Tamm");
+        tokenJwt.Should().NotBeNullOrEmpty();
+
+        Guid userId;
+        using (var setupScope = factory.Services.CreateScope())
+        {
+            var setupDb = setupScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            userId = await setupDb.Users
+                .Where(u => u.Email == email)
+                .Select(u => u.Id)
+                .SingleAsync();
+        }
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var innerUow = new UnitOfWork(db);
+        var emailSender = scope.ServiceProvider.GetRequiredService<IEmailSender>();
+
+        Guid winnerOfferPrefId = Guid.Empty;
+        Guid winnerMatchAcceptedPrefId = Guid.Empty;
+
+        var racingUow = new RacingFirstSaveUnitOfWork(
+            innerUow,
+            () =>
+            {
+                // Commit concurrent preference rows using a separate DbContext scope to simulate another request winning the race
+                using var winnerScope = factory.Services.CreateScope();
+                var winnerDb = winnerScope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var winnerOfferPref = new UserNotificationPreference
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = userId,
+                    NotificationType = ENotificationType.OfferReceived,
+                    EmailEnabled = true,
+                    PushEnabled = false,
+                    InAppEnabled = true
+                };
+                var winnerMatchPref = new UserNotificationPreference
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = userId,
+                    NotificationType = ENotificationType.MatchAccepted,
+                    EmailEnabled = false,
+                    PushEnabled = true,
+                    InAppEnabled = false
+                };
+                winnerDb.UserNotificationPreferences.AddRange(winnerOfferPref, winnerMatchPref);
+                winnerDb.SaveChanges();
+                winnerOfferPrefId = winnerOfferPref.Id;
+                winnerMatchAcceptedPrefId = winnerMatchPref.Id;
+            },
+            "IX_UserNotificationPreferences_Active_User_Type");
+
+        var service = new NotificationService(racingUow, emailSender, NullLogger<NotificationService>.Instance);
+
+        var response = await service.UpdatePreferencesAsync(userId, new UpdateNotificationPreferencesRequest
+        {
+            Preferences =
+            [
+                new NotificationPreferenceItemRequest
+                {
+                    Type = nameof(ENotificationType.OfferReceived),
+                    EmailEnabled = false,
+                    PushEnabled = true,
+                    InAppEnabled = false
+                },
+                new NotificationPreferenceItemRequest
+                {
+                    Type = nameof(ENotificationType.ChatMessageReceived),
+                    EmailEnabled = false,
+                    PushEnabled = false,
+                    InAppEnabled = true
+                }
+            ]
+        });
+
+        var offerPref = response.Preferences.Single(p => p.Type == nameof(ENotificationType.OfferReceived));
+        offerPref.EmailEnabled.Should().BeFalse();
+        offerPref.PushEnabled.Should().BeTrue();
+        offerPref.InAppEnabled.Should().BeFalse();
+
+        var chatPref = response.Preferences.Single(p => p.Type == nameof(ENotificationType.ChatMessageReceived));
+        chatPref.EmailEnabled.Should().BeFalse();
+        chatPref.PushEnabled.Should().BeFalse();
+        chatPref.InAppEnabled.Should().BeTrue();
+
+        var matchPref = response.Preferences.Single(p => p.Type == nameof(ENotificationType.MatchAccepted));
+        matchPref.EmailEnabled.Should().BeFalse();
+        matchPref.PushEnabled.Should().BeTrue();
+        matchPref.InAppEnabled.Should().BeFalse();
+
+        var trackedEntries = db.ChangeTracker.Entries<UserNotificationPreference>().ToList();
+        trackedEntries.Should().HaveCount(3);
+        trackedEntries.Should().OnlyContain(e => e.State == EntityState.Unchanged);
+        trackedEntries.Select(e => e.Entity.Id).Should().Contain([winnerOfferPrefId, winnerMatchAcceptedPrefId]);
+
+        (await db.UserNotificationPreferences.CountAsync(p => !p.IsDeleted && p.UserId == userId && p.NotificationType == ENotificationType.OfferReceived))
+            .Should().Be(1);
+        (await db.UserNotificationPreferences.CountAsync(p => !p.IsDeleted && p.UserId == userId && p.NotificationType == ENotificationType.ChatMessageReceived))
+            .Should().Be(1);
+        (await db.UserNotificationPreferences.CountAsync(p => !p.IsDeleted && p.UserId == userId && p.NotificationType == ENotificationType.MatchAccepted))
+            .Should().Be(1);
+    }
+
+    [Fact]
+    public async Task UpdatePreferences_ParallelHttpRequests_SucceedWithout500()
+    {
+        var (factory, _, _) = CreateFactoryWithRecorders();
+        using var _f = factory;
+        using var setupClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var email = $"pref-parallel-{Guid.NewGuid():N}@rideshare.ee";
+        var tokenJwt = await RegisterAsync(setupClient, email, "+372 5400 0097", "Liis", "Lepp");
+
+        bool isPostgres;
+        Guid userId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            isPostgres = db.Database.IsNpgsql();
+            userId = await db.Users.Where(u => u.Email == email).Select(u => u.Id).SingleAsync();
+        }
+
+        var payloads = new[]
+        {
+            new UpdateNotificationPreferencesRequest
+            {
+                Preferences =
+                [
+                    new NotificationPreferenceItemRequest { Type = nameof(ENotificationType.OfferReceived), EmailEnabled = false, PushEnabled = true, InAppEnabled = true }
+                ]
+            },
+            new UpdateNotificationPreferencesRequest
+            {
+                Preferences =
+                [
+                    new NotificationPreferenceItemRequest { Type = nameof(ENotificationType.OfferReceived), EmailEnabled = true, PushEnabled = false, InAppEnabled = true },
+                    new NotificationPreferenceItemRequest { Type = nameof(ENotificationType.ChatMessageReceived), EmailEnabled = false, PushEnabled = true, InAppEnabled = true }
+                ]
+            },
+            new UpdateNotificationPreferencesRequest
+            {
+                Preferences =
+                [
+                    new NotificationPreferenceItemRequest { Type = nameof(ENotificationType.OfferReceived), EmailEnabled = false, PushEnabled = false, InAppEnabled = true },
+                    new NotificationPreferenceItemRequest { Type = nameof(ENotificationType.ChatMessageReceived), EmailEnabled = true, PushEnabled = false, InAppEnabled = false }
+                ]
+            },
+            new UpdateNotificationPreferencesRequest
+            {
+                Preferences =
+                [
+                    new NotificationPreferenceItemRequest { Type = nameof(ENotificationType.OfferReceived), EmailEnabled = true, PushEnabled = true, InAppEnabled = false }
+                ]
+            }
+        };
+
+        var clients = payloads.Select(_ =>
+        {
+            var c = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+            c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokenJwt);
+            return c;
+        }).ToArray();
+
+        try
+        {
+            HttpResponseMessage[] responses;
+            if (isPostgres)
+            {
+                responses = await Task.WhenAll(
+                    payloads.Select((payload, i) => clients[i].PutAsJsonAsync("api/v1/Notifications/preferences", payload)));
+            }
+            else
+            {
+                var list = new List<HttpResponseMessage>(payloads.Length);
+                for (var i = 0; i < payloads.Length; i++)
+                {
+                    list.Add(await clients[i].PutAsJsonAsync("api/v1/Notifications/preferences", payloads[i]));
+                }
+
+                responses = list.ToArray();
+            }
+
+            responses.Should().AllSatisfy(r => r.StatusCode.Should().Be(HttpStatusCode.OK));
+
+            var getResp = await clients[0].GetAsync("api/v1/Notifications/preferences");
+            getResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+            using var verifyScope = factory.Services.CreateScope();
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await verifyDb.UserNotificationPreferences.CountAsync(p => !p.IsDeleted && p.UserId == userId && p.NotificationType == ENotificationType.OfferReceived))
+                .Should().Be(1);
+            (await verifyDb.UserNotificationPreferences.CountAsync(p => !p.IsDeleted && p.UserId == userId && p.NotificationType == ENotificationType.ChatMessageReceived))
+                .Should().Be(1);
+        }
+        finally
+        {
+            foreach (var c in clients)
+            {
+                c.Dispose();
+            }
+        }
+    }
+
     [GeneratedRegex(@"https?://\S+/identity/reset-password\?\S+")]
     private static partial Regex ResetUrlRegex();
 
@@ -647,7 +857,10 @@ public partial class NotificationPreferencesAndDevicesTests : IClassFixture<Ride
         }
     }
 
-    private sealed class RacingFirstSaveUnitOfWork(IUnitOfWork inner, Action onFirstSave) : IUnitOfWork
+    private sealed class RacingFirstSaveUnitOfWork(
+        IUnitOfWork inner,
+        Action onFirstSave,
+        string constraintName = "IX_UserDevices_Active_PushToken") : IUnitOfWork
     {
         private bool _simulatedRace;
 
@@ -677,7 +890,7 @@ public partial class NotificationPreferencesAndDevicesTests : IClassFixture<Ride
             {
                 _simulatedRace = true;
                 onFirstSave();
-                throw new UniqueConstraintViolationException("IX_UserDevices_Active_PushToken", new InvalidOperationException("Simulated unique violation."));
+                throw new UniqueConstraintViolationException(constraintName, new InvalidOperationException("Simulated unique violation."));
             }
 
             return inner.SaveChangesAsync(cancellationToken);

@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Device;
 using RideShare.Application.DTOs.Notification;
@@ -79,6 +80,189 @@ public class NotificationServiceTests
         emailSender.Sent.Should().ContainSingle(m => m.ToEmail == "user@test.ee");
     }
 
+    [Fact]
+    public async Task UpdatePreferencesAsync_DetachesEntitiesAndRecovers_WhenConcurrentInsertTriggersUniqueViolation()
+    {
+        var userId = Guid.NewGuid();
+        var uow = new StubUnitOfWork();
+        uow.BeforeSaveActions.Enqueue(() =>
+        {
+            uow.PreferenceRepo.Persisted.Add(new UserNotificationPreference
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                NotificationType = ENotificationType.OfferReceived,
+                EmailEnabled = true,
+                PushEnabled = true,
+                InAppEnabled = true
+            });
+            uow.PreferenceRepo.Persisted.Add(new UserNotificationPreference
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                NotificationType = ENotificationType.MatchAccepted,
+                EmailEnabled = false,
+                PushEnabled = false,
+                InAppEnabled = true
+            });
+            throw new UniqueConstraintViolationException(
+                "IX_UserNotificationPreferences_Active_User_Type",
+                new InvalidOperationException("Duplicate notification preference."));
+        });
+
+        var service = new NotificationService(
+            uow,
+            new StubEmailSender(),
+            NullLogger<NotificationService>.Instance);
+
+        var result = await service.UpdatePreferencesAsync(userId, new UpdateNotificationPreferencesRequest
+        {
+            Preferences =
+            [
+                new NotificationPreferenceItemRequest
+                {
+                    Type = nameof(ENotificationType.OfferReceived),
+                    EmailEnabled = false,
+                    PushEnabled = true,
+                    InAppEnabled = false
+                },
+                new NotificationPreferenceItemRequest
+                {
+                    Type = nameof(ENotificationType.ChatMessageReceived),
+                    EmailEnabled = true,
+                    PushEnabled = false,
+                    InAppEnabled = true
+                }
+            ]
+        });
+
+        uow.SaveAttempts.Should().Be(2);
+        uow.PreferenceRepo.Pending.Should().BeEmpty();
+        uow.DetachedEntities.Should().HaveCount(2);
+        uow.PreferenceRepo.Persisted.Should().HaveCount(3);
+
+        var offerPref = result.Preferences.Single(p => p.Type == nameof(ENotificationType.OfferReceived));
+        offerPref.EmailEnabled.Should().BeFalse();
+        offerPref.PushEnabled.Should().BeTrue();
+        offerPref.InAppEnabled.Should().BeFalse();
+
+        var chatPref = result.Preferences.Single(p => p.Type == nameof(ENotificationType.ChatMessageReceived));
+        chatPref.EmailEnabled.Should().BeTrue();
+        chatPref.PushEnabled.Should().BeFalse();
+        chatPref.InAppEnabled.Should().BeTrue();
+
+        var matchAcceptedPref = result.Preferences.Single(p => p.Type == nameof(ENotificationType.MatchAccepted));
+        matchAcceptedPref.EmailEnabled.Should().BeFalse();
+        matchAcceptedPref.PushEnabled.Should().BeFalse();
+        matchAcceptedPref.InAppEnabled.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task UpdatePreferencesAsync_RecoversAcrossConsecutiveUniqueConstraintViolations()
+    {
+        var userId = Guid.NewGuid();
+        var uow = new StubUnitOfWork();
+        uow.BeforeSaveActions.Enqueue(() =>
+        {
+            uow.PreferenceRepo.Persisted.Add(new UserNotificationPreference
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                NotificationType = ENotificationType.OfferReceived,
+                EmailEnabled = true,
+                PushEnabled = true,
+                InAppEnabled = true
+            });
+            throw new UniqueConstraintViolationException(
+                "IX_UserNotificationPreferences_Active_User_Type",
+                new InvalidOperationException("First concurrent insert."));
+        });
+        uow.BeforeSaveActions.Enqueue(() =>
+        {
+            uow.PreferenceRepo.Persisted.Add(new UserNotificationPreference
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                NotificationType = ENotificationType.ChatMessageReceived,
+                EmailEnabled = true,
+                PushEnabled = true,
+                InAppEnabled = true
+            });
+            throw new UniqueConstraintViolationException(
+                "IX_UserNotificationPreferences_Active_User_Type",
+                new InvalidOperationException("Second concurrent insert."));
+        });
+
+        var service = new NotificationService(
+            uow,
+            new StubEmailSender(),
+            NullLogger<NotificationService>.Instance);
+
+        var result = await service.UpdatePreferencesAsync(userId, new UpdateNotificationPreferencesRequest
+        {
+            Preferences =
+            [
+                new NotificationPreferenceItemRequest
+                {
+                    Type = nameof(ENotificationType.OfferReceived),
+                    EmailEnabled = false,
+                    PushEnabled = false,
+                    InAppEnabled = true
+                },
+                new NotificationPreferenceItemRequest
+                {
+                    Type = nameof(ENotificationType.ChatMessageReceived),
+                    EmailEnabled = false,
+                    PushEnabled = true,
+                    InAppEnabled = false
+                }
+            ]
+        });
+
+        uow.SaveAttempts.Should().Be(3);
+        uow.PreferenceRepo.Pending.Should().BeEmpty();
+        uow.PreferenceRepo.Persisted.Should().HaveCount(2);
+        result.Preferences.Single(p => p.Type == nameof(ENotificationType.OfferReceived)).EmailEnabled.Should().BeFalse();
+        result.Preferences.Single(p => p.Type == nameof(ENotificationType.ChatMessageReceived)).PushEnabled.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task UpdatePreferencesAsync_WhenUniqueConstraintViolationPersistsPastMaxAttempts_DetachesAndRethrows()
+    {
+        var userId = Guid.NewGuid();
+        var uow = new StubUnitOfWork();
+        for (var i = 0; i < 3; i++)
+        {
+            uow.BeforeSaveActions.Enqueue(() => throw new UniqueConstraintViolationException(
+                "IX_UserNotificationPreferences_Active_User_Type",
+                new InvalidOperationException("Persistent unique violation.")));
+        }
+
+        var service = new NotificationService(
+            uow,
+            new StubEmailSender(),
+            NullLogger<NotificationService>.Instance);
+
+        var act = () => service.UpdatePreferencesAsync(userId, new UpdateNotificationPreferencesRequest
+        {
+            Preferences =
+            [
+                new NotificationPreferenceItemRequest
+                {
+                    Type = nameof(ENotificationType.OfferReceived),
+                    EmailEnabled = false,
+                    PushEnabled = true,
+                    InAppEnabled = true
+                }
+            ]
+        });
+
+        await act.Should().ThrowAsync<UniqueConstraintViolationException>();
+        uow.SaveAttempts.Should().Be(3);
+        uow.PreferenceRepo.Pending.Should().BeEmpty();
+        uow.DetachedEntities.Should().HaveCount(3);
+    }
+
     private sealed class ThrowingRealtimeNotifier : IRealtimeNotifier
     {
         public Task NotifyChatMessageReceivedAsync(Guid transportId, ChatMessageModel message, CancellationToken cancellationToken = default) =>
@@ -105,6 +289,8 @@ public class NotificationServiceTests
     private sealed class StubUnitOfWork : IUnitOfWork
     {
         public bool ThrowOnNextSave { get; set; }
+        public int SaveAttempts { get; private set; }
+        public Queue<Action> BeforeSaveActions { get; } = new();
         public List<object> DetachedEntities { get; } = [];
         public StubNotificationRepository NotificationRepo { get; } = new();
         public StubNotificationPreferenceRepository PreferenceRepo { get; } = new();
@@ -136,21 +322,49 @@ public class NotificationServiceTests
             {
                 NotificationRepo.Pending.Remove(n);
             }
+            else if (entity is UserNotificationPreference p)
+            {
+                PreferenceRepo.Pending.Remove(p);
+                PreferenceRepo.TrackedCopies.Remove(p);
+            }
         }
 
-        public void ClearChangeTracker() => NotificationRepo.Pending.Clear();
+        public void ClearChangeTracker()
+        {
+            NotificationRepo.Pending.Clear();
+            PreferenceRepo.Pending.Clear();
+            PreferenceRepo.TrackedCopies.Clear();
+        }
 
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {
+            SaveAttempts++;
+
             if (ThrowOnNextSave)
             {
                 ThrowOnNextSave = false;
                 throw new InvalidOperationException("Simulated transient DB failure.");
             }
 
-            var saved = NotificationRepo.Pending.Count;
+            if (BeforeSaveActions.TryDequeue(out var beforeSave))
+            {
+                beforeSave();
+            }
+
+            foreach (var pendingPref in PreferenceRepo.Pending)
+            {
+                if (PreferenceRepo.Persisted.Any(p => !p.IsDeleted && p.UserId == pendingPref.UserId && p.NotificationType == pendingPref.NotificationType))
+                {
+                    throw new UniqueConstraintViolationException(
+                        "IX_UserNotificationPreferences_Active_User_Type",
+                        new InvalidOperationException("Duplicate notification preference."));
+                }
+            }
+
+            var saved = NotificationRepo.Pending.Count + PreferenceRepo.Pending.Count + PreferenceRepo.TrackedCopies.Count;
             NotificationRepo.Persisted.AddRange(NotificationRepo.Pending);
             NotificationRepo.Pending.Clear();
+            PreferenceRepo.CommitTracked();
             return Task.FromResult(saved);
         }
 
@@ -186,6 +400,25 @@ public class NotificationServiceTests
 
     private sealed class StubNotificationPreferenceRepository : INotificationPreferenceRepository
     {
+        public List<UserNotificationPreference> Pending { get; } = [];
+        public List<UserNotificationPreference> Persisted { get; } = [];
+        public List<UserNotificationPreference> TrackedCopies { get; } = [];
+
+        public void CommitTracked()
+        {
+            foreach (var copy in TrackedCopies)
+            {
+                var target = Persisted.Single(p => p.Id == copy.Id);
+                target.EmailEnabled = copy.EmailEnabled;
+                target.PushEnabled = copy.PushEnabled;
+                target.InAppEnabled = copy.InAppEnabled;
+            }
+
+            TrackedCopies.Clear();
+            Persisted.AddRange(Pending);
+            Pending.Clear();
+        }
+
         public Task<NotificationChannelPreference> GetEffectivePreferenceAsync(Guid userId, ENotificationType type, CancellationToken cancellationToken = default) =>
             Task.FromResult(NotificationChannelPreference.Default);
 
@@ -193,9 +426,35 @@ public class NotificationServiceTests
             Task.FromResult<IReadOnlyDictionary<Guid, NotificationChannelPreference>>(
                 userIds.ToDictionary(id => id, _ => NotificationChannelPreference.Default));
 
-        public Task<IReadOnlyList<UserNotificationPreference>> GetAllForUserReadOnlyAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<UserNotificationPreference>> GetAllForUserForUpdateAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public UserNotificationPreference Add(UserNotificationPreference preference) => throw new NotSupportedException();
+        public Task<IReadOnlyList<UserNotificationPreference>> GetAllForUserReadOnlyAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<UserNotificationPreference>>(
+                Persisted.Where(p => !p.IsDeleted && p.UserId == userId).ToList());
+
+        public Task<IReadOnlyList<UserNotificationPreference>> GetAllForUserForUpdateAsync(Guid userId, CancellationToken cancellationToken = default)
+        {
+            var copies = Persisted
+                .Where(p => !p.IsDeleted && p.UserId == userId)
+                .Select(p => new UserNotificationPreference
+                {
+                    Id = p.Id,
+                    UserId = p.UserId,
+                    NotificationType = p.NotificationType,
+                    EmailEnabled = p.EmailEnabled,
+                    PushEnabled = p.PushEnabled,
+                    InAppEnabled = p.InAppEnabled,
+                    IsDeleted = p.IsDeleted
+                })
+                .ToList();
+            TrackedCopies.AddRange(copies);
+            return Task.FromResult<IReadOnlyList<UserNotificationPreference>>(copies);
+        }
+
+        public UserNotificationPreference Add(UserNotificationPreference preference)
+        {
+            Pending.Add(preference);
+            return preference;
+        }
+
         public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
