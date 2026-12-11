@@ -272,7 +272,180 @@ public class TransportServiceTests
         noShowHarness.UnitOfWork.ClearChangeTrackerCalls.Should().Be(1);
     }
 
-    private static TestHarness CreateOfferMatchHarness(ETransportStatus initialStatus, DateTime? startAt = null)
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(false, -1)]
+    [InlineData(true, 0)]
+    [InlineData(true, -1)]
+    public async Task AcceptAsync_AtOrAfterStartAt_ReturnsConflictInsideLockedTransaction(bool isNeedAd, int offsetSecondsFromNow)
+    {
+        var now = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        var timeProvider = new MutableTimeProvider(now);
+        var startAt = now.UtcDateTime.AddSeconds(offsetSecondsFromNow);
+        var harness = CreateMatchHarness(ETransportStatus.Submitted, startAt, isNeedAd, timeProvider);
+        var deciderId = isNeedAd ? harness.PassengerId : harness.DriverId;
+
+        var result = await harness.Service.AcceptAsync(harness.Transport.Id, deciderId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        result.ErrorMessage.Should().Be("Cannot accept a match after the scheduled departure time.");
+        harness.UnitOfWork.TransactionCount.Should().Be(1);
+        harness.UnitOfWork.TransportRepo.LockCalls.Should().Be(1);
+        harness.UnitOfWork.TransportRepo.TransitionCalls.Should().Be(0);
+        harness.Notifications.SentCalls.Should().Be(0);
+        harness.Realtime.StatusEvents.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AcceptAsync_BeforeStartAt_Succeeds(bool isNeedAd)
+    {
+        var now = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        var timeProvider = new MutableTimeProvider(now);
+        var startAt = now.UtcDateTime.AddSeconds(1);
+        var harness = CreateMatchHarness(ETransportStatus.Submitted, startAt, isNeedAd, timeProvider);
+        var deciderId = isNeedAd ? harness.PassengerId : harness.DriverId;
+
+        var result = await harness.Service.AcceptAsync(harness.Transport.Id, deciderId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        result.Data!.Status.Should().Be("Accepted");
+        harness.UnitOfWork.TransportRepo.LockCalls.Should().Be(1);
+        harness.UnitOfWork.TransportRepo.TransitionCalls.Should().Be(1);
+        harness.Notifications.SentCalls.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AcceptAsync_WhenLockedReloadMovesStartAtToPast_ReturnsConflictInsideLockedTransaction(bool isNeedAd)
+    {
+        var now = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        var timeProvider = new MutableTimeProvider(now);
+        var harness = CreateMatchHarness(ETransportStatus.Submitted, now.UtcDateTime.AddHours(1), isNeedAd, timeProvider);
+        harness.OnLockAction = t =>
+        {
+            if (isNeedAd)
+            {
+                t.TransportNeed!.StartAt = now.UtcDateTime;
+            }
+            else
+            {
+                t.TransportOffer!.StartAt = now.UtcDateTime;
+            }
+        };
+        var deciderId = isNeedAd ? harness.PassengerId : harness.DriverId;
+
+        var result = await harness.Service.AcceptAsync(harness.Transport.Id, deciderId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        result.ErrorMessage.Should().Be("Cannot accept a match after the scheduled departure time.");
+        harness.UnitOfWork.TransportRepo.LockCalls.Should().Be(1);
+        harness.UnitOfWork.TransportRepo.TransitionCalls.Should().Be(0);
+        harness.Notifications.SentCalls.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(false, 0, true)]
+    [InlineData(false, 0, false)]
+    [InlineData(false, -7200, true)]
+    [InlineData(false, -7200, false)]
+    [InlineData(true, 0, true)]
+    [InlineData(true, -7200, false)]
+    public async Task CancelAsync_AcceptedAtOrAfterStartAt_ReturnsConflictWithoutTransitionOrNotification(
+        bool isNeedAd,
+        int offsetSecondsFromNow,
+        bool actAsSubmitter)
+    {
+        var now = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        var timeProvider = new MutableTimeProvider(now);
+        var startAt = now.UtcDateTime.AddSeconds(offsetSecondsFromNow);
+        var harness = CreateMatchHarness(ETransportStatus.Accepted, startAt, isNeedAd, timeProvider);
+        var actingUserId = actAsSubmitter
+            ? harness.Transport.UserId
+            : (isNeedAd ? harness.PassengerId : harness.DriverId);
+
+        var result = await harness.Service.CancelAsync(
+            harness.Transport.Id,
+            new CancelTransportRequest { Reason = "Trying to evade no-show" },
+            actingUserId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        result.ErrorMessage.Should().Be("Cannot cancel an accepted match after the scheduled departure time.");
+        harness.UnitOfWork.TransactionCount.Should().Be(1);
+        harness.UnitOfWork.TransportRepo.LockCalls.Should().Be(1);
+        harness.UnitOfWork.TransportRepo.TransitionCalls.Should().Be(0);
+        harness.Notifications.SentCalls.Should().Be(0);
+        harness.Realtime.StatusEvents.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CancelAsync_AcceptedWhenLockedReloadMovesStartAtToPast_ReturnsConflict()
+    {
+        var now = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        var timeProvider = new MutableTimeProvider(now);
+        var harness = CreateMatchHarness(ETransportStatus.Accepted, now.UtcDateTime.AddMinutes(30), isNeedAd: false, timeProvider);
+        harness.OnLockAction = t => t.TransportOffer!.StartAt = now.UtcDateTime.AddSeconds(-1);
+
+        var result = await harness.Service.CancelAsync(
+            harness.Transport.Id,
+            new CancelTransportRequest { Reason = "Race" },
+            harness.PassengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        harness.UnitOfWork.TransportRepo.LockCalls.Should().Be(1);
+        harness.UnitOfWork.TransportRepo.TransitionCalls.Should().Be(0);
+        harness.Notifications.SentCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task CancelAsync_AcceptedBeforeStartAt_Succeeds()
+    {
+        var now = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        var timeProvider = new MutableTimeProvider(now);
+        var harness = CreateMatchHarness(ETransportStatus.Accepted, now.UtcDateTime.AddSeconds(1), isNeedAd: false, timeProvider);
+
+        var result = await harness.Service.CancelAsync(
+            harness.Transport.Id,
+            new CancelTransportRequest { Reason = "Changed plans before departure" },
+            harness.PassengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        result.Data!.Status.Should().Be("Cancelled");
+        harness.UnitOfWork.TransportRepo.TransitionCalls.Should().Be(1);
+        harness.Notifications.SentCalls.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-300)]
+    public async Task CancelAsync_SubmittedAtOrAfterStartAt_StillSucceeds(int offsetSecondsFromNow)
+    {
+        var now = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        var timeProvider = new MutableTimeProvider(now);
+        var startAt = now.UtcDateTime.AddSeconds(offsetSecondsFromNow);
+        var harness = CreateMatchHarness(ETransportStatus.Submitted, startAt, isNeedAd: false, timeProvider);
+
+        var result = await harness.Service.CancelAsync(
+            harness.Transport.Id,
+            new CancelTransportRequest { Reason = "Withdrawing pending request" },
+            harness.PassengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        result.Data!.Status.Should().Be("Cancelled");
+        harness.UnitOfWork.TransportRepo.TransitionCalls.Should().Be(1);
+        harness.Notifications.SentCalls.Should().Be(1);
+    }
+
+    private static TestHarness CreateOfferMatchHarness(ETransportStatus initialStatus, DateTime? startAt = null) =>
+        CreateMatchHarness(initialStatus, startAt, isNeedAd: false, timeProvider: null);
+
+    private static TestHarness CreateMatchHarness(
+        ETransportStatus initialStatus,
+        DateTime? startAt,
+        bool isNeedAd,
+        TimeProvider? timeProvider)
     {
         var effectiveStartAt = startAt ?? DateTime.UtcNow.AddDays(2);
         var driverId = Guid.NewGuid();
@@ -286,7 +459,7 @@ public class TransportServiceTests
             Id = needId,
             UserId = passengerId,
             PersonCount = 1,
-            IsAd = false,
+            IsAd = isNeedAd,
             StartAt = effectiveStartAt
         };
 
@@ -295,14 +468,14 @@ public class TransportServiceTests
             Id = offerId,
             UserId = driverId,
             AvailableSeatCount = 2,
-            IsAd = true,
+            IsAd = !isNeedAd,
             StartAt = effectiveStartAt
         };
 
         var transport = new Transport
         {
             Id = transportId,
-            UserId = passengerId,
+            UserId = isNeedAd ? driverId : passengerId,
             TransportNeedId = needId,
             TransportNeed = need,
             TransportOfferId = offerId,
@@ -313,10 +486,17 @@ public class TransportServiceTests
         var unitOfWork = new StubUnitOfWork(transport);
         var notifications = new StubNotificationService();
         var realtime = new RecordingRealtimeNotifier();
-        var service = new TransportService(unitOfWork, notifications, realtime);
+        var service = new TransportService(unitOfWork, notifications, realtime, timeProvider: timeProvider);
         var harness = new TestHarness(driverId, passengerId, transport, unitOfWork, notifications, realtime, service);
         unitOfWork.TransportRepo.OnLock = t => harness.OnLockAction?.Invoke(t);
         return harness;
+    }
+
+    private sealed class MutableTimeProvider(DateTimeOffset initialUtcNow) : TimeProvider
+    {
+        private DateTimeOffset _utcNow = initialUtcNow;
+
+        public override DateTimeOffset GetUtcNow() => _utcNow;
     }
 
     private sealed class TestHarness(

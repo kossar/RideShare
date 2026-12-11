@@ -163,9 +163,9 @@ public class PublicUserProfileTests : IClassFixture<RideShareWebApplicationFacto
             AvailableSeatCount = 3,
             Price = 12m
         })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await passenger1.PostAsync($"api/v1/Transports/{match1!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
         pastNeed1.StartAt = DateTime.UtcNow.AddHours(-8);
         (await passenger1.PutAsJsonAsync($"api/v1/TransportNeeds/{pastNeed1.Id}", pastNeed1)).StatusCode.Should().Be(HttpStatusCode.NoContent);
-        (await passenger1.PostAsync($"api/v1/Transports/{match1!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
 
         var pastNeed2 = await (await passenger2.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
         {
@@ -183,9 +183,9 @@ public class PublicUserProfileTests : IClassFixture<RideShareWebApplicationFacto
             AvailableSeatCount = 3,
             Price = 10m
         })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await passenger2.PostAsync($"api/v1/Transports/{match2!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
         pastNeed2.StartAt = DateTime.UtcNow.AddHours(-4);
         (await passenger2.PutAsJsonAsync($"api/v1/TransportNeeds/{pastNeed2.Id}", pastNeed2)).StatusCode.Should().Be(HttpStatusCode.NoContent);
-        (await passenger2.PostAsync($"api/v1/Transports/{match2!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
 
         // Explicitly mark match1 Completed in DB so both Completed and past-Accepted are covered
         using (var scope = factory.Services.CreateScope())

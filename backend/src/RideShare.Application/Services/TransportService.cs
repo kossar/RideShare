@@ -18,17 +18,20 @@ public class TransportService : ITransportService
     private readonly INotificationService _notificationService;
     private readonly IRealtimeNotifier _realtimeNotifier;
     private readonly ILogger<TransportService> _logger;
+    private readonly TimeProvider _timeProvider;
 
     public TransportService(
         IUnitOfWork unitOfWork,
         INotificationService notificationService,
         IRealtimeNotifier? realtimeNotifier = null,
-        ILogger<TransportService>? logger = null)
+        ILogger<TransportService>? logger = null,
+        TimeProvider? timeProvider = null)
     {
         _unitOfWork = unitOfWork;
         _notificationService = notificationService;
         _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
         _logger = logger ?? NullLogger<TransportService>.Instance;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     private sealed record SubmissionCommitInfo(
@@ -93,7 +96,7 @@ public class TransportService : ITransportService
                         CommitInfo: (SubmissionCommitInfo?)null);
                 }
 
-                if (need.StartAt <= DateTime.UtcNow)
+                if (need.StartAt <= _timeProvider.GetUtcNow().UtcDateTime)
                 {
                     return (
                         Failure: ServiceResult.Conflict<TransportMatchModel>("Cannot make an offer on a ride need that has already departed."),
@@ -260,7 +263,7 @@ public class TransportService : ITransportService
                         CommitInfo: (SubmissionCommitInfo?)null);
                 }
 
-                if (offer.StartAt <= DateTime.UtcNow)
+                if (offer.StartAt <= _timeProvider.GetUtcNow().UtcDateTime)
                 {
                     return (
                         Failure: ServiceResult.Conflict<TransportMatchModel>("Cannot request a seat on a ride offer that has already departed."),
@@ -380,6 +383,12 @@ public class TransportService : ITransportService
                 if (transport.Status != ETransportStatus.Submitted)
                 {
                     return ServiceResult.Conflict<TransportMatchModel>($"Cannot accept a match in status '{transport.Status}'.");
+                }
+
+                if (ResolveStartAt(transport) <= _timeProvider.GetUtcNow().UtcDateTime)
+                {
+                    return ServiceResult.Conflict<TransportMatchModel>(
+                        "Cannot accept a match after the scheduled departure time.");
                 }
 
                 if (transport.UserId == transport.TransportOffer!.UserId)
@@ -512,6 +521,13 @@ public class TransportService : ITransportService
                     return ServiceResult.Conflict<TransportMatchModel>($"Cannot cancel a match in status '{transport.Status}'.");
                 }
 
+                if (transport.Status == ETransportStatus.Accepted
+                    && ResolveStartAt(transport) <= _timeProvider.GetUtcNow().UtcDateTime)
+                {
+                    return ServiceResult.Conflict<TransportMatchModel>(
+                        "Cannot cancel an accepted match after the scheduled departure time.");
+                }
+
                 var transitioned = await _unitOfWork.Transports.TryTransitionDecisionStatusAsync(
                     transport,
                     transport.Status,
@@ -569,7 +585,7 @@ public class TransportService : ITransportService
                 }
 
                 var startAt = ResolveStartAt(transport);
-                if (startAt > DateTime.UtcNow)
+                if (startAt > _timeProvider.GetUtcNow().UtcDateTime)
                 {
                     return (
                         Failure: ServiceResult.Conflict<TransportMatchModel>(
@@ -688,7 +704,7 @@ public class TransportService : ITransportService
                         CommitInfo: null);
                 }
 
-                var utcNow = DateTime.UtcNow;
+                var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
                 var startAt = ResolveStartAt(transport);
                 if (utcNow < startAt)
                 {
@@ -1003,7 +1019,7 @@ public class TransportService : ITransportService
         {
             await _unitOfWork.Transports.MarkReviewRemindersProcessedAsync(
                 transportId,
-                DateTime.UtcNow,
+                _timeProvider.GetUtcNow().UtcDateTime,
                 cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -1038,7 +1054,7 @@ public class TransportService : ITransportService
                     transportNeedId,
                     transportOfferId,
                     status.ToString(),
-                    DateTime.UtcNow),
+                    _timeProvider.GetUtcNow().UtcDateTime),
                 cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

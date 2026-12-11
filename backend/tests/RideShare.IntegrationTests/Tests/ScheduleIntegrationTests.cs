@@ -237,9 +237,9 @@ public class ScheduleIntegrationTests : IClassFixture<RideShareWebApplicationFac
                 Price = 10m
             })).Content.ReadFromJsonAsync<TransportMatchModel>();
 
+            (await passengerClient.PostAsync($"api/v1/Transports/{match!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
             need.StartAt = DateTime.UtcNow.AddHours(-(i + 2));
             (await passengerClient.PutAsJsonAsync($"api/v1/TransportNeeds/{need.Id}", need)).StatusCode.Should().Be(HttpStatusCode.NoContent);
-            (await passengerClient.PostAsync($"api/v1/Transports/{match!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
             pastMatchIds.Add(match.Id);
         }
 

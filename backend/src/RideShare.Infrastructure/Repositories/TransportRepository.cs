@@ -963,7 +963,13 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                     (t.TransportNeed != null && t.TransportNeed.UserId == viewerUserId)
                     || (t.TransportOffer != null && t.TransportOffer.UserId == viewerUserId)
                 ),
-            CanCancel = (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted)
+            CanCancel = (
+                    t.Status == ETransportStatus.Submitted
+                    || (t.Status == ETransportStatus.Accepted
+                        && t.TransportNeed != null
+                        && t.TransportOffer != null
+                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > utcNow)
+                )
                 && (
                     t.UserId == viewerUserId
                     || (t.TransportNeed != null && t.TransportNeed.UserId == viewerUserId)
