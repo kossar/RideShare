@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="RideShare.UnitTests" />
+    <InternalsVisibleTo Include="RideShare.IntegrationTests" />
   </ItemGroup>
 
 </Project>
