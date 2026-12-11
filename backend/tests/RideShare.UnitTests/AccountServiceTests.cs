@@ -457,8 +457,12 @@ public class AccountServiceTests
         harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(existingToken);
         harness.UnitOfWork.RefreshTokenRepo.OnBeforeTryMarkRotated = () =>
         {
+            // Advance clock so the winner's RevokedAt is strictly later than the loser's initial entry timestamp
+            harness.TimeProvider.Advance(TimeSpan.FromMilliseconds(50));
+            var winnerNow = harness.TimeProvider.GetUtcNow().UtcDateTime;
+
             // Simulate concurrent winner finishing rotation before this request's TryMarkRotatedAsync runs
-            existingToken.RevokedAt = now;
+            existingToken.RevokedAt = winnerNow;
             existingToken.ReplacedByTokenHash = successorHash;
             harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
             {
@@ -467,11 +471,11 @@ public class AccountServiceTests
                 FamilyId = familyId,
                 TokenHash = successorHash,
                 DeviceName = "Mobile",
-                ExpiresAt = now.AddDays(30)
+                ExpiresAt = winnerNow.AddDays(30)
             });
             harness.GraceCache.Set(
                 HashToken(rawToken),
-                new RefreshTokenGraceEntry(user.Id, familyId, successorHash, successorRaw, null, now.AddSeconds(30)),
+                new RefreshTokenGraceEntry(user.Id, familyId, successorHash, successorRaw, null, winnerNow.AddSeconds(30)),
                 TimeSpan.FromSeconds(30));
         };
 

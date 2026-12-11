@@ -137,7 +137,6 @@ internal sealed class AccountService : IAccountService
         }
 
         var tokenHash = HashRefreshToken(rawToken);
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
         var graceWindow = GetRefreshGraceWindow();
         var cachedGraceEntryAdded = false;
 
@@ -146,6 +145,7 @@ internal sealed class AccountService : IAccountService
         {
             rotationResult = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
             {
+                var now = _timeProvider.GetUtcNow().UtcDateTime;
                 var existing = await _unitOfWork.RefreshTokens.GetByTokenHashAsync(tokenHash, ct);
                 if (existing == null)
                 {
@@ -190,6 +190,7 @@ internal sealed class AccountService : IAccountService
                 var marked = await _unitOfWork.RefreshTokens.TryMarkRotatedAsync(existing.Id, now, newTokenHash, ct);
                 if (!marked)
                 {
+                    var retryNow = _timeProvider.GetUtcNow().UtcDateTime;
                     var reloaded = await _unitOfWork.RefreshTokens.GetByTokenHashReadOnlyAsync(tokenHash, ct);
                     if (reloaded != null && (reloaded.RevokedAt != null || !string.IsNullOrEmpty(reloaded.ReplacedByTokenHash)))
                     {
@@ -197,7 +198,7 @@ internal sealed class AccountService : IAccountService
                             reloaded,
                             tokenHash,
                             idempotencyKey,
-                            now,
+                            retryNow,
                             graceWindow,
                             ct);
                         if (graceResult != null)
@@ -206,7 +207,7 @@ internal sealed class AccountService : IAccountService
                         }
                     }
 
-                    await _unitOfWork.RefreshTokens.RevokeFamilyAsync(existing.FamilyId, existing.UserId, now, ct);
+                    await _unitOfWork.RefreshTokens.RevokeFamilyAsync(existing.FamilyId, existing.UserId, retryNow, ct);
                     await _unitOfWork.SaveChangesAsync(ct);
                     _refreshGraceCache.Remove(tokenHash);
                     return RefreshRotationResult.Fail(RefreshRotationStatus.ReuseDetected, existing.FamilyId);
