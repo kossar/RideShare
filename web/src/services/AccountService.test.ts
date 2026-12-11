@@ -169,7 +169,14 @@ describe("AccountService API methods", () => {
     const postSpy = vi.spyOn(BaseService, "post").mockResolvedValue({
       ok: true,
       statusCode: 201,
-      data: { id: "blk-1", blockedUserId: "usr-2", firstName: "Bob", lastName: "Kivi" },
+      data: {
+        id: "blk-1",
+        blockedUserId: "usr-2",
+        firstName: "Bob",
+        lastName: "Kivi",
+        createdAt: "2026-12-08T00:00:00Z",
+        hasUpcomingAcceptedRide: false,
+      },
     });
     const deleteSpy = vi.spyOn(BaseService, "delete").mockResolvedValue({
       ok: true,

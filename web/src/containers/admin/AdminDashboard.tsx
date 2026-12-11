@@ -24,12 +24,13 @@ import {
 import { FormEvent, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
-import type { AdminUserModel, FaqItemModel, ReportModel } from "../../api/types";
+import type { AdminUserModel, FaqItemModel, ReportCategory, ReportModel } from "../../api/types";
 import { AppContext } from "../../context/AppContext";
 import { isAdminToken } from "../../helpers/authStorage";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { ModerationService } from "../../services/ModerationService";
+import { REPORT_CATEGORIES } from "../../validation/schemas";
 
 const AdminDashboard = () => {
   const { t, i18n } = useTranslation();
@@ -45,6 +46,7 @@ const AdminDashboard = () => {
 
   // Reports tab
   const [reportFilter, setReportFilter] = useState<string>("Open");
+  const [reportCategoryFilter, setReportCategoryFilter] = useState<string>("All");
   const [reports, setReports] = useState<ReportModel[]>([]);
   const [reportsPage, setReportsPage] = useState(1);
   const [reportsTotalPages, setReportsTotalPages] = useState(1);
@@ -81,10 +83,41 @@ const AdminDashboard = () => {
     }
   };
 
+  const reportCategoryInfo = (
+    category?: ReportCategory | string | null
+  ): {
+    label: string;
+    color: "default" | "error" | "warning" | "info";
+  } => {
+    switch (category) {
+      case "Harassment":
+        return { label: t("moderation.categories.Harassment"), color: "error" };
+      case "UnsafeBehavior":
+        return { label: t("moderation.categories.UnsafeBehavior"), color: "error" };
+      case "SpamScam":
+        return { label: t("moderation.categories.SpamScam"), color: "warning" };
+      case "NoShow":
+        return { label: t("moderation.categories.NoShow"), color: "info" };
+      case "Other":
+        return { label: t("moderation.categories.Other"), color: "default" };
+      default:
+        return { label: category ?? "-", color: "default" };
+    }
+  };
+
   const loadReports = useCallback(async () => {
     if (!jwt || !isAdmin) return;
     setReportsLoading(true);
-    const res = await ModerationService.getReports(jwt, reportFilter, reportsPage);
+    const res =
+      reportCategoryFilter === "All"
+        ? await ModerationService.getReports(jwt, reportFilter, reportsPage)
+        : await ModerationService.getReports(
+            jwt,
+            reportFilter,
+            reportsPage,
+            50,
+            reportCategoryFilter
+          );
     if (res.ok && res.data) {
       const nextTotalPages = Math.max(1, res.data.totalPages ?? 1);
       setReportsTotalPages(nextTotalPages);
@@ -100,7 +133,7 @@ const AdminDashboard = () => {
       });
     }
     setReportsLoading(false);
-  }, [isAdmin, jwt, reportFilter, reportsPage, t]);
+  }, [isAdmin, jwt, reportCategoryFilter, reportFilter, reportsPage, t]);
 
   const loadUsers = useCallback(async () => {
     if (!jwt || !isAdmin) return;
@@ -271,7 +304,7 @@ const AdminDashboard = () => {
 
       {tab === 0 ? (
         <Box>
-          <Stack direction="row" spacing={1} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
+          <Stack direction="row" spacing={1} sx={{ mb: 1.5 }} flexWrap="wrap" useFlexGap>
             {[
               { value: "Open", label: t("admin.filterOpen") },
               { value: "Resolved", label: t("admin.filterResolved") },
@@ -286,6 +319,28 @@ const AdminDashboard = () => {
                 onClick={() => {
                   setReportsPage(1);
                   setReportFilter(opt.value);
+                }}
+              />
+            ))}
+          </Stack>
+
+          <Stack direction="row" spacing={1} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
+            {[
+              { value: "All", label: t("admin.filterCategoryAll") },
+              ...REPORT_CATEGORIES.map((category) => ({
+                value: category,
+                label: t(`moderation.categories.${category}`),
+              })),
+            ].map((opt) => (
+              <Chip
+                key={opt.value}
+                size="small"
+                label={opt.label}
+                color={reportCategoryFilter === opt.value ? "secondary" : "default"}
+                variant={reportCategoryFilter === opt.value ? "filled" : "outlined"}
+                onClick={() => {
+                  setReportsPage(1);
+                  setReportCategoryFilter(opt.value);
                 }}
               />
             ))}
@@ -307,6 +362,7 @@ const AdminDashboard = () => {
                   <TableRow>
                     <TableCell>{t("admin.reporter")}</TableCell>
                     <TableCell>{t("admin.targetUser")}</TableCell>
+                    <TableCell>{t("admin.category")}</TableCell>
                     <TableCell>{t("admin.reason")}</TableCell>
                     <TableCell>{t("admin.status")}</TableCell>
                     <TableCell align="right">{t("admin.actions")}</TableCell>
@@ -345,6 +401,28 @@ const AdminDashboard = () => {
                               {t("common.view")}
                             </Button>
                           ) : null}
+                        </TableCell>
+                        <TableCell>
+                          {(() => {
+                            const cat = reportCategoryInfo(report.category);
+                            return (
+                              <Chip
+                                size="small"
+                                label={cat.label}
+                                color={cat.color}
+                                variant={
+                                  reportCategoryFilter === report.category ? "filled" : "outlined"
+                                }
+                                onClick={() => {
+                                  if (!report.category) return;
+                                  setReportsPage(1);
+                                  setReportCategoryFilter((prev) =>
+                                    prev === report.category ? "All" : report.category
+                                  );
+                                }}
+                              />
+                            );
+                          })()}
                         </TableCell>
                         <TableCell sx={{ maxWidth: 320 }}>
                           <Typography

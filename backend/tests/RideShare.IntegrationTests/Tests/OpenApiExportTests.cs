@@ -241,6 +241,8 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
         AssertStringEnum(schemas, "RideShare.Application.DTOs.Alert.CreateSavedAlertRequest", "adType", ["Any", "Need", "Offer"]);
         AssertStringEnum(schemas, "RideShare.Application.DTOs.Transport.TransportMatchModel", "status", ["Submitted", "Accepted", "Denied", "Completed", "Cancelled", "NoShow", "Expired"]);
         AssertStringEnum(schemas, "RideShare.Application.DTOs.Transport.ScheduleItemModel", "status", ["Open", "Submitted", "Accepted", "Denied", "Completed", "Cancelled", "NoShow", "Expired"]);
+        AssertStringEnum(schemas, "RideShare.Application.DTOs.Moderation.CreateReportRequest", "category", ["Harassment", "UnsafeBehavior", "SpamScam", "NoShow", "Other"]);
+        AssertStringEnum(schemas, "RideShare.Application.DTOs.Moderation.ReportModel", "category", ["Harassment", "UnsafeBehavior", "SpamScam", "NoShow", "Other"]);
         AssertStringEnum(schemas, "RideShare.Application.DTOs.Moderation.ReportModel", "status", ["Open", "Resolved", "Dismissed"]);
         AssertStringEnum(schemas, "RideShare.Application.DTOs.Moderation.ResolveReportRequest", "status", ["Resolved", "Dismissed"]);
         AssertStringEnum(schemas, "RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel", "luggageSize", ["None", "Small", "Medium", "Large"]);

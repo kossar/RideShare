@@ -440,6 +440,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<int>("Category")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -490,6 +493,8 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.HasIndex("TargetUserId");
 
                     b.HasIndex("IsDeleted", "Status", "CreatedAt");
+
+                    b.HasIndex("IsDeleted", "Status", "Category", "CreatedAt");
 
                     b.ToTable("Reports");
                 });

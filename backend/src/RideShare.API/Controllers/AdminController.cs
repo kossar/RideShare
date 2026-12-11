@@ -41,7 +41,7 @@ public class AdminController : ControllerBase
     }
 
     /// <summary>
-    /// Lists paginated abuse reports, optionally filtered by status (Open, Resolved, Dismissed).
+    /// Lists paginated abuse reports, optionally filtered by status (Open, Resolved, Dismissed) and category.
     /// </summary>
     [HttpGet("reports")]
     [Produces("application/json")]
@@ -51,6 +51,7 @@ public class AdminController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<PagedResult<ReportModel>>> GetReports(
         [FromQuery][OpenApiStringEnum(typeof(EReportStatus))] string? status = null,
+        [FromQuery][OpenApiStringEnum(typeof(EReportCategory))] string? category = null,
         [FromQuery] int page = PaginationParams.DefaultPage,
         [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
         CancellationToken cancellationToken = default)
@@ -63,7 +64,15 @@ public class AdminController : ControllerBase
                 errorCode: ApiErrorCodes.ValidationFailed);
         }
 
-        var reports = await _moderationService.GetReportsAsync(status, page, pageSize, cancellationToken);
+        if (!string.IsNullOrWhiteSpace(category) && !EnumParsingHelper.TryParseNamed<EReportCategory>(category, out _))
+        {
+            return this.ValidationProblemResponse(
+                "Category must be one of: Harassment, UnsafeBehavior, SpamScam, NoShow, Other.",
+                field: "category",
+                errorCode: ApiErrorCodes.ValidationFailed);
+        }
+
+        var reports = await _moderationService.GetReportsAsync(status, page, pageSize, category, cancellationToken);
         return Ok(reports);
     }
 

@@ -1,5 +1,7 @@
 using FluentValidation;
 using RideShare.Application.DTOs.Moderation;
+using RideShare.Application.Helpers;
+using RideShare.Domain.Enums;
 
 namespace RideShare.Application.Validators;
 
@@ -18,6 +20,12 @@ public class CreateReportRequestValidator : AbstractValidator<CreateReportReques
                        || string.Equals(t, "Offer", StringComparison.OrdinalIgnoreCase))
             .When(x => x.TargetAdId.HasValue)
             .WithMessage("TargetAdType must be 'Need' or 'Offer' when TargetAdId is provided.");
+
+        RuleFor(x => x.Category)
+            .NotEmpty()
+            .WithMessage("Report category is required.")
+            .Must(c => EnumParsingHelper.TryParseNamed<EReportCategory>(c, out _))
+            .WithMessage("Category must be one of: Harassment, UnsafeBehavior, SpamScam, NoShow, Other.");
 
         RuleFor(x => x.Reason)
             .NotEmpty()

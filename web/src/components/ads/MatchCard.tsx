@@ -1,4 +1,5 @@
 import ChatIcon from "@mui/icons-material/ChatBubbleOutline";
+import FlagIcon from "@mui/icons-material/FlagOutlined";
 import {
   Alert,
   Badge,
@@ -57,6 +58,11 @@ export function isMatchChatReadOnly(status?: string | null): boolean {
   );
 }
 
+export interface ReportUserTarget {
+  userId: string;
+  userName?: string | null;
+}
+
 export interface MatchCardProps {
   match: TransportMatchModel;
   isNeed: boolean;
@@ -66,6 +72,7 @@ export interface MatchCardProps {
   onRequestCancel: (matchId: string) => void;
   onComplete?: (matchId: string) => void;
   onReportNoShow?: (matchId: string) => void;
+  onReportUser?: (target: ReportUserTarget) => void;
 }
 
 export const MatchCard = ({
@@ -77,6 +84,7 @@ export const MatchCard = ({
   onRequestCancel,
   onComplete,
   onReportNoShow,
+  onReportUser,
 }: MatchCardProps) => {
   const { t } = useTranslation();
   const badge = getMatchStatusBadge(match.status, t);
@@ -257,6 +265,23 @@ export const MatchCard = ({
               {t("matching.reportNoShow")}
             </Button>
           ) : null}
+          {onReportUser && match.submitterUserId ? (
+            <Button
+              size="small"
+              variant="outlined"
+              color="error"
+              startIcon={<FlagIcon fontSize="small" />}
+              disabled={isBusy}
+              onClick={() =>
+                onReportUser({
+                  userId: match.submitterUserId!,
+                  userName: submitterName,
+                })
+              }
+            >
+              {t("moderation.reportUserButton")}
+            </Button>
+          ) : null}
         </Stack>
       </CardContent>
     </Card>
@@ -276,6 +301,7 @@ export interface ActiveUserMatchCardProps {
   onRequestCancel: (matchId: string) => void;
   onComplete?: (matchId: string) => void;
   onReportNoShow?: (matchId: string) => void;
+  onReportUser?: (target: ReportUserTarget) => void;
 }
 
 export const ActiveUserMatchCard = ({
@@ -287,6 +313,7 @@ export const ActiveUserMatchCard = ({
   onRequestCancel,
   onComplete,
   onReportNoShow,
+  onReportUser,
 }: ActiveUserMatchCardProps) => {
   const { t } = useTranslation();
   const badge = getMatchStatusBadge(match.status, t);
@@ -377,6 +404,23 @@ export const ActiveUserMatchCard = ({
               onClick={() => onReportNoShow(match.id!)}
             >
               {t("matching.reportNoShow")}
+            </Button>
+          ) : null}
+          {onReportUser && adOwnerUserId ? (
+            <Button
+              variant="outlined"
+              color="error"
+              size="small"
+              startIcon={<FlagIcon fontSize="small" />}
+              disabled={isBusy}
+              onClick={() =>
+                onReportUser({
+                  userId: adOwnerUserId,
+                  userName: null,
+                })
+              }
+            >
+              {t("moderation.reportUserButton")}
             </Button>
           ) : null}
         </Stack>

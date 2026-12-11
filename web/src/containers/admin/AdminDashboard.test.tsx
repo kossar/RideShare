@@ -35,7 +35,7 @@ describe("ReportDialog & AdminDashboard", () => {
     vi.clearAllMocks();
   });
 
-  it("submits a listing report via ReportDialog", async () => {
+  it("submits a listing report with category via ReportDialog", async () => {
     const onClose = vi.fn();
     const onSubmitted = vi.fn();
     vi.mocked(ModerationService.createReport).mockResolvedValue({
@@ -49,6 +49,7 @@ describe("ReportDialog & AdminDashboard", () => {
         targetUserName: "Kurja Kasutaja",
         targetAdId: "ad-1",
         targetAdType: "Need",
+        category: "SpamScam",
         reason: "Sobimatu kuulutus",
         status: "Open",
         createdAt: "2026-12-06T09:00:00Z",
@@ -67,12 +68,70 @@ describe("ReportDialog & AdminDashboard", () => {
       />
     );
 
+    await user.click(screen.getByRole("combobox", { name: /Kategooria/i }));
+    await user.click(screen.getByRole("option", { name: /Rämpspost või pettus/i }));
     await user.type(screen.getByPlaceholderText(/Selgita probleemi/i), "Sobimatu kuulutus");
     await user.click(screen.getByRole("button", { name: /Saada teade/i }));
 
     await waitFor(() => {
       expect(ModerationService.createReport).toHaveBeenCalledWith(
-        { targetAdId: "ad-1", targetAdType: "Need", reason: "Sobimatu kuulutus" },
+        {
+          targetAdId: "ad-1",
+          targetAdType: "Need",
+          category: "SpamScam",
+          reason: "Sobimatu kuulutus",
+        },
+        "user-jwt"
+      );
+    });
+    expect(onSubmitted).toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("submits a user-only report without targetAdId via ReportDialog", async () => {
+    const onClose = vi.fn();
+    const onSubmitted = vi.fn();
+    vi.mocked(ModerationService.createReport).mockResolvedValue({
+      ok: true,
+      statusCode: 201,
+      data: {
+        id: "rep-user-1",
+        reporterId: "u-1",
+        reporterName: "Kertu Kask",
+        targetUserId: "u-bad",
+        targetUserName: "Kurja Kasutaja",
+        category: "Harassment",
+        reason: "Korduv ahistamine",
+        status: "Open",
+        createdAt: "2026-12-06T09:00:00Z",
+      },
+    });
+
+    const user = userEvent.setup();
+    render(
+      <ReportDialog
+        open
+        targetUserId="u-bad"
+        targetUserName="Kurja Kasutaja"
+        jwt="user-jwt"
+        onClose={onClose}
+        onSubmitted={onSubmitted}
+      />
+    );
+
+    expect(screen.getByText(/Teata kasutajast Kurja Kasutaja/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: /Kategooria/i }));
+    await user.click(screen.getByRole("option", { name: /^Ahistamine$/i }));
+    await user.type(screen.getByPlaceholderText(/Selgita probleemi/i), "Korduv ahistamine");
+    await user.click(screen.getByRole("button", { name: /Saada teade/i }));
+
+    await waitFor(() => {
+      expect(ModerationService.createReport).toHaveBeenCalledWith(
+        {
+          targetUserId: "u-bad",
+          category: "Harassment",
+          reason: "Korduv ahistamine",
+        },
         "user-jwt"
       );
     });
@@ -116,6 +175,7 @@ describe("ReportDialog & AdminDashboard", () => {
             targetUserName: "Kurja Kasutaja",
             targetAdId: "ad-bad",
             targetAdType: "Need",
+            category: "SpamScam",
             reason: "Spam listing",
             status: "Open",
             createdAt: "2026-12-06T09:00:00Z",
@@ -139,6 +199,7 @@ describe("ReportDialog & AdminDashboard", () => {
         targetUserName: "Kurja Kasutaja",
         targetAdId: "ad-bad",
         targetAdType: "Need",
+        category: "SpamScam",
         reason: "Spam listing",
         status: "Resolved",
         createdAt: "2026-12-06T09:00:00Z",
@@ -197,6 +258,7 @@ describe("ReportDialog & AdminDashboard", () => {
     );
 
     expect(await screen.findByText("Spam listing")).toBeInTheDocument();
+    expect(screen.getAllByText(/Rämpspost või pettus/i).length).toBeGreaterThanOrEqual(2);
     await user.click(screen.getByRole("button", { name: /^Lahenda$/i }));
 
     await waitFor(() => {
@@ -225,6 +287,7 @@ describe("ReportDialog & AdminDashboard", () => {
       id: "rep-1",
       reporterId: "u-1",
       reporterName: "Kertu Kask",
+      category: "Other",
       reason: "Page 1 report",
       status: "Open",
       createdAt: "2026-12-06T09:00:00Z",
@@ -233,6 +296,7 @@ describe("ReportDialog & AdminDashboard", () => {
       id: "rep-2",
       reporterId: "u-2",
       reporterName: "Mikk Mets",
+      category: "Harassment",
       reason: "Page 2 report",
       status: "Open",
       createdAt: "2026-12-06T08:00:00Z",
@@ -425,5 +489,90 @@ describe("ReportDialog & AdminDashboard", () => {
     await user.click(screen.getByRole("button", { name: /^Otsi$/i }));
     expect(await screen.findByText("mari@rideshare.ee")).toBeInTheDocument();
     expect(ModerationService.getUsers).toHaveBeenCalledWith(adminJwt, "mari", 1);
+  });
+
+  it("filters reports by category chip in AdminDashboard", async () => {
+    const adminJwt = makeFakeJwt({
+      "http://schemas.microsoft.com/ws/2008/06/identity/claims/role": "Admin",
+    });
+
+    vi.mocked(ModerationService.getReports).mockImplementation(
+      async (_jwt, _status, _page, _pageSize, category) => {
+        if (category === "Harassment") {
+          return {
+            ok: true,
+            statusCode: 200,
+            data: {
+              items: [
+                {
+                  id: "rep-h",
+                  reporterId: "u-1",
+                  reporterName: "Kertu Kask",
+                  targetUserId: "u-bad",
+                  targetUserName: "Kurja Kasutaja",
+                  category: "Harassment",
+                  reason: "Harassment report",
+                  status: "Open",
+                  createdAt: "2026-12-06T09:00:00Z",
+                },
+              ],
+              page: 1,
+              pageSize: 50,
+              totalCount: 1,
+              totalPages: 1,
+              hasMore: false,
+            },
+          };
+        }
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: [
+              {
+                id: "rep-s",
+                reporterId: "u-1",
+                reporterName: "Kertu Kask",
+                category: "SpamScam",
+                reason: "All report",
+                status: "Open",
+                createdAt: "2026-12-06T09:00:00Z",
+              },
+            ],
+            page: 1,
+            pageSize: 50,
+            totalCount: 1,
+            totalPages: 1,
+            hasMore: false,
+          },
+        };
+      }
+    );
+
+    const user = userEvent.setup();
+    render(
+      <AppContextProvider
+        value={{
+          auth: { token: adminJwt, firstname: "Admin", lastname: "Mod" },
+          setState: vi.fn(),
+        }}
+      >
+        <MemoryRouter>
+          <AdminDashboard />
+        </MemoryRouter>
+      </AppContextProvider>
+    );
+
+    expect(await screen.findByText("All report")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Ahistamine$/i }));
+
+    expect(await screen.findByText("Harassment report")).toBeInTheDocument();
+    expect(ModerationService.getReports).toHaveBeenCalledWith(
+      adminJwt,
+      "Open",
+      1,
+      50,
+      "Harassment"
+    );
   });
 });

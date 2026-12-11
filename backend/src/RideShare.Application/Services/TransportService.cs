@@ -385,6 +385,19 @@ public class TransportService : ITransportService
                     return ServiceResult.Conflict<TransportMatchModel>($"Cannot accept a match in status '{transport.Status}'.");
                 }
 
+                var counterpartUserId = transport.UserId;
+                if (await _unitOfWork.UserBlocks.IsBlockedAsync(counterpartUserId, actingUserId, ct))
+                {
+                    return ServiceResult.Forbidden<TransportMatchModel>(
+                        "You cannot accept this request because this user has blocked you.");
+                }
+
+                if (await _unitOfWork.UserBlocks.IsBlockedAsync(actingUserId, counterpartUserId, ct))
+                {
+                    return ServiceResult.Forbidden<TransportMatchModel>(
+                        "You cannot accept a request from a user you have blocked.");
+                }
+
                 if (ResolveStartAt(transport) <= _timeProvider.GetUtcNow().UtcDateTime)
                 {
                     return ServiceResult.Conflict<TransportMatchModel>(
@@ -763,6 +776,7 @@ public class TransportService : ITransportService
                     TargetUserId = counterpartUserId != actingUserId ? counterpartUserId : null,
                     TargetAdId = targetAdId,
                     TargetAdType = targetAdType,
+                    Category = EReportCategory.NoShow,
                     Reason = reportReason.Length <= 1000 ? reportReason : reportReason[..1000],
                     Status = EReportStatus.Open
                 });

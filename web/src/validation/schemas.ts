@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 import { z } from "zod";
+import type { ReportCategory } from "../api/types";
 import { ValidationInitializer } from "../helpers/ValidationInitializer";
 import i18n from "../i18n";
 import type {
@@ -378,6 +379,34 @@ export function createReportNoShowSchema(t: TFunction = defaultT) {
 }
 
 export type ReportNoShowFormValues = z.infer<ReturnType<typeof createReportNoShowSchema>>;
+
+export const REPORT_CATEGORIES: readonly ReportCategory[] = [
+  "Harassment",
+  "UnsafeBehavior",
+  "SpamScam",
+  "NoShow",
+  "Other",
+];
+
+export function createReportSchema(t: TFunction = defaultT) {
+  return z.object({
+    category: z
+      .string()
+      .refine(
+        (val): val is ReportCategory => (REPORT_CATEGORIES as readonly string[]).includes(val),
+        {
+          message: t("moderation.categoryRequired"),
+        }
+      ),
+    reason: z
+      .string()
+      .trim()
+      .min(1, t("moderation.reasonRequired"))
+      .max(1000, t("moderation.reasonTooLong", { max: 1000 })),
+  });
+}
+
+export type ReportFormValues = z.infer<ReturnType<typeof createReportSchema>>;
 
 export const locationValidation = (location: LocationDraft): ILocationValidationProps => {
   const state = ValidationInitializer.initialLocationValidationState();

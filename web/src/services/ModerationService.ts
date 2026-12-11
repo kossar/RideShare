@@ -22,7 +22,8 @@ export abstract class ModerationService {
     jwt: string,
     status?: string,
     page = 1,
-    pageSize = 50
+    pageSize = 50,
+    category?: string
   ): Promise<IFetchResponse<IPagedResult<ReportModel>>> {
     const params = new URLSearchParams({
       page: String(page),
@@ -30,6 +31,9 @@ export abstract class ModerationService {
     });
     if (status && status !== "All") {
       params.set("status", status);
+    }
+    if (category && category !== "All") {
+      params.set("category", category);
     }
     return BaseService.getPaged<ReportModel>(`${CAdmin}/reports?${params.toString()}`, jwt);
   }

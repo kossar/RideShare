@@ -14,6 +14,9 @@ public class ReportModel
 
     [OpenApiStringEnum("Need", "Offer")]
     public string? TargetAdType { get; set; }
+
+    [OpenApiStringEnum(typeof(EReportCategory))]
+    public string Category { get; set; } = default!;
     public string Reason { get; set; } = default!;
 
     [OpenApiStringEnum(typeof(EReportStatus))]

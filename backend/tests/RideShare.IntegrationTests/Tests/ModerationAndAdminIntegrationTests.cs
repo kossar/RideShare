@@ -98,7 +98,7 @@ public class ModerationAndAdminIntegrationTests : IClassFixture<RideShareWebAppl
         // Unauthenticated -> 401
         (await anon.GetAsync("api/v1/Admin/reports")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await anon.GetAsync("api/v1/Admin/users")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        (await anon.PostAsJsonAsync("api/v1/Reports", new CreateReportRequest { TargetUserId = randomId, Reason = "Spam" }))
+        (await anon.PostAsJsonAsync("api/v1/Reports", new CreateReportRequest { TargetUserId = randomId, Category = "SpamScam", Reason = "Spam" }))
             .StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 
         // Non-admin -> 403 Forbidden on ALL /api/v1/Admin/* endpoints
@@ -147,6 +147,7 @@ public class ModerationAndAdminIntegrationTests : IClassFixture<RideShareWebAppl
         {
             TargetAdId = abusiveNeed!.Id,
             TargetAdType = "Need",
+            Category = "Other",
             Reason = "Self report"
         })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
@@ -154,8 +155,17 @@ public class ModerationAndAdminIntegrationTests : IClassFixture<RideShareWebAppl
         (await reporterClient.PostAsJsonAsync("api/v1/Reports", new CreateReportRequest
         {
             TargetUserId = Guid.NewGuid(),
+            Category = "Harassment",
             Reason = "Unknown user"
         })).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // Missing or invalid Category returns 400
+        (await reporterClient.PostAsJsonAsync("api/v1/Reports", new CreateReportRequest
+        {
+            TargetUserId = abusiveNeed.UserId,
+            Category = "InvalidCat",
+            Reason = "Bad category"
+        })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
         // Reporter reports the abusive listing (even if a spoofed TargetUserId is passed, server resolves actual owner)
         var reportResp = await reporterClient.PostAsJsonAsync("api/v1/Reports", new CreateReportRequest
@@ -163,17 +173,41 @@ public class ModerationAndAdminIntegrationTests : IClassFixture<RideShareWebAppl
             TargetAdId = abusiveNeed.Id,
             TargetAdType = "Need",
             TargetUserId = Guid.NewGuid(),
+            Category = "SpamScam",
             Reason = "Inappropriate listing content"
         });
         reportResp.StatusCode.Should().Be(HttpStatusCode.Created);
         var report = await reportResp.Content.ReadFromJsonAsync<ReportModel>();
         report!.Status.Should().Be("Open");
+        report.Category.Should().Be("SpamScam");
         report.TargetUserId.Should().Be(abusiveNeed.UserId);
 
-        // Admin lists open reports and sees it
+        // User-only report (without TargetAdId) with Harassment category
+        var userReportResp = await reporterClient.PostAsJsonAsync("api/v1/Reports", new CreateReportRequest
+        {
+            TargetUserId = abusiveNeed.UserId,
+            Category = "Harassment",
+            Reason = "Abusive messages in ride chat"
+        });
+        userReportResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var userReport = await userReportResp.Content.ReadFromJsonAsync<ReportModel>();
+        userReport!.Category.Should().Be("Harassment");
+        userReport.TargetAdId.Should().BeNull();
+        userReport.TargetUserId.Should().Be(abusiveNeed.UserId);
+
+        // Admin lists open reports and can filter by category
         var openReports = await (await adminClient.GetAsync("api/v1/Admin/reports?status=Open"))
             .Content.ReadFromJsonAsync<PagedResult<ReportModel>>();
-        openReports!.Items.Should().ContainSingle(r => r.Id == report.Id);
+        openReports!.Items.Should().Contain(r => r.Id == report.Id);
+        openReports.Items.Should().Contain(r => r.Id == userReport.Id);
+
+        var harassmentReports = await (await adminClient.GetAsync("api/v1/Admin/reports?status=Open&category=Harassment"))
+            .Content.ReadFromJsonAsync<PagedResult<ReportModel>>();
+        harassmentReports!.Items.Should().Contain(r => r.Id == userReport.Id);
+        harassmentReports.Items.Should().NotContain(r => r.Id == report.Id);
+
+        (await adminClient.GetAsync("api/v1/Admin/reports?category=NotARealCategory"))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
         // Admin hides (soft-deletes) the abusive listing -> 204, listing now returns 404
         (await adminClient.DeleteAsync($"api/v1/Admin/ads/need/{abusiveNeed.Id}")).StatusCode

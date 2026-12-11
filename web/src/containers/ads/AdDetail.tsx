@@ -145,6 +145,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
   const [reportSuccess, setReportSuccess] = useState(false);
   const [blockDialogOpen, setBlockDialogOpen] = useState(false);
   const [blockSuccess, setBlockSuccess] = useState(false);
+  const [blockUpcomingAcceptedWarning, setBlockUpcomingAcceptedWarning] = useState(false);
   const requestIdRef = useRef(0);
   const loadControllerRef = useRef<AbortController | null>(null);
   const tokenRef = useRef(appState.auth.token);
@@ -530,12 +531,16 @@ const AdDetail = ({ type }: AdDetailProps) => {
                 deleting={deleting}
                 reportSuccess={reportSuccess}
                 blockSuccess={blockSuccess}
+                blockUpcomingAcceptedWarning={blockUpcomingAcceptedWarning}
                 onStartEdit={handleStartEdit}
                 onRequestDelete={() => setDeleteDialogOpen(true)}
                 onOpenReport={() => setReportDialogOpen(true)}
                 onOpenBlock={() => setBlockDialogOpen(true)}
                 onDismissReportSuccess={() => setReportSuccess(false)}
-                onDismissBlockSuccess={() => setBlockSuccess(false)}
+                onDismissBlockSuccess={() => {
+                  setBlockSuccess(false);
+                  setBlockUpcomingAcceptedWarning(false);
+                }}
                 onMatchesChanged={() => void loadAd({ silent: true })}
                 onActiveMatchCountChange={setLiveActiveMatchCount}
               />
@@ -624,7 +629,10 @@ const AdDetail = ({ type }: AdDetailProps) => {
             }
             jwt={appState.auth.token}
             onClose={() => setBlockDialogOpen(false)}
-            onBlocked={() => setBlockSuccess(true)}
+            onBlocked={(blocked) => {
+              setBlockSuccess(true);
+              setBlockUpcomingAcceptedWarning(Boolean(blocked?.hasUpcomingAcceptedRide));
+            }}
           />
         </>
       ) : null}

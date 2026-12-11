@@ -26,6 +26,7 @@ describe("BlockedUsersSection", () => {
               firstName: "Jaan",
               lastName: "Kivi",
               createdAt: "2026-12-07T10:00:00Z",
+              hasUpcomingAcceptedRide: false,
             },
           ],
           page: 1,

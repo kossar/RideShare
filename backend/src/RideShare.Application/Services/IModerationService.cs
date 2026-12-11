@@ -15,6 +15,7 @@ public interface IModerationService
         string? status = null,
         int page = PaginationParams.DefaultPage,
         int pageSize = PaginationParams.DefaultPageSize,
+        string? category = null,
         CancellationToken cancellationToken = default);
 
     Task<ServiceResult<ReportModel>> ResolveReportAsync(

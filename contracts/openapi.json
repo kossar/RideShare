@@ -1089,7 +1089,7 @@
         "tags": [
           "Admin"
         ],
-        "summary": "Lists paginated abuse reports, optionally filtered by status (Open, Resolved, Dismissed).",
+        "summary": "Lists paginated abuse reports, optionally filtered by status (Open, Resolved, Dismissed) and category.",
         "operationId": "Admin_GetReports",
         "parameters": [
           {
@@ -1100,6 +1100,20 @@
                 "Open",
                 "Resolved",
                 "Dismissed"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "Harassment",
+                "UnsafeBehavior",
+                "SpamScam",
+                "NoShow",
+                "Other"
               ],
               "type": "string"
             }
@@ -7258,6 +7272,7 @@
           "blockedUserId",
           "createdAt",
           "firstName",
+          "hasUpcomingAcceptedRide",
           "id",
           "lastName"
         ],
@@ -7280,6 +7295,9 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "hasUpcomingAcceptedRide": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -8320,6 +8338,7 @@
       },
       "RideShare.Application.DTOs.Moderation.CreateReportRequest": {
         "required": [
+          "category",
           "reason"
         ],
         "type": "object",
@@ -8342,6 +8361,16 @@
             "type": "string",
             "nullable": true
           },
+          "category": {
+            "enum": [
+              "Harassment",
+              "UnsafeBehavior",
+              "SpamScam",
+              "NoShow",
+              "Other"
+            ],
+            "type": "string"
+          },
           "reason": {
             "type": "string"
           }
@@ -8350,6 +8379,7 @@
       },
       "RideShare.Application.DTOs.Moderation.ReportModel": {
         "required": [
+          "category",
           "createdAt",
           "id",
           "reason",
@@ -8391,6 +8421,16 @@
             ],
             "type": "string",
             "nullable": true
+          },
+          "category": {
+            "enum": [
+              "Harassment",
+              "UnsafeBehavior",
+              "SpamScam",
+              "NoShow",
+              "Other"
+            ],
+            "type": "string"
           },
           "reason": {
             "type": "string"

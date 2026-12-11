@@ -202,6 +202,7 @@ public class ProblemDetailsContractTests : IClassFixture<RideShareWebApplication
         {
             TargetAdType = "Need",
             TargetAdId = createdNeed.Id,
+            Category = "Other",
             Reason = "Test self report"
         });
         var selfReportProblem = await AssertValidationProblemDetailsAsync(selfReportResp, ApiErrorCodes.BadRequest);

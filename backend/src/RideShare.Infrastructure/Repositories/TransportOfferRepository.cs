@@ -31,7 +31,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         var now = DateTime.UtcNow;
         var nowOffset = DateTimeOffset.UtcNow;
 
-        var ordered = BuildActiveAdsOrderedQuery(filterUserId, filter, now, nowOffset);
+        var ordered = BuildActiveAdsOrderedQuery(filterUserId, filter, now, nowOffset, viewerUserId);
 
         if (filter?.HasCorridorSearch() == true)
         {
@@ -127,7 +127,8 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         Guid? filterUserId,
         AdFilterParams? filter,
         DateTime now,
-        DateTimeOffset nowOffset)
+        DateTimeOffset nowOffset,
+        Guid? viewerUserId = null)
     {
         var query = ReadOnlyQueryable
             .Where(to => to.StartAt > now
@@ -135,6 +136,15 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                          && to.User != null
                          && !to.User.IsDeleted
                          && (!to.User.LockoutEnabled || to.User.LockoutEnd == null || to.User.LockoutEnd <= nowOffset));
+
+        if (viewerUserId.HasValue && viewerUserId.Value != Guid.Empty)
+        {
+            var viewerId = viewerUserId.Value;
+            query = query.Where(to => !DbContext.UserBlocks.Any(b =>
+                !b.IsDeleted
+                && ((b.BlockerId == viewerId && b.BlockedUserId == to.UserId)
+                    || (b.BlockerId == to.UserId && b.BlockedUserId == viewerId))));
+        }
 
         if (filterUserId.HasValue && filterUserId.Value != Guid.Empty)
         {
@@ -286,12 +296,23 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
     {
         var canView = viewerUserId.HasValue && viewerUserId.Value != Guid.Empty;
 
-        return ReadOnlyQueryable
+        var query = ReadOnlyQueryable
             .Where(to => to.StartAt > now
                          && to.IsAd
                          && to.User != null
                          && !to.User.IsDeleted
-                         && (!to.User.LockoutEnabled || to.User.LockoutEnd == null || to.User.LockoutEnd <= nowOffset))
+                         && (!to.User.LockoutEnabled || to.User.LockoutEnd == null || to.User.LockoutEnd <= nowOffset));
+
+        if (canView)
+        {
+            var viewerId = viewerUserId!.Value;
+            query = query.Where(to => !DbContext.UserBlocks.Any(b =>
+                !b.IsDeleted
+                && ((b.BlockerId == viewerId && b.BlockedUserId == to.UserId)
+                    || (b.BlockerId == to.UserId && b.BlockedUserId == viewerId))));
+        }
+
+        return query
             .OrderByDescending(to => to.CreatedAt)
             .Take(count)
             .Select(ToListModel(canView));

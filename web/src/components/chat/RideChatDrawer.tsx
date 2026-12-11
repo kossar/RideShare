@@ -1,5 +1,6 @@
 import BlockIcon from "@mui/icons-material/BlockOutlined";
 import CloseIcon from "@mui/icons-material/Close";
+import FlagIcon from "@mui/icons-material/FlagOutlined";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import SendIcon from "@mui/icons-material/Send";
 import {
@@ -26,6 +27,7 @@ import { normalizeLanguage } from "../../i18n";
 import { RealtimeService } from "../../services/RealtimeService";
 import { TransportService } from "../../services/TransportService";
 import BlockUserDialog from "../moderation/BlockUserDialog";
+import ReportDialog from "../moderation/ReportDialog";
 
 const MAX_MESSAGE_LENGTH = 1000;
 export const POLL_INTERVAL_MS = 5000;
@@ -85,6 +87,9 @@ const RideChatDrawer = ({
   const [sending, setSending] = useState(false);
   const [blockDialogOpen, setBlockDialogOpen] = useState(false);
   const [userBlocked, setUserBlocked] = useState(false);
+  const [blockUpcomingAcceptedWarning, setBlockUpcomingAcceptedWarning] = useState(false);
+  const [reportDialogOpen, setReportDialogOpen] = useState(false);
+  const [reportSuccess, setReportSuccess] = useState(false);
   const [liveReadOnly, setLiveReadOnly] = useState(false);
   const [realtimeConnected, setRealtimeConnected] = useState(
     () => RealtimeService.getStatus() === "connected"
@@ -176,6 +181,9 @@ const RideChatDrawer = ({
     setSending(false);
     setBlockDialogOpen(false);
     setUserBlocked(false);
+    setBlockUpcomingAcceptedWarning(false);
+    setReportDialogOpen(false);
+    setReportSuccess(false);
     setLiveReadOnly(false);
     setRideJoined(false);
     setMessages([]);
@@ -335,6 +343,18 @@ const RideChatDrawer = ({
             ) : null}
           </Box>
           <Stack direction="row" spacing={0.5}>
+            {resolvedCounterpartId ? (
+              <Tooltip title={t("moderation.reportUserButton")}>
+                <IconButton
+                  size="small"
+                  color="error"
+                  aria-label={t("moderation.reportUserButton")}
+                  onClick={() => setReportDialogOpen(true)}
+                >
+                  <FlagIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            ) : null}
             {resolvedCounterpartId && !userBlocked ? (
               <Tooltip title={t("moderation.blockButton")}>
                 <IconButton
@@ -450,10 +470,20 @@ const RideChatDrawer = ({
       <Divider />
 
       <Box sx={{ p: 2 }}>
-        {userBlocked ? (
-          <Alert severity="info" variant="outlined">
-            {t("moderation.blockedChatNotice")}
+        {reportSuccess ? (
+          <Alert severity="success" onClose={() => setReportSuccess(false)} sx={{ mb: 1.5 }}>
+            {t("moderation.submitSuccess")}
           </Alert>
+        ) : null}
+        {userBlocked ? (
+          <Stack spacing={1}>
+            <Alert severity="info" variant="outlined">
+              {t("moderation.blockedChatNotice")}
+            </Alert>
+            {blockUpcomingAcceptedWarning ? (
+              <Alert severity="warning">{t("moderation.blockUpcomingAcceptedWarning")}</Alert>
+            ) : null}
+          </Stack>
         ) : effectiveReadOnly ? (
           <Alert severity="info" variant="outlined">
             {t("chat.readOnlyNotice")}
@@ -507,7 +537,18 @@ const RideChatDrawer = ({
         targetUserName={counterpartName}
         jwt={jwt}
         onClose={() => setBlockDialogOpen(false)}
-        onBlocked={() => setUserBlocked(true)}
+        onBlocked={(blocked) => {
+          setUserBlocked(true);
+          setBlockUpcomingAcceptedWarning(Boolean(blocked?.hasUpcomingAcceptedRide));
+        }}
+      />
+      <ReportDialog
+        open={reportDialogOpen}
+        targetUserId={resolvedCounterpartId}
+        targetUserName={counterpartName}
+        jwt={jwt}
+        onClose={() => setReportDialogOpen(false)}
+        onSubmitted={() => setReportSuccess(true)}
       />
     </Drawer>
   );

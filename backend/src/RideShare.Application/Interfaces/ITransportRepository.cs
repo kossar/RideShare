@@ -214,5 +214,16 @@ public interface ITransportRepository
         string cancellationReason,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetSubmittedMatchInfosBetweenUsersAsync(
+        Guid userAId,
+        Guid userBId,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> HasUpcomingAcceptedMatchBetweenUsersAsync(
+        Guid userAId,
+        Guid userBId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default);
+
     Transport Add(Transport transport);
 }
