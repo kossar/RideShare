@@ -1,0 +1,354 @@
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  ChatMessageModel,
+  ConversationSummaryModel,
+  NotificationModel,
+} from "../../api/types";
+import { AppContextProvider } from "../../context/AppContext";
+import type {
+  MatchStatusChangedEvent,
+  RealtimeConnectionStatus,
+} from "../../services/RealtimeService";
+import { TransportService } from "../../services/TransportService";
+import MessagesIndex from "./MessagesIndex";
+
+function makeJwt(sub: string): string {
+  const encode = (obj: object) => btoa(JSON.stringify(obj));
+  return `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ sub })}.sig`;
+}
+
+const mockRealtime = vi.hoisted(() => {
+  const statusListeners = new Set<(s: RealtimeConnectionStatus) => void>();
+  const reconnectListeners = new Set<() => void>();
+  const notifListeners = new Set<(n: NotificationModel) => void>();
+  const matchListeners = new Set<(e: MatchStatusChangedEvent) => void>();
+  const chatListeners = new Set<(m: ChatMessageModel) => void>();
+
+  return {
+    emitNotification: (n: NotificationModel) => {
+      for (const l of notifListeners) l(n);
+    },
+    reset: () => {
+      statusListeners.clear();
+      reconnectListeners.clear();
+      notifListeners.clear();
+      matchListeners.clear();
+      chatListeners.clear();
+    },
+    service: {
+      getStatus: () => "connected" as const,
+      onStatusChange: vi.fn((cb: (s: RealtimeConnectionStatus) => void) => {
+        statusListeners.add(cb);
+        cb("connected");
+        return () => statusListeners.delete(cb);
+      }),
+      onReconnected: vi.fn((cb: () => void) => {
+        reconnectListeners.add(cb);
+        return () => reconnectListeners.delete(cb);
+      }),
+      subscribeNotifications: vi.fn((_jwt: string, cb: (n: NotificationModel) => void) => {
+        notifListeners.add(cb);
+        return () => notifListeners.delete(cb);
+      }),
+      subscribeMatchStatusChanged: vi.fn(
+        (_jwt: string, cb: (e: MatchStatusChangedEvent) => void) => {
+          matchListeners.add(cb);
+          return () => matchListeners.delete(cb);
+        }
+      ),
+      subscribeRideChat: vi.fn(
+        (
+          _jwt: string,
+          _transportId: string,
+          cb: (m: ChatMessageModel) => void,
+          onJoin?: (joined: boolean) => void
+        ) => {
+          chatListeners.add(cb);
+          onJoin?.(true);
+          return () => chatListeners.delete(cb);
+        }
+      ),
+    },
+  };
+});
+
+vi.mock("../../services/RealtimeService", () => ({
+  RealtimeService: mockRealtime.service,
+}));
+
+const sampleConv1: ConversationSummaryModel = {
+  transportId: "tr-1",
+  targetAdId: "offer-1",
+  targetAdType: "Offer",
+  role: "Passenger",
+  matchStatus: "Accepted",
+  originCity: "Tallinn",
+  destinationCity: "Tartu",
+  startAt: "2027-06-01T09:00:00Z",
+  counterpartUserId: "driver-1",
+  counterpartName: "Kalle Kivi",
+  lastMessagePreview: "Kohtume Balti jaamas",
+  lastMessageAt: "2026-12-10T10:00:00Z",
+  lastMessageSenderId: "driver-1",
+  lastActivityAt: "2026-12-10T10:00:00Z",
+  unreadCount: 2,
+  isReadOnly: false,
+  isBlocked: false,
+  matchCreatedAt: "2026-12-10T08:00:00Z",
+};
+
+const sampleConv2: ConversationSummaryModel = {
+  transportId: "tr-2",
+  targetAdId: "need-2",
+  targetAdType: "Need",
+  role: "Driver",
+  matchStatus: "Submitted",
+  originCity: "Pärnu",
+  destinationCity: "Tallinn",
+  startAt: "2027-06-02T14:00:00Z",
+  counterpartUserId: "passenger-2",
+  counterpartName: "Mari Mets",
+  lastMessagePreview: null,
+  lastMessageAt: null,
+  lastMessageSenderId: null,
+  lastActivityAt: "2026-12-09T12:00:00Z",
+  unreadCount: 0,
+  isReadOnly: false,
+  isBlocked: false,
+  matchCreatedAt: "2026-12-09T12:00:00Z",
+};
+
+function renderInbox(initialEntry = "/messages", userId = "me-1") {
+  const token = makeJwt(userId);
+  return render(
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <AppContextProvider
+        value={{
+          auth: { token, firstname: "Minu", lastname: "Nimi" },
+          setState: vi.fn(),
+        }}
+      >
+        <Routes>
+          <Route path="/messages" element={<MessagesIndex />} />
+          <Route path="/transportoffers/:id" element={<div>Offer Detail Route</div>} />
+        </Routes>
+      </AppContextProvider>
+    </MemoryRouter>
+  );
+}
+
+describe("MessagesIndex", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRealtime.reset();
+    vi.spyOn(TransportService, "markMessagesRead").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { markedCount: 2 },
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("renders empty state when user has no conversations", async () => {
+    vi.spyOn(TransportService, "getConversations").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [],
+        page: 1,
+        pageSize: 20,
+        totalCount: 0,
+        totalPages: 0,
+        hasMore: false,
+        totalUnreadCount: 0,
+      },
+    });
+
+    renderInbox();
+
+    expect(await screen.findByText(/Sul ei ole veel ühtegi sõiduvestlust/i)).toBeInTheDocument();
+  });
+
+  it("renders error state with retry and recovers on retry", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(TransportService, "getConversations")
+      .mockResolvedValueOnce({
+        ok: false,
+        statusCode: 500,
+        messages: ["Serveri viga"],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          items: [sampleConv1],
+          page: 1,
+          pageSize: 20,
+          totalCount: 1,
+          totalPages: 1,
+          hasMore: false,
+          totalUnreadCount: 2,
+        },
+      });
+    vi.spyOn(TransportService, "getMessages").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], hasMore: false },
+    });
+
+    renderInbox();
+
+    expect(await screen.findByText("Serveri viga")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Proovi uuesti/i }));
+    expect(await screen.findByText("Kalle Kivi")).toBeInTheDocument();
+  });
+
+  it("deep-links to ?transportId=, marks messages read, sends reply, and refreshes on SignalR", async () => {
+    const user = userEvent.setup();
+    const getConvsSpy = vi.spyOn(TransportService, "getConversations").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [sampleConv1, sampleConv2],
+        page: 1,
+        pageSize: 20,
+        totalCount: 2,
+        totalPages: 1,
+        hasMore: false,
+        totalUnreadCount: 2,
+      },
+    });
+    const getMsgsSpy = vi
+      .spyOn(TransportService, "getMessages")
+      .mockImplementation(async (transportId) => ({
+        ok: true,
+        statusCode: 200,
+        data: {
+          items:
+            transportId === "tr-1"
+              ? [
+                  {
+                    id: "m-1",
+                    transportId: "tr-1",
+                    senderId: "driver-1",
+                    senderName: "Kalle Kivi",
+                    content: "Kohtume Balti jaamas",
+                    createdAt: "2026-12-10T10:00:00Z",
+                    readAt: null,
+                    isOwnMessage: false,
+                  },
+                ]
+              : [],
+          hasMore: false,
+        },
+      }));
+    vi.spyOn(TransportService, "sendMessage").mockResolvedValue({
+      ok: true,
+      statusCode: 201,
+      data: {
+        id: "m-2",
+        transportId: "tr-2",
+        senderId: "me-1",
+        senderName: "Minu Nimi",
+        content: "Olen kell 14 kohal",
+        createdAt: "2026-12-10T11:00:00Z",
+        readAt: null,
+        isOwnMessage: true,
+      },
+    });
+
+    renderInbox("/messages?transportId=tr-1");
+
+    expect(await screen.findByText("Vestlus: Kalle Kivi")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(getMsgsSpy).toHaveBeenCalledWith("tr-1", expect.any(String));
+      expect(TransportService.markMessagesRead).toHaveBeenCalledWith("tr-1", expect.any(String));
+    });
+
+    // Unread chip disappears once tr-1 unread messages are marked read
+    await waitFor(() => {
+      expect(screen.queryByText("2 lugemata")).not.toBeInTheDocument();
+    });
+
+    // Switch to tr-2 and send a reply
+    await user.click(screen.getByText("Mari Mets"));
+    expect(await screen.findByText("Vestlus: Mari Mets")).toBeInTheDocument();
+
+    await user.type(screen.getByPlaceholderText(/Kirjuta sõnum/i), "Olen kell 14 kohal");
+    await user.click(screen.getByRole("button", { name: /^Saada$/i }));
+
+    expect(await screen.findByText(/Sina: Olen kell 14 kohal/i)).toBeInTheDocument();
+
+    // SignalR ChatMessageReceived triggers silent conversations refresh
+    const callsBefore = getConvsSpy.mock.calls.length;
+    act(() => {
+      mockRealtime.emitNotification({
+        id: "n-chat-live",
+        type: "ChatMessageReceived",
+        title: "Uus sõnum",
+        body: "Tere",
+        linkUrl: "/transportoffers/offer-1?openChat=tr-1",
+        relatedTransportId: "tr-1",
+        isRead: false,
+        readAt: null,
+        createdAt: "2026-12-10T11:05:00Z",
+      });
+    });
+
+    await waitFor(() => {
+      expect(getConvsSpy.mock.calls.length).toBeGreaterThan(callsBefore);
+    });
+  });
+
+  it("loads additional pages when Load more is clicked", async () => {
+    const user = userEvent.setup();
+    const getConvsSpy = vi
+      .spyOn(TransportService, "getConversations")
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          items: [sampleConv1],
+          page: 1,
+          pageSize: 20,
+          totalCount: 2,
+          totalPages: 2,
+          hasMore: true,
+          totalUnreadCount: 2,
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          items: [sampleConv2],
+          page: 2,
+          pageSize: 20,
+          totalCount: 2,
+          totalPages: 2,
+          hasMore: false,
+          totalUnreadCount: 2,
+        },
+      });
+    vi.spyOn(TransportService, "getMessages").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], hasMore: false },
+    });
+
+    renderInbox();
+
+    expect(await screen.findByText("Kalle Kivi")).toBeInTheDocument();
+    const loadMoreBtn = screen.getByRole("button", { name: /Laadi veel/i });
+    await user.click(loadMoreBtn);
+
+    expect(await screen.findByText("Mari Mets")).toBeInTheDocument();
+    expect(getConvsSpy).toHaveBeenCalledWith(expect.any(String), 2, 20, expect.any(AbortSignal));
+  });
+});

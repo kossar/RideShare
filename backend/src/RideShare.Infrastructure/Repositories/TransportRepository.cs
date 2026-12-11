@@ -1100,4 +1100,166 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 : 0
         });
     }
+
+    public async Task<ConversationsResponse> GetConversationsPagedAsync(
+        Guid userId,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+        var skip = PaginationParams.CalculateSkip(normalizedPage, normalizedPageSize);
+
+        var baseQuery = ReadOnlyQueryable
+            .Where(t => t.TransportNeed != null
+                        && t.TransportOffer != null
+                        && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId));
+
+        var totalCount = await baseQuery.CountAsync(cancellationToken);
+        if (totalCount == 0)
+        {
+            return new ConversationsResponse
+            {
+                Items = Array.Empty<ConversationSummaryModel>(),
+                Page = normalizedPage,
+                PageSize = normalizedPageSize,
+                TotalCount = 0,
+                TotalUnreadCount = 0
+            };
+        }
+
+        var totalUnreadCount = await ReadOnlyQueryableFor<ChatMessage>()
+            .Where(m => m.SenderId != userId
+                        && m.ReadAt == null
+                        && m.Transport != null
+                        && !m.Transport.IsDeleted
+                        && m.Transport.TransportNeed != null
+                        && m.Transport.TransportOffer != null
+                        && (m.Transport.TransportNeed.UserId == userId || m.Transport.TransportOffer.UserId == userId))
+            .CountAsync(cancellationToken);
+
+        if (skip >= totalCount)
+        {
+            return new ConversationsResponse
+            {
+                Items = Array.Empty<ConversationSummaryModel>(),
+                Page = normalizedPage,
+                PageSize = normalizedPageSize,
+                TotalCount = totalCount,
+                TotalUnreadCount = totalUnreadCount
+            };
+        }
+
+        var items = await baseQuery
+            .OrderByDescending(t => DbContext.ChatMessages
+                .Where(m => !m.IsDeleted && m.TransportId == t.Id)
+                .Max(m => (DateTime?)m.CreatedAt) ?? t.CreatedAt)
+            .ThenByDescending(t => t.Id)
+            .Skip(skip)
+            .Take(normalizedPageSize)
+            .Select(t => new ConversationSummaryModel
+            {
+                TransportId = t.Id,
+                TargetAdId = t.TransportNeed!.IsAd ? t.TransportNeedId : t.TransportOfferId,
+                TargetAdType = t.TransportNeed.IsAd ? "Need" : "Offer",
+                Role = t.TransportNeed.UserId == userId ? "Passenger" : "Driver",
+                MatchStatus = t.Status.ToString(),
+                OriginCity = t.TransportNeed.IsAd
+                    ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.City : string.Empty)
+                    : (t.TransportOffer!.StartLocation != null ? t.TransportOffer.StartLocation.City : string.Empty),
+                DestinationCity = t.TransportNeed.IsAd
+                    ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.City : string.Empty)
+                    : (t.TransportOffer!.DestinationLocation != null ? t.TransportOffer.DestinationLocation.City : string.Empty),
+                StartAt = t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt,
+                CounterpartUserId = t.TransportNeed.UserId == userId
+                    ? t.TransportOffer!.UserId
+                    : t.TransportNeed.UserId,
+                CounterpartName = t.TransportNeed.UserId == userId
+                    ? (t.TransportOffer!.User != null ? (t.TransportOffer.User.FirstName + " " + t.TransportOffer.User.LastName).Trim() : null)
+                    : (t.TransportNeed.User != null ? (t.TransportNeed.User.FirstName + " " + t.TransportNeed.User.LastName).Trim() : null),
+                LastMessagePreview = DbContext.ChatMessages
+                    .Where(m => !m.IsDeleted && m.TransportId == t.Id)
+                    .OrderByDescending(m => m.CreatedAt)
+                    .ThenByDescending(m => m.Id)
+                    .Select(m => m.Content)
+                    .FirstOrDefault(),
+                LastMessageAt = DbContext.ChatMessages
+                    .Where(m => !m.IsDeleted && m.TransportId == t.Id)
+                    .Max(m => (DateTime?)m.CreatedAt),
+                LastMessageSenderId = DbContext.ChatMessages
+                    .Where(m => !m.IsDeleted && m.TransportId == t.Id)
+                    .OrderByDescending(m => m.CreatedAt)
+                    .ThenByDescending(m => m.Id)
+                    .Select(m => (Guid?)m.SenderId)
+                    .FirstOrDefault(),
+                LastActivityAt = DbContext.ChatMessages
+                    .Where(m => !m.IsDeleted && m.TransportId == t.Id)
+                    .Max(m => (DateTime?)m.CreatedAt) ?? t.CreatedAt,
+                UnreadCount = DbContext.ChatMessages
+                    .Count(m => !m.IsDeleted && m.TransportId == t.Id && m.SenderId != userId && m.ReadAt == null),
+                IsReadOnly = t.Status == ETransportStatus.Denied
+                    || t.Status == ETransportStatus.Cancelled
+                    || t.Status == ETransportStatus.Expired
+                    || t.Status == ETransportStatus.NoShow,
+                IsBlocked = DbContext.UserBlocks.Any(b =>
+                    !b.IsDeleted
+                    && ((b.BlockerId == userId
+                         && b.BlockedUserId == (t.TransportNeed.UserId == userId ? t.TransportOffer!.UserId : t.TransportNeed.UserId))
+                        || (b.BlockedUserId == userId
+                            && b.BlockerId == (t.TransportNeed.UserId == userId ? t.TransportOffer!.UserId : t.TransportNeed.UserId)))),
+                MatchCreatedAt = t.CreatedAt
+            })
+            .ToListAsync(cancellationToken);
+
+        foreach (var item in items)
+        {
+            if (string.IsNullOrWhiteSpace(item.CounterpartName))
+            {
+                item.CounterpartName = null;
+            }
+
+            if (!string.IsNullOrEmpty(item.LastMessagePreview) && item.LastMessagePreview.Length > 120)
+            {
+                item.LastMessagePreview = $"{item.LastMessagePreview[..117]}...";
+            }
+        }
+
+        return new ConversationsResponse
+        {
+            Items = items,
+            Page = normalizedPage,
+            PageSize = normalizedPageSize,
+            TotalCount = totalCount,
+            TotalUnreadCount = totalUnreadCount
+        };
+    }
+
+    public Task<OfferBroadcastInfo?> GetOfferBroadcastInfoAsync(
+        Guid offerId,
+        CancellationToken cancellationToken = default)
+    {
+        return ReadOnlyQueryableFor<TransportOffer>()
+            .Where(o => o.Id == offerId)
+            .Select(o => new OfferBroadcastInfo(o.Id, o.UserId))
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<OfferAcceptedMatchBroadcastTarget>> GetAcceptedMatchesForOfferBroadcastAsync(
+        Guid offerId,
+        CancellationToken cancellationToken = default)
+    {
+        return await ReadOnlyQueryable
+            .Where(t => t.TransportOfferId == offerId
+                        && t.Status == ETransportStatus.Accepted
+                        && t.TransportNeed != null
+                        && t.TransportOffer != null)
+            .OrderBy(t => t.CreatedAt)
+            .ThenBy(t => t.Id)
+            .Select(t => new OfferAcceptedMatchBroadcastTarget(
+                t.Id,
+                t.TransportNeed!.UserId,
+                t.TransportNeed.IsAd ? t.TransportNeedId : t.TransportOfferId,
+                t.TransportNeed.IsAd))
+            .ToListAsync(cancellationToken);
+    }
 }

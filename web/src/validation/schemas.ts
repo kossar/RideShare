@@ -527,3 +527,20 @@ export const vehicleValidation = (vehicle: VehicleDraft): IVehicleValidationProp
 
   return state;
 };
+
+export const CHAT_MESSAGE_MAX_LENGTH = 1000;
+
+export function createChatMessageSchema(t: TFunction = defaultT) {
+  return z.object({
+    content: z
+      .string()
+      .trim()
+      .min(1, t("validation.chatMessageRequired"))
+      .max(
+        CHAT_MESSAGE_MAX_LENGTH,
+        t("validation.chatMessageTooLong", { max: CHAT_MESSAGE_MAX_LENGTH })
+      ),
+  });
+}
+
+export type ChatMessageFormValues = z.infer<ReturnType<typeof createChatMessageSchema>>;

@@ -1139,4 +1139,123 @@ describe("RideMatchingSection", () => {
       await screen.findByText(/Sinu teade on administraatoritele edastatud/i)
     ).toBeInTheDocument();
   });
+
+  it("passes adOwnerName to RideChatDrawer from ActiveUserMatchCard and opens chat on ?openChat=", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: paged([{ ...submittedMatch, status: "Accepted" }]),
+    });
+    vi.spyOn(TransportService, "getMessages").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], hasMore: false },
+    });
+    vi.spyOn(TransportService, "markMessagesRead").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { markedCount: 0 },
+    });
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          adOwnerUserId="driver-1"
+          adOwnerName="Jaan Juht"
+          isOwner={false}
+          defaultCount={3}
+          defaultPrice={15}
+          jwt="jwt-passenger"
+        />
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole("button", { name: /^Vestlus$/i }));
+    expect(await screen.findByText("Vestlus: Jaan Juht")).toBeInTheDocument();
+    unmount();
+
+    // Deep-link via ?openChat=match-1 opens drawer automatically with counterpart name
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-1?openChat=match-1"]}>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          adOwnerUserId="driver-1"
+          adOwnerName="Jaan Juht"
+          isOwner={false}
+          defaultCount={3}
+          defaultPrice={15}
+          jwt="jwt-passenger"
+        />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("Vestlus: Jaan Juht")).toBeInTheDocument();
+  });
+
+  it("allows offer owner with accepted passengers to broadcast a message to all passengers", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: paged([
+        { ...submittedMatch, id: "m-1", status: "Accepted" },
+        { ...submittedMatch, id: "m-2", status: "Accepted", submitterUserId: "user-3" },
+      ]),
+    });
+    const broadcastSpy = vi.spyOn(TransportService, "broadcastToOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        offerId: "offer-1",
+        deliveredCount: 2,
+        skippedBlockedCount: 0,
+        messages: [],
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={true}
+          defaultCount={3}
+          defaultPrice={15}
+          jwt="jwt-driver"
+        />
+      </MemoryRouter>
+    );
+
+    const broadcastBtn = await screen.findByRole("button", {
+      name: /Saada sõnum kõigile reisijatele/i,
+    });
+    await user.click(broadcastBtn);
+
+    expect(
+      await screen.findByText(/Saada üks kohtumise või sõidu teade kõigile 2 kinnitatud reisijale/i)
+    ).toBeInTheDocument();
+
+    // Empty submit shows zod validation error
+    await user.click(screen.getByRole("button", { name: /Saada kõigile/i }));
+    expect(await screen.findByText("Sõnum ei tohi olla tühi")).toBeInTheDocument();
+
+    await user.type(
+      screen.getByPlaceholderText(/Kirjuta teade kõigile kinnitatud reisijatele/i),
+      "Peatun peauksest paremal"
+    );
+    await user.click(screen.getByRole("button", { name: /Saada kõigile/i }));
+
+    await waitFor(() => {
+      expect(broadcastSpy).toHaveBeenCalledWith(
+        "offer-1",
+        { content: "Peatun peauksest paremal" },
+        "jwt-driver"
+      );
+    });
+    expect(await screen.findByText("Teade saadetud 2 kinnitatud reisijale.")).toBeInTheDocument();
+  });
 });

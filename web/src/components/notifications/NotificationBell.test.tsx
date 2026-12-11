@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NotificationModel } from "../../api/types";
 import { NotificationService } from "../../services/NotificationService";
@@ -383,5 +383,70 @@ describe("NotificationBell", () => {
       await Promise.resolve();
     });
     expect(NotificationService.getAll).toHaveBeenCalledTimes(2);
+  });
+
+  it("deep-links ChatMessageReceived notifications with ?openChat={transportId}", async () => {
+    vi.mocked(NotificationService.getAll).mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        unreadCount: 1,
+        page: 1,
+        pageSize: 30,
+        totalCount: 1,
+        totalPages: 1,
+        hasMore: false,
+        items: [
+          {
+            id: "n-chat-1",
+            type: "ChatMessageReceived",
+            title: "New message from Kalle",
+            body: "Kohtume kell 8",
+            linkUrl: "/transportoffers/offer-42",
+            relatedTransportId: "tr-42",
+            isRead: false,
+            readAt: null,
+            createdAt: "2026-12-09T10:00:00Z",
+          },
+        ],
+      },
+    });
+    vi.mocked(NotificationService.markAsRead).mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        id: "n-chat-1",
+        type: "ChatMessageReceived",
+        title: "New message from Kalle",
+        body: "Kohtume kell 8",
+        linkUrl: "/transportoffers/offer-42",
+        relatedTransportId: "tr-42",
+        isRead: true,
+        readAt: "2026-12-09T10:01:00Z",
+        createdAt: "2026-12-09T10:00:00Z",
+      },
+    });
+
+    const user = userEvent.setup();
+    const OfferRouteCapture = () => {
+      const location = useLocation();
+      return <div>Offer Chat Target {location.search}</div>;
+    };
+
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <NotificationBell jwt="fake-jwt" />
+        <Routes>
+          <Route path="/" element={<div>Home</div>} />
+          <Route path="/transportoffers/offer-42" element={<OfferRouteCapture />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole("button", { name: /Teavitused \(1 lugemata\)/i }));
+    await user.click(await screen.findByText("New message from Kalle"));
+
+    expect(await screen.findByText("Offer Chat Target ?openChat=tr-42")).toBeInTheDocument();
+    expect(NotificationService.markAsRead).toHaveBeenCalledWith("n-chat-1", "fake-jwt");
   });
 });

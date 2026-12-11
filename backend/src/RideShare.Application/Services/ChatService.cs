@@ -167,10 +167,150 @@ public class ChatService : IChatService
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         var dto = await _unitOfWork.ChatMessages.GetDtoByIdAsync(entity.Id, actingUserId, CancellationToken.None);
+        if (dto != null)
+        {
+            await DeliverChatNotificationsAsync(
+                access.Id,
+                recipientUserId,
+                dto,
+                sanitized,
+                access.IsNeedAd,
+                access.TargetAdId);
+        }
 
+        return ServiceResult.Ok(dto!);
+    }
+
+    public Task<ConversationsResponse> GetConversationsAsync(
+        Guid actingUserId,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        CancellationToken cancellationToken = default) =>
+        _unitOfWork.Transports.GetConversationsPagedAsync(actingUserId, page, pageSize, cancellationToken);
+
+    public async Task<ServiceResult<BroadcastOfferMessageResponse>> BroadcastToOfferAsync(
+        Guid offerId,
+        SendChatMessageRequest request,
+        Guid actingUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var offerInfo = await _unitOfWork.Transports.GetOfferBroadcastInfoAsync(offerId, cancellationToken);
+        if (offerInfo == null)
+        {
+            return ServiceResult.NotFound<BroadcastOfferMessageResponse>("Transport offer not found.");
+        }
+
+        if (offerInfo.OwnerUserId != actingUserId)
+        {
+            return ServiceResult.Forbidden<BroadcastOfferMessageResponse>(
+                "Only the ride offer owner can broadcast messages to passengers.");
+        }
+
+        var sanitized = SanitizeContent(request.Content);
+        if (string.IsNullOrWhiteSpace(sanitized))
+        {
+            return ServiceResult.BadRequest<BroadcastOfferMessageResponse>("Message cannot be empty.");
+        }
+
+        if (sanitized.Length > SendChatMessageRequestValidator.MaxMessageLength)
+        {
+            return ServiceResult.BadRequest<BroadcastOfferMessageResponse>(
+                $"Message cannot exceed {SendChatMessageRequestValidator.MaxMessageLength} characters.");
+        }
+
+        var acceptedTargets = await _unitOfWork.Transports.GetAcceptedMatchesForOfferBroadcastAsync(offerId, cancellationToken);
+        if (acceptedTargets.Count == 0)
+        {
+            return ServiceResult.Conflict<BroadcastOfferMessageResponse>(
+                "There are no accepted passengers to message on this ride offer.");
+        }
+
+        var deliverableTargets = new List<OfferAcceptedMatchBroadcastTarget>(acceptedTargets.Count);
+        var skippedBlockedCount = 0;
+
+        foreach (var target in acceptedTargets)
+        {
+            var isBlockedByPassenger = await _unitOfWork.UserBlocks.IsBlockedAsync(
+                target.PassengerUserId,
+                actingUserId,
+                cancellationToken);
+            var hasBlockedPassenger = await _unitOfWork.UserBlocks.IsBlockedAsync(
+                actingUserId,
+                target.PassengerUserId,
+                cancellationToken);
+
+            if (isBlockedByPassenger || hasBlockedPassenger)
+            {
+                skippedBlockedCount++;
+                continue;
+            }
+
+            deliverableTargets.Add(target);
+        }
+
+        if (deliverableTargets.Count == 0)
+        {
+            return ServiceResult.Forbidden<BroadcastOfferMessageResponse>(
+                "You cannot send messages because the accepted passenger(s) are blocked or have blocked you.");
+        }
+
+        var createdEntities = new List<(OfferAcceptedMatchBroadcastTarget Target, ChatMessage Entity)>(deliverableTargets.Count);
+        foreach (var target in deliverableTargets)
+        {
+            var entity = new ChatMessage
+            {
+                TransportId = target.TransportId,
+                SenderId = actingUserId,
+                Content = sanitized
+            };
+            _unitOfWork.ChatMessages.Add(entity);
+            createdEntities.Add((target, entity));
+        }
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        var createdIds = createdEntities.Select(x => x.Entity.Id).ToArray();
+        var dtos = await _unitOfWork.ChatMessages.GetDtosByIdsAsync(createdIds, actingUserId, CancellationToken.None);
+        var dtoById = dtos.ToDictionary(d => d.Id);
+
+        var orderedDeliveredDtos = new List<ChatMessageModel>(createdEntities.Count);
+        foreach (var (target, entity) in createdEntities)
+        {
+            if (!dtoById.TryGetValue(entity.Id, out var dto))
+            {
+                continue;
+            }
+
+            orderedDeliveredDtos.Add(dto);
+            await DeliverChatNotificationsAsync(
+                target.TransportId,
+                target.PassengerUserId,
+                dto,
+                sanitized,
+                target.IsNeedAd,
+                target.TargetAdId);
+        }
+
+        return ServiceResult.Ok(new BroadcastOfferMessageResponse
+        {
+            OfferId = offerId,
+            DeliveredCount = orderedDeliveredDtos.Count,
+            SkippedBlockedCount = skippedBlockedCount,
+            Messages = orderedDeliveredDtos
+        });
+    }
+
+    private async Task DeliverChatNotificationsAsync(
+        Guid transportId,
+        Guid recipientUserId,
+        ChatMessageModel dto,
+        string sanitizedContent,
+        bool isNeedAd,
+        Guid targetAdId)
+    {
         var broadcastDto = new ChatMessageModel
         {
-            Id = dto!.Id,
+            Id = dto.Id,
             TransportId = dto.TransportId,
             SenderId = dto.SenderId,
             SenderName = dto.SenderName,
@@ -181,7 +321,7 @@ public class ChatService : IChatService
         };
         try
         {
-            await _realtimeNotifier.NotifyChatMessageReceivedAsync(access.Id, broadcastDto, CancellationToken.None);
+            await _realtimeNotifier.NotifyChatMessageReceivedAsync(transportId, broadcastDto, CancellationToken.None);
         }
         catch (Exception ex)
         {
@@ -189,13 +329,11 @@ public class ChatService : IChatService
                 ex,
                 "Failed to broadcast realtime chat message {MessageId} for transport {TransportId}.",
                 dto.Id,
-                access.Id);
+                transportId);
         }
 
-        var preview = sanitized.Length <= 120 ? sanitized : $"{sanitized[..117]}...";
-        var linkUrl = access.IsNeedAd
-            ? $"/transportneeds/{access.TargetAdId}"
-            : $"/transportoffers/{access.TargetAdId}";
+        var preview = sanitizedContent.Length <= 120 ? sanitizedContent : $"{sanitizedContent[..117]}...";
+        var linkUrl = BuildChatNotificationLinkUrl(isNeedAd, targetAdId, transportId);
         var templateParams = new Dictionary<string, string>
         {
             ["preview"] = preview
@@ -213,7 +351,7 @@ public class ChatService : IChatService
                 ENotificationType.ChatMessageReceived,
                 chatTemplate,
                 linkUrl,
-                access.Id,
+                transportId,
                 CancellationToken.None);
         }
         catch (Exception ex)
@@ -223,12 +361,15 @@ public class ChatService : IChatService
                 ex,
                 "Failed to send chat notification for message {MessageId} on transport {TransportId} to user {RecipientUserId}.",
                 dto.Id,
-                access.Id,
+                transportId,
                 recipientUserId);
         }
-
-        return ServiceResult.Ok(dto!);
     }
+
+    private static string BuildChatNotificationLinkUrl(bool isNeedAd, Guid targetAdId, Guid transportId) =>
+        isNeedAd
+            ? $"/transportneeds/{targetAdId}?openChat={transportId}"
+            : $"/transportoffers/{targetAdId}?openChat={transportId}";
 
     private static bool IsParticipant(TransportChatAccessInfo access, Guid userId) =>
         access.NeedUserId == userId || access.OfferUserId == userId;

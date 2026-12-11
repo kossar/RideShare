@@ -1,5 +1,5 @@
 import { expect, Page, test } from "@playwright/test";
-import { attachErrorTrackers, mockExternalAssets } from "./helpers";
+import { attachErrorTrackers, createMockJwt, mockExternalAssets } from "./helpers";
 
 const MOCK_NEEDS = [
   {
@@ -339,5 +339,132 @@ test.describe("RideShare browser click-through smoke suite", () => {
     await expect(
       page.getByRole("heading", { name: "Frequently Asked Questions (FAQ)" })
     ).toBeVisible();
+  });
+
+  test("authenticated Messages inbox renders split-pane on desktop and stacked navigation on mobile with zero runtime errors", async ({
+    page,
+  }) => {
+    const { pageErrors, consoleErrors } = attachErrorTrackers(page);
+    await mockExternalAssets(page);
+
+    const mockToken = createMockJwt({
+      sub: "user-me-1",
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+
+    await page.addInitScript((token) => {
+      window.localStorage.setItem(
+        "rideshare_auth",
+        JSON.stringify({ token, firstname: "Mari", lastname: "Mets" })
+      );
+    }, mockToken);
+
+    const mockConversations = {
+      items: [
+        {
+          transportId: "tr-e2e-1",
+          targetAdId: "offer-e2e-1",
+          targetAdType: "Offer",
+          role: "Passenger",
+          matchStatus: "Accepted",
+          originCity: "Tallinn",
+          destinationCity: "Tartu",
+          startAt: "2027-06-01T09:00:00Z",
+          counterpartUserId: "driver-e2e-1",
+          counterpartName: "Kalle Kivi",
+          lastMessagePreview: "Kohtume Balti jaamas",
+          lastMessageAt: "2026-12-10T10:00:00Z",
+          lastMessageSenderId: "driver-e2e-1",
+          lastActivityAt: "2026-12-10T10:00:00Z",
+          unreadCount: 1,
+          isReadOnly: false,
+          isBlocked: false,
+          matchCreatedAt: "2026-12-10T08:00:00Z",
+        },
+      ],
+      page: 1,
+      pageSize: 20,
+      totalCount: 1,
+      totalPages: 1,
+      hasMore: false,
+      totalUnreadCount: 1,
+    };
+
+    await page.route("**/api/v1/**", async (route) => {
+      const url = route.request().url();
+      const method = route.request().method();
+      if (url.includes("/Transports/conversations")) {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(mockConversations),
+        });
+        return;
+      }
+      if (url.includes("/Transports/tr-e2e-1/messages/read") && method === "POST") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ markedCount: 1 }),
+        });
+        return;
+      }
+      if (url.includes("/Transports/tr-e2e-1/messages")) {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            items: [
+              {
+                id: "msg-e2e-1",
+                transportId: "tr-e2e-1",
+                senderId: "driver-e2e-1",
+                senderName: "Kalle Kivi",
+                content: "Kohtume Balti jaamas",
+                createdAt: "2026-12-10T10:00:00Z",
+                readAt: null,
+                isOwnMessage: false,
+              },
+            ],
+            hasMore: false,
+          }),
+        });
+        return;
+      }
+      if (url.includes("/Notifications")) {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            items: [],
+            unreadCount: 0,
+            page: 1,
+            pageSize: 30,
+            totalCount: 0,
+            totalPages: 0,
+            hasMore: false,
+          }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify([]),
+      });
+    });
+
+    await page.goto("/messages");
+    await expect(page.getByRole("heading", { name: "Sõnumid" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Vestlus: Kalle Kivi" })).toBeVisible();
+    await expect(page.getByText("Kohtume Balti jaamas").first()).toBeVisible();
+
+    // Mobile stacked view: back button returns to list
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: "Kõik vestlused" }).click();
+    await expect(page.getByText("Kalle Kivi").first()).toBeVisible();
+
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
+    expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);
   });
 });

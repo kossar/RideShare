@@ -42,6 +42,8 @@
     "needs": "Soovid",
     "offers": "Pakkumised",
     "mySchedule": "Minu plaan",
+    "messages": "Sõnumid",
+    "messagesUnreadAria": "Sõnumid ({{count}} lugemata)",
     "myAds": "Minu kuulutused",
     "admin": "Haldus",
     "faq": "KKK",
@@ -652,7 +654,9 @@
     "resetTokenRequired": "Lähtestamise kood on kohustuslik",
     "confirmEmailTokenRequired": "Kinnituskood on kohustuslik",
     "cancelReasonTooLong": "Tühistamise põhjus ei tohi ületada 300 tähemärki",
-    "noShowReasonTooLong": "Mitteilmumise selgitus ei tohi ületada 300 tähemärki"
+    "noShowReasonTooLong": "Mitteilmumise selgitus ei tohi ületada 300 tähemärki",
+    "chatMessageRequired": "Sõnum ei tohi olla tühi",
+    "chatMessageTooLong": "Sõnum ei tohi ületada {{max}} tähemärki"
   },
   "errors": {
     "pageNotFound": "Lehte ei leitud",
@@ -683,7 +687,35 @@
     "loadFailed": "Sõnumite laadimine ebaõnnestus.",
     "sendFailed": "Sõnumi saatmine ebaõnnestus.",
     "readOnlyNotice": "See sobivus on suletud — uusi sõnumeid ei saa enam saata.",
-    "unreadAria": "{{count}} lugemata sõnumit"
+    "unreadAria": "{{count}} lugemata sõnumit",
+    "broadcastButton": "Saada sõnum kõigile reisijatele",
+    "broadcastDialogTitle": "Saada sõnum kõigile reisijatele",
+    "broadcastDialogDescription_one": "Saada üks kohtumise või sõidu teade {{count}} kinnitatud reisijale. Sõnum ilmub tema sõidu vestluses.",
+    "broadcastDialogDescription_other": "Saada üks kohtumise või sõidu teade kõigile {{count}} kinnitatud reisijale. Sõnum ilmub iga reisija sõidu vestluses.",
+    "broadcastPlaceholder": "Kirjuta teade kõigile kinnitatud reisijatele…",
+    "broadcastSend": "Saada kõigile",
+    "broadcastSuccess_one": "Teade saadetud {{count}} kinnitatud reisijale.",
+    "broadcastSuccess_other": "Teade saadetud {{count}} kinnitatud reisijale.",
+    "broadcastPartialBlocked_one": "Teade saadetud {{delivered}} reisijale ({{skipped}} jäeti blokeeringu tõttu vahele).",
+    "broadcastPartialBlocked_other": "Teade saadetud {{delivered}} reisijale ({{skipped}} jäeti blokeeringu tõttu vahele).",
+    "broadcastFailed": "Ühissõnumi saatmine ebaõnnestus."
+  },
+  "messages": {
+    "title": "Sõnumid",
+    "subtitle": "Kõik sinu sõiduvestlused ühes kohas",
+    "unreadTotal_one": "{{count}} lugemata",
+    "unreadTotal_other": "{{count}} lugemata",
+    "emptyState": "Sul ei ole veel ühtegi sõiduvestlust. Esita kuulutusele kohasoov või pakkumine, et alustada vestlust.",
+    "browseOffers": "Sirvi pakkumisi",
+    "browseNeeds": "Sirvi soove",
+    "loadFailed": "Vestluste laadimine ebaõnnestus.",
+    "selectPrompt": "Vali vestlus sõnumite kuvamiseks.",
+    "backToList": "Kõik vestlused",
+    "viewListing": "Vaata kuulutust",
+    "noMessagesYet": "Sõnumeid pole veel",
+    "youPrefix": "Sina: {{preview}}",
+    "blockedNotice": "Sõnumite saatmine on keelatud, kuna üks osapool on teise blokeerinud.",
+    "refresh": "Värskenda vestlusi"
   },
   "notifications": {
     "title": "Teavitused",

@@ -1,10 +1,15 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { NotificationModel } from "../api/types";
 import Login from "../containers/identity/Login";
 import { AppContextProvider } from "../context/AppContext";
 import { AppThemeProvider, THEME_STORAGE_KEY } from "../context/ThemeContext";
+import { notifyUnreadMessagesChanged } from "../helpers/chatEvents";
 import { LANGUAGE_STORAGE_KEY, setAppLanguage } from "../i18n";
+import { NotificationService } from "../services/NotificationService";
+import { RealtimeService } from "../services/RealtimeService";
+import { TransportService } from "../services/TransportService";
 import ResponsiveAppBar from "./ResponsiveAppBar";
 
 function renderAppBar() {
@@ -107,5 +112,130 @@ describe("ResponsiveAppBar language switcher", () => {
 
     expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe("dark");
     expect(screen.getByRole("button", { name: "Lülitu heledale režiimile" })).toBeInTheDocument();
+  });
+
+  it("displays Messages nav link with live unread badge that updates via SignalR and read events", async () => {
+    await setAppLanguage("et");
+
+    let notificationHandler: ((n: NotificationModel) => void) | null = null;
+    vi.spyOn(NotificationService, "getAll").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [],
+        unreadCount: 0,
+        page: 1,
+        pageSize: 30,
+        totalCount: 0,
+        totalPages: 0,
+        hasMore: false,
+      },
+    });
+    vi.spyOn(RealtimeService, "getStatus").mockReturnValue("connected");
+    vi.spyOn(RealtimeService, "onStatusChange").mockImplementation((cb) => {
+      cb("connected");
+      return () => {};
+    });
+    vi.spyOn(RealtimeService, "onReconnected").mockReturnValue(() => {});
+    vi.spyOn(RealtimeService, "subscribeNotifications").mockImplementation((_jwt, cb) => {
+      notificationHandler = cb;
+      return () => {};
+    });
+
+    const getConversationsSpy = vi
+      .spyOn(TransportService, "getConversations")
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          items: [],
+          page: 1,
+          pageSize: 1,
+          totalCount: 0,
+          totalPages: 0,
+          hasMore: false,
+          totalUnreadCount: 2,
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          items: [],
+          page: 1,
+          pageSize: 1,
+          totalCount: 0,
+          totalPages: 0,
+          hasMore: false,
+          totalUnreadCount: 3,
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          items: [],
+          page: 1,
+          pageSize: 1,
+          totalCount: 0,
+          totalPages: 0,
+          hasMore: false,
+          totalUnreadCount: 0,
+        },
+      });
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { firstname: "Mari", lastname: "Mets", token: "fake-jwt" },
+            setState: vi.fn(),
+          }}
+        >
+          <AppThemeProvider>
+            <ResponsiveAppBar />
+          </AppThemeProvider>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getAllByRole("link", { name: /Sõnumid \(2 lugemata\)/i }).length
+      ).toBeGreaterThan(0);
+    });
+
+    act(() => {
+      notificationHandler?.({
+        id: "n-live-msg",
+        type: "ChatMessageReceived",
+        title: "Uus sõnum",
+        body: "Tere",
+        linkUrl: "/transportoffers/o-1?openChat=tr-1",
+        relatedTransportId: "tr-1",
+        isRead: false,
+        readAt: null,
+        createdAt: "2026-12-10T10:00:00Z",
+      });
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getAllByRole("link", { name: /Sõnumid \(3 lugemata\)/i }).length
+      ).toBeGreaterThan(0);
+    });
+
+    act(() => {
+      notifyUnreadMessagesChanged();
+    });
+
+    await waitFor(() => {
+      expect(getConversationsSpy).toHaveBeenCalledTimes(3);
+      expect(
+        screen.queryByRole("link", { name: /Sõnumid \(3 lugemata\)/i })
+      ).not.toBeInTheDocument();
+    });
+
+    vi.restoreAllMocks();
   });
 });

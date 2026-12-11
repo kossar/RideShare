@@ -50,6 +50,20 @@ function getNotificationTargetUrl(notification: NotificationModel): string | nul
     return `/my-schedule?reviewTransportId=${encodeURIComponent(notification.relatedTransportId)}`;
   }
 
+  if (notification.type === "ChatMessageReceived" && notification.relatedTransportId) {
+    if (isSafeInternalPath(notification.linkUrl)) {
+      if (
+        notification.linkUrl.includes("openChat=") ||
+        notification.linkUrl.includes("transportId=")
+      ) {
+        return notification.linkUrl;
+      }
+      const separator = notification.linkUrl.includes("?") ? "&" : "?";
+      return `${notification.linkUrl}${separator}openChat=${encodeURIComponent(notification.relatedTransportId)}`;
+    }
+    return `/messages?transportId=${encodeURIComponent(notification.relatedTransportId)}`;
+  }
+
   return isSafeInternalPath(notification.linkUrl) ? notification.linkUrl : null;
 }
 

@@ -7,6 +7,7 @@ using RideShare.API.Configuration;
 using RideShare.Application.Common;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.Services;
 
@@ -22,13 +23,17 @@ namespace RideShare.API.Controllers;
 public class TransportOffersController : ControllerBase
 {
     private readonly ITransportOfferService _transportOfferService;
+    private readonly IChatService _chatService;
 
     /// <summary>
     /// Initializes a new instance of <see cref="TransportOffersController"/>.
     /// </summary>
-    public TransportOffersController(ITransportOfferService transportOfferService)
+    public TransportOffersController(
+        ITransportOfferService transportOfferService,
+        IChatService chatService)
     {
         _transportOfferService = transportOfferService;
+        _chatService = chatService;
     }
 
     /// <summary>
@@ -179,5 +184,35 @@ public class TransportOffersController : ControllerBase
         }
 
         return NoContent();
+    }
+
+    /// <summary>
+    /// Broadcasts a single chat message from the offer owner to every accepted passenger on the TransportOffer.
+    /// </summary>
+    [HttpPost("{offerId:guid}/broadcast")]
+    [Idempotent]
+    [EnableRateLimiting("chat")]
+    [Consumes("application/json")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(BroadcastOfferMessageResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<BroadcastOfferMessageResponse>> BroadcastMessage(
+        Guid offerId,
+        [FromBody] SendChatMessageRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _chatService.BroadcastToOfferAsync(
+            offerId,
+            request,
+            User.GetUserId()!.Value,
+            cancellationToken);
+        return result.Outcome == ServiceOutcome.Success
+            ? Ok(result.Data)
+            : this.ToProblemActionResult(result);
     }
 }

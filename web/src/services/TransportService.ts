@@ -1,7 +1,9 @@
 import type {
+  BroadcastOfferMessageResponse,
   CancelTransportRequest,
   ChatMessageModel,
   ChatMessagesResponse,
+  ConversationsResponse,
   MarkChatMessagesReadResponse,
   OfferForNeedRequest,
   ReportNoShowRequest,
@@ -10,7 +12,8 @@ import type {
   SendChatMessageRequest,
   TransportMatchModel,
 } from "../api/types";
-import { CTransports } from "../configuration";
+import { CTransportOffers, CTransports } from "../configuration";
+import { notifyUnreadMessagesChanged } from "../helpers/chatEvents";
 import { IFetchResponse } from "../types/IFetchResponse";
 import { BaseService, type IPagedResult } from "./BaseService";
 
@@ -158,15 +161,36 @@ export abstract class TransportService {
     );
   }
 
+  static async getConversations(
+    jwt: string,
+    page = 1,
+    pageSize = 20,
+    signal?: AbortSignal
+  ): Promise<IFetchResponse<ConversationsResponse>> {
+    const params = new URLSearchParams({
+      page: String(page),
+      pageSize: String(pageSize),
+    });
+    return BaseService.getResource<ConversationsResponse>(
+      `${CTransports}/conversations?${params.toString()}`,
+      jwt,
+      signal
+    );
+  }
+
   static async markMessagesRead(
     transportId: string,
     jwt: string
   ): Promise<IFetchResponse<MarkChatMessagesReadResponse>> {
-    return BaseService.post<MarkChatMessagesReadResponse>(
+    const res = await BaseService.post<MarkChatMessagesReadResponse>(
       {},
       `${CTransports}/${transportId}/messages/read`,
       jwt
     );
+    if (res.ok && (res.data?.markedCount ?? 0) > 0) {
+      notifyUnreadMessagesChanged();
+    }
+    return res;
   }
 
   static async sendMessage(
@@ -177,6 +201,18 @@ export abstract class TransportService {
     return BaseService.post<ChatMessageModel>(
       payload,
       `${CTransports}/${transportId}/messages`,
+      jwt
+    );
+  }
+
+  static async broadcastToOffer(
+    offerId: string,
+    payload: SendChatMessageRequest,
+    jwt: string
+  ): Promise<IFetchResponse<BroadcastOfferMessageResponse>> {
+    return BaseService.post<BroadcastOfferMessageResponse>(
+      payload,
+      `${CTransportOffers}/${offerId}/broadcast`,
       jwt
     );
   }

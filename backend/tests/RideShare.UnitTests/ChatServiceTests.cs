@@ -1,4 +1,5 @@
 using FluentAssertions;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Notification;
 using RideShare.Application.DTOs.Transport;
@@ -130,6 +131,121 @@ public class ChatServiceTests
         uow.ClearChangeTrackerCalls.Should().Be(1);
     }
 
+    [Fact]
+    public async Task SendMessageAsync_SetsOpenChatDeepLinkOnNotification()
+    {
+        var transportId = Guid.NewGuid();
+        var adId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var access = new TransportChatAccessInfo(transportId, ETransportStatus.Accepted, passengerId, driverId, adId, IsNeedAd: false);
+
+        var chatRepo = new StubChatMessageRepository();
+        var uow = new StubUnitOfWork(access, chatRepo);
+        var notifier = new StubNotificationService();
+        var service = new ChatService(uow, notifier);
+
+        var result = await service.SendMessageAsync(
+            transportId,
+            new SendChatMessageRequest { Content = "See you at 8" },
+            driverId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        notifier.TemplatedCalls.Should().ContainSingle();
+        notifier.TemplatedCalls[0].RecipientUserId.Should().Be(passengerId);
+        notifier.TemplatedCalls[0].LinkUrl.Should().Be($"/transportoffers/{adId}?openChat={transportId}");
+        notifier.TemplatedCalls[0].RelatedTransportId.Should().Be(transportId);
+    }
+
+    [Fact]
+    public async Task BroadcastToOfferAsync_FansOutToNonBlockedAcceptedPassengersAndSkipsBlocked()
+    {
+        var offerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var p1 = Guid.NewGuid();
+        var p2 = Guid.NewGuid();
+        var pBlocked = Guid.NewGuid();
+        var t1 = Guid.NewGuid();
+        var t2 = Guid.NewGuid();
+        var tBlocked = Guid.NewGuid();
+
+        var chatRepo = new StubChatMessageRepository();
+        var uow = new StubUnitOfWork(null, chatRepo);
+        uow.TransportRepo.OfferBroadcastInfo = new OfferBroadcastInfo(offerId, driverId);
+        uow.TransportRepo.OfferAcceptedTargets =
+        [
+            new OfferAcceptedMatchBroadcastTarget(t1, p1, offerId, IsNeedAd: false),
+            new OfferAcceptedMatchBroadcastTarget(tBlocked, pBlocked, offerId, IsNeedAd: false),
+            new OfferAcceptedMatchBroadcastTarget(t2, p2, offerId, IsNeedAd: false),
+        ];
+        uow.UserBlockRepo.BlockedPairs.Add((pBlocked, driverId));
+        var notifier = new StubNotificationService();
+        var realtime = new RecordingRealtimeNotifier();
+        var service = new ChatService(uow, notifier, realtime);
+
+        var result = await service.BroadcastToOfferAsync(
+            offerId,
+            new SendChatMessageRequest { Content = "  Parked by main entrance!  " },
+            driverId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        result.Data!.OfferId.Should().Be(offerId);
+        result.Data.DeliveredCount.Should().Be(2);
+        result.Data.SkippedBlockedCount.Should().Be(1);
+        result.Data.Messages.Select(m => m.TransportId).Should().Equal(t1, t2);
+        chatRepo.AddedMessages.Should().HaveCount(2);
+        uow.SaveChangesCalls.Should().Be(1);
+
+        realtime.Broadcasts.Should().HaveCount(2);
+        realtime.Broadcasts.Select(b => b.TransportId).Should().Equal(t1, t2);
+        realtime.Broadcasts.Should().OnlyContain(b => !b.Message.IsOwnMessage);
+
+        notifier.TemplatedCalls.Should().HaveCount(2);
+        notifier.TemplatedCalls[0].RecipientUserId.Should().Be(p1);
+        notifier.TemplatedCalls[0].LinkUrl.Should().Be($"/transportoffers/{offerId}?openChat={t1}");
+        notifier.TemplatedCalls[1].RecipientUserId.Should().Be(p2);
+        notifier.TemplatedCalls[1].LinkUrl.Should().Be($"/transportoffers/{offerId}?openChat={t2}");
+    }
+
+    [Fact]
+    public async Task BroadcastToOfferAsync_EnforcesOwnershipConflictAndAllBlockedForbidden()
+    {
+        var offerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var strangerId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+
+        var chatRepo = new StubChatMessageRepository();
+        var uow = new StubUnitOfWork(null, chatRepo);
+        var service = new ChatService(uow, new StubNotificationService());
+
+        // Missing offer -> 404
+        (await service.BroadcastToOfferAsync(offerId, new SendChatMessageRequest { Content = "Hi" }, driverId))
+            .Outcome.Should().Be(ServiceOutcome.NotFound);
+
+        // Non-owner -> 403
+        uow.TransportRepo.OfferBroadcastInfo = new OfferBroadcastInfo(offerId, driverId);
+        (await service.BroadcastToOfferAsync(offerId, new SendChatMessageRequest { Content = "Hi" }, strangerId))
+            .Outcome.Should().Be(ServiceOutcome.Forbidden);
+
+        // Empty content -> 400
+        (await service.BroadcastToOfferAsync(offerId, new SendChatMessageRequest { Content = "   " }, driverId))
+            .Outcome.Should().Be(ServiceOutcome.BadRequest);
+
+        // No accepted passengers -> 409
+        (await service.BroadcastToOfferAsync(offerId, new SendChatMessageRequest { Content = "Hi" }, driverId))
+            .Outcome.Should().Be(ServiceOutcome.Conflict);
+
+        // All accepted passengers blocked -> 403
+        uow.TransportRepo.OfferAcceptedTargets =
+        [
+            new OfferAcceptedMatchBroadcastTarget(Guid.NewGuid(), passengerId, offerId, IsNeedAd: false)
+        ];
+        uow.UserBlockRepo.BlockedPairs.Add((passengerId, driverId));
+        (await service.BroadcastToOfferAsync(offerId, new SendChatMessageRequest { Content = "Hi" }, driverId))
+            .Outcome.Should().Be(ServiceOutcome.Forbidden);
+    }
+
     private sealed class StubChatMessageRepository : IChatMessageRepository
     {
         public IReadOnlyList<ChatMessageModel> Messages { get; set; } = [];
@@ -168,6 +284,24 @@ public class ChatServiceTests
             });
         }
 
+        public Task<IReadOnlyList<ChatMessageModel>> GetDtosByIdsAsync(IReadOnlyCollection<Guid> messageIds, Guid viewerUserId, CancellationToken cancellationToken = default)
+        {
+            IReadOnlyList<ChatMessageModel> result = AddedMessages
+                .Where(m => messageIds.Contains(m.Id))
+                .Select(added => new ChatMessageModel
+                {
+                    Id = added.Id,
+                    TransportId = added.TransportId,
+                    SenderId = added.SenderId,
+                    SenderName = "Driver",
+                    Content = added.Content,
+                    CreatedAt = DateTime.UtcNow,
+                    IsOwnMessage = added.SenderId == viewerUserId
+                })
+                .ToList();
+            return Task.FromResult(result);
+        }
+
         public Task<int> MarkIncomingAsReadAsync(Guid transportId, Guid readerUserId, DateTime readAtUtc, CancellationToken cancellationToken = default)
         {
             MarkIncomingCalls++;
@@ -190,7 +324,9 @@ public class ChatServiceTests
     {
         public int SaveChangesCalls { get; private set; }
         public int ClearChangeTrackerCalls { get; private set; }
-        public ITransportRepository Transports { get; } = new StubTransportRepository(access);
+        public StubTransportRepository TransportRepo { get; } = new(access);
+        public StubUserBlockRepository UserBlockRepo { get; } = new();
+        public ITransportRepository Transports => TransportRepo;
         public IChatMessageRepository ChatMessages => chatRepo;
 
         public ILocationRepository Locations => throw new NotSupportedException();
@@ -204,7 +340,7 @@ public class ChatServiceTests
         public IReportRepository Reports => throw new NotSupportedException();
         public IFaqRepository Faqs => throw new NotSupportedException();
         public ISavedAlertRepository SavedAlerts => throw new NotSupportedException();
-        public IUserBlockRepository UserBlocks { get; } = new StubUserBlockRepository();
+        public IUserBlockRepository UserBlocks => UserBlockRepo;
         public IRefreshTokenRepository RefreshTokens => throw new NotSupportedException();
         public IUserRepository Users => throw new NotSupportedException();
 
@@ -224,8 +360,21 @@ public class ChatServiceTests
 
     private sealed class StubTransportRepository(TransportChatAccessInfo? access) : ITransportRepository
     {
+        public OfferBroadcastInfo? OfferBroadcastInfo { get; set; }
+        public IReadOnlyList<OfferAcceptedMatchBroadcastTarget> OfferAcceptedTargets { get; set; } = [];
+        public ConversationsResponse Conversations { get; set; } = new();
+
         public Task<TransportChatAccessInfo?> GetChatAccessInfoAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult(access);
+
+        public Task<ConversationsResponse> GetConversationsPagedAsync(Guid userId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Conversations);
+
+        public Task<OfferBroadcastInfo?> GetOfferBroadcastInfoAsync(Guid offerId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(OfferBroadcastInfo?.OfferId == offerId ? OfferBroadcastInfo : null);
+
+        public Task<IReadOnlyList<OfferAcceptedMatchBroadcastTarget>> GetAcceptedMatchesForOfferBroadcastAsync(Guid offerId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(OfferAcceptedTargets);
 
         public Task<PagedResult<TransportMatchModel>> GetMatchesForNeedAsync(Guid needId, Guid? onlySubmitterUserId, Guid viewerUserId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, ETransportStatus? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<PagedResult<TransportMatchModel>> GetMatchesForOfferAsync(Guid offerId, Guid? onlySubmitterUserId, Guid viewerUserId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, ETransportStatus? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -268,8 +417,10 @@ public class ChatServiceTests
 
     private sealed class StubUserBlockRepository : IUserBlockRepository
     {
+        public HashSet<(Guid Blocker, Guid Blocked)> BlockedPairs { get; } = [];
+
         public Task<bool> IsBlockedAsync(Guid blockerUserId, Guid blockedUserId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(false);
+            Task.FromResult(BlockedPairs.Contains((blockerUserId, blockedUserId)));
 
         public Task<PagedResult<RideShare.Application.DTOs.Identity.BlockedUserModel>> GetPagedByBlockerAsync(Guid blockerId, int page, int pageSize, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
@@ -302,9 +453,28 @@ public class ChatServiceTests
             Task.CompletedTask;
     }
 
+    private sealed class RecordingRealtimeNotifier : IRealtimeNotifier
+    {
+        public List<(Guid TransportId, ChatMessageModel Message)> Broadcasts { get; } = [];
+
+        public Task NotifyChatMessageReceivedAsync(Guid transportId, ChatMessageModel message, CancellationToken cancellationToken = default)
+        {
+            Broadcasts.Add((transportId, message));
+            return Task.CompletedTask;
+        }
+
+        public Task NotifyNotificationCreatedAsync(Guid recipientUserId, NotificationModel notification, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task NotifyMatchStatusChangedAsync(IReadOnlyCollection<Guid> participantUserIds, MatchStatusChangedEvent matchStatusChanged, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+    }
+
     private sealed class StubNotificationService : INotificationService
     {
         public bool ThrowOnNotify { get; set; }
+        public List<(Guid RecipientUserId, ENotificationType Type, string? LinkUrl, Guid? RelatedTransportId)> TemplatedCalls { get; } = [];
+
         public Task<NotificationsResponse> GetForUserAsync(Guid userId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, bool unreadOnly = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult<NotificationModel>> MarkAsReadAsync(Guid notificationId, Guid actingUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<MarkAllReadResponse> MarkAllAsReadAsync(Guid actingUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -312,6 +482,16 @@ public class ChatServiceTests
         public Task<NotificationPreferencesResponse> UpdatePreferencesAsync(Guid userId, UpdateNotificationPreferencesRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task NotifyAsync(Guid recipientUserId, ENotificationType type, string title, string body, string? linkUrl = null, Guid? relatedTransportId = null, CancellationToken cancellationToken = default) =>
             ThrowOnNotify ? throw new InvalidOperationException("Simulated notification DB failure.") : Task.CompletedTask;
+        public Task NotifyTemplatedAsync(Guid recipientUserId, ENotificationType type, NotificationTemplate template, string? linkUrl = null, Guid? relatedTransportId = null, CancellationToken cancellationToken = default)
+        {
+            if (ThrowOnNotify)
+            {
+                throw new InvalidOperationException("Simulated notification DB failure.");
+            }
+
+            TemplatedCalls.Add((recipientUserId, type, linkUrl, relatedTransportId));
+            return Task.CompletedTask;
+        }
         public Task NotifyManyAsync(ENotificationType type, IReadOnlyList<NotificationRecipientPayload> recipients, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 }
