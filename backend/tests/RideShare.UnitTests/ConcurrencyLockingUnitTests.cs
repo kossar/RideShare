@@ -382,6 +382,378 @@ public class ConcurrencyLockingUnitTests
         uow.NeedRepo.RemovedNeeds.Should().ContainSingle(n => n.Id == need.Id);
     }
 
+    [Fact]
+    public async Task TransportNeedService_UpdateAsync_LocksNeedRow_AndRejectsPersonCountExceedingAcceptedOfferSeats()
+    {
+        var userId = Guid.NewGuid();
+        var now = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        var startLoc = new Location { Id = Guid.NewGuid(), UserId = userId, Country = "Estonia", City = "Tallinn", Address = "Viru 1" };
+        var destLoc = new Location { Id = Guid.NewGuid(), UserId = userId, Country = "Estonia", City = "Tartu", Address = "Raekoja 1" };
+        var need = new TransportNeed
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            IsAd = true,
+            PersonCount = 2,
+            Price = 15m,
+            StartAt = now.AddDays(2),
+            StartLocationId = startLoc.Id,
+            StartLocation = startLoc,
+            DestinationLocationId = destLoc.Id,
+            DestinationLocation = destLoc
+        };
+
+        var uow = new LockingTestUnitOfWork
+        {
+            NeedRepo = { Need = need },
+            TransportRepo = { AcceptedOfferSeatCountForNeed = 2 }
+        };
+
+        var service = new TransportNeedService(
+            uow,
+            new NoOpSavedAlertService(),
+            new NoOpMatchLifecycleService(),
+            NullLogger<TransportNeedService>.Instance,
+            new FixedTimeProvider(now));
+
+        var result = await service.UpdateAsync(need.Id, new UpdateTransportNeedRequest
+        {
+            StartLocationId = startLoc.Id,
+            DestinationLocationId = destLoc.Id,
+            PersonCount = 3,
+            Price = 15m,
+            StartAt = now.AddDays(2)
+        }, userId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        uow.TransactionCount.Should().Be(1);
+        uow.NeedRepo.LockCalls.Should().Be(1);
+        uow.SaveChangesCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task TransportNeedService_UpdateAsync_WhenConcurrentAcceptCommitsBeforeLock_RejectsExceedingPersonCount()
+    {
+        var userId = Guid.NewGuid();
+        var now = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        var startLoc = new Location { Id = Guid.NewGuid(), UserId = userId, Country = "Estonia", City = "Tallinn", Address = "Viru 1" };
+        var destLoc = new Location { Id = Guid.NewGuid(), UserId = userId, Country = "Estonia", City = "Tartu", Address = "Raekoja 1" };
+        var need = new TransportNeed
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            IsAd = true,
+            PersonCount = 1,
+            Price = 15m,
+            StartAt = now.AddDays(2),
+            StartLocationId = startLoc.Id,
+            StartLocation = startLoc,
+            DestinationLocationId = destLoc.Id,
+            DestinationLocation = destLoc
+        };
+
+        var uow = new LockingTestUnitOfWork();
+        uow.NeedRepo.Need = need;
+        uow.NeedRepo.OnLock = _ => uow.TransportRepo.AcceptedOfferSeatCountForNeed = 2;
+
+        var service = new TransportNeedService(
+            uow,
+            new NoOpSavedAlertService(),
+            new NoOpMatchLifecycleService(),
+            NullLogger<TransportNeedService>.Instance,
+            new FixedTimeProvider(now));
+
+        var result = await service.UpdateAsync(need.Id, new UpdateTransportNeedRequest
+        {
+            StartLocationId = startLoc.Id,
+            DestinationLocationId = destLoc.Id,
+            PersonCount = 3,
+            Price = 15m,
+            StartAt = now.AddDays(2)
+        }, userId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        uow.NeedRepo.LockCalls.Should().Be(1);
+        uow.SaveChangesCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task TransportNeedService_UpdateAsync_AllowsPersonCountWithinAcceptedOfferSeats()
+    {
+        var userId = Guid.NewGuid();
+        var now = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        var startLoc = new Location { Id = Guid.NewGuid(), UserId = userId, Country = "Estonia", City = "Tallinn", Address = "Viru 1" };
+        var destLoc = new Location { Id = Guid.NewGuid(), UserId = userId, Country = "Estonia", City = "Tartu", Address = "Raekoja 1" };
+        var need = new TransportNeed
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            IsAd = true,
+            PersonCount = 1,
+            Price = 15m,
+            StartAt = now.AddDays(2),
+            StartLocationId = startLoc.Id,
+            StartLocation = startLoc,
+            DestinationLocationId = destLoc.Id,
+            DestinationLocation = destLoc
+        };
+
+        var uow = new LockingTestUnitOfWork
+        {
+            NeedRepo = { Need = need },
+            TransportRepo = { AcceptedOfferSeatCountForNeed = 3 }
+        };
+
+        var service = new TransportNeedService(
+            uow,
+            new NoOpSavedAlertService(),
+            new NoOpMatchLifecycleService(),
+            NullLogger<TransportNeedService>.Instance,
+            new FixedTimeProvider(now));
+
+        var result = await service.UpdateAsync(need.Id, new UpdateTransportNeedRequest
+        {
+            StartLocationId = startLoc.Id,
+            DestinationLocationId = destLoc.Id,
+            PersonCount = 3,
+            Price = 15m,
+            StartAt = now.AddDays(2)
+        }, userId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        need.PersonCount.Should().Be(3);
+        uow.NeedRepo.LockCalls.Should().Be(1);
+        uow.SaveChangesCount.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-30)]
+    public async Task UpdateAsync_WhenListingAlreadyDepartedOrAtBoundary_ReturnsConflictForOfferAndNeed(int offsetMinutesFromNow)
+    {
+        var userId = Guid.NewGuid();
+        var now = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        var startLoc = new Location { Id = Guid.NewGuid(), UserId = userId, Country = "Estonia", City = "Tallinn", Address = "Viru 1" };
+        var destLoc = new Location { Id = Guid.NewGuid(), UserId = userId, Country = "Estonia", City = "Tartu", Address = "Raekoja 1" };
+        var vehicle = new Vehicle { Id = Guid.NewGuid(), UserId = userId, Make = "Skoda", Model = "Octavia", Number = "123ABC" };
+
+        var need = new TransportNeed
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            IsAd = true,
+            PersonCount = 1,
+            Price = 15m,
+            StartAt = now.AddMinutes(offsetMinutesFromNow),
+            StartLocationId = startLoc.Id,
+            StartLocation = startLoc,
+            DestinationLocationId = destLoc.Id,
+            DestinationLocation = destLoc
+        };
+        var offer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            IsAd = true,
+            AvailableSeatCount = 3,
+            Price = 15m,
+            StartAt = now.AddMinutes(offsetMinutesFromNow),
+            StartLocationId = startLoc.Id,
+            StartLocation = startLoc,
+            DestinationLocationId = destLoc.Id,
+            DestinationLocation = destLoc,
+            VehicleId = vehicle.Id,
+            Vehicle = vehicle
+        };
+
+        var uow = new LockingTestUnitOfWork
+        {
+            NeedRepo = { Need = need },
+            OfferRepo = { Offer = offer }
+        };
+        var clock = new FixedTimeProvider(now);
+        var needService = new TransportNeedService(uow, new NoOpSavedAlertService(), new NoOpMatchLifecycleService(), NullLogger<TransportNeedService>.Instance, clock);
+        var offerService = new TransportOfferService(uow, new NoOpSavedAlertService(), new NoOpMatchLifecycleService(), NullLogger<TransportOfferService>.Instance, clock);
+
+        var needRes = await needService.UpdateAsync(need.Id, new UpdateTransportNeedRequest
+        {
+            StartLocationId = startLoc.Id,
+            DestinationLocationId = destLoc.Id,
+            PersonCount = 1,
+            Price = 20m,
+            StartAt = now.AddDays(1)
+        }, userId);
+
+        var offerRes = await offerService.UpdateAsync(offer.Id, new UpdateTransportOfferRequest
+        {
+            StartLocationId = startLoc.Id,
+            DestinationLocationId = destLoc.Id,
+            VehicleId = vehicle.Id,
+            AvailableSeatCount = 3,
+            Price = 20m,
+            StartAt = now.AddDays(1)
+        }, userId);
+
+        needRes.Outcome.Should().Be(ServiceOutcome.Conflict);
+        offerRes.Outcome.Should().Be(ServiceOutcome.Conflict);
+        uow.SaveChangesCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_WhenHistoricalCompletedOrNoShowMatchesExist_ReturnsConflictForOfferAndNeed()
+    {
+        var userId = Guid.NewGuid();
+        var now = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        var startLoc = new Location { Id = Guid.NewGuid(), UserId = userId, Country = "Estonia", City = "Tallinn", Address = "Viru 1" };
+        var destLoc = new Location { Id = Guid.NewGuid(), UserId = userId, Country = "Estonia", City = "Tartu", Address = "Raekoja 1" };
+        var vehicle = new Vehicle { Id = Guid.NewGuid(), UserId = userId, Make = "Skoda", Model = "Octavia", Number = "123ABC" };
+
+        var need = new TransportNeed
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            IsAd = true,
+            PersonCount = 1,
+            Price = 15m,
+            StartAt = now.AddDays(2),
+            StartLocationId = startLoc.Id,
+            StartLocation = startLoc,
+            DestinationLocationId = destLoc.Id,
+            DestinationLocation = destLoc
+        };
+        var offer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            IsAd = true,
+            AvailableSeatCount = 3,
+            Price = 15m,
+            StartAt = now.AddDays(2),
+            StartLocationId = startLoc.Id,
+            StartLocation = startLoc,
+            DestinationLocationId = destLoc.Id,
+            DestinationLocation = destLoc,
+            VehicleId = vehicle.Id,
+            Vehicle = vehicle
+        };
+
+        var uow = new LockingTestUnitOfWork
+        {
+            NeedRepo = { Need = need },
+            OfferRepo = { Offer = offer },
+            TransportRepo =
+            {
+                HasHistoricalMatchForNeed = true,
+                HasHistoricalMatchForOffer = true
+            }
+        };
+        var clock = new FixedTimeProvider(now);
+        var needService = new TransportNeedService(uow, new NoOpSavedAlertService(), new NoOpMatchLifecycleService(), NullLogger<TransportNeedService>.Instance, clock);
+        var offerService = new TransportOfferService(uow, new NoOpSavedAlertService(), new NoOpMatchLifecycleService(), NullLogger<TransportOfferService>.Instance, clock);
+
+        var needRes = await needService.UpdateAsync(need.Id, new UpdateTransportNeedRequest
+        {
+            StartLocationId = startLoc.Id,
+            DestinationLocationId = destLoc.Id,
+            PersonCount = 1,
+            Price = 20m,
+            StartAt = now.AddDays(3)
+        }, userId);
+
+        var offerRes = await offerService.UpdateAsync(offer.Id, new UpdateTransportOfferRequest
+        {
+            StartLocationId = startLoc.Id,
+            DestinationLocationId = destLoc.Id,
+            VehicleId = vehicle.Id,
+            AvailableSeatCount = 3,
+            Price = 20m,
+            StartAt = now.AddDays(3)
+        }, userId);
+
+        needRes.Outcome.Should().Be(ServiceOutcome.Conflict);
+        offerRes.Outcome.Should().Be(ServiceOutcome.Conflict);
+        uow.SaveChangesCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-15)]
+    public async Task UpdateAsync_WhenMovingStartAtToPastOrPresent_ReturnsBadRequestForOfferAndNeed(int offsetMinutesFromNow)
+    {
+        var userId = Guid.NewGuid();
+        var now = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        var startLoc = new Location { Id = Guid.NewGuid(), UserId = userId, Country = "Estonia", City = "Tallinn", Address = "Viru 1" };
+        var destLoc = new Location { Id = Guid.NewGuid(), UserId = userId, Country = "Estonia", City = "Tartu", Address = "Raekoja 1" };
+        var vehicle = new Vehicle { Id = Guid.NewGuid(), UserId = userId, Make = "Skoda", Model = "Octavia", Number = "123ABC" };
+
+        var need = new TransportNeed
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            IsAd = true,
+            PersonCount = 1,
+            Price = 15m,
+            StartAt = now.AddDays(2),
+            StartLocationId = startLoc.Id,
+            StartLocation = startLoc,
+            DestinationLocationId = destLoc.Id,
+            DestinationLocation = destLoc
+        };
+        var offer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            IsAd = true,
+            AvailableSeatCount = 3,
+            Price = 15m,
+            StartAt = now.AddDays(2),
+            StartLocationId = startLoc.Id,
+            StartLocation = startLoc,
+            DestinationLocationId = destLoc.Id,
+            DestinationLocation = destLoc,
+            VehicleId = vehicle.Id,
+            Vehicle = vehicle
+        };
+
+        var uow = new LockingTestUnitOfWork
+        {
+            NeedRepo = { Need = need },
+            OfferRepo = { Offer = offer }
+        };
+        var clock = new FixedTimeProvider(now);
+        var needService = new TransportNeedService(uow, new NoOpSavedAlertService(), new NoOpMatchLifecycleService(), NullLogger<TransportNeedService>.Instance, clock);
+        var offerService = new TransportOfferService(uow, new NoOpSavedAlertService(), new NoOpMatchLifecycleService(), NullLogger<TransportOfferService>.Instance, clock);
+
+        var needRes = await needService.UpdateAsync(need.Id, new UpdateTransportNeedRequest
+        {
+            StartLocationId = startLoc.Id,
+            DestinationLocationId = destLoc.Id,
+            PersonCount = 1,
+            Price = 15m,
+            StartAt = now.AddMinutes(offsetMinutesFromNow)
+        }, userId);
+
+        var offerRes = await offerService.UpdateAsync(offer.Id, new UpdateTransportOfferRequest
+        {
+            StartLocationId = startLoc.Id,
+            DestinationLocationId = destLoc.Id,
+            VehicleId = vehicle.Id,
+            AvailableSeatCount = 3,
+            Price = 15m,
+            StartAt = now.AddMinutes(offsetMinutesFromNow)
+        }, userId);
+
+        needRes.Outcome.Should().Be(ServiceOutcome.BadRequest);
+        offerRes.Outcome.Should().Be(ServiceOutcome.BadRequest);
+        uow.SaveChangesCount.Should().Be(0);
+    }
+
+    private sealed class FixedTimeProvider(DateTime utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() =>
+            new(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc), TimeSpan.Zero);
+    }
+
     private sealed class LockingTestUnitOfWork : IUnitOfWork
     {
         public int TransactionCount { get; private set; }
@@ -514,7 +886,8 @@ public class ConcurrencyLockingUnitTests
         public Task<TransportNeedModel?> GetDtoByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<TransportNeed?> GetActiveEntityByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<TransportNeed?> GetActiveEntityForDeleteAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<TransportNeed?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportNeed?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Need != null && Need.Id == id && Need.IsAd && Need.UserId == userId && !Need.IsDeleted ? Need : null);
         public Task<TransportNeed?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<TransportNeed>> GetFutureByScheduleForDeleteAsync(Guid scheduleId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -557,7 +930,8 @@ public class ConcurrencyLockingUnitTests
         public Task<TransportOfferModel?> GetDtoByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<TransportOffer?> GetActiveEntityByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<TransportOffer?> GetActiveEntityForDeleteAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<TransportOffer?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportOffer?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Offer != null && Offer.Id == id && Offer.IsAd && Offer.UserId == userId && !Offer.IsDeleted ? Offer : null);
         public Task<TransportOffer?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public void Update(TransportOffer transportOffer) { }
@@ -567,6 +941,9 @@ public class ConcurrencyLockingUnitTests
     private sealed class StubTransportRepository : ITransportRepository
     {
         public int AcceptedSeatsForOffer { get; set; }
+        public int? AcceptedOfferSeatCountForNeed { get; set; }
+        public bool HasHistoricalMatchForOffer { get; set; }
+        public bool HasHistoricalMatchForNeed { get; set; }
         public Action? OnQueryUserMatches { get; set; }
         public Action<IReadOnlyCollection<Guid>>? OnQueryOfferMatches { get; set; }
         public Action<IReadOnlyCollection<Guid>>? OnQueryNeedMatches { get; set; }
@@ -574,6 +951,7 @@ public class ConcurrencyLockingUnitTests
         public Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(false);
         public Task<bool> HasActiveSubmissionForOfferAsync(Guid offerId, Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(false);
         public Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<int?> GetAcceptedOfferSeatCountForNeedAsync(Guid needId, CancellationToken cancellationToken = default) => Task.FromResult(AcceptedOfferSeatCountForNeed);
         public Task<int> GetAcceptedSeatCountForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) => Task.FromResult(AcceptedSeatsForOffer);
 
         public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetUpcomingActiveMatchInfosForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default)
@@ -616,10 +994,10 @@ public class ConcurrencyLockingUnitTests
         public Task<int> GetCompletedRidesCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> GetNoShowCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> GetActiveUpcomingMatchCountForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForNeedAsync(Guid needId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<bool> HasHistoricalOrPastAcceptedMatchForOfferAsync(Guid offerId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<bool> HasHistoricalOrPastAcceptedMatchForNeedAsync(Guid needId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ActiveMatchCascadeInfo>>([]);
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForNeedAsync(Guid needId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ActiveMatchCascadeInfo>>([]);
+        public Task<bool> HasHistoricalOrPastAcceptedMatchForOfferAsync(Guid offerId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult(HasHistoricalMatchForOffer);
+        public Task<bool> HasHistoricalOrPastAcceptedMatchForNeedAsync(Guid needId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult(HasHistoricalMatchForNeed);
         public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetCancellableMatchInfosForOfferAsync(Guid offerId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetCancellableMatchInfosForNeedAsync(Guid needId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task CancelMatchesAsync(IReadOnlyCollection<Guid> transportIds, string cancellationReason, CancellationToken cancellationToken = default) => Task.CompletedTask;

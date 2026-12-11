@@ -104,6 +104,7 @@ public class TransportNeedsController : ControllerBase
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> PutTransportNeed(Guid id, UpdateTransportNeedRequest transportNeed, CancellationToken cancellationToken)
     {
         if (transportNeed.Id.HasValue && transportNeed.Id.Value != id)

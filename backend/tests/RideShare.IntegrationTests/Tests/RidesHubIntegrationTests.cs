@@ -279,8 +279,13 @@ public partial class RidesHubIntegrationTests : IClassFixture<RideShareWebApplic
             e => e.TransportId == matchId && e.Status == "Accepted");
 
         // Passenger completes the ride after StartAt passes -> both receive MatchStatusChanged("Completed")
-        need.StartAt = DateTime.UtcNow.AddMinutes(-10);
-        (await passengerClient.PutAsJsonAsync($"api/v1/TransportNeeds/{need.Id}", need)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var entity = await db.TransportNeed.SingleAsync(n => n.Id == need.Id);
+            entity.StartAt = DateTime.UtcNow.AddMinutes(-10);
+            await db.SaveChangesAsync();
+        }
         (await passengerClient.PostAsync($"api/v1/Transports/{matchId}/complete", null)).StatusCode.Should().Be(HttpStatusCode.OK);
 
         await WaitForEventAsync(

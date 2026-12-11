@@ -1266,6 +1266,92 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
     }
 
     [Fact]
+    public async Task UpdateNeedPersonCount_ConcurrentWithAcceptOffer_NeverLeavesAcceptedMatchExceedingOfferedSeats()
+    {
+        var passenger = await CreateAuthenticatedClientAsync(email: $"conc_np_pas_{Guid.NewGuid():N}@test.com");
+        var driver = await CreateAuthenticatedClientAsync(email: $"conc_np_drv_{Guid.NewGuid():N}@test.com");
+
+        var iterations = IsPostgres() ? 5 : 2;
+        for (var i = 0; i < iterations; i++)
+        {
+            var startAt = DateTime.UtcNow.AddDays(3);
+            var need = await (await passenger.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+            {
+                StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = $"Pikk {i + 1}" },
+                DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = $"Lai {i + 1}" },
+                PersonCount = 1,
+                Price = 15m,
+                IsAd = true,
+                StartAt = startAt
+            })).Content.ReadFromJsonAsync<TransportNeedModel>();
+
+            var match = await (await driver.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need!.Id}", new OfferForNeedRequest
+            {
+                Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = $"90{i}NPC" },
+                AvailableSeatCount = 2,
+                Price = 15m
+            })).Content.ReadFromJsonAsync<TransportMatchModel>();
+
+            var updateRequest = new UpdateTransportNeedRequest
+            {
+                Id = need.Id,
+                StartLocationId = need.StartLocationId,
+                DestinationLocationId = need.DestinationLocationId,
+                PersonCount = 3,
+                Price = 15m,
+                StartAt = startAt
+            };
+
+            HttpResponseMessage updateResponse;
+            HttpResponseMessage acceptResponse;
+            if (IsPostgres())
+            {
+                var updateTask = passenger.PutAsJsonAsync($"api/v1/TransportNeeds/{need.Id}", updateRequest);
+                var acceptTask = passenger.PostAsync($"api/v1/Transports/{match!.Id}/accept", null);
+                var responses = await Task.WhenAll(updateTask, acceptTask);
+                updateResponse = responses[0];
+                acceptResponse = responses[1];
+            }
+            else if (i % 2 == 0)
+            {
+                acceptResponse = await passenger.PostAsync($"api/v1/Transports/{match!.Id}/accept", null);
+                updateResponse = await passenger.PutAsJsonAsync($"api/v1/TransportNeeds/{need.Id}", updateRequest);
+                acceptResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+                updateResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            }
+            else
+            {
+                updateResponse = await passenger.PutAsJsonAsync($"api/v1/TransportNeeds/{need.Id}", updateRequest);
+                acceptResponse = await passenger.PostAsync($"api/v1/Transports/{match!.Id}/accept", null);
+                updateResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+                acceptResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            }
+
+            // Never allow both Update (PersonCount=3) and Accept (AvailableSeatCount=2) to succeed
+            (updateResponse.StatusCode == HttpStatusCode.NoContent && acceptResponse.StatusCode == HttpStatusCode.OK)
+                .Should().BeFalse();
+            updateResponse.StatusCode.Should().BeOneOf(HttpStatusCode.NoContent, HttpStatusCode.Conflict);
+            acceptResponse.StatusCode.Should().BeOneOf(HttpStatusCode.OK, HttpStatusCode.Conflict);
+
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var needEntity = await db.TransportNeed.AsNoTracking().SingleAsync(n => n.Id == need.Id);
+            var matchEntity = await db.Transports.AsNoTracking()
+                .Include(t => t.TransportOffer)
+                .SingleAsync(t => t.Id == match!.Id);
+
+            if (matchEntity.Status == ETransportStatus.Accepted)
+            {
+                needEntity.PersonCount.Should().BeLessThanOrEqualTo(matchEntity.TransportOffer!.AvailableSeatCount);
+            }
+            else
+            {
+                needEntity.PersonCount.Should().Be(3);
+            }
+        }
+    }
+
+    [Fact]
     public async Task CreateAdAndOfferForNeed_ConcurrentWithSavedLocationAndVehicleDelete_NeverLeavesBrokenReferences()
     {
         var user = await CreateAuthenticatedClientAsync(email: $"conc_ref_usr_{Guid.NewGuid():N}@test.com");

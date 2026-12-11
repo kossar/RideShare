@@ -3,6 +3,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.Review;
@@ -10,6 +12,7 @@ using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
+using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
 using Xunit;
 
@@ -132,13 +135,17 @@ public class AccountDataExportTests : IClassFixture<RideShareWebApplicationFacto
         requestResp.StatusCode.Should().Be(HttpStatusCode.Created);
         var matchAB = await requestResp.Content.ReadFromJsonAsync<TransportMatchModel>();
 
-        // Accept before departure, then move offerA departure into the past so User A can review the ride
+        // Accept before departure, then backdate offerA departure in DB so User A can review the ride
         (await userAClient.PostAsync($"api/v1/Transports/{matchAB!.Id}/accept", null))
             .StatusCode.Should().Be(HttpStatusCode.OK);
 
-        offerA.StartAt = DateTime.UtcNow.AddHours(-3);
-        (await userAClient.PutAsJsonAsync($"api/v1/TransportOffers/{offerA.Id}", offerA))
-            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var entity = await db.TransportOffer.SingleAsync(o => o.Id == offerA.Id);
+            entity.StartAt = DateTime.UtcNow.AddHours(-3);
+            await db.SaveChangesAsync();
+        }
 
         var reviewResp = await userAClient.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
         {

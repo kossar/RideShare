@@ -90,6 +90,24 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
         return (await resp.Content.ReadFromJsonAsync<JwtResponse>())!.Token;
     }
 
+    private static async Task BackdateOfferAsync(WebApplicationFactory<Program> factory, Guid offerId, DateTime startAtUtc)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var entity = await db.TransportOffer.SingleAsync(o => o.Id == offerId);
+        entity.StartAt = startAtUtc;
+        await db.SaveChangesAsync();
+    }
+
+    private static async Task BackdateNeedAsync(WebApplicationFactory<Program> factory, Guid needId, DateTime startAtUtc)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var entity = await db.TransportNeed.SingleAsync(n => n.Id == needId);
+        entity.StartAt = startAtUtc;
+        await db.SaveChangesAsync();
+    }
+
     [Fact]
     public async Task BackgroundSweep_CompletesOverdueAcceptedRidesIdempotently_AndNotifiesBothParticipants()
     {
@@ -127,10 +145,8 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
         var overdueMatch = await overdueReqResp.Content.ReadFromJsonAsync<TransportMatchModel>();
         (await driver.PostAsync($"api/v1/Transports/{overdueMatch!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
 
-        // Move departure 8 hours into the past
-        overdueOffer.StartAt = DateTime.UtcNow.AddHours(-8);
-        (await driver.PutAsJsonAsync($"api/v1/TransportOffers/{overdueOffer.Id}", overdueOffer))
-            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        // Move departure 8 hours into the past in DB
+        await BackdateOfferAsync(factory, overdueOffer.Id, DateTime.UtcNow.AddHours(-8));
 
         // 2. Recent Accepted ride (StartAt 2h ago, within 6h grace period -> should stay Accepted)
         var recentNeedResp = await passenger.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
@@ -157,9 +173,7 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
         var recentMatch = await recentOfferResp.Content.ReadFromJsonAsync<TransportMatchModel>();
         (await passenger.PostAsync($"api/v1/Transports/{recentMatch!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
 
-        recentNeed.StartAt = DateTime.UtcNow.AddHours(-2);
-        (await passenger.PutAsJsonAsync($"api/v1/TransportNeeds/{recentNeed.Id}", recentNeed))
-            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await BackdateNeedAsync(factory, recentNeed.Id, DateTime.UtcNow.AddHours(-2));
 
         // 3. Overdue Submitted ride (not accepted, StartAt passed -> should transition to Expired and notify submitter)
         var submittedOfferResp = await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
@@ -178,9 +192,7 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
             new RequestForOfferRequest { PersonCount = 1, Price = 15m }))
             .Content.ReadFromJsonAsync<TransportMatchModel>();
 
-        submittedOffer.StartAt = DateTime.UtcNow.AddHours(-10);
-        (await driver.PutAsJsonAsync($"api/v1/TransportOffers/{submittedOffer.Id}", submittedOffer))
-            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await BackdateOfferAsync(factory, submittedOffer.Id, DateTime.UtcNow.AddHours(-10));
 
         // Execute background sweep
         var backgroundService = factory.Services.GetServices<IHostedService>()
@@ -290,9 +302,7 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
             .Content.ReadFromJsonAsync<TransportMatchModel>();
         (await driver.PostAsync($"api/v1/Transports/{match!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
 
-        offer.StartAt = DateTime.UtcNow.AddHours(-7);
-        (await driver.PutAsJsonAsync($"api/v1/TransportOffers/{offer.Id}", offer))
-            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await BackdateOfferAsync(factory, offer.Id, DateTime.UtcNow.AddHours(-7));
 
         // Wait briefly for the periodic timer to transition the ride automatically
         var completed = false;
@@ -362,10 +372,8 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
         (await bystander.PostAsync($"api/v1/Transports/{match.Id}/complete", null)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await passenger.PostAsync($"api/v1/Transports/{match.Id}/complete", null)).StatusCode.Should().Be(HttpStatusCode.Conflict);
 
-        // Move StartAt just 10 minutes into the past (well inside 6h grace period)
-        offer.StartAt = DateTime.UtcNow.AddMinutes(-10);
-        (await driver.PutAsJsonAsync($"api/v1/TransportOffers/{offer.Id}", offer))
-            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        // Move StartAt just 10 minutes into the past in DB (well inside 6h grace period)
+        await BackdateOfferAsync(factory, offer.Id, DateTime.UtcNow.AddMinutes(-10));
 
         // Passenger confirms completion immediately
         var completeResp = await passenger.PostAsync($"api/v1/Transports/{match.Id}/complete", null);
@@ -458,16 +466,12 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
         (await bystander.PostAsync($"api/v1/Transports/{match.Id}/no-show", null)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await passenger.PostAsync($"api/v1/Transports/{match.Id}/no-show", null)).StatusCode.Should().Be(HttpStatusCode.Conflict);
 
-        // Move StartAt 25h into the past (outside 24h window) -> 409 Conflict
-        offer.StartAt = DateTime.UtcNow.AddHours(-25);
-        (await driver.PutAsJsonAsync($"api/v1/TransportOffers/{offer.Id}", offer))
-            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        // Move StartAt 25h into the past in DB (outside 24h window) -> 409 Conflict
+        await BackdateOfferAsync(factory, offer.Id, DateTime.UtcNow.AddHours(-25));
         (await passenger.PostAsync($"api/v1/Transports/{match.Id}/no-show", null)).StatusCode.Should().Be(HttpStatusCode.Conflict);
 
-        // Move StartAt 8h into the past (inside 24h window, past 6h grace period)
-        offer.StartAt = DateTime.UtcNow.AddHours(-8);
-        (await driver.PutAsJsonAsync($"api/v1/TransportOffers/{offer.Id}", offer))
-            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        // Move StartAt 8h into the past in DB (inside 24h window, past 6h grace period)
+        await BackdateOfferAsync(factory, offer.Id, DateTime.UtcNow.AddHours(-8));
 
         // Overlong reason (>300) -> 400
         (await passenger.PostAsJsonAsync($"api/v1/Transports/{match.Id}/no-show", new ReportNoShowRequest { Reason = new string('x', 301) }))
@@ -589,8 +593,7 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
             new RequestForOfferRequest { PersonCount = 1, Price = 12m }))
             .Content.ReadFromJsonAsync<TransportMatchModel>();
         (await driver.PostAsync($"api/v1/Transports/{match1!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
-        offer1.StartAt = DateTime.UtcNow.AddHours(-10);
-        (await driver.PutAsJsonAsync($"api/v1/TransportOffers/{offer1.Id}", offer1)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await BackdateOfferAsync(factory, offer1.Id, DateTime.UtcNow.AddHours(-10));
 
         var offer2 = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
         {
@@ -608,8 +611,7 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
             new RequestForOfferRequest { PersonCount = 1, Price = 15m }))
             .Content.ReadFromJsonAsync<TransportMatchModel>();
         (await driver.PostAsync($"api/v1/Transports/{match2!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
-        offer2.StartAt = DateTime.UtcNow.AddHours(-8);
-        (await driver.PutAsJsonAsync($"api/v1/TransportOffers/{offer2.Id}", offer2)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await BackdateOfferAsync(factory, offer2.Id, DateTime.UtcNow.AddHours(-8));
 
         // Arm the fault right before the completion sweep
         interceptor.Arm();

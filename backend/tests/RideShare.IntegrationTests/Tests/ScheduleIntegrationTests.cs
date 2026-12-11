@@ -3,6 +3,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
@@ -10,6 +12,7 @@ using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
+using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
 using Xunit;
 
@@ -238,8 +241,13 @@ public class ScheduleIntegrationTests : IClassFixture<RideShareWebApplicationFac
             })).Content.ReadFromJsonAsync<TransportMatchModel>();
 
             (await passengerClient.PostAsync($"api/v1/Transports/{match!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
-            need.StartAt = DateTime.UtcNow.AddHours(-(i + 2));
-            (await passengerClient.PutAsJsonAsync($"api/v1/TransportNeeds/{need.Id}", need)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var entity = await db.TransportNeed.SingleAsync(n => n.Id == need.Id);
+                entity.StartAt = DateTime.UtcNow.AddHours(-(i + 2));
+                await db.SaveChangesAsync();
+            }
             pastMatchIds.Add(match.Id);
         }
 

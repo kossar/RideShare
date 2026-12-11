@@ -128,16 +128,21 @@ public class AdHistoryAndRescheduleTests : IClassFixture<RideShareWebApplication
         publicList!.Items.Select(x => x.Id).Should().NotContain(expiredNeed.Id);
         publicList.Items.Select(x => x.Id).Should().NotContain(otherExpiredNeed.Id);
 
-        // Reschedule expired need to a future StartAt -> moves from past back to active + public
+        // Editing an already-departed need is rejected with 409 Conflict; rescheduling an active need succeeds
         expiredNeed.StartAt = DateTime.UtcNow.AddDays(6);
-        var putResp = await owner.PutAsJsonAsync($"api/v1/TransportNeeds/{expiredNeed.Id}", expiredNeed);
-        putResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var departedPutResp = await owner.PutAsJsonAsync($"api/v1/TransportNeeds/{expiredNeed.Id}", expiredNeed);
+        departedPutResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
 
         var pastAfter = await owner.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportNeeds/mine?status=past");
-        pastAfter!.Items.Select(x => x.Id).Should().NotContain(expiredNeed.Id);
+        pastAfter!.Items.Select(x => x.Id).Should().Contain(expiredNeed.Id);
+
+        var activeDetail = await owner.GetFromJsonAsync<TransportNeedModel>($"api/v1/TransportNeeds/{activeNeed.Id}");
+        activeDetail!.StartAt = DateTime.UtcNow.AddDays(6);
+        (await owner.PutAsJsonAsync($"api/v1/TransportNeeds/{activeNeed.Id}", activeDetail))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         var activeAfter = await owner.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportNeeds/mine?status=active");
-        activeAfter!.Items.Select(x => x.Id).Should().Contain(expiredNeed.Id);
+        activeAfter!.Items.Select(x => x.Id).Should().Contain(activeNeed.Id);
     }
 
     [Fact]
@@ -180,10 +185,10 @@ public class AdHistoryAndRescheduleTests : IClassFixture<RideShareWebApplication
         var activeOffersBefore = await owner.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportOffers/mine?status=active");
         activeOffersBefore!.Items.Select(x => x.Id).Should().NotContain(offer.Id);
 
-        // Reschedule to future -> reactivated and preserves CreatedAt
+        // Updating an already-departed offer is rejected with 409 Conflict
         offer.StartAt = DateTime.UtcNow.AddDays(7);
         var putResp = await owner.PutAsJsonAsync($"api/v1/TransportOffers/{offer.Id}", offer);
-        putResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        putResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
 
         using (var scope = _factory.Services.CreateScope())
         {
@@ -193,10 +198,10 @@ public class AdHistoryAndRescheduleTests : IClassFixture<RideShareWebApplication
         }
 
         var pastAfter = await owner.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportOffers/mine?status=past");
-        pastAfter!.Items.Select(x => x.Id).Should().NotContain(offer.Id);
+        pastAfter!.Items.Select(x => x.Id).Should().Contain(offer.Id);
 
         var activeAfter = await owner.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportOffers/mine?status=active");
-        activeAfter!.Items.Select(x => x.Id).Should().Contain(offer.Id);
+        activeAfter!.Items.Select(x => x.Id).Should().NotContain(offer.Id);
 
         // Invalid status query parameter on /mine returns 400 ValidationProblemDetails
         var invalidNeedStatusResp = await owner.GetAsync("api/v1/TransportNeeds/mine?status=invalid");
