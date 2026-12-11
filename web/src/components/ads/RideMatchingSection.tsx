@@ -1,13 +1,20 @@
+import CampaignIcon from "@mui/icons-material/CampaignOutlined";
 import { Alert, Box, Button, Pagination, Skeleton, Stack, Typography } from "@mui/material";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { TransportMatchModel, VehicleModel } from "../../api/types";
+import { useSearchParams } from "react-router-dom";
+import type {
+  BroadcastOfferMessageResponse,
+  TransportMatchModel,
+  VehicleModel,
+} from "../../api/types";
 import { CVehicles } from "../../configuration";
 import { getUserIdFromToken } from "../../helpers/authStorage";
 import { BaseService } from "../../services/BaseService";
 import { RealtimeService } from "../../services/RealtimeService";
 import { TransportService } from "../../services/TransportService";
 import type { OfferFormValues, RequestFormValues } from "../../validation/schemas";
+import BroadcastMessageDialog from "../chat/BroadcastMessageDialog";
 import RideChatDrawer from "../chat/RideChatDrawer";
 import Errors from "../Errors";
 import ReportDialog from "../moderation/ReportDialog";
@@ -27,6 +34,7 @@ export interface RideMatchingSectionProps {
   type: "need" | "offer";
   adId: string;
   adOwnerUserId?: string;
+  adOwnerName?: string | null;
   isOwner: boolean;
   defaultCount: number;
   remainingSeats?: number;
@@ -41,6 +49,7 @@ const RideMatchingSection = ({
   type,
   adId,
   adOwnerUserId,
+  adOwnerName,
   isOwner,
   defaultCount,
   remainingSeats,
@@ -51,6 +60,7 @@ const RideMatchingSection = ({
   onActiveMatchCountChange,
 }: RideMatchingSectionProps) => {
   const { t } = useTranslation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const isNeed = type === "need";
   const isOfferFull = !isNeed && typeof remainingSeats === "number" && remainingSeats <= 0;
   const maxRequestSeats =
@@ -71,6 +81,7 @@ const RideMatchingSection = ({
   const [reportTarget, setReportTarget] = useState<ReportUserTarget | null>(null);
   const [reportSuccess, setReportSuccess] = useState(false);
   const [chatTarget, setChatTarget] = useState<ChatTarget | null>(null);
+  const [broadcastDialogOpen, setBroadcastDialogOpen] = useState(false);
   const requestIdRef = useRef(0);
   const tokenRef = useRef(jwt);
   tokenRef.current = jwt;
@@ -247,6 +258,91 @@ const RideMatchingSection = ({
     [matches, cancelTargetId]
   );
 
+  const acceptedMatchCount = useMemo(
+    () => matches.filter((m) => m.status === "Accepted").length,
+    [matches]
+  );
+
+  const openChatParam = searchParams.get("openChat");
+  useEffect(() => {
+    if (loading || !openChatParam) {
+      return;
+    }
+
+    let cancelled = false;
+    const clearParam = () => {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete("openChat");
+      setSearchParams(nextParams, { replace: true });
+    };
+
+    const match = matches.find((m) => m.id === openChatParam);
+    if (match?.id) {
+      const submitterName = match.submitter
+        ? [match.submitter.firstName, match.submitter.lastName].filter(Boolean).join(" ") || null
+        : null;
+      setChatTarget({
+        transportId: match.id,
+        counterpartUserId: isOwner ? (match.submitterUserId ?? null) : (adOwnerUserId ?? null),
+        counterpartName: isOwner ? submitterName : (adOwnerName ?? null),
+        readOnly: isMatchChatReadOnly(match.status),
+      });
+      clearParam();
+      return;
+    }
+
+    const token = tokenRef.current;
+    if (!token) {
+      clearParam();
+      return;
+    }
+
+    void TransportService.getById(openChatParam, token).then((res) => {
+      if (cancelled) return;
+      if (res.ok && res.data?.id) {
+        const fetched = res.data;
+        const submitterName = fetched.submitter
+          ? [fetched.submitter.firstName, fetched.submitter.lastName].filter(Boolean).join(" ") ||
+            null
+          : null;
+        setChatTarget({
+          transportId: fetched.id,
+          counterpartUserId: isOwner ? (fetched.submitterUserId ?? null) : (adOwnerUserId ?? null),
+          counterpartName: isOwner ? submitterName : (adOwnerName ?? null),
+          readOnly: isMatchChatReadOnly(fetched.status),
+        });
+      }
+      clearParam();
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    adOwnerName,
+    adOwnerUserId,
+    isOwner,
+    loading,
+    matches,
+    openChatParam,
+    searchParams,
+    setSearchParams,
+  ]);
+
+  const handleBroadcastSent = (response: BroadcastOfferMessageResponse) => {
+    if (response.skippedBlockedCount > 0) {
+      setActionMessage(
+        t("chat.broadcastPartialBlocked", {
+          count: response.deliveredCount,
+          delivered: response.deliveredCount,
+          skipped: response.skippedBlockedCount,
+        })
+      );
+    } else {
+      setActionMessage(t("chat.broadcastSuccess", { count: response.deliveredCount }));
+    }
+  };
+
   const handleSubmitOffer = async (values: OfferFormValues) => {
     const token = tokenRef.current;
     if (!token) return;
@@ -388,15 +484,33 @@ const RideMatchingSection = ({
 
   return (
     <Box sx={{ mt: 3 }}>
-      <Typography variant="h6" gutterBottom>
-        {isOwner
-          ? isNeed
-            ? t("matching.ownerOffersHeading")
-            : t("matching.ownerRequestsHeading")
-          : isNeed
-            ? t("matching.nonOwnerOfferHeading")
-            : t("matching.nonOwnerRequestHeading")}
-      </Typography>
+      <Stack
+        direction={{ xs: "column", sm: "row" }}
+        justifyContent="space-between"
+        alignItems={{ xs: "flex-start", sm: "center" }}
+        spacing={1}
+        sx={{ mb: 1.5 }}
+      >
+        <Typography variant="h6">
+          {isOwner
+            ? isNeed
+              ? t("matching.ownerOffersHeading")
+              : t("matching.ownerRequestsHeading")
+            : isNeed
+              ? t("matching.nonOwnerOfferHeading")
+              : t("matching.nonOwnerRequestHeading")}
+        </Typography>
+        {!isNeed && isOwner && acceptedMatchCount >= 1 ? (
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={<CampaignIcon fontSize="small" />}
+            onClick={() => setBroadcastDialogOpen(true)}
+          >
+            {t("chat.broadcastButton")}
+          </Button>
+        ) : null}
+      </Stack>
 
       {actionMessage ? (
         <Alert severity="success" sx={{ mb: 2 }}>
@@ -466,6 +580,7 @@ const RideMatchingSection = ({
           isNeed={isNeed}
           isBusy={busyId === activeUserMatch.id}
           adOwnerUserId={adOwnerUserId}
+          adOwnerName={adOwnerName}
           onOpenChat={setChatTarget}
           onRequestCancel={setCancelTargetId}
           onComplete={(matchId) => void handleComplete(matchId)}
@@ -532,6 +647,17 @@ const RideMatchingSection = ({
         onClose={() => setReportTarget(null)}
         onSubmitted={() => setReportSuccess(true)}
       />
+
+      {!isNeed && isOwner ? (
+        <BroadcastMessageDialog
+          open={broadcastDialogOpen}
+          offerId={adId}
+          acceptedPassengerCount={acceptedMatchCount}
+          jwt={jwt}
+          onClose={() => setBroadcastDialogOpen(false)}
+          onSent={handleBroadcastSent}
+        />
+      ) : null}
     </Box>
   );
 };

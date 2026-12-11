@@ -42,6 +42,8 @@
     "needs": "Ride requests",
     "offers": "Ride offers",
     "mySchedule": "My schedule",
+    "messages": "Messages",
+    "messagesUnreadAria": "Messages ({{count}} unread)",
     "myAds": "My listings",
     "admin": "Admin",
     "faq": "FAQ",
@@ -652,7 +654,9 @@
     "resetTokenRequired": "Reset token is required",
     "confirmEmailTokenRequired": "Verification token is required",
     "cancelReasonTooLong": "Cancellation reason cannot exceed 300 characters",
-    "noShowReasonTooLong": "No-show details cannot exceed 300 characters"
+    "noShowReasonTooLong": "No-show details cannot exceed 300 characters",
+    "chatMessageRequired": "Message cannot be empty",
+    "chatMessageTooLong": "Message cannot exceed {{max}} characters"
   },
   "errors": {
     "pageNotFound": "Page not found",
@@ -683,7 +687,35 @@
     "loadFailed": "Failed to load messages.",
     "sendFailed": "Failed to send message.",
     "readOnlyNotice": "This match is closed — new messages can no longer be sent.",
-    "unreadAria": "{{count}} unread messages"
+    "unreadAria": "{{count}} unread messages",
+    "broadcastButton": "Message all passengers",
+    "broadcastDialogTitle": "Message all passengers",
+    "broadcastDialogDescription_one": "Send a single pickup or coordination update to {{count}} confirmed passenger. It will be delivered to their ride chat.",
+    "broadcastDialogDescription_other": "Send a single pickup or coordination update to all {{count}} confirmed passengers. It will be delivered to each passenger's ride chat.",
+    "broadcastPlaceholder": "Write an update for all confirmed passengers…",
+    "broadcastSend": "Send to all",
+    "broadcastSuccess_one": "Update sent to {{count}} confirmed passenger.",
+    "broadcastSuccess_other": "Update sent to {{count}} confirmed passengers.",
+    "broadcastPartialBlocked_one": "Update sent to {{delivered}} passenger ({{skipped}} skipped due to block).",
+    "broadcastPartialBlocked_other": "Update sent to {{delivered}} passengers ({{skipped}} skipped due to block).",
+    "broadcastFailed": "Failed to send broadcast message."
+  },
+  "messages": {
+    "title": "Messages",
+    "subtitle": "All your ride conversations in one place",
+    "unreadTotal_one": "{{count}} unread",
+    "unreadTotal_other": "{{count}} unread",
+    "emptyState": "You do not have any ride conversations yet. Request a seat or submit an offer on a listing to start chatting.",
+    "browseOffers": "Browse offers",
+    "browseNeeds": "Browse requests",
+    "loadFailed": "Failed to load conversations.",
+    "selectPrompt": "Select a conversation to view messages.",
+    "backToList": "All conversations",
+    "viewListing": "View listing",
+    "noMessagesYet": "No messages yet",
+    "youPrefix": "You: {{preview}}",
+    "blockedNotice": "Messaging is disabled because one of the participants has blocked the other.",
+    "refresh": "Refresh conversations"
   },
   "notifications": {
     "title": "Notifications",

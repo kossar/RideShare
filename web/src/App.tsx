@@ -39,6 +39,7 @@ const FaqIndex = lazy(() => import("./containers/faq/FaqIndex"));
 const PrivacyPolicy = lazy(() => import("./containers/legal/PrivacyPolicy"));
 const TermsOfUse = lazy(() => import("./containers/legal/TermsOfUse"));
 const MySchedule = lazy(() => import("./containers/schedule/MySchedule"));
+const MessagesIndex = lazy(() => import("./containers/messages/MessagesIndex"));
 const AdminDashboard = lazy(() => import("./containers/admin/AdminDashboard"));
 const PublicProfile = lazy(() => import("./containers/users/PublicProfile"));
 
@@ -139,6 +140,14 @@ function App() {
                     element={
                       <ProtectedRoute>
                         <MySchedule />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/messages"
+                    element={
+                      <ProtectedRoute>
+                        <MessagesIndex />
                       </ProtectedRoute>
                     }
                   />

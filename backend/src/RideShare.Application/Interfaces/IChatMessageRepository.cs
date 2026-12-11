@@ -18,6 +18,11 @@ public interface IChatMessageRepository
         Guid viewerUserId,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<ChatMessageModel>> GetDtosByIdsAsync(
+        IReadOnlyCollection<Guid> messageIds,
+        Guid viewerUserId,
+        CancellationToken cancellationToken = default);
+
     Task<int> MarkIncomingAsReadAsync(
         Guid transportId,
         Guid readerUserId,

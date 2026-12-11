@@ -297,6 +297,7 @@ export interface ActiveUserMatchCardProps {
   isNeed: boolean;
   isBusy: boolean;
   adOwnerUserId?: string;
+  adOwnerName?: string | null;
   onOpenChat: (target: ChatTarget) => void;
   onRequestCancel: (matchId: string) => void;
   onComplete?: (matchId: string) => void;
@@ -309,6 +310,7 @@ export const ActiveUserMatchCard = ({
   isNeed,
   isBusy,
   adOwnerUserId,
+  adOwnerName,
   onOpenChat,
   onRequestCancel,
   onComplete,
@@ -364,7 +366,7 @@ export const ActiveUserMatchCard = ({
                   onOpenChat({
                     transportId: match.id!,
                     counterpartUserId: adOwnerUserId ?? null,
-                    counterpartName: null,
+                    counterpartName: adOwnerName ?? null,
                     readOnly: isMatchChatReadOnly(match.status),
                   })
                 }
@@ -416,7 +418,7 @@ export const ActiveUserMatchCard = ({
               onClick={() =>
                 onReportUser({
                   userId: adOwnerUserId,
-                  userName: null,
+                  userName: adOwnerName ?? null,
                 })
               }
             >

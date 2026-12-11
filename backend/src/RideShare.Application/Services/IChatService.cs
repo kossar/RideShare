@@ -23,4 +23,16 @@ public interface IChatService
         SendChatMessageRequest request,
         Guid actingUserId,
         CancellationToken cancellationToken = default);
+
+    Task<ConversationsResponse> GetConversationsAsync(
+        Guid actingUserId,
+        int page = DTOs.Common.PaginationParams.DefaultPage,
+        int pageSize = DTOs.Common.PaginationParams.DefaultPageSize,
+        CancellationToken cancellationToken = default);
+
+    Task<ServiceResult<BroadcastOfferMessageResponse>> BroadcastToOfferAsync(
+        Guid offerId,
+        SendChatMessageRequest request,
+        Guid actingUserId,
+        CancellationToken cancellationToken = default);
 }

@@ -179,6 +179,25 @@ public class ChatMessageRepository : BaseRepository<ChatMessage>, IChatMessageRe
             .FirstOrDefaultAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<ChatMessageModel>> GetDtosByIdsAsync(
+        IReadOnlyCollection<Guid> messageIds,
+        Guid viewerUserId,
+        CancellationToken cancellationToken = default)
+    {
+        if (messageIds.Count == 0)
+        {
+            return Array.Empty<ChatMessageModel>();
+        }
+
+        return await ProjectToModel(
+                ReadOnlyQueryable
+                    .Where(m => messageIds.Contains(m.Id))
+                    .OrderBy(m => m.CreatedAt)
+                    .ThenBy(m => m.Id),
+                viewerUserId)
+            .ToListAsync(cancellationToken);
+    }
+
     private static IQueryable<ChatMessageModel> ProjectToModel(IQueryable<ChatMessage> query, Guid viewerUserId) =>
         query.Select(m => new ChatMessageModel
         {

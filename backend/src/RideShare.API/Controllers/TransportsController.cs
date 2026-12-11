@@ -329,6 +329,26 @@ public class TransportsController : ControllerBase
     }
 
     /// <summary>
+    /// Gets a paginated inbox of the authenticated user's ride conversations ordered by latest activity.
+    /// </summary>
+    [HttpGet("conversations")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(ConversationsResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<ConversationsResponse>> GetConversations(
+        [FromQuery] int page = PaginationParams.DefaultPage,
+        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var conversations = await _chatService.GetConversationsAsync(
+            User.GetUserId()!.Value,
+            page,
+            pageSize,
+            cancellationToken);
+        return Ok(conversations);
+    }
+
+    /// <summary>
     /// Gets cursor-paginated chat messages for a ride match (strictly scoped to the two participants).
     /// </summary>
     [HttpGet("{id:guid}/messages")]

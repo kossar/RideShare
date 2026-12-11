@@ -7,6 +7,7 @@ import MenuIcon from "@mui/icons-material/Menu";
 import {
   AppBar,
   Avatar,
+  Badge,
   Box,
   Button,
   ButtonGroup,
@@ -31,8 +32,11 @@ import { useTranslation } from "react-i18next";
 import { AppContext } from "../context/AppContext";
 import { useThemeMode } from "../context/ThemeContext";
 import { EMPTY_AUTH, isAdminToken } from "../helpers/authStorage";
+import { subscribeUnreadMessagesChanged } from "../helpers/chatEvents";
 import { normalizeLanguage, setAppLanguage, SupportedLanguage } from "../i18n";
 import { AccountService } from "../services/AccountService";
+import { RealtimeService } from "../services/RealtimeService";
+import { TransportService } from "../services/TransportService";
 import NotificationBell from "./notifications/NotificationBell";
 
 const ResponsiveAppBar = () => {
@@ -41,12 +45,52 @@ const ResponsiveAppBar = () => {
   const { mode, toggleColorMode } = useThemeMode();
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [anchorElUser, setAnchorElUser] = React.useState<null | HTMLElement>(null);
+  const [unreadMessagesCount, setUnreadMessagesCount] = React.useState(0);
   const appState = useContext(AppContext);
   const navigate = useNavigate();
 
   const currentLang = normalizeLanguage(i18n.language);
   const isDark = mode === "dark";
   const isAdmin = isAdminToken(appState.auth.token);
+  const authToken = appState.auth.token;
+
+  const fetchUnreadMessagesCount = React.useCallback(async () => {
+    if (!authToken) {
+      setUnreadMessagesCount(0);
+      return;
+    }
+    const res = await TransportService.getConversations(authToken, 1, 1);
+    if (res.ok && res.data) {
+      setUnreadMessagesCount(res.data.totalUnreadCount ?? 0);
+    }
+  }, [authToken]);
+
+  React.useEffect(() => {
+    if (!authToken) {
+      setUnreadMessagesCount(0);
+      return;
+    }
+
+    void fetchUnreadMessagesCount();
+
+    const unsubNotifs = RealtimeService.subscribeNotifications(authToken, (notification) => {
+      if (notification.type === "ChatMessageReceived") {
+        void fetchUnreadMessagesCount();
+      }
+    });
+    const unsubReconnect = RealtimeService.onReconnected(() => {
+      void fetchUnreadMessagesCount();
+    });
+    const unsubLocalRead = subscribeUnreadMessagesChanged(() => {
+      void fetchUnreadMessagesCount();
+    });
+
+    return () => {
+      unsubNotifs();
+      unsubReconnect();
+      unsubLocalRead();
+    };
+  }, [authToken, fetchUnreadMessagesCount]);
 
   const handleLanguageChange = (lang: SupportedLanguage) => {
     void setAppLanguage(lang);
@@ -271,6 +315,27 @@ const ResponsiveAppBar = () => {
                       </ListItemButton>
                     </ListItem>
                     <ListItem disablePadding>
+                      <ListItemButton
+                        component={NavLink}
+                        to="/messages"
+                        aria-label={
+                          unreadMessagesCount > 0
+                            ? t("nav.messagesUnreadAria", { count: unreadMessagesCount })
+                            : undefined
+                        }
+                      >
+                        <ListItemText primary={t("nav.messages")} />
+                        {unreadMessagesCount > 0 ? (
+                          <Badge
+                            badgeContent={unreadMessagesCount}
+                            color="error"
+                            max={99}
+                            sx={{ "& .MuiBadge-badge": { position: "static", transform: "none" } }}
+                          />
+                        ) : null}
+                      </ListItemButton>
+                    </ListItem>
+                    <ListItem disablePadding>
                       <ListItemButton component={NavLink} to="/my-ads">
                         <ListItemText primary={t("nav.myAds")} />
                       </ListItemButton>
@@ -392,14 +457,36 @@ const ResponsiveAppBar = () => {
               {t("nav.offers")}
             </Button>
             {appState.auth.token !== null ? (
-              <Button
-                component={NavLink}
-                to="/my-schedule"
-                onClick={handleCloseNavMenu}
-                sx={navLinkSx}
-              >
-                {t("nav.mySchedule")}
-              </Button>
+              <>
+                <Button
+                  component={NavLink}
+                  to="/my-schedule"
+                  onClick={handleCloseNavMenu}
+                  sx={navLinkSx}
+                >
+                  {t("nav.mySchedule")}
+                </Button>
+                <Button
+                  component={NavLink}
+                  to="/messages"
+                  onClick={handleCloseNavMenu}
+                  sx={navLinkSx}
+                  aria-label={
+                    unreadMessagesCount > 0
+                      ? t("nav.messagesUnreadAria", { count: unreadMessagesCount })
+                      : undefined
+                  }
+                >
+                  <Badge
+                    badgeContent={unreadMessagesCount}
+                    color="error"
+                    max={99}
+                    sx={{ "& .MuiBadge-badge": { right: -6, top: 2 } }}
+                  >
+                    {t("nav.messages")}
+                  </Badge>
+                </Button>
+              </>
             ) : null}
             {isAdmin ? (
               <Button component={NavLink} to="/admin" onClick={handleCloseNavMenu} sx={navLinkSx}>

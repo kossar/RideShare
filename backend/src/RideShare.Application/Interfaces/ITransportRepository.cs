@@ -66,6 +66,16 @@ public sealed record ActiveMatchCascadeInfo(
     ActiveMatchParticipantInfo Passenger,
     ActiveMatchParticipantInfo Driver);
 
+public sealed record OfferBroadcastInfo(
+    Guid OfferId,
+    Guid OwnerUserId);
+
+public sealed record OfferAcceptedMatchBroadcastTarget(
+    Guid TransportId,
+    Guid PassengerUserId,
+    Guid TargetAdId,
+    bool IsNeedAd);
+
 public interface ITransportRepository
 {
     Task<PagedResult<TransportMatchModel>> GetMatchesForNeedAsync(
@@ -112,6 +122,20 @@ public interface ITransportRepository
         int page,
         int pageSize,
         bool includePast = false,
+        CancellationToken cancellationToken = default);
+
+    Task<ConversationsResponse> GetConversationsPagedAsync(
+        Guid userId,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        CancellationToken cancellationToken = default);
+
+    Task<OfferBroadcastInfo?> GetOfferBroadcastInfoAsync(
+        Guid offerId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<OfferAcceptedMatchBroadcastTarget>> GetAcceptedMatchesForOfferBroadcastAsync(
+        Guid offerId,
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<DueRideCompletionInfo>> GetDueForCompletionAsync(

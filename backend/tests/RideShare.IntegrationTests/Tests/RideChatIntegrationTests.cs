@@ -4,10 +4,13 @@ using System.Net.Http.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
+using RideShare.Application.DTOs.Notification;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
+using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Domain.Entities;
 using RideShare.Infrastructure.Persistence;
@@ -394,5 +397,235 @@ public class RideChatIntegrationTests : IClassFixture<RideShareWebApplicationFac
             .Content.ReadFromJsonAsync<ChatMessagesResponse>())!;
         f2.HasMore.Should().BeFalse();
         f2.Items.Should().ContainSingle(m => m.Id == backOrderIds[2]);
+    }
+
+    [Fact]
+    public async Task ConversationsInbox_ReturnsPaginatedLatestActivityOrderUnreadCountsAndDeepLink()
+    {
+        var driver = CreateClient();
+        var passengerA = CreateClient();
+        var passengerB = CreateClient();
+        using var anon = CreateClient();
+        using var _d = driver;
+        using var _a = passengerA;
+        using var _b = passengerB;
+
+        var driverToken = await RegisterAsync(driver, $"ib-d-{Guid.NewGuid():N}@rideshare.ee", "+372 5300 0001", "Jaan", "Juht");
+        var pAToken = await RegisterAsync(passengerA, $"ib-a-{Guid.NewGuid():N}@rideshare.ee", "+372 5300 0002", "Anna", "Aas");
+        var pBToken = await RegisterAsync(passengerB, $"ib-b-{Guid.NewGuid():N}@rideshare.ee", "+372 5300 0003", "Peeter", "Puu");
+
+        driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passengerA.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pAToken);
+        passengerB.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pBToken);
+
+        // Unauthenticated gets 401
+        (await anon.GetAsync("api/v1/Transports/conversations")).StatusCode
+            .Should().Be(HttpStatusCode.Unauthorized);
+
+        // Create a TransportOffer owned by driver
+        var offerResp = await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111AAA" },
+            AvailableSeatCount = 4,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(2)
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        // Passenger A requests first, Passenger B requests second (matchB has newer MatchCreatedAt)
+        var reqA = (await (await passengerA.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            Price = 10m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        await Task.Delay(20);
+
+        var reqB = (await (await passengerB.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            Price = 10m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        // Initially driver sees reqB before reqA (MatchCreatedAt descending)
+        var initialInbox = (await (await driver.GetAsync("api/v1/Transports/conversations"))
+            .Content.ReadFromJsonAsync<ConversationsResponse>())!;
+        initialInbox.TotalCount.Should().Be(2);
+        initialInbox.TotalUnreadCount.Should().Be(0);
+        initialInbox.Items.Select(c => c.TransportId).Should().Equal(reqB.Id, reqA.Id);
+
+        // Passenger A sends a message > 120 chars -> reqA jumps to top with truncated preview & UnreadCount=1
+        var longText = new string('A', 130);
+        (await passengerA.PostAsJsonAsync($"api/v1/Transports/{reqA.Id}/messages", new SendChatMessageRequest
+        {
+            Content = longText
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Passenger B sends a shorter message earlier? Wait, ensure reqA is newest by sending on B first? No, B hasn't sent yet.
+        // Driver checks inbox pageSize=1 (page 1 has reqA, TotalUnreadCount=1)
+        var page1 = (await (await driver.GetAsync("api/v1/Transports/conversations?page=1&pageSize=1"))
+            .Content.ReadFromJsonAsync<ConversationsResponse>())!;
+        page1.TotalCount.Should().Be(2);
+        page1.TotalPages.Should().Be(2);
+        page1.HasMore.Should().BeTrue();
+        page1.TotalUnreadCount.Should().Be(1);
+        page1.Items.Should().ContainSingle();
+        page1.Items[0].TransportId.Should().Be(reqA.Id);
+        page1.Items[0].CounterpartName.Should().Be("Anna Aas");
+        page1.Items[0].OriginCity.Should().Be("Tallinn");
+        page1.Items[0].DestinationCity.Should().Be("Tartu");
+        page1.Items[0].Role.Should().Be("Driver");
+        page1.Items[0].MatchStatus.Should().Be("Submitted");
+        page1.Items[0].UnreadCount.Should().Be(1);
+        page1.Items[0].LastMessagePreview.Should().HaveLength(120).And.EndWith("...");
+
+        // Driver gets notification with ?openChat={reqA.Id}
+        var driverNotifs = (await (await driver.GetAsync("api/v1/Notifications?page=1&pageSize=20"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>())!;
+        driverNotifs.Items.Should().Contain(n =>
+            n.Type == "ChatMessageReceived"
+            && n.RelatedTransportId == reqA.Id
+            && n.LinkUrl == $"/transportoffers/{offer.Id}?openChat={reqA.Id}");
+
+        // Page 2 has reqB
+        var page2 = (await (await driver.GetAsync("api/v1/Transports/conversations?page=2&pageSize=1"))
+            .Content.ReadFromJsonAsync<ConversationsResponse>())!;
+        page2.HasMore.Should().BeFalse();
+        page2.Items.Should().ContainSingle(c => c.TransportId == reqB.Id && c.CounterpartName == "Peeter Puu");
+
+        // Mark reqA read -> TotalUnreadCount drops to 0
+        (await driver.PostAsync($"api/v1/Transports/{reqA.Id}/messages/read", null)).StatusCode
+            .Should().Be(HttpStatusCode.OK);
+        var afterRead = (await (await driver.GetAsync("api/v1/Transports/conversations"))
+            .Content.ReadFromJsonAsync<ConversationsResponse>())!;
+        afterRead.TotalUnreadCount.Should().Be(0);
+        afterRead.Items.First(c => c.TransportId == reqA.Id).UnreadCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task BroadcastToOffer_DeliversOnlyToAcceptedNonBlockedPassengersAndEnforcesAuth()
+    {
+        var driver = CreateClient();
+        var passengerAccepted1 = CreateClient();
+        var passengerAccepted2 = CreateClient();
+        var passengerPending = CreateClient();
+        var bystander = CreateClient();
+        using var anon = CreateClient();
+        using var _d = driver;
+        using var _p1 = passengerAccepted1;
+        using var _p2 = passengerAccepted2;
+        using var _pp = passengerPending;
+        using var _b = bystander;
+
+        var driverToken = await RegisterAsync(driver, $"bc-d-{Guid.NewGuid():N}@rideshare.ee", "+372 5400 0001", "Mikk", "Mägi");
+        var p1Token = await RegisterAsync(passengerAccepted1, $"bc-p1-{Guid.NewGuid():N}@rideshare.ee", "+372 5400 0002", "Liis", "Lepp");
+        var p2Token = await RegisterAsync(passengerAccepted2, $"bc-p2-{Guid.NewGuid():N}@rideshare.ee", "+372 5400 0003", "Kadri", "Kask");
+        var ppToken = await RegisterAsync(passengerPending, $"bc-pp-{Guid.NewGuid():N}@rideshare.ee", "+372 5400 0004", "Olev", "Oja");
+        var bToken = await RegisterAsync(bystander, $"bc-by-{Guid.NewGuid():N}@rideshare.ee", "+372 5400 0005", "Tõnu", "Tuul");
+
+        driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passengerAccepted1.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p1Token);
+        passengerAccepted2.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p2Token);
+        passengerPending.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ppToken);
+        bystander.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bToken);
+
+        var offerResp = await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "222BBB" },
+            AvailableSeatCount = 4,
+            Price = 9m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        // 401 unauthenticated
+        (await anon.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/broadcast", new SendChatMessageRequest { Content = "Hi" }))
+            .StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // 404 unknown offer
+        (await driver.PostAsJsonAsync($"api/v1/TransportOffers/{Guid.NewGuid()}/broadcast", new SendChatMessageRequest { Content = "Hi" }))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // 403 non-owner
+        (await bystander.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/broadcast", new SendChatMessageRequest { Content = "Hi" }))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // Request seats for all 3 passengers; accept p1 & p2, leave pp pending
+        var m1 = (await (await passengerAccepted1.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest { PersonCount = 1, Price = 9m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        var m2 = (await (await passengerAccepted2.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest { PersonCount = 1, Price = 9m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        var mPending = (await (await passengerPending.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest { PersonCount = 1, Price = 9m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        // Before any accepted match -> 409 Conflict
+        (await driver.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/broadcast", new SendChatMessageRequest { Content = "Any passengers?" }))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        (await driver.PostAsync($"api/v1/Transports/{m1.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await driver.PostAsync($"api/v1/Transports/{m2.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 400 validation on empty or >1000 chars
+        (await driver.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/broadcast", new SendChatMessageRequest { Content = "   " }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await driver.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/broadcast", new SendChatMessageRequest { Content = new string('z', 1001) }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Successful broadcast -> delivers to m1 and m2, NOT mPending
+        var broadcastResp = await driver.PostAsJsonAsync(
+            $"api/v1/TransportOffers/{offer.Id}/broadcast",
+            new SendChatMessageRequest { Content = "Parked by the main entrance, 5 min late" });
+        broadcastResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var broadcast = (await broadcastResp.Content.ReadFromJsonAsync<BroadcastOfferMessageResponse>())!;
+        broadcast.OfferId.Should().Be(offer.Id);
+        broadcast.DeliveredCount.Should().Be(2);
+        broadcast.SkippedBlockedCount.Should().Be(0);
+        broadcast.Messages.Select(m => m.TransportId).Should().BeEquivalentTo([m1.Id, m2.Id]);
+
+        // Accepted passengers received message + deep-linked notification; pending passenger did NOT
+        var p1Msgs = (await (await passengerAccepted1.GetAsync($"api/v1/Transports/{m1.Id}/messages")).Content.ReadFromJsonAsync<ChatMessagesResponse>())!;
+        p1Msgs.Items.Should().ContainSingle(m => m.Content == "Parked by the main entrance, 5 min late");
+
+        var p2Msgs = (await (await passengerAccepted2.GetAsync($"api/v1/Transports/{m2.Id}/messages")).Content.ReadFromJsonAsync<ChatMessagesResponse>())!;
+        p2Msgs.Items.Should().ContainSingle(m => m.Content == "Parked by the main entrance, 5 min late");
+
+        var ppMsgs = (await (await passengerPending.GetAsync($"api/v1/Transports/{mPending.Id}/messages")).Content.ReadFromJsonAsync<ChatMessagesResponse>())!;
+        ppMsgs.Items.Should().BeEmpty();
+
+        var p1Notifs = (await (await passengerAccepted1.GetAsync("api/v1/Notifications")).Content.ReadFromJsonAsync<NotificationsResponse>())!;
+        p1Notifs.Items.Should().Contain(n =>
+            n.Type == "ChatMessageReceived"
+            && n.RelatedTransportId == m1.Id
+            && n.LinkUrl == $"/transportoffers/{offer.Id}?openChat={m1.Id}");
+
+        // If p2 blocks the driver, next broadcast skips p2 (delivers only to p1)
+        var p2Profile = (await (await passengerAccepted2.GetAsync("api/v1/Account/Profile")).Content.ReadFromJsonAsync<UserProfile>())!;
+        var m1Details = (await (await passengerAccepted1.GetAsync($"api/v1/TransportOffers/{offer.Id}")).Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        (await passengerAccepted2.PostAsJsonAsync("api/v1/Account/Blocks", new CreateUserBlockRequest { BlockedUserId = m1Details.UserId }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var secondBroadcast = (await (await driver.PostAsJsonAsync(
+            $"api/v1/TransportOffers/{offer.Id}/broadcast",
+            new SendChatMessageRequest { Content = "Update 2" }))
+            .Content.ReadFromJsonAsync<BroadcastOfferMessageResponse>())!;
+        secondBroadcast.DeliveredCount.Should().Be(1);
+        secondBroadcast.SkippedBlockedCount.Should().Be(1);
+        secondBroadcast.Messages.Should().ContainSingle(m => m.TransportId == m1.Id);
+
+        // If p1 also blocks driver -> all accepted passengers blocked -> 403 Forbidden
+        (await passengerAccepted1.PostAsJsonAsync("api/v1/Account/Blocks", new CreateUserBlockRequest { BlockedUserId = m1Details.UserId }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        (await driver.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/broadcast", new SendChatMessageRequest { Content = "Blocked all" }))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        _ = p2Profile;
     }
 }

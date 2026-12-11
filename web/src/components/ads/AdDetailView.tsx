@@ -359,6 +359,7 @@ const AdDetailView = ({
             type={type}
             adId={ad.id}
             adOwnerUserId={ad.userId}
+            adOwnerName={posterName || null}
             isOwner={Boolean(ad.isOwner)}
             defaultCount={count}
             remainingSeats={remainingSeatCount}
