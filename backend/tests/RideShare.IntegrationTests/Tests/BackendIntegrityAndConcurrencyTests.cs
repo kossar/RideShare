@@ -41,8 +41,8 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Test",
-            Lastname = "User"
+            FirstName = "Test",
+            LastName = "User"
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
         var jwt = await resp.Content.ReadFromJsonAsync<JwtResponse>();

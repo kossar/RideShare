@@ -10,7 +10,7 @@ public interface ITransportOfferService
     Task<PagedResult<TransportAdListModel>> GetUserAdsAsync(Guid userId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, string? status = null, CancellationToken cancellationToken = default);
     Task<TransportOfferModel?> GetByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default);
     Task<TransportOfferModel?> CreateAsync(CreateUpdateTransportOfferModel model, Guid userId, CancellationToken cancellationToken = default);
-    Task<ServiceResult<bool>> UpdateAsync(Guid id, TransportOfferModel model, Guid userId, CancellationToken cancellationToken = default);
+    Task<ServiceResult<bool>> UpdateAsync(Guid id, UpdateTransportOfferRequest model, Guid userId, CancellationToken cancellationToken = default);
     Task<ServiceResult<bool>> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
     Task<bool> DeleteScheduleAsync(Guid scheduleId, Guid userId, CancellationToken cancellationToken = default);
 }

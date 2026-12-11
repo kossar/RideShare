@@ -51,8 +51,8 @@ public class RefreshTokenTests : IClassFixture<RideShareWebApplicationFactory>
             Email = email,
             Password = password,
             PasswordConfirmation = password,
-            Firstname = "Test",
-            Lastname = "User",
+            FirstName = "Test",
+            LastName = "User",
             DeviceName = deviceName
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);

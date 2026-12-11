@@ -118,6 +118,9 @@ describe("RidePreferencesFields, RidePreferenceChips, and CardContainer", () => 
       isTransportNeed: false,
       startAt: "2026-12-20T10:00:00Z",
       createdAt: "2026-12-01T10:00:00Z",
+      userCanView: true,
+      posterEmailConfirmed: true,
+      posterReviewCount: 0,
     };
 
     const { rerender } = render(

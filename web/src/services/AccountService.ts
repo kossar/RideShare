@@ -47,8 +47,8 @@ export abstract class AccountService {
       email: registerInfo.email,
       password: registerInfo.password,
       passwordConfirmation: registerInfo.passwordConfirmation,
-      firstname: registerInfo.firstname,
-      lastname: registerInfo.lastname,
+      firstName: registerInfo.firstName,
+      lastName: registerInfo.lastName,
       phoneNumber: registerInfo.phoneNumber?.trim() || null,
     };
     const response = await BaseService.post<JwtResponse>(payload, CRegister);
@@ -56,8 +56,8 @@ export abstract class AccountService {
       return {
         token: response.data.token ?? "",
         ...(response.data.refreshToken ? { refreshToken: response.data.refreshToken } : {}),
-        firstname: response.data.firstname ?? "",
-        lastname: response.data.lastname ?? "",
+        firstname: response.data.firstName ?? "",
+        lastname: response.data.lastName ?? "",
       };
     }
     return { messages: response.messages ?? [i18n.t("auth.registerFailed")] };
@@ -185,8 +185,8 @@ export abstract class AccountService {
 
   public static validateRegister(registerInfo: RegisterRequest): IRegisterValidationProps {
     const validation = ValidationInitializer.initialRegisterValidationState();
-    const firstName = registerInfo.firstname?.trim() ?? "";
-    const lastName = registerInfo.lastname?.trim() ?? "";
+    const firstName = registerInfo.firstName?.trim() ?? "";
+    const lastName = registerInfo.lastName?.trim() ?? "";
     const email = registerInfo.email?.trim() ?? "";
     const phone = registerInfo.phoneNumber?.trim() ?? "";
 
@@ -234,8 +234,8 @@ export abstract class AccountService {
       return {
         token: response.data.token ?? "",
         ...(response.data.refreshToken ? { refreshToken: response.data.refreshToken } : {}),
-        firstname: response.data.firstname ?? "",
-        lastname: response.data.lastname ?? "",
+        firstname: response.data.firstName ?? "",
+        lastname: response.data.lastName ?? "",
       };
     }
     return { messages: response.messages ?? [i18n.t("auth.loginFailed")] };

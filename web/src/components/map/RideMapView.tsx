@@ -109,12 +109,13 @@ const RideMapView = ({
     [...(item.stopLocations ?? [])]
       .sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0))
       .filter(
-        (s): s is { latitude: number; longitude: number } =>
+        (s) =>
           typeof s.latitude === "number" &&
           typeof s.longitude === "number" &&
           Number.isFinite(s.latitude) &&
           Number.isFinite(s.longitude)
-      );
+      )
+      .map((s) => ({ latitude: s.latitude as number, longitude: s.longitude as number }));
 
   const highlightedSummary = useMemo(() => {
     if (!highlightedItem) return null;

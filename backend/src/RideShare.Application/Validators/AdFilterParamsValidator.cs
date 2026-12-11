@@ -65,6 +65,11 @@ public class AdFilterParamsValidator : AbstractValidator<AdFilterParams>
             })
             .WithMessage("OriginLat, OriginLng, DestLat, and DestLng must all be provided together.");
 
+        RuleFor(x => x.SortBy)
+            .Must(AdFilterParams.IsValidSortBy)
+            .WithMessage("SortBy must be one of: newest, startAtAsc, priceAsc, priceDesc.")
+            .When(x => !string.IsNullOrWhiteSpace(x.SortBy));
+
         RuleFor(x => x.LuggageSize)
             .Must(RidePreferenceHelper.IsValidLuggageSize)
             .WithMessage("LuggageSize must be one of: None, Small, Medium, Large.")

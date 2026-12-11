@@ -32,8 +32,8 @@ public class FaqControllerTests : IClassFixture<RideShareWebApplicationFactory>
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Faq",
-            Lastname = "Tester"
+            FirstName = "Faq",
+            LastName = "Tester"
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
         return (await resp.Content.ReadFromJsonAsync<JwtResponse>())!.Token;

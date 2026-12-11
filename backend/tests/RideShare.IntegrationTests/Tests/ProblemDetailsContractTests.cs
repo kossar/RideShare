@@ -129,7 +129,7 @@ public class ProblemDetailsContractTests : IClassFixture<RideShareWebApplication
         var putLocationProblem = await AssertValidationProblemDetailsAsync(putLocationResp, ApiErrorCodes.RouteBodyIdMismatch);
         putLocationProblem.Errors.Should().ContainKey("id");
 
-        var putVehicleResp = await client.PutAsJsonAsync($"api/v1/Vehicles/{routeId}", new VehicleModel
+        var putVehicleResp = await client.PutAsJsonAsync($"api/v1/Vehicles/{routeId}", new UpdateVehicleRequest
         {
             Id = bodyId,
             Make = "Toyota",
@@ -139,7 +139,7 @@ public class ProblemDetailsContractTests : IClassFixture<RideShareWebApplication
         var putVehicleProblem = await AssertValidationProblemDetailsAsync(putVehicleResp, ApiErrorCodes.RouteBodyIdMismatch);
         putVehicleProblem.Errors.Should().ContainKey("id");
 
-        var putNeedResp = await client.PutAsJsonAsync($"api/v1/TransportNeeds/{routeId}", new TransportNeedModel
+        var putNeedResp = await client.PutAsJsonAsync($"api/v1/TransportNeeds/{routeId}", new UpdateTransportNeedRequest
         {
             Id = bodyId,
             StartLocationId = Guid.NewGuid(),
@@ -148,13 +148,12 @@ public class ProblemDetailsContractTests : IClassFixture<RideShareWebApplication
             DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "B" },
             PersonCount = 1,
             Price = 10,
-            IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(1)
         });
         var putNeedProblem = await AssertValidationProblemDetailsAsync(putNeedResp, ApiErrorCodes.RouteBodyIdMismatch);
         putNeedProblem.Errors.Should().ContainKey("id");
 
-        var putOfferResp = await client.PutAsJsonAsync($"api/v1/TransportOffers/{routeId}", new TransportOfferModel
+        var putOfferResp = await client.PutAsJsonAsync($"api/v1/TransportOffers/{routeId}", new UpdateTransportOfferRequest
         {
             Id = bodyId,
             StartLocationId = Guid.NewGuid(),
@@ -165,7 +164,6 @@ public class ProblemDetailsContractTests : IClassFixture<RideShareWebApplication
             Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = "123ABC" },
             AvailableSeatCount = 2,
             Price = 10,
-            IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(1)
         });
         var putOfferProblem = await AssertValidationProblemDetailsAsync(putOfferResp, ApiErrorCodes.RouteBodyIdMismatch);
@@ -220,8 +218,8 @@ public class ProblemDetailsContractTests : IClassFixture<RideShareWebApplication
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Dup",
-            Lastname = "User"
+            FirstName = "Dup",
+            LastName = "User"
         });
         var dupRegProblem = await AssertValidationProblemDetailsAsync(dupRegResp, ApiErrorCodes.BadRequest);
         dupRegProblem.Errors.Should().NotBeEmpty();
@@ -312,8 +310,8 @@ public class ProblemDetailsContractTests : IClassFixture<RideShareWebApplication
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Test",
-            Lastname = "User"
+            FirstName = "Test",
+            LastName = "User"
         });
         resp.EnsureSuccessStatusCode();
         var jwt = await resp.Content.ReadFromJsonAsync<JwtResponse>();

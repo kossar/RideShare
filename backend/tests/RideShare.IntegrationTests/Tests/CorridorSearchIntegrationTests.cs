@@ -34,8 +34,8 @@ public class CorridorSearchIntegrationTests : IClassFixture<RideShareWebApplicat
             Email = email,
             Password = "Password123!",
             PasswordConfirmation = "Password123!",
-            Firstname = "Corridor",
-            Lastname = "Tester",
+            FirstName = "Corridor",
+            LastName = "Tester",
             PhoneNumber = "+3725559999"
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);

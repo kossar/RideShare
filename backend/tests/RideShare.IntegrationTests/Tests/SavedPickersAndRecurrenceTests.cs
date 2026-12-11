@@ -38,8 +38,8 @@ public class SavedPickersAndRecurrenceTests : IClassFixture<RideShareWebApplicat
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Recur",
-            Lastname = "User"
+            FirstName = "Recur",
+            LastName = "User"
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
         return (await resp.Content.ReadFromJsonAsync<JwtResponse>())!.Token;

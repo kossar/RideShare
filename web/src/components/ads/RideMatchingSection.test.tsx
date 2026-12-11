@@ -60,6 +60,7 @@ const submittedMatch: TransportMatchModel = {
   transportOfferId: "offer-1",
   submitterUserId: "user-2",
   status: "Submitted",
+  createdAt: "2026-12-01T00:00:00Z",
   personCount: 2,
   availableSeatCount: 3,
   price: 15,
@@ -69,9 +70,16 @@ const submittedMatch: TransportMatchModel = {
     lastName: "Kask",
     email: "kati@rideshare.ee",
     phoneNumber: "+372 5551 2345",
+    contactUnlocked: true,
+    emailConfirmed: true,
+    reviewCount: 0,
   },
+  contactUnlocked: true,
   canDecide: false,
   canCancel: true,
+  canComplete: false,
+  canReportNoShow: false,
+  unreadMessageCount: 0,
 };
 
 describe("RideMatchingSection", () => {
@@ -154,6 +162,8 @@ describe("RideMatchingSection", () => {
         email: null,
         phoneNumber: null,
         contactUnlocked: false,
+        emailConfirmed: true,
+        reviewCount: 0,
       },
       contactUnlocked: false,
     };
@@ -168,7 +178,7 @@ describe("RideMatchingSection", () => {
             ...submittedMatch,
             status: "Accepted",
             contactUnlocked: true,
-            submitter: { ...submittedMatch.submitter, contactUnlocked: true },
+            submitter: { ...submittedMatch.submitter!, contactUnlocked: true },
             canDecide: false,
           },
         ],
@@ -180,7 +190,7 @@ describe("RideMatchingSection", () => {
         ...submittedMatch,
         status: "Accepted",
         contactUnlocked: true,
-        submitter: { ...submittedMatch.submitter, contactUnlocked: true },
+        submitter: { ...submittedMatch.submitter!, contactUnlocked: true },
         canDecide: false,
       },
     });
@@ -274,7 +284,7 @@ describe("RideMatchingSection", () => {
             vehicle: { make: "Skoda", model: "Octavia", number: null },
             contactUnlocked: false,
             submitter: {
-              ...submittedMatch.submitter,
+              ...submittedMatch.submitter!,
               email: null,
               phoneNumber: null,
               contactUnlocked: false,
@@ -409,6 +419,7 @@ describe("RideMatchingSection", () => {
         body: "Tere!",
         relatedTransportId: "match-1",
         isRead: false,
+        createdAt: "2026-12-06T09:00:00Z",
       });
     });
 

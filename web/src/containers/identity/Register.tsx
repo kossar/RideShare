@@ -42,8 +42,8 @@ const Register = () => {
   } = useForm<RegisterFormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
-      firstname: "",
-      lastname: "",
+      firstName: "",
+      lastName: "",
       phoneNumber: "",
       email: "",
       password: "",
@@ -93,9 +93,9 @@ const Register = () => {
               label={t("auth.firstName")}
               variant="standard"
               fullWidth
-              error={Boolean(errors.firstname)}
-              helperText={errors.firstname?.message}
-              {...register("firstname")}
+              error={Boolean(errors.firstName)}
+              helperText={errors.firstName?.message}
+              {...register("firstName")}
             />
             <TextField
               required
@@ -103,9 +103,9 @@ const Register = () => {
               label={t("auth.lastName")}
               variant="standard"
               fullWidth
-              error={Boolean(errors.lastname)}
-              helperText={errors.lastname?.message}
-              {...register("lastname")}
+              error={Boolean(errors.lastName)}
+              helperText={errors.lastName?.message}
+              {...register("lastName")}
             />
             <TextField
               required

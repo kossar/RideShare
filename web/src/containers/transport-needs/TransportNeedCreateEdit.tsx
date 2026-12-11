@@ -263,7 +263,7 @@ const TransportNeedCreateEdit = () => {
           ? undefined
           : toCreateLocationPayload(transportNeed.destinationLocation, defaultCountry),
         personCount: transportNeed.personCount,
-        price: transportNeed.price,
+        price: transportNeed.price ?? 0,
         isAd: transportNeed.isAd,
         description: transportNeed.description || null,
         startAt: transportNeed.startAt.toISOString(),
@@ -307,7 +307,7 @@ const TransportNeedCreateEdit = () => {
           ? undefined
           : toCreateLocationPayload(transportNeed.startLocation, defaultCountry),
         personCount: transportNeed.personCount,
-        price: transportNeed.price,
+        price: transportNeed.price ?? 0,
         isAd: transportNeed.isAd,
         description: transportNeed.description || null,
         startAt: returnStartAt.toISOString(),

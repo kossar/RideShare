@@ -7,6 +7,7 @@ import type {
   JwtResponse,
   LoginRequest,
   LogoutRequest,
+  MatchStatusChangedEvent,
   NotificationPreferencesResponse,
   RefreshTokenRequest,
   RegisterDeviceRequest,
@@ -17,6 +18,9 @@ import type {
   SessionModel,
   TransportMatchModel,
   UpdateNotificationPreferencesRequest,
+  UpdateTransportNeedRequest,
+  UpdateTransportOfferRequest,
+  UpdateVehicleRequest,
   UserDeviceModel,
 } from "./types";
 import type { IAuth } from "../types/IAuth";
@@ -61,6 +65,7 @@ describe("OpenAPI generated contract types", () => {
       originCity: "Tallinn",
       destinationCity: "Tartu",
       isActive: true,
+      createdAt: "2026-12-08T00:00:00Z",
     };
     expect(alertRequest.originCity).toBe("Tallinn");
     expect(alertModel.adType).toBe("Offer");
@@ -72,15 +77,15 @@ describe("OpenAPI generated contract types", () => {
       email: "user@example.com",
       password: "Password1",
       passwordConfirmation: "Password1",
-      firstname: "Test",
-      lastname: "User",
+      firstName: "Test",
+      lastName: "User",
     };
     const jwt: JwtResponse = {
       token: "jwt-token",
       refreshToken: "refresh-token",
       expiresAt: "2026-12-08T00:15:00Z",
-      firstname: "Test",
-      lastname: "User",
+      firstName: "Test",
+      lastName: "User",
     };
     const refreshReq: RefreshTokenRequest = {
       refreshToken: "refresh-token",
@@ -101,8 +106,8 @@ describe("OpenAPI generated contract types", () => {
     expect(sessionModel.isCurrent).toBe(true);
     const auth: IAuth = {
       token: jwt.token ?? "",
-      firstname: jwt.firstname ?? "",
-      lastname: jwt.lastname ?? "",
+      firstname: jwt.firstName ?? "",
+      lastname: jwt.lastName ?? "",
     };
 
     const blockReq: CreateUserBlockRequest = {
@@ -113,6 +118,7 @@ describe("OpenAPI generated contract types", () => {
       blockedUserId: "user-2",
       firstName: "Bob",
       lastName: "Kivi",
+      createdAt: "2026-12-08T00:00:00Z",
     };
     const exportModel: AccountDataExportModel = {
       exportedAt: "2026-12-08T00:00:00Z",
@@ -121,6 +127,8 @@ describe("OpenAPI generated contract types", () => {
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
+        emailConfirmed: true,
+        createdAt: "2026-12-08T00:00:00Z",
       },
       vehicles: [],
       locations: [],
@@ -134,7 +142,7 @@ describe("OpenAPI generated contract types", () => {
     expect(blockedUser.firstName).toBe("Bob");
 
     expect(loginPayload.email).toBe("user@example.com");
-    expect(registerPayload.firstname).toBe("Test");
+    expect(registerPayload.firstName).toBe("Test");
     expect(auth.token).toBe("jwt-token");
 
     const prefsResponse: NotificationPreferencesResponse = {
@@ -177,19 +185,66 @@ describe("OpenAPI generated contract types", () => {
     const noShowRequest: ReportNoShowRequest = { reason: "Counterpart did not arrive" };
     const noShowMatch: TransportMatchModel = {
       id: "match-1",
+      transportNeedId: "need-1",
+      transportOfferId: "offer-1",
+      submitterUserId: "user-1",
       status: "NoShow",
+      createdAt: "2026-12-08T00:00:00Z",
+      personCount: 1,
+      availableSeatCount: 3,
+      price: 10,
+      contactUnlocked: false,
+      canDecide: false,
+      canCancel: false,
       canComplete: false,
       canReportNoShow: false,
+      unreadMessageCount: 0,
       noShowReason: "Counterpart did not arrive",
     };
     const expiredScheduleItem: ScheduleItemModel = {
       id: "sched-1",
+      targetAdId: "offer-1",
+      targetAdType: "Offer",
+      role: "Passenger",
       status: "Expired",
+      originCity: "Tallinn",
+      originAddress: "Viru 1",
+      destinationCity: "Tartu",
+      startAt: "2026-12-09T09:00:00Z",
+      price: 10,
+      seatCount: 1,
+      unreadMessageCount: 0,
+      canReview: false,
+      hasReviewed: false,
       canComplete: false,
       canReportNoShow: false,
+    };
+    const matchEvent: MatchStatusChangedEvent = {
+      transportId: "match-1",
+      transportNeedId: "need-1",
+      transportOfferId: "offer-1",
+      status: "Accepted",
+      occurredAtUtc: "2026-12-09T09:16:00Z",
+    };
+    const updateNeedReq: UpdateTransportNeedRequest = {
+      personCount: 2,
+      price: 15,
+      startAt: "2026-12-10T10:00:00Z",
+    };
+    const updateOfferReq: UpdateTransportOfferRequest = {
+      availableSeatCount: 3,
+      price: 15,
+      startAt: "2026-12-10T10:00:00Z",
+    };
+    const updateVehicleReq: UpdateVehicleRequest = {
+      number: "123ABC",
     };
     expect(noShowRequest.reason).toBe("Counterpart did not arrive");
     expect(noShowMatch.status).toBe("NoShow");
     expect(expiredScheduleItem.status).toBe("Expired");
+    expect(matchEvent.status).toBe("Accepted");
+    expect(updateNeedReq.personCount).toBe(2);
+    expect(updateOfferReq.availableSeatCount).toBe(3);
+    expect(updateVehicleReq.number).toBe("123ABC");
   });
 });

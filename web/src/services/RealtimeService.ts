@@ -4,19 +4,13 @@ import {
   HubConnectionState,
   LogLevel,
 } from "@microsoft/signalr";
-import type { ChatMessageModel, NotificationModel } from "../api/types";
+import type { ChatMessageModel, MatchStatusChangedEvent, NotificationModel } from "../api/types";
 import { RealtimeHubUrl } from "../configuration";
 import { getUserIdFromToken } from "../helpers/authStorage";
 
 export type RealtimeConnectionStatus = "disconnected" | "connecting" | "connected" | "reconnecting";
 
-export interface MatchStatusChangedEvent {
-  transportId: string;
-  transportNeedId: string;
-  transportOfferId: string;
-  status: string;
-  occurredAtUtc: string;
-}
+export type { MatchStatusChangedEvent };
 
 export const HUB_EVENTS = {
   ChatMessageReceived: "ChatMessageReceived",

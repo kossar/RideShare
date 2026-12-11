@@ -254,6 +254,7 @@ describe("RideChatDrawer", () => {
         blockedUserId: "u-other",
         firstName: "Kalle",
         lastName: "Kivi",
+        createdAt: "2026-12-08T00:00:00Z",
       },
     });
 

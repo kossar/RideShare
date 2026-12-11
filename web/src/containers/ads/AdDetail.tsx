@@ -25,6 +25,8 @@ import type {
   CreateUpdateLocationModel,
   TransportNeedModel,
   TransportOfferModel,
+  UpdateTransportNeedRequest,
+  UpdateTransportOfferRequest,
 } from "../../api/types";
 import AdDetailView from "../../components/ads/AdDetailView";
 import AdEditForm, { toDateTimeLocalValue } from "../../components/ads/AdEditForm";
@@ -135,7 +137,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [pendingEditPayload, setPendingEditPayload] = useState<
-    TransportNeedModel | TransportOfferModel | null
+    UpdateTransportNeedRequest | UpdateTransportOfferRequest | null
   >(null);
   const [savingConfirmedEdit, setSavingConfirmedEdit] = useState(false);
   const [liveActiveMatchCount, setLiveActiveMatchCount] = useState<number | null>(null);
@@ -203,7 +205,9 @@ const AdDetail = ({ type }: AdDetailProps) => {
     };
   }, [loadAd]);
 
-  const submitEditPayload = async (payload: TransportNeedModel | TransportOfferModel) => {
+  const submitEditPayload = async (
+    payload: UpdateTransportNeedRequest | UpdateTransportOfferRequest
+  ) => {
     const token = tokenRef.current;
     if (!id || !token) return;
 
@@ -265,25 +269,22 @@ const AdDetail = ({ type }: AdDetailProps) => {
       longitude: destAddressUnchanged ? (ad.destinationLocation?.longitude ?? null) : null,
     };
 
-    const payload = isNeed
+    const payload: UpdateTransportNeedRequest | UpdateTransportOfferRequest = isNeed
       ? ({
           id: ad.id,
-          userId: ad.userId,
           startLocation,
           destinationLocation,
           personCount: values.count,
           price: values.price,
-          isAd: ad.isAd ?? true,
           description: values.description?.trim() || null,
           startAt: parsedDate.toISOString(),
           luggageSize: values.luggageSize ?? null,
           petsAllowed: values.petsAllowed ?? null,
           smokingAllowed: values.smokingAllowed ?? null,
           flexiblePickup: values.flexiblePickup ?? null,
-        } as TransportNeedModel)
+        } satisfies UpdateTransportNeedRequest)
       : ({
           id: ad.id,
-          userId: ad.userId,
           startLocation,
           destinationLocation,
           stopLocations: toStopLocationPayloads(values.stopLocations ?? []),
@@ -295,14 +296,13 @@ const AdDetail = ({ type }: AdDetailProps) => {
           },
           availableSeatCount: values.count,
           price: values.price,
-          isAd: ad.isAd ?? true,
           description: values.description?.trim() || null,
           startAt: parsedDate.toISOString(),
           luggageSize: values.luggageSize ?? null,
           petsAllowed: values.petsAllowed ?? null,
           smokingAllowed: values.smokingAllowed ?? null,
           flexiblePickup: values.flexiblePickup ?? null,
-        } as TransportOfferModel);
+        } satisfies UpdateTransportOfferRequest);
 
     if (affectedUpcomingMatchCount > 0 && hasMaterialChanges(ad, values, isNeed)) {
       setPendingEditPayload(payload);

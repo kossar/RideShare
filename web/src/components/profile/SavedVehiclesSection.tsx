@@ -27,7 +27,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
-import type { CreateUpdateVehicleModel, VehicleModel } from "../../api/types";
+import type { CreateUpdateVehicleModel, UpdateVehicleRequest, VehicleModel } from "../../api/types";
 import { CVehicles } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
 import { getUserIdFromToken } from "../../helpers/authStorage";
@@ -141,16 +141,27 @@ const SavedVehiclesSection = () => {
     if (!token) return;
     setDialogErrors([]);
 
-    const payload: CreateUpdateVehicleModel = {
-      id: editingId,
-      make: values.make?.trim() || null,
-      model: values.model?.trim() || null,
-      number: values.number.trim(),
-    };
-
     const res = editingId
-      ? await BaseService.put(CVehicles, editingId, payload, token)
-      : await BaseService.post<VehicleModel>(payload, CVehicles, token);
+      ? await BaseService.put(
+          CVehicles,
+          editingId,
+          {
+            id: editingId,
+            make: values.make?.trim() || null,
+            model: values.model?.trim() || null,
+            number: values.number.trim(),
+          } satisfies UpdateVehicleRequest,
+          token
+        )
+      : await BaseService.post<VehicleModel>(
+          {
+            make: values.make?.trim() || null,
+            model: values.model?.trim() || null,
+            number: values.number.trim(),
+          } satisfies CreateUpdateVehicleModel,
+          CVehicles,
+          token
+        );
 
     if (res.ok) {
       setDialogOpen(false);

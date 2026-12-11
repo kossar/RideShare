@@ -42,8 +42,8 @@ public class ChangePasswordTests : IClassFixture<RideShareWebApplicationFactory>
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Pwd",
-            Lastname = "Tester"
+            FirstName = "Pwd",
+            LastName = "Tester"
         });
         regResp.StatusCode.Should().Be(HttpStatusCode.OK);
         var initialJwt = (await regResp.Content.ReadFromJsonAsync<JwtResponse>())!.Token;

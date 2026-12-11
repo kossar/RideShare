@@ -43,8 +43,8 @@ public class ContactPiiGatingTests : IClassFixture<RideShareWebApplicationFactor
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = firstName,
-            Lastname = lastName,
+            FirstName = firstName,
+            LastName = lastName,
             PhoneNumber = phone
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);

@@ -39,7 +39,7 @@ public class VehicleService : IVehicleService
         return added.ToDto();
     }
 
-    public Task<bool> UpdateAsync(Guid id, VehicleModel model, Guid userId, CancellationToken cancellationToken = default)
+    public Task<bool> UpdateAsync(Guid id, UpdateVehicleRequest model, Guid userId, CancellationToken cancellationToken = default)
     {
         return _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
@@ -111,7 +111,7 @@ public class VehicleService : IVehicleService
         }, cancellationToken);
     }
 
-    private static void ApplyUpdate(Vehicle existing, VehicleModel model)
+    private static void ApplyUpdate(Vehicle existing, UpdateVehicleRequest model)
     {
         existing.Make = model.Make;
         existing.Model = model.Model;

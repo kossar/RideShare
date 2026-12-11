@@ -32,8 +32,8 @@ public class ValidatorTests
         var valid = new Register
         {
             Email = "user@rideshare.ee",
-            Firstname = "Ott",
-            Lastname = "Kossar",
+            FirstName = "Ott",
+            LastName = "Kossar",
             Password = "Password1",
             PasswordConfirmation = "Password1"
         };
@@ -242,14 +242,15 @@ public class ValidatorTests
     public void VehicleValidators_EnforceNumberRequiredAndMaxLengths()
     {
         var createValidator = new CreateUpdateVehicleModelValidator();
-        var modelValidator = new VehicleModelValidator();
+        var updateValidator = new UpdateVehicleRequestValidator();
 
         createValidator.Validate(new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "123ABC" }).IsValid.Should().BeTrue();
         createValidator.Validate(new CreateUpdateVehicleModel { Number = "" }).IsValid.Should().BeFalse();
         createValidator.Validate(new CreateUpdateVehicleModel { Number = new string('1', 33) }).IsValid.Should().BeFalse();
 
-        modelValidator.Validate(new VehicleModel { Id = Guid.NewGuid(), Number = "123ABC" }).IsValid.Should().BeTrue();
-        modelValidator.Validate(new VehicleModel { Id = Guid.NewGuid(), Number = "" }).IsValid.Should().BeFalse();
+        updateValidator.Validate(new UpdateVehicleRequest { Id = Guid.NewGuid(), Number = "123ABC" }).IsValid.Should().BeTrue();
+        updateValidator.Validate(new UpdateVehicleRequest { Id = Guid.NewGuid(), Number = "" }).IsValid.Should().BeFalse();
+        updateValidator.Validate(new UpdateVehicleRequest { Number = "123ABC" }).IsValid.Should().BeTrue();
     }
 
     [Fact]
@@ -318,5 +319,53 @@ public class ValidatorTests
 
         valid.LuggageSize = "Oversized";
         validator.Validate(valid).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void AdFilterParamsValidator_ValidatesSortByAllowlist()
+    {
+        var validator = new AdFilterParamsValidator();
+
+        foreach (var allowed in AdFilterParams.AllowedSortByValues)
+        {
+            validator.Validate(new AdFilterParams { SortBy = allowed }).IsValid.Should().BeTrue();
+            validator.Validate(new AdFilterParams { SortBy = allowed.ToUpperInvariant() }).IsValid.Should().BeTrue();
+        }
+
+        validator.Validate(new AdFilterParams { SortBy = null }).IsValid.Should().BeTrue();
+        validator.Validate(new AdFilterParams { SortBy = "invalidSort" }).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void UpdateTransportNeedAndOfferValidators_EnforceSameRulesWithoutCreateOnlyFields()
+    {
+        var needValidator = new UpdateTransportNeedRequestValidator();
+        var validNeed = new UpdateTransportNeedRequest
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "A" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "B" },
+            PersonCount = 2,
+            Price = 15m,
+            StartAt = DateTime.UtcNow.AddDays(1)
+        };
+        needValidator.Validate(validNeed).IsValid.Should().BeTrue();
+
+        validNeed.PersonCount = 0;
+        needValidator.Validate(validNeed).IsValid.Should().BeFalse();
+
+        var offerValidator = new UpdateTransportOfferRequestValidator();
+        var validOffer = new UpdateTransportOfferRequest
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "A" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "B" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "XC60", Number = "777AAA" },
+            AvailableSeatCount = 3,
+            Price = 20m,
+            StartAt = DateTime.UtcNow.AddDays(1)
+        };
+        offerValidator.Validate(validOffer).IsValid.Should().BeTrue();
+
+        validOffer.AvailableSeatCount = 0;
+        offerValidator.Validate(validOffer).IsValid.Should().BeFalse();
     }
 }

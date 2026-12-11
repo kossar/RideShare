@@ -282,8 +282,9 @@ async function setupAuthenticatedMockApi(page: Page) {
       return json(200, {
         token: MOCK_JWT,
         refreshToken: "mock-refresh-token",
-        firstname: "Mari",
-        lastname: "Tamm",
+        expiresAt: "2027-01-01T00:00:00Z",
+        firstName: "Mari",
+        lastName: "Tamm",
       });
     }
 

@@ -44,8 +44,8 @@ public class IdempotencyIntegrationTests : IClassFixture<RideShareWebApplication
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Test",
-            Lastname = "User",
+            FirstName = "Test",
+            LastName = "User",
             PhoneNumber = "+372 5111 2222"
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);

@@ -4,7 +4,7 @@ using RideShare.Domain.Enums;
 
 namespace RideShare.Application.DTOs.TransportNeed;
 
-public class CreateUpdateTransportNeedModel
+public class CreateUpdateTransportNeedModel : ITransportNeedRequest
 {
     public Guid? StartLocationId { get; set; }
     public Guid? DestinationLocationId { get; set; }

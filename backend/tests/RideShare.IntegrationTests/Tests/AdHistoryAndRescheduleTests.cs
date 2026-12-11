@@ -35,8 +35,8 @@ public class AdHistoryAndRescheduleTests : IClassFixture<RideShareWebApplication
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "History",
-            Lastname = "Tester"
+            FirstName = "History",
+            LastName = "Tester"
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
         var jwt = await resp.Content.ReadFromJsonAsync<JwtResponse>();
@@ -197,5 +197,18 @@ public class AdHistoryAndRescheduleTests : IClassFixture<RideShareWebApplication
 
         var activeAfter = await owner.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportOffers/mine?status=active");
         activeAfter!.Items.Select(x => x.Id).Should().Contain(offer.Id);
+
+        // Invalid status query parameter on /mine returns 400 ValidationProblemDetails
+        var invalidNeedStatusResp = await owner.GetAsync("api/v1/TransportNeeds/mine?status=invalid");
+        invalidNeedStatusResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        invalidNeedStatusResp.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
+        var invalidNeedStatusProblem = await invalidNeedStatusResp.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ValidationProblemDetails>();
+        invalidNeedStatusProblem!.Errors.Should().ContainKey("status");
+
+        var invalidOfferStatusResp = await owner.GetAsync("api/v1/TransportOffers/mine?status=bogus");
+        invalidOfferStatusResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        invalidOfferStatusResp.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
+        var invalidOfferStatusProblem = await invalidOfferStatusResp.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ValidationProblemDetails>();
+        invalidOfferStatusProblem!.Errors.Should().ContainKey("status");
     }
 }

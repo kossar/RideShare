@@ -70,8 +70,8 @@ public class PerformanceOptimizationsTests : IClassFixture<RideShareWebApplicati
             Email = passengerEmail,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Perf",
-            Lastname = "Passenger"
+            FirstName = "Perf",
+            LastName = "Passenger"
         })).Content.ReadFromJsonAsync<JwtResponse>();
         passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pReg!.Token);
 
@@ -80,8 +80,8 @@ public class PerformanceOptimizationsTests : IClassFixture<RideShareWebApplicati
             Email = $"perf_drv_{Guid.NewGuid():N}@rideshare.ee",
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Perf",
-            Lastname = "Driver"
+            FirstName = "Perf",
+            LastName = "Driver"
         })).Content.ReadFromJsonAsync<JwtResponse>();
         driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", dReg!.Token);
 

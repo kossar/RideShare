@@ -35,8 +35,8 @@ public class AdSearchFilterSortTests : IClassFixture<RideShareWebApplicationFact
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Test",
-            Lastname = "Filter"
+            FirstName = "Test",
+            LastName = "Filter"
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
         return (await resp.Content.ReadFromJsonAsync<JwtResponse>())!.Token;
@@ -107,6 +107,18 @@ public class AdSearchFilterSortTests : IClassFixture<RideShareWebApplicationFact
         (await client.GetAsync("api/v1/TransportOffers?maxPrice=-5")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await client.GetAsync("api/v1/TransportOffers?minSeats=0")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await client.GetAsync("api/v1/TransportOffers?fromDate=2026-12-20&toDate=2026-12-10")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var badOfferSortResp = await client.GetAsync("api/v1/TransportOffers?sortBy=invalidSort");
+        badOfferSortResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        badOfferSortResp.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
+        var badOfferSortProblem = await badOfferSortResp.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ValidationProblemDetails>();
+        badOfferSortProblem!.Errors.Should().ContainKey("SortBy");
+
+        var badNeedSortResp = await client.GetAsync("api/v1/TransportNeeds?sortBy=invalidSort");
+        badNeedSortResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        badNeedSortResp.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
+        var badNeedSortProblem = await badNeedSortResp.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ValidationProblemDetails>();
+        badNeedSortProblem!.Errors.Should().ContainKey("SortBy");
     }
 
     [Fact]

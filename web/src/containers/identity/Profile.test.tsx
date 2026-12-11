@@ -49,6 +49,10 @@ describe("Profile page", () => {
         lastName: "Tamm",
         email: "mari@rideshare.ee",
         phoneNumber: "+372 5551 2345",
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
       },
     });
 
@@ -60,6 +64,10 @@ describe("Profile page", () => {
         lastName: "Tamm",
         email: "mari@rideshare.ee",
         phoneNumber: "+372 5559 9999",
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
       },
     });
 
@@ -120,7 +128,10 @@ describe("Profile page", () => {
         lastName: "Tamm",
         email: "mari@rideshare.ee",
         phoneNumber: "+372 5551 2345",
+        createdAt: "2026-01-01T00:00:00Z",
         emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
       },
     });
     const updateSpy = vi.spyOn(AccountService, "updateProfile").mockResolvedValue({
@@ -131,12 +142,16 @@ describe("Profile page", () => {
         lastName: "Tamm",
         email: "mari-new@rideshare.ee",
         phoneNumber: "+372 5551 2345",
+        createdAt: "2026-01-01T00:00:00Z",
         emailConfirmed: false,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
         jwtResponse: {
           token: "jwt-refreshed-email",
           refreshToken: "rt-refreshed-email",
-          firstname: "Mari",
-          lastname: "Tamm",
+          expiresAt: "2026-12-08T00:15:00Z",
+          firstName: "Mari",
+          lastName: "Tamm",
         },
       },
     });
@@ -218,6 +233,10 @@ describe("Profile page", () => {
         lastName: "Tamm",
         email: "mari@rideshare.ee",
         phoneNumber: "+372 5551 2345",
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
       },
     });
     const deleteSpy = vi.spyOn(AccountService, "deleteProfile").mockResolvedValue({
@@ -259,6 +278,10 @@ describe("Profile page", () => {
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
       },
     });
     const changePwdSpy = vi
@@ -273,8 +296,10 @@ describe("Profile page", () => {
         statusCode: 200,
         data: {
           token: "jwt-refreshed-456",
-          firstname: "Mari",
-          lastname: "Tamm",
+          refreshToken: "rt-refreshed-456",
+          expiresAt: "2026-12-08T00:15:00Z",
+          firstName: "Mari",
+          lastName: "Tamm",
         },
       });
 
@@ -328,6 +353,7 @@ describe("Profile page", () => {
       );
       expect(setStateSpy).toHaveBeenCalledWith({
         token: "jwt-refreshed-456",
+        refreshToken: "rt-refreshed-456",
         firstname: "Mari",
         lastname: "Tamm",
       });
@@ -345,7 +371,10 @@ describe("Profile page", () => {
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
+        createdAt: "2026-01-01T00:00:00Z",
         emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
       },
     });
 
@@ -378,6 +407,9 @@ describe("Profile page", () => {
         lastName: "Tamm",
         email: "mari@rideshare.ee",
         emailConfirmed: false,
+        createdAt: "2026-01-01T00:00:00Z",
+        reviewCount: 0,
+        upcomingMatchCount: 0,
       },
     });
     const resendSpy = vi
@@ -427,7 +459,10 @@ describe("Profile page", () => {
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
+        createdAt: "2026-01-01T00:00:00Z",
         emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
       },
     });
     const getBlocksSpy = vi.spyOn(AccountService, "getBlocks").mockResolvedValue({
@@ -481,7 +516,10 @@ describe("Profile page", () => {
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
+        createdAt: "2026-01-01T00:00:00Z",
         emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
       },
     });
 
@@ -492,6 +530,8 @@ describe("Profile page", () => {
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
+        emailConfirmed: true,
+        createdAt: "2026-01-01T00:00:00Z",
       },
       vehicles: [],
       locations: [],
@@ -581,7 +621,10 @@ describe("Profile page", () => {
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
+        createdAt: "2026-01-01T00:00:00Z",
         emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
       },
     });
     vi.spyOn(AccountService, "getSessions")
@@ -673,7 +716,10 @@ describe("Profile page", () => {
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
+        createdAt: "2026-01-01T00:00:00Z",
         emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
       },
     });
     const updatePrefsSpy = vi.spyOn(NotificationService, "updatePreferences").mockResolvedValue({
@@ -738,6 +784,9 @@ describe("Profile page", () => {
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        reviewCount: 0,
         upcomingMatchCount: 2,
       },
     });

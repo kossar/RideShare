@@ -80,8 +80,8 @@ public partial class PasswordResetTests : IClassFixture<RideShareWebApplicationF
             Email = existingEmail,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Reset",
-            Lastname = "Tester"
+            FirstName = "Reset",
+            LastName = "Tester"
         });
         regResp.StatusCode.Should().Be(HttpStatusCode.OK);
 
@@ -123,8 +123,8 @@ public partial class PasswordResetTests : IClassFixture<RideShareWebApplicationF
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Reset",
-            Lastname = "User"
+            FirstName = "Reset",
+            LastName = "User"
         });
         regResp.StatusCode.Should().Be(HttpStatusCode.OK);
         var initialAuth = (await regResp.Content.ReadFromJsonAsync<JwtResponse>())!;
@@ -218,8 +218,8 @@ public partial class PasswordResetTests : IClassFixture<RideShareWebApplicationF
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Invalid",
-            Lastname = "Token"
+            FirstName = "Invalid",
+            LastName = "Token"
         });
         regResp.StatusCode.Should().Be(HttpStatusCode.OK);
 

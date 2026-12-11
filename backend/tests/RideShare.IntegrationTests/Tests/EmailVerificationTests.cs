@@ -118,8 +118,8 @@ public partial class EmailVerificationTests : IClassFixture<RideShareWebApplicat
             Email = driverEmail,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Kadri",
-            Lastname = "Kask",
+            FirstName = "Kadri",
+            LastName = "Kask",
             PhoneNumber = "+372 5111 2222"
         });
         regResp.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -139,8 +139,8 @@ public partial class EmailVerificationTests : IClassFixture<RideShareWebApplicat
             Email = viewerEmail,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Jüri",
-            Lastname = "Tamm"
+            FirstName = "Jüri",
+            LastName = "Tamm"
         });
         viewerRegResp.StatusCode.Should().Be(HttpStatusCode.OK);
         var viewerJwt = (await viewerRegResp.Content.ReadFromJsonAsync<JwtResponse>())!.Token;
@@ -232,8 +232,8 @@ public partial class EmailVerificationTests : IClassFixture<RideShareWebApplicat
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Test",
-            Lastname = "User"
+            FirstName = "Test",
+            LastName = "User"
         })).StatusCode.Should().Be(HttpStatusCode.OK);
 
         var badTokenResp = await client.PostAsJsonAsync("api/v1/Account/ConfirmEmail", new ConfirmEmailRequest
@@ -270,8 +270,8 @@ public partial class EmailVerificationTests : IClassFixture<RideShareWebApplicat
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Resend",
-            Lastname = "User"
+            FirstName = "Resend",
+            LastName = "User"
         });
         regResp.StatusCode.Should().Be(HttpStatusCode.OK);
         var jwt = (await regResp.Content.ReadFromJsonAsync<JwtResponse>())!.Token;
@@ -326,8 +326,8 @@ public partial class EmailVerificationTests : IClassFixture<RideShareWebApplicat
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Already",
-            Lastname = "Verified"
+            FirstName = "Already",
+            LastName = "Verified"
         });
         regResp.StatusCode.Should().Be(HttpStatusCode.OK);
         var jwt = (await regResp.Content.ReadFromJsonAsync<JwtResponse>())!.Token;
@@ -366,8 +366,8 @@ public partial class EmailVerificationTests : IClassFixture<RideShareWebApplicat
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Worker",
-            Lastname = "Check"
+            FirstName = "Worker",
+            LastName = "Check"
         });
         regResp.StatusCode.Should().Be(HttpStatusCode.OK);
 

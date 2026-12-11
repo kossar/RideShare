@@ -35,8 +35,8 @@ public class LocationGeocodingTests : IClassFixture<RideShareWebApplicationFacto
             Email = email,
             Password = "Password123!",
             PasswordConfirmation = "Password123!",
-            Firstname = "Geo",
-            Lastname = "Tester",
+            FirstName = "Geo",
+            LastName = "Tester",
             PhoneNumber = "+3725551234"
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);

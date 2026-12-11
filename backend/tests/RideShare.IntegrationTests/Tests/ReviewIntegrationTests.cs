@@ -40,8 +40,8 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = firstName,
-            Lastname = lastName
+            FirstName = firstName,
+            LastName = lastName
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
         return (await resp.Content.ReadFromJsonAsync<JwtResponse>())!.Token;

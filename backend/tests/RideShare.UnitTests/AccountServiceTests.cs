@@ -83,8 +83,8 @@ public class AccountServiceTests
 
         result.Outcome.Should().Be(AccountOutcome.Success);
         result.Data.Should().NotBeNull();
-        result.Data!.Firstname.Should().Be("Mari");
-        result.Data.Lastname.Should().Be("Tamm");
+        result.Data!.FirstName.Should().Be("Mari");
+        result.Data.LastName.Should().Be("Tamm");
         result.Data.RefreshToken.Should().NotBeNullOrWhiteSpace();
 
         var jwt = new JwtSecurityTokenHandler().ReadJwtToken(result.Data.Token);
@@ -124,8 +124,8 @@ public class AccountServiceTests
             Email = "  existing@rideshare.ee  ",
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Ott",
-            Lastname = "Kask"
+            FirstName = "Ott",
+            LastName = "Kask"
         });
 
         result.Outcome.Should().Be(AccountOutcome.BadRequest);
@@ -145,8 +145,8 @@ public class AccountServiceTests
             Email = "new@rideshare.ee",
             Password = "short",
             PasswordConfirmation = "short",
-            Firstname = "Ott",
-            Lastname = "Kask"
+            FirstName = "Ott",
+            LastName = "Kask"
         });
 
         result.Outcome.Should().Be(AccountOutcome.BadRequest);
@@ -166,16 +166,16 @@ public class AccountServiceTests
                 Email = "  newuser@rideshare.ee ",
                 Password = "Password1!",
                 PasswordConfirmation = "Password1!",
-                Firstname = " Liis ",
-                Lastname = " Lepp ",
+                FirstName = " Liis ",
+                LastName = " Lepp ",
                 PhoneNumber = "   "
             },
             userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X) Firefox/132.0");
 
         result.Outcome.Should().Be(AccountOutcome.Success);
         result.Data.Should().NotBeNull();
-        result.Data!.Firstname.Should().Be("Liis");
-        result.Data.Lastname.Should().Be("Lepp");
+        result.Data!.FirstName.Should().Be("Liis");
+        result.Data.LastName.Should().Be("Lepp");
 
         var createdUser = harness.UserManager.UsersById.Values.Should().ContainSingle().Subject;
         createdUser.Email.Should().Be("newuser@rideshare.ee");
@@ -446,8 +446,8 @@ public class AccountServiceTests
         emailChangedResult.Data.JwtResponse.Should().NotBeNull();
         emailChangedResult.Data.JwtResponse!.Token.Should().NotBeNullOrWhiteSpace();
         emailChangedResult.Data.JwtResponse.RefreshToken.Should().NotBeNullOrWhiteSpace();
-        emailChangedResult.Data.JwtResponse.Firstname.Should().Be("Updated");
-        emailChangedResult.Data.JwtResponse.Lastname.Should().Be("User");
+        emailChangedResult.Data.JwtResponse.FirstName.Should().Be("Updated");
+        emailChangedResult.Data.JwtResponse.LastName.Should().Be("User");
         harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().ContainSingle().Which.Should().Be(user.Id);
         harness.UnitOfWork.RefreshTokenRepo.Tokens.Should().ContainSingle()
             .Which.DeviceName.Should().Be("Chrome on Windows");

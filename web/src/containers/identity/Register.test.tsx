@@ -44,8 +44,8 @@ describe("Register page", () => {
     expect(await screen.findByText("Home Page")).toBeInTheDocument();
     await waitFor(() => {
       expect(registerSpy).toHaveBeenCalledWith({
-        firstname: "Mari",
-        lastname: "Tamm",
+        firstName: "Mari",
+        lastName: "Tamm",
         phoneNumber: "+372 5551 2345",
         email: "mari@rideshare.ee",
         password: "Password1!",

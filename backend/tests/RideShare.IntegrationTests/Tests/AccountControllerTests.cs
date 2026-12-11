@@ -1,6 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Json;
+using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using RideShare.Application.DTOs.Identity;
 using RideShare.IntegrationTests.Factories;
@@ -47,8 +48,8 @@ public class AccountControllerTests : IClassFixture<RideShareWebApplicationFacto
             Email = "test1@test.ee",
             Password = "Test1234",
             PasswordConfirmation = "Test1234",
-            Firstname = "Test",
-            Lastname = "Kasutaja"
+            FirstName = "Test",
+            LastName = "Kasutaja"
         };
         // ACT
         var response = await _client.PostAsJsonAsync(uri, dto);
@@ -60,8 +61,30 @@ public class AccountControllerTests : IClassFixture<RideShareWebApplicationFacto
 
         response.EnsureSuccessStatusCode();
         Assert.NotNull(data?.Token);
-        Assert.Equal(dto.Firstname, data?.Firstname);
-        Assert.Equal(dto.Lastname, data?.Lastname);
+        Assert.Equal(dto.FirstName, data?.FirstName);
+        Assert.Equal(dto.LastName, data?.LastName);
+    }
+
+    [Fact]
+    public async Task Register_AcceptsLegacyLowercaseFirstnameLastname_AndReturnsCamelCaseFirstNameLastName()
+    {
+        var email = $"legacy-case-{Guid.NewGuid():N}@test.ee";
+        var response = await _client.PostAsJsonAsync("api/v1/Account/Register", new
+        {
+            email,
+            password = "Test1234",
+            passwordConfirmation = "Test1234",
+            firstname = "Mari",
+            lastname = "Tamm"
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var json = await response.Content.ReadAsStringAsync();
+        using var parsed = System.Text.Json.JsonDocument.Parse(json);
+        parsed.RootElement.GetProperty("firstName").GetString().Should().Be("Mari");
+        parsed.RootElement.GetProperty("lastName").GetString().Should().Be("Tamm");
+        parsed.RootElement.TryGetProperty("firstname", out _).Should().BeFalse();
+        parsed.RootElement.TryGetProperty("lastname", out _).Should().BeFalse();
     }
 
     [Fact]
@@ -75,8 +98,8 @@ public class AccountControllerTests : IClassFixture<RideShareWebApplicationFacto
             Email = "test2@test.ee",
             Password = "T.est123",
             PasswordConfirmation = "T.est123",
-            Firstname = "Test",
-            Lastname = "Kasutaja"
+            FirstName = "Test",
+            LastName = "Kasutaja"
         };
         // ACT
         var response = await _client.PostAsJsonAsync(uri, dto);
@@ -88,8 +111,8 @@ public class AccountControllerTests : IClassFixture<RideShareWebApplicationFacto
 
         response.EnsureSuccessStatusCode();
         Assert.NotNull(data?.Token);
-        Assert.Equal(dto.Firstname, data?.Firstname);
-        Assert.Equal(dto.Lastname, data?.Lastname);
+        Assert.Equal(dto.FirstName, data?.FirstName);
+        Assert.Equal(dto.LastName, data?.LastName);
     }
 
     [Fact]
@@ -103,8 +126,8 @@ public class AccountControllerTests : IClassFixture<RideShareWebApplicationFacto
             Email = "test3@test.ee",
             Password = "T.est123T.est123T.est123T.est123",
             PasswordConfirmation = "T.est123T.est123T.est123T.est123",
-            Firstname = "Test",
-            Lastname = "Kasutaja"
+            FirstName = "Test",
+            LastName = "Kasutaja"
         };
         // ACT
         var response = await _client.PostAsJsonAsync(uri, dto);
@@ -116,8 +139,8 @@ public class AccountControllerTests : IClassFixture<RideShareWebApplicationFacto
 
         response.EnsureSuccessStatusCode();
         Assert.NotNull(data?.Token);
-        Assert.Equal(dto.Firstname, data?.Firstname);
-        Assert.Equal(dto.Lastname, data?.Lastname);
+        Assert.Equal(dto.FirstName, data?.FirstName);
+        Assert.Equal(dto.LastName, data?.LastName);
     }
 
 
@@ -133,8 +156,8 @@ public class AccountControllerTests : IClassFixture<RideShareWebApplicationFacto
             Email = "testFirst@test.ee",
             Password = "Test1234",
             PasswordConfirmation = "Test1234",
-            Firstname = "Test",
-            Lastname = "Kasutaja"
+            FirstName = "Test",
+            LastName = "Kasutaja"
         };
 
         var secondDto = new Register
@@ -142,8 +165,8 @@ public class AccountControllerTests : IClassFixture<RideShareWebApplicationFacto
             Email = "testFirst@test.ee",
             Password = "Test1234",
             PasswordConfirmation = "Test1234",
-            Firstname = "Test 2",
-            Lastname = "Kasutaja 2"
+            FirstName = "Test 2",
+            LastName = "Kasutaja 2"
         };
         // ACT
         var firstResponse = await _client.PostAsJsonAsync(uri, firstDto);
@@ -156,8 +179,8 @@ public class AccountControllerTests : IClassFixture<RideShareWebApplicationFacto
         firstResponse.EnsureSuccessStatusCode();
 
         Assert.NotNull(firstResponseData?.Token);
-        Assert.Equal(firstDto.Firstname, firstResponseData?.Firstname);
-        Assert.Equal(firstDto.Lastname, firstResponseData?.Lastname);
+        Assert.Equal(firstDto.FirstName, firstResponseData?.FirstName);
+        Assert.Equal(firstDto.LastName, firstResponseData?.LastName);
 
         Assert.Equal(HttpStatusCode.BadRequest, responseWithDuplicate.StatusCode);
     }
@@ -173,8 +196,8 @@ public class AccountControllerTests : IClassFixture<RideShareWebApplicationFacto
             Email = "test5@test.ee",
             Password = "test123",
             PasswordConfirmation = "test123",
-            Firstname = "Test",
-            Lastname = "Kasutaja"
+            FirstName = "Test",
+            LastName = "Kasutaja"
         };
         // ACT
         var response = await _client.PostAsJsonAsync(uri, dto);
@@ -195,8 +218,8 @@ public class AccountControllerTests : IClassFixture<RideShareWebApplicationFacto
             Email = "test6@test.ee",
             Password = "TEST123",
             PasswordConfirmation = "TEST123",
-            Firstname = "Test",
-            Lastname = "Kasutaja"
+            FirstName = "Test",
+            LastName = "Kasutaja"
         };
         // ACT
         var response = await _client.PostAsJsonAsync(uri, dto);
@@ -216,8 +239,8 @@ public class AccountControllerTests : IClassFixture<RideShareWebApplicationFacto
             Email = "test7@test.ee",
             Password = "Testiiiii",
             PasswordConfirmation = "Testiiiii",
-            Firstname = "Test",
-            Lastname = "Kasutaja"
+            FirstName = "Test",
+            LastName = "Kasutaja"
         };
         // ACT
         var response = await _client.PostAsJsonAsync(uri, dto);
@@ -237,8 +260,8 @@ public class AccountControllerTests : IClassFixture<RideShareWebApplicationFacto
             Email = "test8@test.ee",
             Password = "Test122",
             PasswordConfirmation = "Test123",
-            Firstname = "Test",
-            Lastname = "Kasutaja"
+            FirstName = "Test",
+            LastName = "Kasutaja"
         };
         // ACT
         var response = await _client.PostAsJsonAsync(uri, dto);
@@ -258,8 +281,8 @@ public class AccountControllerTests : IClassFixture<RideShareWebApplicationFacto
             Email = "test9@test.ee",
             Password = "Test123",
             PasswordConfirmation = "Test123",
-            Firstname = "Test",
-            Lastname = "Kasutaja"
+            FirstName = "Test",
+            LastName = "Kasutaja"
         };
         // ACT
         var response = await _client.PostAsJsonAsync(uri, dto);
@@ -279,8 +302,8 @@ public class AccountControllerTests : IClassFixture<RideShareWebApplicationFacto
             Email = "test10@test.ee",
             Password = "Test123",
             PasswordConfirmation = "Test123",
-            Firstname = string.Empty,
-            Lastname = "Kasutaja"
+            FirstName = string.Empty,
+            LastName = "Kasutaja"
         };
         // ACT
         var response = await _client.PostAsJsonAsync(uri, dto);
@@ -300,8 +323,8 @@ public class AccountControllerTests : IClassFixture<RideShareWebApplicationFacto
             Email = "test11@test.ee",
             Password = "Test123",
             PasswordConfirmation = "Test123",
-            Firstname = "Test",
-            Lastname = string.Empty
+            FirstName = "Test",
+            LastName = string.Empty
         };
         // ACT
         var response = await _client.PostAsJsonAsync(uri, dto);
@@ -321,8 +344,8 @@ public class AccountControllerTests : IClassFixture<RideShareWebApplicationFacto
             Email = "test12test.ee",
             Password = "Test123",
             PasswordConfirmation = "Test123",
-            Firstname = "Test",
-            Lastname = "Kasutaja"
+            FirstName = "Test",
+            LastName = "Kasutaja"
         };
         // ACT
         var response = await _client.PostAsJsonAsync(uri, dto);
@@ -346,8 +369,8 @@ public class AccountControllerTests : IClassFixture<RideShareWebApplicationFacto
             Email = "test14@test.ee",
             Password = "Test1234",
             PasswordConfirmation = "Test1234",
-            Firstname = "Test",
-            Lastname = "Kasutaja"
+            FirstName = "Test",
+            LastName = "Kasutaja"
         };
 
         var loginUri = "api/v1/Account/Login";
@@ -373,8 +396,8 @@ public class AccountControllerTests : IClassFixture<RideShareWebApplicationFacto
         loginResponse.EnsureSuccessStatusCode();
         Assert.NotNull(loginResponseData?.Token);
         Assert.False(string.IsNullOrWhiteSpace(loginResponseData?.RefreshToken));
-        Assert.Equal(registerDto.Firstname, loginResponseData?.Firstname);
-        Assert.Equal(registerDto.Lastname, loginResponseData?.Lastname);
+        Assert.Equal(registerDto.FirstName, loginResponseData?.FirstName);
+        Assert.Equal(registerDto.LastName, loginResponseData?.LastName);
 
         var token = new JwtSecurityTokenHandler().ReadJwtToken(loginResponseData!.Token);
         var expectedUtcExpiry = DateTime.UtcNow.AddMinutes(15);
@@ -404,8 +427,8 @@ public class AccountControllerTests : IClassFixture<RideShareWebApplicationFacto
             Email = "wrongpw@test.ee",
             Password = "Test1234",
             PasswordConfirmation = "Test1234",
-            Firstname = "Test",
-            Lastname = "User"
+            FirstName = "Test",
+            LastName = "User"
         };
         var registerResponse = await _client.PostAsJsonAsync("api/v1/Account/Register", registerDto);
         registerResponse.EnsureSuccessStatusCode();
@@ -428,8 +451,8 @@ public class AccountControllerTests : IClassFixture<RideShareWebApplicationFacto
             Email = email,
             Password = "Test1234",
             PasswordConfirmation = "Test1234",
-            Firstname = "Lockout",
-            Lastname = "User"
+            FirstName = "Lockout",
+            LastName = "User"
         });
         registerResponse.EnsureSuccessStatusCode();
 

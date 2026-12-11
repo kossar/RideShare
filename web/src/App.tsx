@@ -72,8 +72,8 @@ function App() {
         const nextAuth: IAuth = {
           token: result.data.token,
           refreshToken: result.data.refreshToken ?? currentAuth.refreshToken,
-          firstname: result.data.firstname ?? currentAuth.firstname,
-          lastname: result.data.lastname ?? currentAuth.lastname,
+          firstname: result.data.firstName ?? currentAuth.firstname,
+          lastname: result.data.lastName ?? currentAuth.lastname,
         };
         setState(nextAuth);
         return result.data.token;

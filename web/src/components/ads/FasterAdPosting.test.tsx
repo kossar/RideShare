@@ -51,13 +51,49 @@ const SAVED_LOCATIONS: CreateUpdateLocationModel[] = [
 ];
 
 const RECENT_ADS: TransportAdListModel[] = [
-  { id: "ad-1", startLocationCity: "Tallinn", destinationLocationCity: "Tartu" },
-  { id: "ad-2", startLocationCity: "Tartu", destinationLocationCity: "Tallinn" },
-  { id: "ad-3", startLocationCity: "Tallinn", destinationLocationCity: "Pärnu" },
+  {
+    id: "ad-1",
+    startLocationCity: "Tallinn",
+    destinationLocationCity: "Tartu",
+    personSeatCount: 2,
+    price: 12,
+    isTransportNeed: false,
+    startAt: "2027-01-10T10:00:00Z",
+    createdAt: "2026-12-01T10:00:00Z",
+    userCanView: true,
+    posterEmailConfirmed: true,
+    posterReviewCount: 0,
+  },
+  {
+    id: "ad-2",
+    startLocationCity: "Tartu",
+    destinationLocationCity: "Tallinn",
+    personSeatCount: 2,
+    price: 12,
+    isTransportNeed: false,
+    startAt: "2027-01-11T10:00:00Z",
+    createdAt: "2026-12-02T10:00:00Z",
+    userCanView: true,
+    posterEmailConfirmed: true,
+    posterReviewCount: 0,
+  },
+  {
+    id: "ad-3",
+    startLocationCity: "Tallinn",
+    destinationLocationCity: "Pärnu",
+    personSeatCount: 2,
+    price: 10,
+    isTransportNeed: false,
+    startAt: "2027-01-12T10:00:00Z",
+    createdAt: "2026-12-03T10:00:00Z",
+    userCanView: true,
+    posterEmailConfirmed: true,
+    posterReviewCount: 0,
+  },
 ];
 
 const SAVED_VEHICLES: VehicleModel[] = [
-  { id: "veh-1", make: "Volvo", model: "V60", number: "123ABC" },
+  { id: "veh-1", userId: "user-1", make: "Volvo", model: "V60", number: "123ABC" },
 ];
 
 function mockWizardDataEndpoints() {

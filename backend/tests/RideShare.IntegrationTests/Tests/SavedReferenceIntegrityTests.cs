@@ -35,8 +35,8 @@ public class SavedReferenceIntegrityTests : IClassFixture<RideShareWebApplicatio
             Email = $"{emailPrefix}-{Guid.NewGuid():N}@rideshare.ee",
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Saved",
-            Lastname = "Ref"
+            FirstName = "Saved",
+            LastName = "Ref"
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
         var jwt = await resp.Content.ReadFromJsonAsync<JwtResponse>();

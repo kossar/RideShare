@@ -4,12 +4,11 @@ using RideShare.Application.Helpers;
 
 namespace RideShare.Application.Validators;
 
-public class CreateUpdateTransportOfferModelValidator : AbstractValidator<CreateUpdateTransportOfferModel>
+public abstract class TransportOfferRequestValidatorBase<T> : AbstractValidator<T> where T : ITransportOfferRequest
 {
-    public const int MaxAdditionalRecurrenceDates = 11;
     public const int MaxStopLocations = 10;
 
-    public CreateUpdateTransportOfferModelValidator()
+    protected TransportOfferRequestValidatorBase()
     {
         RuleFor(x => x.StartLocation)
             .NotNull()
@@ -59,6 +58,19 @@ public class CreateUpdateTransportOfferModelValidator : AbstractValidator<Create
         RuleFor(x => x.StartAt)
             .NotEqual(default(DateTime));
 
+        RuleFor(x => x.LuggageSize)
+            .Must(RidePreferenceHelper.IsValidLuggageSize)
+            .WithMessage("LuggageSize must be one of: None, Small, Medium, Large.")
+            .When(x => !string.IsNullOrWhiteSpace(x.LuggageSize));
+    }
+}
+
+public class CreateUpdateTransportOfferModelValidator : TransportOfferRequestValidatorBase<CreateUpdateTransportOfferModel>
+{
+    public const int MaxAdditionalRecurrenceDates = 11;
+
+    public CreateUpdateTransportOfferModelValidator()
+    {
         RuleFor(x => x.RecurrenceDates)
             .Must(dates => dates!.Count <= MaxAdditionalRecurrenceDates)
             .WithMessage($"At most {MaxAdditionalRecurrenceDates + 1} total occurrences are allowed.")
@@ -68,21 +80,10 @@ public class CreateUpdateTransportOfferModelValidator : AbstractValidator<Create
         RuleFor(x => x.ScheduleName)
             .MaximumLength(128)
             .When(x => x.ScheduleName != null);
-
-        RuleFor(x => x.LuggageSize)
-            .Must(RidePreferenceHelper.IsValidLuggageSize)
-            .WithMessage("LuggageSize must be one of: None, Small, Medium, Large.")
-            .When(x => !string.IsNullOrWhiteSpace(x.LuggageSize));
     }
 }
 
-public class TransportOfferModelValidator : AbstractValidator<TransportOfferModel>
-{
-    public TransportOfferModelValidator()
-    {
-        Include(new CreateUpdateTransportOfferModelValidator());
-    }
-}
+public class UpdateTransportOfferRequestValidator : TransportOfferRequestValidatorBase<UpdateTransportOfferRequest>;
 
 public class StopLocationModelValidator : AbstractValidator<StopLocationModel>
 {

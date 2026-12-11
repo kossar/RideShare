@@ -12,11 +12,11 @@ public class RegisterValidator : AbstractValidator<Register>
             .EmailAddress()
             .MaximumLength(128);
 
-        RuleFor(x => x.Firstname)
+        RuleFor(x => x.FirstName)
             .NotEmpty()
             .MaximumLength(128);
 
-        RuleFor(x => x.Lastname)
+        RuleFor(x => x.LastName)
             .NotEmpty()
             .MaximumLength(128);
 

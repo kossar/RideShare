@@ -32,8 +32,8 @@ public class AdDetailAndOfferUpdateTests : IClassFixture<RideShareWebApplication
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = firstName,
-            Lastname = lastName,
+            FirstName = firstName,
+            LastName = lastName,
             PhoneNumber = phone
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -264,5 +264,72 @@ public class AdDetailAndOfferUpdateTests : IClassFixture<RideShareWebApplication
         updatedNeed.PetsAllowed.Should().BeTrue();
         updatedNeed.SmokingAllowed.Should().BeFalse();
         updatedNeed.FlexiblePickup.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task PutEndpoints_AllowOmittingBodyId_AndIgnoreServerOwnedReadOnlyFields()
+    {
+        using var client = CreateClient();
+        var token = await RegisterAsync(client, $"put-clean-{Guid.NewGuid():N}@rideshare.ee", "+372 5111 2223", "Kati", "Kask");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        var vehicleResp = await client.PostAsJsonAsync("api/v1/Vehicles", new CreateUpdateVehicleModel
+        {
+            Make = "Toyota",
+            Model = "Corolla",
+            Number = "123XYZ"
+        });
+        vehicleResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var vehicle = await vehicleResp.Content.ReadFromJsonAsync<VehicleModel>();
+
+        // PUT Vehicle without body Id and with forged userId succeeds and keeps original userId
+        var putVehicleResp = await client.PutAsJsonAsync($"api/v1/Vehicles/{vehicle!.Id}", new
+        {
+            userId = Guid.NewGuid(),
+            make = "Toyota",
+            model = "Camry",
+            number = "123XYZ"
+        });
+        putVehicleResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var updatedVehicle = await (await client.GetAsync($"api/v1/Vehicles/{vehicle.Id}"))
+            .Content.ReadFromJsonAsync<VehicleModel>();
+        updatedVehicle!.Model.Should().Be("Camry");
+        updatedVehicle.UserId.Should().Be(vehicle.UserId);
+
+        var needResp = await client.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "A1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "B1" },
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need = await needResp.Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        // PUT TransportNeed without body Id and with forged server-owned fields ignores them
+        var putNeedResp = await client.PutAsJsonAsync($"api/v1/TransportNeeds/{need!.Id}", new
+        {
+            userId = Guid.NewGuid(),
+            scheduleId = Guid.NewGuid(),
+            createdAt = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            isOwner = false,
+            startLocationId = need.StartLocationId,
+            destinationLocationId = need.DestinationLocationId,
+            personCount = 2,
+            price = 15m,
+            startAt = DateTime.UtcNow.AddDays(4)
+        });
+        putNeedResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var updatedNeed = await (await client.GetAsync($"api/v1/TransportNeeds/{need.Id}"))
+            .Content.ReadFromJsonAsync<TransportNeedModel>();
+        updatedNeed!.PersonCount.Should().Be(2);
+        updatedNeed.UserId.Should().Be(need.UserId);
+        updatedNeed.ScheduleId.Should().BeNull();
+        updatedNeed.CreatedAt.Should().BeCloseTo(need.CreatedAt, TimeSpan.FromSeconds(1));
+        updatedNeed.IsOwner.Should().BeTrue();
     }
 }

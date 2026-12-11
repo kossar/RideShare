@@ -45,8 +45,12 @@ describe("RatingBadge & ReviewDialog", () => {
       data: {
         id: "rev-1",
         transportId: "tr-1",
+        reviewerId: "user-1",
+        reviewerName: "Mari Tamm",
+        revieweeId: "user-2",
         rating: 5,
         comment: "Väga hea sõit!",
+        createdAt: "2026-12-08T00:00:00Z",
       },
     });
 
