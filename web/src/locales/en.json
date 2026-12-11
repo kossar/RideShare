@@ -67,7 +67,10 @@
   },
   "home": {
     "latestAds": "Latest listings",
-    "noActiveAds": "There are currently no active listings."
+    "noActiveAds": "There are currently no active listings.",
+    "searchTypeAria": "Search ride type",
+    "searchDate": "Date",
+    "nextUpcomingRide": "Next upcoming ride"
   },
   "auth": {
     "loginTitle": "Log in",
@@ -285,12 +288,13 @@
       "startLocation": "Origin:",
       "destinationLocation": "Destination:",
       "startAt": "Departure:",
-      "price": "Price:",
-      "loginToView": "To view"
+      "price": "Price:"
     },
     "filter": {
-      "hideFilters": "Hide filters",
-      "searchAndFilters": "Search and filters",
+      "moreFilters": "More filters",
+      "activeFiltersAria": "Active filters",
+      "clearAll": "Clear all",
+      "corridorChipPrefix": "Corridor",
       "foundCount": "Found: {{count}} {{unit}}",
       "sortLabel": "Sort by",
       "sortNewest": "Newest first",
@@ -488,7 +492,11 @@
     "noShowFailed": "Failed to report no-show.",
     "noShowNoteLabel": "No-show note:",
     "contactPrivacyNotice": "Contact details, exact pickup address, and plate number are shared once accepted. Use in-app chat to coordinate.",
-    "offerFullNotice": "This ride offer is currently full."
+    "offerFullNotice": "This ride offer is currently full.",
+    "signInToRequest": "Sign in to request a seat",
+    "signInToOffer": "Sign in to make an offer",
+    "signInToRequestHint": "Sign in to request a seat and unlock driver contact details once accepted.",
+    "signInToOfferHint": "Sign in to make an offer and unlock passenger contact details once accepted."
   },
   "schedule": {
     "title": "My schedule",

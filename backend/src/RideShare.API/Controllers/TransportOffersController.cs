@@ -76,16 +76,16 @@ public class TransportOffersController : ControllerBase
     }
 
     /// <summary>
-    /// Gets a TransportOffer by ID (requires authentication to view poster contact details).
+    /// Gets a TransportOffer by ID (contact PII and match counts are omitted for unauthenticated or non-matched callers).
     /// </summary>
     [HttpGet("{id:guid}")]
+    [AllowAnonymous]
     [Produces("application/json")]
     [ProducesResponseType(typeof(TransportOfferModel), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TransportOfferModel>> GetTransportOffer(Guid id, CancellationToken cancellationToken)
     {
-        var transportOffer = await _transportOfferService.GetByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
+        var transportOffer = await _transportOfferService.GetByIdAsync(id, User.GetUserId(), cancellationToken);
         if (transportOffer == null)
         {
             return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot find this id: " + id);

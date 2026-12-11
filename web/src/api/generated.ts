@@ -692,7 +692,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets a TransportNeed by ID (requires authentication to view poster contact details). */
+        /** Gets a TransportNeed by ID (contact PII and match counts are omitted for unauthenticated or non-matched callers). */
         get: operations["TransportNeeds_GetTransportNeed"];
         /** Updates a TransportNeed owned by the current user. */
         put: operations["TransportNeeds_PutTransportNeed"];
@@ -763,7 +763,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets a TransportOffer by ID (requires authentication to view poster contact details). */
+        /** Gets a TransportOffer by ID (contact PII and match counts are omitted for unauthenticated or non-matched callers). */
         get: operations["TransportOffers_GetTransportOffer"];
         /** Updates a TransportOffer owned by the current user. */
         put: operations["TransportOffers_PutTransportOffer"];
@@ -1131,7 +1131,7 @@ export interface components {
         };
         "RideShare.Application.DTOs.Ad.PosterContactModel": {
             firstName: string;
-            lastName: string;
+            lastName?: string | null;
             email?: string | null;
             phoneNumber?: string | null;
             contactUnlocked: boolean;
@@ -4667,15 +4667,6 @@ export interface operations {
                     "application/json": components["schemas"]["RideShare.Application.DTOs.TransportNeed.TransportNeedModel"];
                 };
             };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
-                };
-            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -5012,15 +5003,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RideShare.Application.DTOs.TransportOffer.TransportOfferModel"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
                 };
             };
             /** @description Not Found */

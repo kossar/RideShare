@@ -42,15 +42,110 @@ public class AdDetailAndOfferUpdateTests : IClassFixture<RideShareWebApplication
     }
 
     [Fact]
-    public async Task DetailEndpoints_RequireAuthentication()
+    public async Task DetailEndpoints_AnonymousMissingId_ReturnsNotFound()
     {
         using var client = CreateClient();
 
         (await client.GetAsync($"api/v1/TransportNeeds/{Guid.NewGuid()}")).StatusCode
-            .Should().Be(HttpStatusCode.Unauthorized);
+            .Should().Be(HttpStatusCode.NotFound);
 
         (await client.GetAsync($"api/v1/TransportOffers/{Guid.NewGuid()}")).StatusCode
-            .Should().Be(HttpStatusCode.Unauthorized);
+            .Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task DetailEndpoints_Anonymous_ReturnsPublicFieldsWithoutContactPii()
+    {
+        using var ownerClient = CreateClient();
+        using var anonClient = CreateClient();
+
+        var ownerEmail = $"anon-preview-{Guid.NewGuid():N}@rideshare.ee";
+        var ownerToken = await RegisterAsync(ownerClient, ownerEmail, "+372 5111 9999", "Kati", "Kask");
+        ownerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+
+        var needResp = await ownerClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1", Description = "Near hotel" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1", Description = "City center" },
+            PersonCount = 2,
+            Price = 12.50m,
+            IsAd = true,
+            Description = "Kahekesi Tartusse",
+            LuggageSize = "Medium",
+            PetsAllowed = false,
+            SmokingAllowed = false,
+            FlexiblePickup = true,
+            StartAt = DateTime.UtcNow.AddDays(2)
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need = await needResp.Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        var offerResp = await ownerClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Ülemiste 1", Description = "Main entrance" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 5", Description = "Bus station" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "123ABC" },
+            AvailableSeatCount = 3,
+            Price = 10m,
+            IsAd = true,
+            Description = "Mugav sõit",
+            LuggageSize = "Large",
+            PetsAllowed = true,
+            SmokingAllowed = false,
+            FlexiblePickup = false,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var anonNeedResp = await anonClient.GetAsync($"api/v1/TransportNeeds/{need!.Id}");
+        anonNeedResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var anonNeed = await anonNeedResp.Content.ReadFromJsonAsync<TransportNeedModel>();
+        anonNeed!.IsOwner.Should().BeFalse();
+        anonNeed.ContactUnlocked.Should().BeFalse();
+        anonNeed.ActiveMatchCount.Should().Be(0);
+        anonNeed.Description.Should().Be("Kahekesi Tartusse");
+        anonNeed.PersonCount.Should().Be(2);
+        anonNeed.Price.Should().Be(12.50m);
+        anonNeed.LuggageSize.Should().Be("Medium");
+        anonNeed.FlexiblePickup.Should().BeTrue();
+        anonNeed.StartLocation!.City.Should().Be("Tallinn");
+        anonNeed.StartLocation.Description.Should().Be("Near hotel");
+        anonNeed.StartLocation.Address.Should().BeNull();
+        anonNeed.DestinationLocation!.City.Should().Be("Tartu");
+        anonNeed.DestinationLocation.Address.Should().BeNull();
+        anonNeed.Poster.Should().NotBeNull();
+        anonNeed.Poster!.FirstName.Should().Be("Kati");
+        anonNeed.Poster.LastName.Should().BeNull();
+        anonNeed.Poster.Email.Should().BeNull();
+        anonNeed.Poster.PhoneNumber.Should().BeNull();
+        anonNeed.Poster.ContactUnlocked.Should().BeFalse();
+
+        var anonOfferResp = await anonClient.GetAsync($"api/v1/TransportOffers/{offer!.Id}");
+        anonOfferResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var anonOffer = await anonOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+        anonOffer!.IsOwner.Should().BeFalse();
+        anonOffer.ContactUnlocked.Should().BeFalse();
+        anonOffer.ActiveMatchCount.Should().Be(0);
+        anonOffer.AvailableSeatCount.Should().Be(3);
+        anonOffer.RemainingSeatCount.Should().Be(3);
+        anonOffer.Price.Should().Be(10m);
+        anonOffer.Description.Should().Be("Mugav sõit");
+        anonOffer.StartLocation!.City.Should().Be("Tallinn");
+        anonOffer.StartLocation.Description.Should().Be("Main entrance");
+        anonOffer.StartLocation.Address.Should().BeNull();
+        anonOffer.DestinationLocation!.City.Should().Be("Pärnu");
+        anonOffer.DestinationLocation.Address.Should().BeNull();
+        anonOffer.Vehicle.Should().NotBeNull();
+        anonOffer.Vehicle!.Make.Should().Be("Skoda");
+        anonOffer.Vehicle.Model.Should().Be("Octavia");
+        anonOffer.Vehicle.Number.Should().BeNull();
+        anonOffer.Poster.Should().NotBeNull();
+        anonOffer.Poster!.FirstName.Should().Be("Kati");
+        anonOffer.Poster.LastName.Should().BeNull();
+        anonOffer.Poster.Email.Should().BeNull();
+        anonOffer.Poster.PhoneNumber.Should().BeNull();
+        anonOffer.Poster.ContactUnlocked.Should().BeFalse();
     }
 
     [Fact]

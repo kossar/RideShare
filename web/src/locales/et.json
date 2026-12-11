@@ -67,7 +67,10 @@
   },
   "home": {
     "latestAds": "Viimased kuulutused",
-    "noActiveAds": "Hetkel aktiivseid kuulutusi ei ole."
+    "noActiveAds": "Hetkel aktiivseid kuulutusi ei ole.",
+    "searchTypeAria": "Otsitava kuulutuse tüüp",
+    "searchDate": "Kuupäev",
+    "nextUpcomingRide": "Järgmine tulevane sõit"
   },
   "auth": {
     "loginTitle": "Logi sisse",
@@ -285,12 +288,13 @@
       "startLocation": "Alguskoht:",
       "destinationLocation": "Sihtkoht:",
       "startAt": "Algusaeg:",
-      "price": "Hind:",
-      "loginToView": "Vaatamiseks"
+      "price": "Hind:"
     },
     "filter": {
-      "hideFilters": "Peida filtrid",
-      "searchAndFilters": "Otsing ja filtrid",
+      "moreFilters": "Rohkem filtreid",
+      "activeFiltersAria": "Aktiivsed filtrid",
+      "clearAll": "Tühjenda kõik",
+      "corridorChipPrefix": "Koridor",
       "foundCount": "Leitud: {{count}} {{unit}}",
       "sortLabel": "Sorteeri",
       "sortNewest": "Uuemad ees",
@@ -488,7 +492,11 @@
     "noShowFailed": "Mitteilmumisest teatamine ebaõnnestus.",
     "noShowNoteLabel": "Mitteilmumise märkus:",
     "contactPrivacyNotice": "Kontaktandmed, täpne pealevõtmise aadress ja auto number avaldatakse pärast kinnitamist. Kasuta suhtlemiseks rakendusesisest vestlust.",
-    "offerFullNotice": "See sõidupakkumine on hetkel täis."
+    "offerFullNotice": "See sõidupakkumine on hetkel täis.",
+    "signInToRequest": "Logi sisse, et kohta küsida",
+    "signInToOffer": "Logi sisse, et pakkumine teha",
+    "signInToRequestHint": "Logi sisse, et kohta küsida ja pärast kinnitamist juhi kontaktandmeid näha.",
+    "signInToOfferHint": "Logi sisse, et sõitu pakkuda ja pärast kinnitamist reisija kontaktandmeid näha."
   },
   "schedule": {
     "title": "Minu plaan",

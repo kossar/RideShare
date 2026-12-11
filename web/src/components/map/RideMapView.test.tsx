@@ -106,7 +106,6 @@ describe("RideMapView and corridor filter URL sync", () => {
           hoveredAdId="ride-1"
           onSelectAd={vi.fn()}
           onOpenAd={onOpenAd}
-          isAuthenticated
         />
       </AppThemeProvider>
     );
@@ -124,7 +123,6 @@ describe("RideMapView and corridor filter URL sync", () => {
           focusTick={1}
           onSelectAd={vi.fn()}
           onOpenAd={onOpenAd}
-          isAuthenticated
         />
       </AppThemeProvider>
     );

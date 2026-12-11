@@ -89,7 +89,7 @@ export const MatchCard = ({
   const { t } = useTranslation();
   const badge = getMatchStatusBadge(match.status, t);
   const submitterName = match.submitter
-    ? `${match.submitter.firstName} ${match.submitter.lastName}`.trim()
+    ? [match.submitter.firstName, match.submitter.lastName].filter(Boolean).join(" ") || null
     : null;
   const isContactUnlocked = Boolean(
     match.contactUnlocked ||

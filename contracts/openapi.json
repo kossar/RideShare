@@ -3542,7 +3542,7 @@
         "tags": [
           "TransportNeeds"
         ],
-        "summary": "Gets a TransportNeed by ID (requires authentication to view poster contact details).",
+        "summary": "Gets a TransportNeed by ID (contact PII and match counts are omitted for unauthenticated or non-matched callers).",
         "operationId": "TransportNeeds_GetTransportNeed",
         "parameters": [
           {
@@ -3566,16 +3566,6 @@
               }
             }
           },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
-                }
-              }
-            }
-          },
           "404": {
             "description": "Not Found",
             "content": {
@@ -3586,12 +3576,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "Bearer": [ ]
-          }
-        ]
+        }
       },
       "put": {
         "tags": [
@@ -4148,7 +4133,7 @@
         "tags": [
           "TransportOffers"
         ],
-        "summary": "Gets a TransportOffer by ID (requires authentication to view poster contact details).",
+        "summary": "Gets a TransportOffer by ID (contact PII and match counts are omitted for unauthenticated or non-matched callers).",
         "operationId": "TransportOffers_GetTransportOffer",
         "parameters": [
           {
@@ -4172,16 +4157,6 @@
               }
             }
           },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
-                }
-              }
-            }
-          },
           "404": {
             "description": "Not Found",
             "content": {
@@ -4192,12 +4167,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "Bearer": [ ]
-          }
-        ]
+        }
       },
       "put": {
         "tags": [
@@ -6313,7 +6283,6 @@
           "contactUnlocked",
           "emailConfirmed",
           "firstName",
-          "lastName",
           "reviewCount"
         ],
         "type": "object",
@@ -6322,7 +6291,8 @@
             "type": "string"
           },
           "lastName": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "email": {
             "type": "string",

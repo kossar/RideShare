@@ -175,14 +175,7 @@ function App() {
                       </ProtectedRoute>
                     }
                   />
-                  <Route
-                    path="/transportneeds/:id"
-                    element={
-                      <ProtectedRoute>
-                        <AdDetail type="need" />
-                      </ProtectedRoute>
-                    }
-                  />
+                  <Route path="/transportneeds/:id" element={<AdDetail type="need" />} />
                   <Route path="/transportneeds" element={<TransportNeedsIndex />} />
 
                   <Route
@@ -193,14 +186,7 @@ function App() {
                       </ProtectedRoute>
                     }
                   />
-                  <Route
-                    path="/transportoffers/:id"
-                    element={
-                      <ProtectedRoute>
-                        <AdDetail type="offer" />
-                      </ProtectedRoute>
-                    }
-                  />
+                  <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
                   <Route path="/transportoffers" element={<TransportOffersIndex />} />
 
                   <Route path="*" element={<Page404 />} />

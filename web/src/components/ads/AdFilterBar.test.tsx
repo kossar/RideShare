@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { vi } from "vitest";
 import { CTransportOffers } from "../../configuration";
 import { AppContextProvider } from "../../context/AppContext";
@@ -234,7 +234,7 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole("button", { name: /Otsing ja filtrid/i }));
+    await user.click(await screen.findByRole("button", { name: /Rohkem filtreid/i }));
 
     // Autocomplete corridor origin with a village/junction
     const corridorOriginInput = screen.getByLabelText("Koridori algus");
@@ -263,5 +263,73 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
       expect(lastCallUrl).toContain("destLat=58.378");
       expect(lastCallUrl).toContain("destLng=26.729");
     });
+  });
+
+  it("keeps core route fields visible by default, shows secondary filter badge & removable chips, and redirects guests from Save Alert to /identity/login", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 10, totalCount: 1, totalPages: 1 },
+    });
+
+    const LoginProbe = () => {
+      const loc = useLocation();
+      const state = loc.state as { from?: { pathname?: string; search?: string } } | null;
+      return (
+        <div>
+          Login Target: {state?.from?.pathname}
+          {state?.from?.search}
+        </div>
+      );
+    };
+
+    render(
+      <MemoryRouter
+        initialEntries={["/transportoffers?originCity=Tallinn&fromDate=2026-12-15&maxPrice=20"]}
+      >
+        <AppContextProvider
+          value={{
+            auth: { token: null, firstname: "", lastname: "" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers" element={<TransportOffersIndex />} />
+            <Route path="/identity/login" element={<LoginProbe />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    // Core fields are visible without clicking any toggle
+    expect(await screen.findByLabelText(/Alguskoht/i)).toHaveValue("Tallinn");
+    expect(screen.getByLabelText(/Sihtkoht/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Miinimum kuupäev/i)).toHaveValue("2026-12-15");
+
+    // Secondary filter count badge is shown on More filters button
+    expect(screen.getByRole("button", { name: /Rohkem filtreid\s*1/i })).toBeInTheDocument();
+
+    // Active filter chips render above results and can be dismissed
+    const activeFiltersGroup = screen.getByLabelText("Aktiivsed filtrid");
+    expect(within(activeFiltersGroup).getByText("Alguskoht: Tallinn")).toBeInTheDocument();
+    expect(within(activeFiltersGroup).getByText("Maksimum hind (€): 20")).toBeInTheDocument();
+
+    const priceChip = within(activeFiltersGroup)
+      .getByText("Maksimum hind (€): 20")
+      .closest(".MuiChip-root")!;
+    await user.click(priceChip.querySelector(".MuiChip-deleteIcon")!);
+
+    await waitFor(() => {
+      expect(screen.queryByText("Maksimum hind (€): 20")).not.toBeInTheDocument();
+    });
+
+    // Save Alert when logged out navigates to /identity/login with preserved from state
+    await user.click(screen.getByRole("button", { name: /Salvesta otsingu teavitus/i }));
+    expect(
+      await screen.findByText(
+        "Login Target: /transportoffers?originCity=Tallinn&fromDate=2026-12-15"
+      )
+    ).toBeInTheDocument();
   });
 });

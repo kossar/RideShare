@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, waitForElementToBeRemoved } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { vi } from "vitest";
 import type { TransportNeedModel, TransportOfferModel } from "../../api/types";
 import { CTransportNeeds, CTransportOffers } from "../../configuration";
@@ -1002,5 +1002,75 @@ describe("AdDetail page", () => {
         jwtRefreshed
       );
     });
+  });
+
+  it("allows unauthenticated guests to preview public ride details and navigate to /identity/login with return state", async () => {
+    const user = userEvent.setup();
+    const publicPreviewOffer: TransportOfferModel = {
+      ...baseOffer,
+      isOwner: false,
+      contactUnlocked: false,
+      poster: {
+        firstName: "Jaan",
+        lastName: null,
+        email: null,
+        phoneNumber: null,
+        contactUnlocked: false,
+        emailConfirmed: true,
+        reviewCount: 2,
+        averageRating: 4.8,
+      },
+      startLocation: { id: "loc-1", country: "Estonia", city: "Tallinn", address: null },
+      destinationLocation: { id: "loc-2", country: "Estonia", city: "Tartu", address: null },
+      vehicle: { id: "veh-1", make: "Skoda", model: "Octavia", number: null },
+    };
+
+    const getSpy = vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: publicPreviewOffer,
+    });
+
+    const LoginProbe = () => {
+      const loc = useLocation();
+      const state = loc.state as { from?: { pathname?: string } } | null;
+      return <div>Login From: {state?.from?.pathname}</div>;
+    };
+
+    await act(async () => {
+      await setAppLanguage("en");
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: null, firstname: "", lastname: "" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+            <Route path="/identity/login" element={<LoginProbe />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("Tallinn, Estonia")).toBeInTheDocument();
+    expect(screen.getByText("Tartu, Estonia")).toBeInTheDocument();
+    expect(screen.getByText("Skoda Octavia")).toBeInTheDocument();
+    expect(screen.getByText("Jaan")).toBeInTheDocument();
+    expect(screen.queryByText(/123ABC/i)).not.toBeInTheDocument();
+    expect(getSpy).toHaveBeenCalledWith(
+      CTransportOffers,
+      "offer-123",
+      null,
+      expect.any(AbortSignal)
+    );
+
+    const signInCta = screen.getByRole("link", { name: "Sign in to request a seat" });
+    await user.click(signInCta);
+    expect(await screen.findByText("Login From: /transportoffers/offer-123")).toBeInTheDocument();
   });
 });

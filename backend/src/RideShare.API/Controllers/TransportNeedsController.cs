@@ -76,16 +76,16 @@ public class TransportNeedsController : ControllerBase
     }
 
     /// <summary>
-    /// Gets a TransportNeed by ID (requires authentication to view poster contact details).
+    /// Gets a TransportNeed by ID (contact PII and match counts are omitted for unauthenticated or non-matched callers).
     /// </summary>
     [HttpGet("{id:guid}")]
+    [AllowAnonymous]
     [Produces("application/json")]
     [ProducesResponseType(typeof(TransportNeedModel), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TransportNeedModel>> GetTransportNeed(Guid id, CancellationToken cancellationToken)
     {
-        var transportNeed = await _transportNeedService.GetByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
+        var transportNeed = await _transportNeedService.GetByIdAsync(id, User.GetUserId(), cancellationToken);
         if (transportNeed == null)
         {
             return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot find this id: " + id);

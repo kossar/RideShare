@@ -386,7 +386,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                     : new PosterContactModel
                     {
                         FirstName = tn.User.FirstName,
-                        LastName = tn.User.LastName,
+                        LastName = hasViewer ? tn.User.LastName : null,
                         Email = contactUnlocked ? tn.User.Email : null,
                         PhoneNumber = contactUnlocked ? tn.User.PhoneNumber : null,
                         ContactUnlocked = contactUnlocked,

@@ -95,7 +95,9 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
             "GET /api/v1/Faq",
             "GET /api/v1/Reviews/user/{userId}",
             "GET /api/v1/TransportNeeds",
+            "GET /api/v1/TransportNeeds/{id}",
             "GET /api/v1/TransportOffers",
+            "GET /api/v1/TransportOffers/{id}",
             "GET /api/v1/Transports/Latest"
         };
 
@@ -210,6 +212,7 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
         AssertNullable(schemas, "RideShare.Application.DTOs.Transport.OfferForNeedRequest", "vehicle", expectedNullable: true);
         AssertNullable(schemas, "RideShare.Application.DTOs.TransportNeed.TransportNeedModel", "poster", expectedNullable: true);
         AssertNullable(schemas, "RideShare.Application.DTOs.TransportOffer.TransportOfferModel", "poster", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Ad.PosterContactModel", "lastName", expectedNullable: true);
         AssertNullable(schemas, "RideShare.Application.DTOs.Ad.PosterContactModel", "email", expectedNullable: true);
         AssertNullable(schemas, "RideShare.Application.DTOs.Location.CreateUpdateLocationModel", "address", expectedNullable: true);
         AssertNullable(schemas, "RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel", "number", expectedNullable: true);
