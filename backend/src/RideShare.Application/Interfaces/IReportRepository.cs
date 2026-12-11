@@ -11,6 +11,7 @@ public interface IReportRepository
         EReportStatus? status,
         int page = PaginationParams.DefaultPage,
         int pageSize = PaginationParams.DefaultPageSize,
+        EReportCategory? category = null,
         CancellationToken cancellationToken = default);
 
     Task<Report?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);

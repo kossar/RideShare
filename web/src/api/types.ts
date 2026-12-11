@@ -112,6 +112,7 @@ export type UserRatingSummaryModel =
 
 export type CreateReportRequest =
   ApiSchemas["RideShare.Application.DTOs.Moderation.CreateReportRequest"];
+export type ReportCategory = CreateReportRequest["category"];
 export type ResolveReportRequest =
   ApiSchemas["RideShare.Application.DTOs.Moderation.ResolveReportRequest"];
 export type ReportModel = ApiSchemas["RideShare.Application.DTOs.Moderation.ReportModel"];

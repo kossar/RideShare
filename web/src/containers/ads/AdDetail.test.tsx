@@ -488,6 +488,7 @@ describe("AdDetail page", () => {
         firstName: "Jaan",
         lastName: "Tamm",
         createdAt: "2026-12-08T00:00:00Z",
+        hasUpcomingAcceptedRide: true,
       },
     });
 
@@ -516,6 +517,7 @@ describe("AdDetail page", () => {
       expect(blockSpy).toHaveBeenCalledWith("user-1", "jwt-token");
     });
     expect(await screen.findByText(/Kasutaja on blokeeritud/i)).toBeInTheDocument();
+    expect(screen.getByText(/endistviisi|kinnitatud tulevane sõit/i)).toBeInTheDocument();
   });
 
   it("displays and edits structured ride preferences on AdDetail", async () => {

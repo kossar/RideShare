@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using RideShare.Domain.Common;
 using RideShare.Domain.Entities;
+using RideShare.Domain.Enums;
 using RideShare.Domain.Identity;
 
 namespace RideShare.Infrastructure.Persistence;
@@ -326,6 +327,7 @@ public class AppDbContext : IdentityDbContext<
         builder.Entity<Report>().Property(r => r.TargetAdType).HasMaxLength(16);
         builder.Entity<Report>().Property(r => r.ResolutionNote).HasMaxLength(500);
         builder.Entity<Report>().HasIndex(r => new { r.IsDeleted, r.Status, r.CreatedAt });
+        builder.Entity<Report>().HasIndex(r => new { r.IsDeleted, r.Status, r.Category, r.CreatedAt });
 
         // SavedAlert
         builder.Entity<SavedAlert>()

@@ -46,6 +46,7 @@ export interface AdDetailViewProps {
   deleting: boolean;
   reportSuccess: boolean;
   blockSuccess: boolean;
+  blockUpcomingAcceptedWarning?: boolean;
   onStartEdit: () => void;
   onRequestDelete: () => void;
   onOpenReport: () => void;
@@ -65,6 +66,7 @@ const AdDetailView = ({
   deleting,
   reportSuccess,
   blockSuccess,
+  blockUpcomingAcceptedWarning = false,
   onStartEdit,
   onRequestDelete,
   onOpenReport,
@@ -316,6 +318,11 @@ const AdDetailView = ({
           {blockSuccess ? (
             <Alert severity="success" onClose={onDismissBlockSuccess} sx={{ mb: 1.5 }}>
               {t("moderation.blockSuccess")}
+            </Alert>
+          ) : null}
+          {blockSuccess && blockUpcomingAcceptedWarning ? (
+            <Alert severity="warning" sx={{ mb: 1.5 }}>
+              {t("moderation.blockUpcomingAcceptedWarning")}
             </Alert>
           ) : null}
           <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>

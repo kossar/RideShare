@@ -10,8 +10,15 @@ import { TransportService } from "../../services/TransportService";
 import type { OfferFormValues, RequestFormValues } from "../../validation/schemas";
 import RideChatDrawer from "../chat/RideChatDrawer";
 import Errors from "../Errors";
+import ReportDialog from "../moderation/ReportDialog";
 import CancelMatchDialog from "./CancelMatchDialog";
-import { ActiveUserMatchCard, type ChatTarget, isMatchChatReadOnly, MatchCard } from "./MatchCard";
+import {
+  ActiveUserMatchCard,
+  type ChatTarget,
+  isMatchChatReadOnly,
+  MatchCard,
+  type ReportUserTarget,
+} from "./MatchCard";
 import OfferForNeedForm from "./OfferForNeedForm";
 import ReportNoShowDialog from "./ReportNoShowDialog";
 import RequestForOfferForm from "./RequestForOfferForm";
@@ -61,6 +68,8 @@ const RideMatchingSection = ({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [cancelTargetId, setCancelTargetId] = useState<string | null>(null);
   const [noShowTargetId, setNoShowTargetId] = useState<string | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportUserTarget | null>(null);
+  const [reportSuccess, setReportSuccess] = useState(false);
   const [chatTarget, setChatTarget] = useState<ChatTarget | null>(null);
   const requestIdRef = useRef(0);
   const tokenRef = useRef(jwt);
@@ -133,6 +142,8 @@ const RideMatchingSection = ({
     setShowSubmitForm(false);
     setCancelTargetId(null);
     setNoShowTargetId(null);
+    setReportTarget(null);
+    setReportSuccess(false);
     setChatTarget(null);
     setActionErrors([]);
     setActionMessage(null);
@@ -393,6 +404,12 @@ const RideMatchingSection = ({
         </Alert>
       ) : null}
 
+      {reportSuccess ? (
+        <Alert severity="success" onClose={() => setReportSuccess(false)} sx={{ mb: 2 }}>
+          {t("moderation.submitSuccess")}
+        </Alert>
+      ) : null}
+
       {actionErrors.length > 0 ? <Errors messages={actionErrors} /> : null}
 
       {loading ? (
@@ -428,6 +445,7 @@ const RideMatchingSection = ({
                 onRequestCancel={setCancelTargetId}
                 onComplete={(matchId) => void handleComplete(matchId)}
                 onReportNoShow={setNoShowTargetId}
+                onReportUser={setReportTarget}
               />
             ))}
             {totalPages > 1 ? (
@@ -452,6 +470,7 @@ const RideMatchingSection = ({
           onRequestCancel={setCancelTargetId}
           onComplete={(matchId) => void handleComplete(matchId)}
           onReportNoShow={setNoShowTargetId}
+          onReportUser={setReportTarget}
         />
       ) : isOfferFull ? (
         <Alert severity="info">{t("matching.offerFullNotice")}</Alert>
@@ -503,6 +522,15 @@ const RideMatchingSection = ({
         jwt={jwt}
         onClose={() => setChatTarget(null)}
         onMessagesRead={handleChatRead}
+      />
+
+      <ReportDialog
+        open={Boolean(reportTarget)}
+        targetUserId={reportTarget?.userId}
+        targetUserName={reportTarget?.userName}
+        jwt={jwt}
+        onClose={() => setReportTarget(null)}
+        onSubmitted={() => setReportSuccess(true)}
       />
     </Box>
   );

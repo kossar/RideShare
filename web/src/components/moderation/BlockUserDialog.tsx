@@ -10,6 +10,7 @@ import {
 } from "@mui/material";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { BlockedUserModel } from "../../api/types";
 import { AccountService } from "../../services/AccountService";
 
 export interface BlockUserDialogProps {
@@ -18,7 +19,7 @@ export interface BlockUserDialogProps {
   targetUserName?: string | null;
   jwt: string;
   onClose: () => void;
-  onBlocked: () => void;
+  onBlocked: (result?: BlockedUserModel) => void;
 }
 
 const BlockUserDialog = ({
@@ -48,7 +49,7 @@ const BlockUserDialog = ({
     setSubmitting(false);
 
     if (res.ok) {
-      onBlocked();
+      onBlocked(res.data);
       onClose();
     } else {
       setError(res.messages?.filter(Boolean).join(" ") || t("moderation.blockFailed"));

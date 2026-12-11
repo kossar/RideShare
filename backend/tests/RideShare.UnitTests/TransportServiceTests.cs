@@ -473,6 +473,27 @@ public class TransportServiceTests
         result.Data.CancellationReason.Should().Be("Listing was deleted by owner.");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AcceptAsync_WhenBilateralBlockExists_ReturnsForbiddenWithoutTransitioning(bool submitterBlockedDecider)
+    {
+        var harness = CreateOfferMatchHarness(ETransportStatus.Submitted);
+        if (submitterBlockedDecider)
+        {
+            harness.UnitOfWork.UserBlockRepo.AddBlock(harness.PassengerId, harness.DriverId);
+        }
+        else
+        {
+            harness.UnitOfWork.UserBlockRepo.AddBlock(harness.DriverId, harness.PassengerId);
+        }
+
+        var result = await harness.Service.AcceptAsync(harness.Transport.Id, harness.DriverId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Forbidden);
+        harness.UnitOfWork.TransportRepo.TransitionCalls.Should().Be(0);
+    }
+
     private static TestHarness CreateOfferMatchHarness(ETransportStatus initialStatus, DateTime? startAt = null) =>
         CreateMatchHarness(initialStatus, startAt, isNeedAd: false, timeProvider: null);
 
@@ -561,6 +582,7 @@ public class TransportServiceTests
         public StubNotificationRepository NotificationRepo { get; } = new();
         public StubReviewRepository ReviewRepo { get; } = new();
         public StubReportRepository ReportRepo { get; } = new();
+        public StubUserBlockRepository UserBlockRepo { get; } = new();
 
         public ILocationRepository Locations => throw new NotSupportedException();
         public IVehicleRepository Vehicles => throw new NotSupportedException();
@@ -575,7 +597,7 @@ public class TransportServiceTests
         public IReportRepository Reports => ReportRepo;
         public IFaqRepository Faqs => throw new NotSupportedException();
         public ISavedAlertRepository SavedAlerts => throw new NotSupportedException();
-        public IUserBlockRepository UserBlocks => throw new NotSupportedException();
+        public IUserBlockRepository UserBlocks => UserBlockRepo;
         public IRefreshTokenRepository RefreshTokens => throw new NotSupportedException();
         public IUserRepository Users => throw new NotSupportedException();
 
@@ -738,6 +760,8 @@ public class TransportServiceTests
         public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetCancellableMatchInfosForOfferAsync(Guid offerId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetCancellableMatchInfosForNeedAsync(Guid needId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task CancelMatchesAsync(IReadOnlyCollection<Guid> transportIds, string cancellationReason, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetSubmittedMatchInfosBetweenUsersAsync(Guid userAId, Guid userBId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> HasUpcomingAcceptedMatchBetweenUsersAsync(Guid userAId, Guid userBId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Transport Add(Transport entity) => throw new NotSupportedException();
     }
 
@@ -769,7 +793,7 @@ public class TransportServiceTests
     private sealed class StubReportRepository : IReportRepository
     {
         public List<Report> Added { get; } = [];
-        public Task<PagedResult<RideShare.Application.DTOs.Moderation.ReportModel>> GetAllAsync(EReportStatus? status, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<RideShare.Application.DTOs.Moderation.ReportModel>> GetAllAsync(EReportStatus? status, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, EReportCategory? category = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Report?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<RideShare.Application.DTOs.Moderation.ReportModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<PagedResult<RideShare.Application.DTOs.Moderation.AdminUserModel>> GetUsersAsync(string? search, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -779,6 +803,23 @@ public class TransportServiceTests
             Added.Add(report);
             return report;
         }
+    }
+
+    private sealed class StubUserBlockRepository : IUserBlockRepository
+    {
+        private readonly HashSet<(Guid BlockerId, Guid BlockedUserId)> _blocks = [];
+
+        public void AddBlock(Guid blockerId, Guid blockedUserId) => _blocks.Add((blockerId, blockedUserId));
+
+        public Task<PagedResult<RideShare.Application.DTOs.Identity.BlockedUserModel>> GetPagedByBlockerAsync(Guid blockerId, int page, int pageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<RideShare.Application.DTOs.Identity.BlockedUserModel?> GetDtoByIdAsync(Guid id, Guid blockerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<UserBlock?> GetActiveBlockAsync(Guid blockerId, Guid targetId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> IsBlockedAsync(Guid blockerId, Guid blockedUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_blocks.Contains((blockerId, blockedUserId)));
+        public Task<bool> ActiveUserExistsAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public UserBlock Add(UserBlock userBlock) => throw new NotSupportedException();
+        public void Remove(UserBlock userBlock) => throw new NotSupportedException();
     }
 
     private sealed class RecordingRealtimeNotifier : IRealtimeNotifier

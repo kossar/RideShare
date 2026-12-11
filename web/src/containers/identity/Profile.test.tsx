@@ -498,6 +498,7 @@ describe("Profile page", () => {
             firstName: "Peeter",
             lastName: "Paju",
             createdAt: "2026-12-07T09:00:00Z",
+            hasUpcomingAcceptedRide: false,
           },
         ],
         page: 1,

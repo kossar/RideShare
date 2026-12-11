@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessageModel } from "../../api/types";
 import { AccountService } from "../../services/AccountService";
+import { ModerationService } from "../../services/ModerationService";
 import type {
   MatchStatusChangedEvent,
   RealtimeConnectionStatus,
@@ -284,6 +285,7 @@ describe("RideChatDrawer", () => {
         firstName: "Kalle",
         lastName: "Kivi",
         createdAt: "2026-12-08T00:00:00Z",
+        hasUpcomingAcceptedRide: true,
       },
     });
 
@@ -309,6 +311,9 @@ describe("RideChatDrawer", () => {
     });
 
     expect(await screen.findByText(/See kasutaja on blokeeritud/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/sul on selle kasutajaga endiselt kinnitatud tulevane sõit/i)
+    ).toBeInTheDocument();
     expect(screen.queryByPlaceholderText(/Kirjuta sõnum/i)).not.toBeInTheDocument();
   });
 
@@ -872,5 +877,66 @@ describe("RideChatDrawer", () => {
 
     expect(await screen.findByText("Teise sõidu sõnum")).toBeInTheDocument();
     expect(screen.queryByText("Esimese sõidu sõnum")).not.toBeInTheDocument();
+  });
+
+  it("allows reporting the chat counterpart via ReportDialog", async () => {
+    const user = userEvent.setup();
+    vi.mocked(TransportService.getMessages).mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], hasMore: false },
+    });
+    const reportSpy = vi.spyOn(ModerationService, "createReport").mockResolvedValue({
+      ok: true,
+      statusCode: 201,
+      data: {
+        id: "rep-chat-1",
+        reporterId: "u-me",
+        reporterName: "Mari",
+        targetUserId: "u-other",
+        targetUserName: "Kalle Kivi",
+        category: "Harassment",
+        reason: "Solvav käitumine vestluses",
+        status: "Open",
+        createdAt: "2026-12-11T10:00:00Z",
+      },
+    });
+
+    render(
+      <RideChatDrawer
+        open
+        transportId="tr-rep"
+        counterpartUserId="u-other"
+        counterpartName="Kalle Kivi"
+        jwt="fake-jwt"
+        onClose={vi.fn()}
+      />
+    );
+
+    const reportIconBtn = await screen.findByRole("button", { name: /Teata kasutajast/i });
+    await user.click(reportIconBtn);
+
+    expect(await screen.findByText(/Teata kasutajast Kalle Kivi/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: /Kategooria/i }));
+    await user.click(screen.getByRole("option", { name: /^Ahistamine$/i }));
+    await user.type(
+      screen.getByPlaceholderText(/Selgita probleemi/i),
+      "Solvav käitumine vestluses"
+    );
+    await user.click(screen.getByRole("button", { name: /Saada teade/i }));
+
+    await waitFor(() => {
+      expect(reportSpy).toHaveBeenCalledWith(
+        {
+          targetUserId: "u-other",
+          category: "Harassment",
+          reason: "Solvav käitumine vestluses",
+        },
+        "fake-jwt"
+      );
+    });
+    expect(
+      await screen.findByText(/Sinu teade on administraatoritele edastatud/i)
+    ).toBeInTheDocument();
   });
 });

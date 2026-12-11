@@ -919,6 +919,38 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         }
     }
 
+    public async Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetSubmittedMatchInfosBetweenUsersAsync(
+        Guid userAId,
+        Guid userBId,
+        CancellationToken cancellationToken = default)
+    {
+        return await ProjectActiveMatchCascadeInfo(
+                ReadOnlyQueryable.Where(t =>
+                    t.Status == ETransportStatus.Submitted
+                    && t.TransportNeed != null && !t.TransportNeed.IsDeleted
+                    && t.TransportOffer != null && !t.TransportOffer.IsDeleted
+                    && ((t.TransportNeed.UserId == userAId && t.TransportOffer.UserId == userBId)
+                        || (t.TransportNeed.UserId == userBId && t.TransportOffer.UserId == userAId))))
+            .ToListAsync(cancellationToken);
+    }
+
+    public Task<bool> HasUpcomingAcceptedMatchBetweenUsersAsync(
+        Guid userAId,
+        Guid userBId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default)
+    {
+        return ReadOnlyQueryable
+            .AnyAsync(t =>
+                t.Status == ETransportStatus.Accepted
+                && t.TransportNeed != null && !t.TransportNeed.IsDeleted
+                && t.TransportOffer != null && !t.TransportOffer.IsDeleted
+                && ((t.TransportNeed.UserId == userAId && t.TransportOffer.UserId == userBId)
+                    || (t.TransportNeed.UserId == userBId && t.TransportOffer.UserId == userAId))
+                && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > utcNow,
+                cancellationToken);
+    }
+
     private IQueryable<Transport> ActiveMatchesReadOnlyQuery()
     {
         return ReadOnlyQueryable

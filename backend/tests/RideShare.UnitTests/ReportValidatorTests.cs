@@ -13,7 +13,7 @@ public class ReportValidatorTests
     [Fact]
     public void CreateReport_RequiresTargetUserOrAd()
     {
-        var result = _createValidator.Validate(new CreateReportRequest { Reason = "Spam" });
+        var result = _createValidator.Validate(new CreateReportRequest { Category = "SpamScam", Reason = "Spam" });
         result.IsValid.Should().BeFalse();
     }
 
@@ -24,6 +24,7 @@ public class ReportValidatorTests
         {
             TargetAdId = Guid.NewGuid(),
             TargetAdType = "Unknown",
+            Category = "Harassment",
             Reason = "Abusive"
         });
         result.IsValid.Should().BeFalse();
@@ -37,9 +38,44 @@ public class ReportValidatorTests
         var result = _createValidator.Validate(new CreateReportRequest
         {
             TargetUserId = Guid.NewGuid(),
+            Category = "Other",
             Reason = reason
         });
         result.IsValid.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("InvalidCategory")]
+    [InlineData("0")]
+    public void CreateReport_RejectsMissingOrInvalidCategory(string? category)
+    {
+        var result = _createValidator.Validate(new CreateReportRequest
+        {
+            TargetUserId = Guid.NewGuid(),
+            Category = category!,
+            Reason = "Valid reason"
+        });
+        result.IsValid.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("Harassment")]
+    [InlineData("UnsafeBehavior")]
+    [InlineData("SpamScam")]
+    [InlineData("NoShow")]
+    [InlineData("Other")]
+    public void CreateReport_AcceptsAllStructuredCategories(string category)
+    {
+        var result = _createValidator.Validate(new CreateReportRequest
+        {
+            TargetUserId = Guid.NewGuid(),
+            Category = category,
+            Reason = "Valid reason"
+        });
+        result.IsValid.Should().BeTrue();
     }
 
     [Fact]
@@ -49,6 +85,7 @@ public class ReportValidatorTests
         {
             TargetAdId = Guid.NewGuid(),
             TargetAdType = "Offer",
+            Category = "SpamScam",
             Reason = "Suspicious pricing"
         });
         result.IsValid.Should().BeTrue();

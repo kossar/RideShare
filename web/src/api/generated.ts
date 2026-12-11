@@ -273,7 +273,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Lists paginated abuse reports, optionally filtered by status (Open, Resolved, Dismissed). */
+        /** Lists paginated abuse reports, optionally filtered by status (Open, Resolved, Dismissed) and category. */
         get: operations["Admin_GetReports"];
         put?: never;
         post?: never;
@@ -1414,6 +1414,7 @@ export interface components {
             lastName: string;
             /** Format: date-time */
             createdAt: string;
+            hasUpcomingAcceptedRide: boolean;
         };
         "RideShare.Application.DTOs.Identity.ChangePasswordRequest": {
             currentPassword: string;
@@ -1720,6 +1721,8 @@ export interface components {
             targetAdId?: string | null;
             /** @enum {string|null} */
             targetAdType?: "Need" | "Offer" | null;
+            /** @enum {string} */
+            category: "Harassment" | "UnsafeBehavior" | "SpamScam" | "NoShow" | "Other";
             reason: string;
         };
         "RideShare.Application.DTOs.Moderation.ReportModel": {
@@ -1735,6 +1738,8 @@ export interface components {
             targetAdId?: string | null;
             /** @enum {string|null} */
             targetAdType?: "Need" | "Offer" | null;
+            /** @enum {string} */
+            category: "Harassment" | "UnsafeBehavior" | "SpamScam" | "NoShow" | "Other";
             reason: string;
             /** @enum {string} */
             status: "Open" | "Resolved" | "Dismissed";
@@ -3037,6 +3042,7 @@ export interface operations {
         parameters: {
             query?: {
                 status?: "Open" | "Resolved" | "Dismissed";
+                category?: "Harassment" | "UnsafeBehavior" | "SpamScam" | "NoShow" | "Other";
                 page?: number;
                 pageSize?: number;
             };

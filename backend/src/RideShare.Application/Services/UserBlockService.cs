@@ -1,19 +1,34 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using RideShare.Application.Common;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
+using RideShare.Domain.Enums;
 
 namespace RideShare.Application.Services;
 
 public class UserBlockService : IUserBlockService
 {
-    private readonly IUnitOfWork _unitOfWork;
+    private const string BlockCancellationReason = "Cancelled because a participant blocked the other user.";
 
-    public UserBlockService(IUnitOfWork unitOfWork)
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly IRealtimeNotifier _realtimeNotifier;
+    private readonly TimeProvider _timeProvider;
+    private readonly ILogger<UserBlockService> _logger;
+
+    public UserBlockService(
+        IUnitOfWork unitOfWork,
+        IRealtimeNotifier? realtimeNotifier = null,
+        TimeProvider? timeProvider = null,
+        ILogger<UserBlockService>? logger = null)
     {
         _unitOfWork = unitOfWork;
+        _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _logger = logger ?? NullLogger<UserBlockService>.Instance;
     }
 
     public Task<PagedResult<BlockedUserModel>> GetBlocksAsync(
@@ -55,24 +70,96 @@ public class UserBlockService : IUserBlockService
             return ServiceResult.Conflict<BlockedUserModel>("You have already blocked this user.");
         }
 
-        var entity = new UserBlock
-        {
-            BlockerId = blockerId,
-            BlockedUserId = request.BlockedUserId
-        };
-
-        _unitOfWork.UserBlocks.Add(entity);
+        (ServiceResult<BlockedUserModel>? Failure, Guid BlockId, IReadOnlyList<ActiveMatchCascadeInfo> CancelledMatches, bool HasUpcomingAcceptedRide) outcome;
         try
         {
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            outcome = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+            {
+                if (await _unitOfWork.UserBlocks.IsBlockedAsync(blockerId, request.BlockedUserId, ct))
+                {
+                    return (
+                        Failure: ServiceResult.Conflict<BlockedUserModel>("You have already blocked this user."),
+                        BlockId: Guid.Empty,
+                        CancelledMatches: Array.Empty<ActiveMatchCascadeInfo>(),
+                        HasUpcomingAcceptedRide: false);
+                }
+
+                var entity = new UserBlock
+                {
+                    BlockerId = blockerId,
+                    BlockedUserId = request.BlockedUserId
+                };
+
+                _unitOfWork.UserBlocks.Add(entity);
+
+                var submittedMatches = await _unitOfWork.Transports.GetSubmittedMatchInfosBetweenUsersAsync(
+                    blockerId,
+                    request.BlockedUserId,
+                    ct);
+                if (submittedMatches.Count > 0)
+                {
+                    await _unitOfWork.Transports.CancelMatchesAsync(
+                        submittedMatches.Select(m => m.TransportId).ToArray(),
+                        BlockCancellationReason,
+                        ct);
+                }
+
+                var hasUpcomingAcceptedRide = await _unitOfWork.Transports.HasUpcomingAcceptedMatchBetweenUsersAsync(
+                    blockerId,
+                    request.BlockedUserId,
+                    _timeProvider.GetUtcNow().UtcDateTime,
+                    ct);
+
+                await _unitOfWork.SaveChangesAsync(ct);
+
+                return (
+                    Failure: (ServiceResult<BlockedUserModel>?)null,
+                    BlockId: entity.Id,
+                    CancelledMatches: submittedMatches,
+                    HasUpcomingAcceptedRide: hasUpcomingAcceptedRide);
+            }, cancellationToken);
         }
         catch (UniqueConstraintViolationException)
         {
             return ServiceResult.Conflict<BlockedUserModel>("You have already blocked this user.");
         }
 
-        var dto = await _unitOfWork.UserBlocks.GetDtoByIdAsync(entity.Id, blockerId, CancellationToken.None);
-        return ServiceResult.Ok(dto!);
+        if (outcome.Failure != null)
+        {
+            return outcome.Failure;
+        }
+
+        var occurredAt = _timeProvider.GetUtcNow().UtcDateTime;
+        foreach (var match in outcome.CancelledMatches)
+        {
+            try
+            {
+                await _realtimeNotifier.NotifyMatchStatusChangedAsync(
+                    [match.Passenger.UserId, match.Driver.UserId],
+                    new MatchStatusChangedEvent(
+                        match.TransportId,
+                        match.TransportNeedId,
+                        match.TransportOfferId,
+                        nameof(ETransportStatus.Cancelled),
+                        occurredAt),
+                    CancellationToken.None);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "Failed to broadcast cancellation status change for transport {TransportId} after block.",
+                    match.TransportId);
+            }
+        }
+
+        var dto = await _unitOfWork.UserBlocks.GetDtoByIdAsync(outcome.BlockId, blockerId, CancellationToken.None);
+        dto!.HasUpcomingAcceptedRide = outcome.HasUpcomingAcceptedRide;
+        return ServiceResult.Ok(dto);
     }
 
     public async Task<ServiceResult<bool>> UnblockUserAsync(

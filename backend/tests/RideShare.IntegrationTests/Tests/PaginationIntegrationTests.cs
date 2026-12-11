@@ -432,6 +432,7 @@ public class PaginationIntegrationTests : IClassFixture<RideShareWebApplicationF
             {
                 TargetAdId = need.Id,
                 TargetAdType = "Need",
+                Category = "SpamScam",
                 Reason = $"Spam report #{idx}"
             });
             Assert.Equal(HttpStatusCode.Created, repResp.StatusCode);

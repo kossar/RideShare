@@ -4,13 +4,17 @@ using System.Net.Http.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using RideShare.Application.DTOs.Ad;
+using RideShare.Application.DTOs.Alert;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
+using RideShare.Application.DTOs.Notification;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
+using RideShare.Domain.Entities;
 using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
 using Xunit;
@@ -181,7 +185,7 @@ public class UserBlockIntegrationTests : IClassFixture<RideShareWebApplicationFa
         offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
         var offer = await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>();
 
-        // Before blocking: Bob submits an offer on need1 (creates an active match for chat testing)
+        // Before blocking: Bob submits an offer on need1 and Alice accepts it (creates an accepted match for chat testing)
         var matchResp = await bob.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need1!.Id}", new OfferForNeedRequest
         {
             Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "111BBB" },
@@ -190,14 +194,17 @@ public class UserBlockIntegrationTests : IClassFixture<RideShareWebApplicationFa
         });
         matchResp.StatusCode.Should().Be(HttpStatusCode.Created);
         var match = await matchResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await alice.PostAsync($"api/v1/Transports/{match!.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
 
         // Bob can send a chat message before being blocked
-        (await bob.PostAsJsonAsync($"api/v1/Transports/{match!.Id}/messages", new SendChatMessageRequest { Content = "Tere!" }))
+        (await bob.PostAsJsonAsync($"api/v1/Transports/{match.Id}/messages", new SendChatMessageRequest { Content = "Tere!" }))
             .StatusCode.Should().Be(HttpStatusCode.Created);
 
-        // Alice blocks Bob
-        (await alice.PostAsJsonAsync("api/v1/Account/Blocks", new CreateUserBlockRequest { BlockedUserId = bobId }))
-            .StatusCode.Should().Be(HttpStatusCode.Created);
+        // Alice blocks Bob -> returns HasUpcomingAcceptedRide = true because accepted match exists
+        var blockResp = await alice.PostAsJsonAsync("api/v1/Account/Blocks", new CreateUserBlockRequest { BlockedUserId = bobId });
+        blockResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await blockResp.Content.ReadFromJsonAsync<BlockedUserModel>())!.HasUpcomingAcceptedRide.Should().BeTrue();
 
         // Bob is immediately forbidden from offering on need2
         (await bob.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need2!.Id}", new OfferForNeedRequest
@@ -251,5 +258,203 @@ public class UserBlockIntegrationTests : IClassFixture<RideShareWebApplicationFa
 
         (await bob.PostAsJsonAsync($"api/v1/Transports/{match.Id}/messages", new SendChatMessageRequest { Content = "Aitäh!" }))
             .StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    [Fact]
+    public async Task BlockingUser_HidesListingsBilaterallyAcrossBrowseAndLatestFeeds()
+    {
+        var (alice, _) = await CreateAuthenticatedUserAsync("blk-disc-a", "Alice", "Oja");
+        var (bob, bobId) = await CreateAuthenticatedUserAsync("blk-disc-b", "Bob", "Kivi");
+        var (carol, _) = await CreateAuthenticatedUserAsync("blk-disc-c", "Carol", "Mets");
+        using var _a = alice;
+        using var _b = bob;
+        using var _c = carol;
+
+        var aliceNeedResp = await alice.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        });
+        aliceNeedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var aliceNeed = (await aliceNeedResp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        var bobOfferResp = await bob.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Narva 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V70", Number = "777AAA" },
+            AvailableSeatCount = 2,
+            Price = 14m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(4)
+        });
+        bobOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var bobOffer = (await bobOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        // Alice blocks Bob -> bilateral exclusion in browse & latest feeds
+        (await alice.PostAsJsonAsync("api/v1/Account/Blocks", new CreateUserBlockRequest { BlockedUserId = bobId }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Alice does not see Bob's offer in paged offers or latest ads
+        var aliceOffers = await (await alice.GetAsync("api/v1/TransportOffers?page=1&pageSize=50"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        aliceOffers!.Items.Should().NotContain(x => x.Id == bobOffer.Id);
+
+        var aliceLatest = await (await alice.GetAsync("api/v1/Transports/Latest?count=50"))
+            .Content.ReadFromJsonAsync<List<TransportAdListModel>>();
+        aliceLatest!.Should().NotContain(x => x.Id == bobOffer.Id);
+
+        // Bob (the blocked user) does not see Alice's need in paged needs or latest ads
+        var bobNeeds = await (await bob.GetAsync("api/v1/TransportNeeds?page=1&pageSize=50"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        bobNeeds!.Items.Should().NotContain(x => x.Id == aliceNeed.Id);
+
+        var bobLatest = await (await bob.GetAsync("api/v1/Transports/Latest?count=50"))
+            .Content.ReadFromJsonAsync<List<TransportAdListModel>>();
+        bobLatest!.Should().NotContain(x => x.Id == aliceNeed.Id);
+
+        // Carol (unrelated user) still sees both listings
+        var carolOffers = await (await carol.GetAsync("api/v1/TransportOffers?page=1&pageSize=50"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        carolOffers!.Items.Should().Contain(x => x.Id == bobOffer.Id);
+
+        var carolNeeds = await (await carol.GetAsync("api/v1/TransportNeeds?page=1&pageSize=50"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        carolNeeds!.Items.Should().Contain(x => x.Id == aliceNeed.Id);
+
+        // Unblocking restores visibility for both
+        (await alice.DeleteAsync($"api/v1/Account/Blocks/{bobId}"))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var aliceOffersAfter = await (await alice.GetAsync("api/v1/TransportOffers?page=1&pageSize=50"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        aliceOffersAfter!.Items.Should().Contain(x => x.Id == bobOffer.Id);
+
+        var bobNeedsAfter = await (await bob.GetAsync("api/v1/TransportNeeds?page=1&pageSize=50"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        bobNeedsAfter!.Items.Should().Contain(x => x.Id == aliceNeed.Id);
+    }
+
+    [Fact]
+    public async Task BlockingUser_PreventsSavedAlertNotificationsBilaterally()
+    {
+        var (poster, posterId) = await CreateAuthenticatedUserAsync("blk-alrt-p", "Poster", "Tamm");
+        var (subscriberA, subscriberAId) = await CreateAuthenticatedUserAsync("blk-alrt-a", "SubA", "Kask");
+        var (subscriberB, _) = await CreateAuthenticatedUserAsync("blk-alrt-b", "SubB", "Mets");
+        var (subscriberControl, _) = await CreateAuthenticatedUserAsync("blk-alrt-c", "SubC", "Saar");
+        using var _p = poster;
+        using var _a = subscriberA;
+        using var _b = subscriberB;
+        using var _c = subscriberControl;
+
+        var alertPayload = new CreateSavedAlertRequest
+        {
+            AdType = "Offer",
+            OriginCity = "Viljandi",
+            DestinationCity = "Tartu"
+        };
+        (await subscriberA.PostAsJsonAsync("api/v1/Alerts", alertPayload)).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await subscriberB.PostAsJsonAsync("api/v1/Alerts", alertPayload)).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await subscriberControl.PostAsJsonAsync("api/v1/Alerts", alertPayload)).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Direction 1: Poster blocks SubscriberA
+        (await poster.PostAsJsonAsync("api/v1/Account/Blocks", new CreateUserBlockRequest { BlockedUserId = subscriberAId }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Direction 2: SubscriberB blocks Poster
+        (await subscriberB.PostAsJsonAsync("api/v1/Account/Blocks", new CreateUserBlockRequest { BlockedUserId = posterId }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Poster creates matching offer
+        var offerResp = await poster.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Viljandi", Address = "Lossi 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "333CCC" },
+            AvailableSeatCount = 3,
+            Price = 8m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var subANotifs = await (await subscriberA.GetAsync("api/v1/Notifications"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        subANotifs!.Items.Should().BeEmpty();
+
+        var subBNotifs = await (await subscriberB.GetAsync("api/v1/Notifications"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        subBNotifs!.Items.Should().BeEmpty();
+
+        var controlNotifs = await (await subscriberControl.GetAsync("api/v1/Notifications"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        controlNotifs!.Items.Should().ContainSingle(n => n.Type == "AlertMatched");
+    }
+
+    [Fact]
+    public async Task BlockUser_AutoCancelsPendingSubmittedMatches_AndAcceptRejectsWhenBlocked()
+    {
+        var (alice, _) = await CreateAuthenticatedUserAsync("blk-m-a", "Alice", "Puu");
+        var (bob, bobId) = await CreateAuthenticatedUserAsync("blk-m-b", "Bob", "Lepp");
+        using var _a = alice;
+        using var _b = bob;
+
+        var offerResp = await alice.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Narva", Address = "Puškini 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = "888DDD" },
+            AvailableSeatCount = 3,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(5)
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var reqResp = await bob.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            Price = 15m
+        });
+        reqResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var submittedMatch = (await reqResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        // Blocking Bob auto-cancels the pending Submitted match and sets HasUpcomingAcceptedRide = false
+        var blockResp = await alice.PostAsJsonAsync("api/v1/Account/Blocks", new CreateUserBlockRequest { BlockedUserId = bobId });
+        blockResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await blockResp.Content.ReadFromJsonAsync<BlockedUserModel>())!.HasUpcomingAcceptedRide.Should().BeFalse();
+
+        var matchAfterBlock = await (await alice.GetAsync($"api/v1/Transports/{submittedMatch.Id}"))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        matchAfterBlock!.Status.Should().Be("Cancelled");
+
+        // Unblock Bob, submit another match, then verify Accept rejects with 403 if a bilateral block exists
+        (await alice.DeleteAsync($"api/v1/Account/Blocks/{bobId}"))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var req2Resp = await bob.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            Price = 15m
+        });
+        req2Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var match2 = (await req2Resp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var aliceId = db.Users.Where(u => u.Id != bobId && u.FirstName == "Alice" && u.LastName == "Puu")
+                .Select(u => u.Id).Single();
+            db.UserBlocks.Add(new UserBlock { BlockerId = bobId, BlockedUserId = aliceId });
+            await db.SaveChangesAsync();
+        }
+
+        (await alice.PostAsync($"api/v1/Transports/{match2.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 }

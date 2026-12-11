@@ -119,6 +119,10 @@ public class SavedAlertRepository : BaseRepository<SavedAlert>, ISavedAlertRepos
                         && a.UserId != posterUserId
                         && a.User != null
                         && !a.User.IsDeleted
+                        && !DbContext.UserBlocks.Any(b =>
+                            !b.IsDeleted
+                            && ((b.BlockerId == posterUserId && b.BlockedUserId == a.UserId)
+                                || (b.BlockerId == a.UserId && b.BlockedUserId == posterUserId)))
                         && (a.AdType == EAlertAdType.Any || a.AdType == targetAdType)
                         && (a.MaxPrice == null || a.MaxPrice >= price)
                         && (a.MinSeats == null || a.MinSeats <= seatOrPersonCount)

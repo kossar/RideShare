@@ -279,6 +279,7 @@ public class IdempotencyIntegrationTests : IClassFixture<RideShareWebApplication
         var reportPayload = new CreateReportRequest
         {
             TargetUserId = driverId,
+            Category = "Other",
             Reason = "Duplicate retry test report"
         };
 

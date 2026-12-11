@@ -3,6 +3,7 @@ import type {
   ApiPaths,
   BlockedUserModel,
   CreateSavedAlertRequest,
+  CreateReportRequest,
   CreateUserBlockRequest,
   JwtResponse,
   LoginRequest,
@@ -12,6 +13,7 @@ import type {
   RefreshTokenRequest,
   RegisterDeviceRequest,
   RegisterRequest,
+  ReportModel,
   ReportNoShowRequest,
   SavedAlertModel,
   ScheduleItemModel,
@@ -121,7 +123,25 @@ describe("OpenAPI generated contract types", () => {
       firstName: "Bob",
       lastName: "Kivi",
       createdAt: "2026-12-08T00:00:00Z",
+      hasUpcomingAcceptedRide: false,
     };
+    const reportReq: CreateReportRequest = {
+      targetUserId: "user-2",
+      category: "Harassment",
+      reason: "Abusive chat",
+    };
+    const reportModel: ReportModel = {
+      id: "rep-1",
+      reporterId: "user-1",
+      reporterName: "Alice",
+      targetUserId: "user-2",
+      category: "Harassment",
+      reason: "Abusive chat",
+      status: "Open",
+      createdAt: "2026-12-08T00:00:00Z",
+    };
+    expect(reportReq.category).toBe("Harassment");
+    expect(reportModel.category).toBe("Harassment");
     const exportModel: AccountDataExportModel = {
       exportedAt: "2026-12-08T00:00:00Z",
       profile: {

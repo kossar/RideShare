@@ -31,6 +31,12 @@ public class ModerationService : IModerationService
         Guid reporterUserId,
         CancellationToken cancellationToken = default)
     {
+        if (!EnumParsingHelper.TryParseNamed<EReportCategory>(request.Category, out var parsedCategory))
+        {
+            return ServiceResult.BadRequest<ReportModel>(
+                "Category must be one of: Harassment, UnsafeBehavior, SpamScam, NoShow, Other.");
+        }
+
         var sanitizedReason = SanitizeText(request.Reason);
         if (string.IsNullOrWhiteSpace(sanitizedReason))
         {
@@ -109,6 +115,7 @@ public class ModerationService : IModerationService
             TargetUserId = resolvedTargetUserId,
             TargetAdId = request.TargetAdId,
             TargetAdType = normalizedAdType,
+            Category = parsedCategory,
             Reason = sanitizedReason,
             Status = EReportStatus.Open
         };
@@ -124,6 +131,7 @@ public class ModerationService : IModerationService
         string? status = null,
         int page = PaginationParams.DefaultPage,
         int pageSize = PaginationParams.DefaultPageSize,
+        string? category = null,
         CancellationToken cancellationToken = default)
     {
         EReportStatus? parsedStatus = null;
@@ -132,8 +140,14 @@ public class ModerationService : IModerationService
             parsedStatus = parsed;
         }
 
+        EReportCategory? parsedCategory = null;
+        if (!string.IsNullOrWhiteSpace(category) && EnumParsingHelper.TryParseNamed<EReportCategory>(category, out var parsedCat))
+        {
+            parsedCategory = parsedCat;
+        }
+
         var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
-        return _unitOfWork.Reports.GetAllAsync(parsedStatus, normalizedPage, normalizedPageSize, cancellationToken);
+        return _unitOfWork.Reports.GetAllAsync(parsedStatus, normalizedPage, normalizedPageSize, parsedCategory, cancellationToken);
     }
 
     public async Task<ServiceResult<ReportModel>> ResolveReportAsync(

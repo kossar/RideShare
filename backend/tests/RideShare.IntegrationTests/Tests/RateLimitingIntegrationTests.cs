@@ -212,6 +212,7 @@ public class RateLimitingIntegrationTests : IClassFixture<RideShareWebApplicatio
             var okResp = await reporter.PostAsJsonAsync("api/v1/Reports", new CreateReportRequest
             {
                 TargetUserId = targetUserId,
+                Category = "SpamScam",
                 Reason = $"Spam report {i}"
             });
             okResp.StatusCode.Should().Be(HttpStatusCode.Created);
@@ -220,6 +221,7 @@ public class RateLimitingIntegrationTests : IClassFixture<RideShareWebApplicatio
         var limitedResp = await reporter.PostAsJsonAsync("api/v1/Reports", new CreateReportRequest
         {
             TargetUserId = targetUserId,
+            Category = "SpamScam",
             Reason = "Rate limited report"
         });
         await AssertRateLimitedResponseAsync(limitedResp);

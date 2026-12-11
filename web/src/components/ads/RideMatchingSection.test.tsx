@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NotificationModel, TransportMatchModel } from "../../api/types";
 import type { MatchStatusChangedEvent } from "../../services/RealtimeService";
 import { BaseService } from "../../services/BaseService";
+import { ModerationService } from "../../services/ModerationService";
 import { TransportService } from "../../services/TransportService";
 import RideMatchingSection from "./RideMatchingSection";
 
@@ -1077,5 +1078,65 @@ describe("RideMatchingSection", () => {
     await user.click(screen.getByRole("button", { name: /^Keeldu$/i }));
     expect(await screen.findByText("Page 1 request")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Go to page 2" })).not.toBeInTheDocument();
+  });
+
+  it("allows owner to report a match counterpart from MatchCard", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: paged([submittedMatch]),
+    });
+    const reportSpy = vi.spyOn(ModerationService, "createReport").mockResolvedValue({
+      ok: true,
+      statusCode: 201,
+      data: {
+        id: "rep-match-1",
+        reporterId: "driver-1",
+        reporterName: "Driver",
+        targetUserId: "user-2",
+        targetUserName: "Kati Kask",
+        category: "UnsafeBehavior",
+        reason: "Ohtlik käitumine sõidul",
+        status: "Open",
+        createdAt: "2026-12-11T10:00:00Z",
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={true}
+          defaultCount={3}
+          defaultPrice={15}
+          jwt="jwt-driver"
+        />
+      </MemoryRouter>
+    );
+
+    const reportBtn = await screen.findByRole("button", { name: /^Teata kasutajast$/i });
+    await user.click(reportBtn);
+
+    expect(await screen.findByText(/Teata kasutajast Kati Kask/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: /Kategooria/i }));
+    await user.click(screen.getByRole("option", { name: /Ohtlik käitumine/i }));
+    await user.type(screen.getByPlaceholderText(/Selgita probleemi/i), "Ohtlik käitumine sõidul");
+    await user.click(screen.getByRole("button", { name: /Saada teade/i }));
+
+    await waitFor(() => {
+      expect(reportSpy).toHaveBeenCalledWith(
+        {
+          targetUserId: "user-2",
+          category: "UnsafeBehavior",
+          reason: "Ohtlik käitumine sõidul",
+        },
+        "jwt-driver"
+      );
+    });
+    expect(
+      await screen.findByText(/Sinu teade on administraatoritele edastatud/i)
+    ).toBeInTheDocument();
   });
 });

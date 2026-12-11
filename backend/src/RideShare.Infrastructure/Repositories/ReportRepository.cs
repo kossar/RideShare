@@ -21,6 +21,7 @@ public class ReportRepository : IReportRepository
         EReportStatus? status,
         int page = PaginationParams.DefaultPage,
         int pageSize = PaginationParams.DefaultPageSize,
+        EReportCategory? category = null,
         CancellationToken cancellationToken = default)
     {
         var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
@@ -33,6 +34,11 @@ public class ReportRepository : IReportRepository
         if (status.HasValue)
         {
             query = query.Where(r => r.Status == status.Value);
+        }
+
+        if (category.HasValue)
+        {
+            query = query.Where(r => r.Category == category.Value);
         }
 
         var totalCount = await query.CountAsync(cancellationToken);
@@ -59,6 +65,7 @@ public class ReportRepository : IReportRepository
                     : null,
                 TargetAdId = r.TargetAdId,
                 TargetAdType = r.TargetAdType,
+                Category = r.Category.ToString(),
                 Reason = r.Reason,
                 Status = r.Status.ToString(),
                 ResolutionNote = r.ResolutionNote,
@@ -100,6 +107,7 @@ public class ReportRepository : IReportRepository
                     : null,
                 TargetAdId = r.TargetAdId,
                 TargetAdType = r.TargetAdType,
+                Category = r.Category.ToString(),
                 Reason = r.Reason,
                 Status = r.Status.ToString(),
                 ResolutionNote = r.ResolutionNote,
