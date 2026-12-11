@@ -9,16 +9,19 @@ namespace RideShare.Infrastructure.Repositories;
 
 public sealed class IdempotencyStore : IIdempotencyStore
 {
+    private const int MaxAcquireAttempts = 3;
     private static readonly TimeSpan CompletedTtl = TimeSpan.FromHours(24);
     private static readonly TimeSpan InProgressTimeout = TimeSpan.FromMinutes(2);
     private static readonly SemaphoreSlim[] NonRelationalStripes =
         Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
 
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly TimeProvider _timeProvider;
 
-    public IdempotencyStore(IServiceScopeFactory scopeFactory)
+    public IdempotencyStore(IServiceScopeFactory scopeFactory, TimeProvider? timeProvider = null)
     {
         _scopeFactory = scopeFactory;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public async Task<IdempotencyAcquireResult> TryAcquireAsync(
@@ -34,9 +37,10 @@ public sealed class IdempotencyStore : IIdempotencyStore
 
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var isRelational = db.Database.IsRelational();
 
         SemaphoreSlim? stripe = null;
-        if (!db.Database.IsRelational())
+        if (!isRelational)
         {
             var stripeIndex = (HashCode.Combine(userId, normalizedMethod, normalizedPath, idempotencyKey) & int.MaxValue)
                               % NonRelationalStripes.Length;
@@ -46,48 +50,64 @@ public sealed class IdempotencyStore : IIdempotencyStore
 
         try
         {
-            var now = DateTime.UtcNow;
-            var existing = await db.IdempotencyRecords
-                .FirstOrDefaultAsync(
-                    r => r.UserId == userId
-                         && r.RequestMethod == normalizedMethod
-                         && r.RequestPath == normalizedPath
-                         && r.IdempotencyKey == idempotencyKey,
-                    cancellationToken);
-
-            if (existing != null)
+            for (var attempt = 0; attempt < MaxAcquireAttempts; attempt++)
             {
-                if (!IsExpired(existing, now))
+                var now = _timeProvider.GetUtcNow().UtcDateTime;
+                var existing = await db.IdempotencyRecords
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(
+                        r => r.UserId == userId
+                             && r.RequestMethod == normalizedMethod
+                             && r.RequestPath == normalizedPath
+                             && r.IdempotencyKey == idempotencyKey,
+                        cancellationToken);
+
+                if (existing != null)
                 {
-                    return EvaluateExisting(existing, requestHash);
+                    if (!IsExpired(existing, now))
+                    {
+                        return EvaluateExisting(existing, requestHash);
+                    }
+
+                    await DeleteExpiredByKeyAsync(
+                        db,
+                        isRelational,
+                        userId,
+                        normalizedMethod,
+                        normalizedPath,
+                        idempotencyKey,
+                        now,
+                        cancellationToken);
                 }
 
-                db.IdempotencyRecords.Remove(existing);
-                await db.SaveChangesAsync(cancellationToken);
-            }
+                var record = new IdempotencyRecord
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = userId,
+                    RequestMethod = normalizedMethod,
+                    RequestPath = normalizedPath,
+                    IdempotencyKey = idempotencyKey,
+                    RequestHash = requestHash,
+                    IsCompleted = false,
+                    CreatedAtUtc = now,
+                    ExpiresAtUtc = now.Add(CompletedTtl)
+                };
 
-            var record = new IdempotencyRecord
-            {
-                Id = Guid.NewGuid(),
-                UserId = userId,
-                RequestMethod = normalizedMethod,
-                RequestPath = normalizedPath,
-                IdempotencyKey = idempotencyKey,
-                RequestHash = requestHash,
-                IsCompleted = false,
-                CreatedAtUtc = now,
-                ExpiresAtUtc = now.Add(CompletedTtl)
-            };
+                db.IdempotencyRecords.Add(record);
+                try
+                {
+                    await db.SaveChangesAsync(cancellationToken);
+                    return new IdempotencyAcquireResult(IdempotencyAcquireStatus.Acquired, record.Id);
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    db.ChangeTracker.Clear();
+                }
+                catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+                {
+                    db.ChangeTracker.Clear();
+                }
 
-            db.IdempotencyRecords.Add(record);
-            try
-            {
-                await db.SaveChangesAsync(cancellationToken);
-                return new IdempotencyAcquireResult(IdempotencyAcquireStatus.Acquired, record.Id);
-            }
-            catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
-            {
-                db.ChangeTracker.Clear();
                 var concurrent = await db.IdempotencyRecords
                     .AsNoTracking()
                     .FirstOrDefaultAsync(
@@ -99,11 +119,19 @@ public sealed class IdempotencyStore : IIdempotencyStore
 
                 if (concurrent == null)
                 {
-                    return new IdempotencyAcquireResult(IdempotencyAcquireStatus.InProgress);
+                    continue;
+                }
+
+                var recheckNow = _timeProvider.GetUtcNow().UtcDateTime;
+                if (IsExpired(concurrent, recheckNow))
+                {
+                    continue;
                 }
 
                 return EvaluateExisting(concurrent, requestHash);
             }
+
+            return new IdempotencyAcquireResult(IdempotencyAcquireStatus.InProgress);
         }
         finally
         {
@@ -119,7 +147,7 @@ public sealed class IdempotencyStore : IIdempotencyStore
         string? locationHeader,
         CancellationToken cancellationToken = default)
     {
-        var now = DateTime.UtcNow;
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
         var expiresAtUtc = now.Add(CompletedTtl);
         var normalizedContentType = string.IsNullOrWhiteSpace(contentType)
             ? "application/json; charset=utf-8"
@@ -181,9 +209,113 @@ public sealed class IdempotencyStore : IIdempotencyStore
         if (record != null)
         {
             db.IdempotencyRecords.Remove(record);
-            await db.SaveChangesAsync(cancellationToken);
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                db.ChangeTracker.Clear();
+            }
         }
     }
+
+    public async Task<int> PurgeExpiredAsync(
+        int batchSize = 500,
+        CancellationToken cancellationToken = default)
+    {
+        var effectiveBatchSize = Math.Clamp(batchSize, 1, 5000);
+        var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        if (db.Database.IsRelational())
+        {
+            var expiredIds = db.IdempotencyRecords
+                .Where(r => r.ExpiresAtUtc <= utcNow)
+                .OrderBy(r => r.ExpiresAtUtc)
+                .Select(r => r.Id)
+                .Take(effectiveBatchSize);
+
+            return await db.IdempotencyRecords
+                .Where(r => expiredIds.Contains(r.Id))
+                .ExecuteDeleteAsync(cancellationToken);
+        }
+
+        var expired = await db.IdempotencyRecords
+            .Where(r => r.ExpiresAtUtc <= utcNow)
+            .OrderBy(r => r.ExpiresAtUtc)
+            .Take(effectiveBatchSize)
+            .ToListAsync(cancellationToken);
+
+        if (expired.Count == 0)
+        {
+            return 0;
+        }
+
+        db.IdempotencyRecords.RemoveRange(expired);
+        try
+        {
+            return await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ChangeTracker.Clear();
+            return 0;
+        }
+    }
+
+    private static async Task DeleteExpiredByKeyAsync(
+        AppDbContext db,
+        bool isRelational,
+        Guid userId,
+        string normalizedMethod,
+        string normalizedPath,
+        string idempotencyKey,
+        DateTime utcNow,
+        CancellationToken cancellationToken)
+    {
+        var inProgressCutoff = utcNow.Subtract(InProgressTimeout);
+
+        if (isRelational)
+        {
+            await db.IdempotencyRecords
+                .Where(r => r.UserId == userId
+                            && r.RequestMethod == normalizedMethod
+                            && r.RequestPath == normalizedPath
+                            && r.IdempotencyKey == idempotencyKey
+                            && ((r.IsCompleted && r.ExpiresAtUtc <= utcNow)
+                                || (!r.IsCompleted && r.CreatedAtUtc <= inProgressCutoff)))
+                .ExecuteDeleteAsync(cancellationToken);
+            return;
+        }
+
+        var expired = await db.IdempotencyRecords
+            .FirstOrDefaultAsync(
+                r => r.UserId == userId
+                     && r.RequestMethod == normalizedMethod
+                     && r.RequestPath == normalizedPath
+                     && r.IdempotencyKey == idempotencyKey
+                     && ((r.IsCompleted && r.ExpiresAtUtc <= utcNow)
+                         || (!r.IsCompleted && r.CreatedAtUtc <= inProgressCutoff)),
+                cancellationToken);
+        if (expired != null)
+        {
+            db.IdempotencyRecords.Remove(expired);
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                db.ChangeTracker.Clear();
+            }
+        }
+    }
+
+    private static bool IsUniqueViolation(DbUpdateException ex) =>
+        ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
 
     private static bool IsExpired(IdempotencyRecord record, DateTime utcNow) =>
         record.IsCompleted

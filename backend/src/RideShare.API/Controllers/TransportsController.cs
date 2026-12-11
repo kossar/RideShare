@@ -57,6 +57,8 @@ public class TransportsController : ControllerBase
     /// Driver submits a ride offer for a passenger's TransportNeed listing.
     /// </summary>
     [HttpPost("offer-for-need/{needId:guid}")]
+    [Idempotent]
+    [EnableRateLimiting("write")]
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status201Created)]
@@ -65,6 +67,7 @@ public class TransportsController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<TransportMatchModel>> OfferForNeed(
         Guid needId,
         [FromBody] OfferForNeedRequest request,
@@ -78,6 +81,8 @@ public class TransportsController : ControllerBase
     /// Passenger requests seats on a driver's TransportOffer listing.
     /// </summary>
     [HttpPost("request-for-offer/{offerId:guid}")]
+    [Idempotent]
+    [EnableRateLimiting("write")]
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status201Created)]
@@ -86,6 +91,7 @@ public class TransportsController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<TransportMatchModel>> RequestForOffer(
         Guid offerId,
         [FromBody] RequestForOfferRequest request,

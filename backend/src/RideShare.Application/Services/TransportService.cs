@@ -346,7 +346,7 @@ public class TransportService : ITransportService
             commitInfo.Template,
             commitInfo.NotifyLink,
             commitInfo.TransportId,
-            cancellationToken);
+            CancellationToken.None);
 
         await BroadcastMatchStatusChangedSafelyAsync(
             commitInfo.TransportId,
@@ -355,9 +355,9 @@ public class TransportService : ITransportService
             ETransportStatus.Submitted,
             commitInfo.NeedOwnerUserId,
             commitInfo.OfferOwnerUserId,
-            cancellationToken);
+            CancellationToken.None);
 
-        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(commitInfo.TransportId, actingUserId, cancellationToken);
+        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(commitInfo.TransportId, actingUserId, CancellationToken.None);
         return ServiceResult.Ok(dto!);
     }
 
@@ -636,33 +636,44 @@ public class TransportService : ITransportService
             ETransportStatus.Completed,
             commitInfo.NeedOwnerUserId,
             commitInfo.OfferOwnerUserId,
-            cancellationToken);
+            CancellationToken.None);
 
         if (commitInfo.NeedOwnerUserId != commitInfo.OfferOwnerUserId)
         {
-            var dueInfo = await _unitOfWork.Transports.GetDueCompletionInfoByIdAsync(
-                commitInfo.TransportId,
-                cancellationToken);
-            if (dueInfo != null)
+            try
             {
-                var remindersSent = await ReviewReminderHelper.SendReviewRemindersSafelyAsync(
-                    _unitOfWork,
-                    _notificationService,
-                    _logger,
-                    dueInfo,
-                    cancellationToken);
-                if (remindersSent)
+                var dueInfo = await _unitOfWork.Transports.GetDueCompletionInfoByIdAsync(
+                    commitInfo.TransportId,
+                    CancellationToken.None);
+                if (dueInfo != null)
                 {
-                    await MarkReviewRemindersProcessedSafelyAsync(commitInfo.TransportId, cancellationToken);
+                    var remindersSent = await ReviewReminderHelper.SendReviewRemindersSafelyAsync(
+                        _unitOfWork,
+                        _notificationService,
+                        _logger,
+                        dueInfo,
+                        CancellationToken.None);
+                    if (remindersSent)
+                    {
+                        await MarkReviewRemindersProcessedSafelyAsync(commitInfo.TransportId, CancellationToken.None);
+                    }
                 }
+            }
+            catch (Exception ex)
+            {
+                _unitOfWork.ClearChangeTracker();
+                _logger.LogWarning(
+                    ex,
+                    "Failed post-commit review reminder processing for completed transport {TransportId}.",
+                    commitInfo.TransportId);
             }
         }
         else
         {
-            await MarkReviewRemindersProcessedSafelyAsync(commitInfo.TransportId, cancellationToken);
+            await MarkReviewRemindersProcessedSafelyAsync(commitInfo.TransportId, CancellationToken.None);
         }
 
-        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(commitInfo.TransportId, actingUserId, cancellationToken);
+        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(commitInfo.TransportId, actingUserId, CancellationToken.None);
         return ServiceResult.Ok(dto!);
     }
 
@@ -788,7 +799,7 @@ public class TransportService : ITransportService
                 commitInfo.Template,
                 commitInfo.NotifyLink,
                 commitInfo.TransportId,
-                cancellationToken);
+                CancellationToken.None);
         }
 
         await BroadcastMatchStatusChangedSafelyAsync(
@@ -798,9 +809,9 @@ public class TransportService : ITransportService
             ETransportStatus.NoShow,
             commitInfo.NeedOwnerUserId,
             commitInfo.OfferOwnerUserId,
-            cancellationToken);
+            CancellationToken.None);
 
-        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(commitInfo.TransportId, actingUserId, cancellationToken);
+        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(commitInfo.TransportId, actingUserId, CancellationToken.None);
         return ServiceResult.Ok(dto!);
     }
 
@@ -854,7 +865,7 @@ public class TransportService : ITransportService
                 commitInfo.Template,
                 commitInfo.NotifyLink,
                 commitInfo.TransportId,
-                cancellationToken);
+                CancellationToken.None);
         }
 
         await BroadcastMatchStatusChangedSafelyAsync(
@@ -864,9 +875,9 @@ public class TransportService : ITransportService
             commitInfo.ResultingStatus,
             commitInfo.NeedOwnerUserId,
             commitInfo.OfferOwnerUserId,
-            cancellationToken);
+            CancellationToken.None);
 
-        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(commitInfo.TransportId, actingUserId, cancellationToken);
+        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(commitInfo.TransportId, actingUserId, CancellationToken.None);
         return ServiceResult.Ok(dto!);
     }
 

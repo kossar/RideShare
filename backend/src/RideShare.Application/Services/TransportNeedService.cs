@@ -158,11 +158,7 @@ public class TransportNeedService : ITransportNeedService
                         model.Price,
                         model.PersonCount,
                         created.MatchOccurrences),
-                    cancellationToken);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
+                    CancellationToken.None);
             }
             catch (Exception ex)
             {

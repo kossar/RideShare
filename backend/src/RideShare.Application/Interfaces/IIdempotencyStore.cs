@@ -40,4 +40,17 @@ public interface IIdempotencyStore
     Task ReleaseAsync(
         Guid recordId,
         CancellationToken cancellationToken = default);
+
+    Task<int> PurgeExpiredAsync(
+        int batchSize = 500,
+        CancellationToken cancellationToken = default);
+}
+
+public interface IIdempotencyMutationState
+{
+    bool HasCommitted { get; }
+    void BeginTransaction();
+    void RecordWrite();
+    void CommitTransaction();
+    void EndTransaction();
 }

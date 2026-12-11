@@ -14,8 +14,11 @@ namespace RideShare.Infrastructure.Repositories;
 
 public class TransportRepository : BaseRepository<Transport>, ITransportRepository
 {
-    public TransportRepository(AppDbContext dbContext) : base(dbContext)
+    private readonly IIdempotencyMutationState? _mutationState;
+
+    public TransportRepository(AppDbContext dbContext, IIdempotencyMutationState? mutationState = null) : base(dbContext)
     {
+        _mutationState = mutationState;
     }
 
     public async Task<IReadOnlyList<TransportMatchModel>> GetMatchesForNeedAsync(
@@ -162,6 +165,11 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                             .SetProperty(t => t.Status, newStatus)
                             .SetProperty(t => t.ModifiedAt, modifiedAtUtc),
                         cancellationToken);
+            }
+
+            if (updated == 1)
+            {
+                _mutationState?.RecordWrite();
             }
 
             return updated == 1;
@@ -554,6 +562,11 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         .SetProperty(t => t.Status, ETransportStatus.Completed)
                         .SetProperty(t => t.ModifiedAt, completedAtUtc),
                     cancellationToken);
+            if (updated == 1)
+            {
+                _mutationState?.RecordWrite();
+            }
+
             return updated == 1;
         }
 
@@ -644,6 +657,11 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                     .SetProperty(t => t.NoShowReason, reason)
                     .SetProperty(t => t.ModifiedAt, reportedAtUtc),
                 cancellationToken);
+        if (updated == 1)
+        {
+            _mutationState?.RecordWrite();
+        }
+
         return updated == 1;
     }
 
@@ -694,6 +712,11 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         .SetProperty(t => t.Status, ETransportStatus.Expired)
                         .SetProperty(t => t.ModifiedAt, expiredAtUtc),
                     cancellationToken);
+            if (updated == 1)
+            {
+                _mutationState?.RecordWrite();
+            }
+
             return updated == 1;
         }
 

@@ -35,7 +35,7 @@ public static class IdempotencyHeaders
 public sealed class IdempotentAttribute : Attribute, IFilterFactory
 {
     /// <inheritdoc />
-    public bool IsReusable => true;
+    public bool IsReusable => false;
 
     /// <inheritdoc />
     public IFilterMetadata CreateInstance(IServiceProvider serviceProvider) =>
@@ -45,16 +45,21 @@ public sealed class IdempotentAttribute : Attribute, IFilterFactory
 /// <summary>
 /// ASP.NET Core resource filter implementing <c>Idempotency-Key</c> deduplication and response replay.
 /// </summary>
-public sealed class IdempotencyFilter : IAsyncResourceFilter
+public sealed class IdempotencyFilter : IAsyncResourceFilter, IAsyncResultFilter
 {
+    private const string ActiveBufferItemKey = "__IdempotencyResponseBuffered";
     private readonly IIdempotencyStore _store;
+    private readonly IIdempotencyMutationState _mutationState;
 
     /// <summary>
     /// Initializes a new instance of <see cref="IdempotencyFilter"/>.
     /// </summary>
-    public IdempotencyFilter(IIdempotencyStore store)
+    public IdempotencyFilter(
+        IIdempotencyStore store,
+        IIdempotencyMutationState mutationState)
     {
         _store = store;
+        _mutationState = mutationState;
     }
 
     /// <inheritdoc />
@@ -137,6 +142,7 @@ public sealed class IdempotencyFilter : IAsyncResourceFilter
         var originalBody = httpContext.Response.Body;
         await using var responseBuffer = new MemoryStream();
         httpContext.Response.Body = responseBuffer;
+        httpContext.Items[ActiveBufferItemKey] = true;
 
         ResourceExecutedContext executed;
         try
@@ -146,17 +152,27 @@ public sealed class IdempotencyFilter : IAsyncResourceFilter
         catch
         {
             httpContext.Response.Body = originalBody;
-            await _store.ReleaseAsync(recordId, CancellationToken.None);
+            httpContext.Items.Remove(ActiveBufferItemKey);
+            if (!_mutationState.HasCommitted)
+            {
+                await _store.ReleaseAsync(recordId, CancellationToken.None);
+            }
+
             throw;
         }
         finally
         {
             httpContext.Response.Body = originalBody;
+            httpContext.Items.Remove(ActiveBufferItemKey);
         }
 
         if (executed.Exception != null && !executed.ExceptionHandled)
         {
-            await _store.ReleaseAsync(recordId, CancellationToken.None);
+            if (!_mutationState.HasCommitted)
+            {
+                await _store.ReleaseAsync(recordId, CancellationToken.None);
+            }
+
             return;
         }
 
@@ -178,7 +194,7 @@ public sealed class IdempotencyFilter : IAsyncResourceFilter
                 locationHeader,
                 CancellationToken.None);
         }
-        else
+        else if (!_mutationState.HasCommitted)
         {
             await _store.ReleaseAsync(recordId, CancellationToken.None);
         }
@@ -191,6 +207,30 @@ public sealed class IdempotencyFilter : IAsyncResourceFilter
         catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
         {
             // Client closed the socket while reading the response; idempotent state is already stored.
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task OnResultExecutionAsync(ResultExecutingContext context, ResultExecutionDelegate next)
+    {
+        var httpContext = context.HttpContext;
+        if (!_mutationState.HasCommitted || !httpContext.Items.ContainsKey(ActiveBufferItemKey))
+        {
+            await next();
+            return;
+        }
+
+        // Result writes into the in-memory response buffer; isolate serialization from client disconnect
+        // so the committed idempotent response is captured and persisted via CompleteAsync.
+        var originalAborted = httpContext.RequestAborted;
+        httpContext.RequestAborted = CancellationToken.None;
+        try
+        {
+            await next();
+        }
+        finally
+        {
+            httpContext.RequestAborted = originalAborted;
         }
     }
 

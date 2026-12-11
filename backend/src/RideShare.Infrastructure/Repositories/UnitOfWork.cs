@@ -10,15 +10,22 @@ namespace RideShare.Infrastructure.Repositories;
 public class UnitOfWork : IUnitOfWork
 {
     private readonly AppDbContext _dbContext;
+    private readonly IIdempotencyMutationState? _mutationState;
 
-    public UnitOfWork(AppDbContext dbContext)
+    public UnitOfWork(AppDbContext dbContext, IIdempotencyMutationState? mutationState = null)
     {
         _dbContext = dbContext;
+        _mutationState = mutationState;
+        if (_mutationState != null)
+        {
+            _dbContext.SavedChanges += OnDbContextSavedChanges;
+        }
+
         Locations = new LocationRepository(dbContext);
         Vehicles = new VehicleRepository(dbContext);
         TransportNeeds = new TransportNeedRepository(dbContext);
         TransportOffers = new TransportOfferRepository(dbContext);
-        Transports = new TransportRepository(dbContext);
+        Transports = new TransportRepository(dbContext, mutationState);
         ChatMessages = new ChatMessageRepository(dbContext);
         Notifications = new NotificationRepository(dbContext);
         NotificationPreferences = new NotificationPreferenceRepository(dbContext);
@@ -81,9 +88,26 @@ public class UnitOfWork : IUnitOfWork
         {
             _dbContext.ChangeTracker.Clear();
             await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-            var result = await action(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            return result;
+            _mutationState?.BeginTransaction();
+            try
+            {
+                var result = await action(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                _mutationState?.CommitTransaction();
+                return result;
+            }
+            finally
+            {
+                _mutationState?.EndTransaction();
+            }
         });
+    }
+
+    private void OnDbContextSavedChanges(object? sender, SavedChangesEventArgs args)
+    {
+        if (args.EntitiesSavedCount > 0)
+        {
+            _mutationState?.RecordWrite();
+        }
     }
 }

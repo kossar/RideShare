@@ -17,6 +17,7 @@ public static class DependencyInjection
 
         services.AddSingleton<NominatimGeocodingCache>();
         services.AddSingleton<IIdempotencyStore, IdempotencyStore>();
+        services.AddScoped<IIdempotencyMutationState, IdempotencyMutationState>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IAccountDataExportRepository, AccountDataExportRepository>();
 
@@ -39,6 +40,8 @@ public static class DependencyInjection
         services.AddHostedService<EmailBackgroundService>();
         services.Configure<RideCompletionOptions>(configuration.GetSection(RideCompletionOptions.SectionName));
         services.AddHostedService<RideCompletionBackgroundService>();
+        services.Configure<IdempotencyCleanupOptions>(configuration.GetSection(IdempotencyCleanupOptions.SectionName));
+        services.AddHostedService<IdempotencyCleanupBackgroundService>();
         services.AddHostedService<FaqSeedingHostedService>();
 
         var nominatimBaseUrl = configuration["Geocoding:BaseUrl"];

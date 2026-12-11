@@ -478,6 +478,7 @@ public class AccountController : ControllerBase
     /// </summary>
     [HttpPost]
     [ActionName("Blocks")]
+    [Idempotent]
     [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
     [Consumes("application/json")]
     [Produces("application/json")]

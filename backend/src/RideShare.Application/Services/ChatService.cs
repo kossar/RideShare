@@ -166,7 +166,7 @@ public class ChatService : IChatService
         _unitOfWork.ChatMessages.Add(entity);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        var dto = await _unitOfWork.ChatMessages.GetDtoByIdAsync(entity.Id, actingUserId, cancellationToken);
+        var dto = await _unitOfWork.ChatMessages.GetDtoByIdAsync(entity.Id, actingUserId, CancellationToken.None);
 
         var broadcastDto = new ChatMessageModel
         {
@@ -181,11 +181,7 @@ public class ChatService : IChatService
         };
         try
         {
-            await _realtimeNotifier.NotifyChatMessageReceivedAsync(access.Id, broadcastDto, cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
+            await _realtimeNotifier.NotifyChatMessageReceivedAsync(access.Id, broadcastDto, CancellationToken.None);
         }
         catch (Exception ex)
         {
@@ -218,11 +214,7 @@ public class ChatService : IChatService
                 chatTemplate,
                 linkUrl,
                 access.Id,
-                cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
+                CancellationToken.None);
         }
         catch (Exception ex)
         {
