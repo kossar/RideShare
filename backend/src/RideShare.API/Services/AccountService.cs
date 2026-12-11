@@ -547,57 +547,81 @@ internal sealed class AccountService : IAccountService
         Guid? currentSessionId = null,
         CancellationToken cancellationToken = default)
     {
-        var appUser = await _userManager.FindByIdAsync(userId.ToString());
-        if (appUser == null || appUser.IsDeleted)
+        cancellationToken.ThrowIfCancellationRequested();
+
+        List<string>? identityErrors = null;
+        (Guid UserId, JwtResponse? Response) outcome;
+
+        try
+        {
+            outcome = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+            {
+                var appUser = await _userManager.FindByIdAsync(userId.ToString());
+                if (appUser == null || appUser.IsDeleted)
+                {
+                    return (Guid.Empty, (JwtResponse?)null);
+                }
+
+                var result = await _userManager.ChangePasswordAsync(appUser, dto.CurrentPassword, dto.NewPassword);
+                if (!result.Succeeded)
+                {
+                    _logger.LogWarning("Password change failed for user {UserId}", appUser.Id);
+                    identityErrors = result.Errors.Select(e => e.Description).ToList();
+                    throw new IdentityRollbackException();
+                }
+
+                var now = _timeProvider.GetUtcNow().UtcDateTime;
+                appUser.ModifiedAt = now;
+                var updateResult = await _userManager.UpdateAsync(appUser);
+                if (!updateResult.Succeeded)
+                {
+                    _logger.LogWarning("Failed to update ModifiedAt after password change for user {UserId}", appUser.Id);
+                }
+
+                string deviceName;
+                if (!string.IsNullOrWhiteSpace(dto.DeviceName))
+                {
+                    deviceName = ResolveDeviceName(dto.DeviceName, userAgent);
+                }
+                else if (currentSessionId.HasValue)
+                {
+                    var currentSession = await _unitOfWork.RefreshTokens.GetActiveSessionByIdOrFamilyAsync(
+                        currentSessionId.Value,
+                        appUser.Id,
+                        now,
+                        ct);
+                    deviceName = !string.IsNullOrWhiteSpace(currentSession?.DeviceName)
+                        ? currentSession.DeviceName
+                        : ResolveDeviceName(null, userAgent);
+                }
+                else
+                {
+                    deviceName = ResolveDeviceName(null, userAgent);
+                }
+
+                await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(appUser.Id, now, ct);
+                await _unitOfWork.UserDevices.SoftDeleteByUserIdAsync(appUser.Id, now, ct);
+                var response = await CreateSessionAndJwtResponseAsync(
+                    appUser,
+                    deviceName,
+                    ct);
+
+                return (appUser.Id, (JwtResponse?)response);
+            }, CancellationToken.None);
+        }
+        catch (IdentityRollbackException)
+        {
+            return AccountResult.BadRequest<JwtResponse>(identityErrors ?? ["Failed to change password."]);
+        }
+
+        if (outcome.Response == null)
         {
             return AccountResult.NotFound<JwtResponse>("User profile not found.");
         }
 
-        var result = await _userManager.ChangePasswordAsync(appUser, dto.CurrentPassword, dto.NewPassword);
-        if (!result.Succeeded)
-        {
-            _logger.LogWarning("Password change failed for user {UserId}", appUser.Id);
-            return AccountResult.BadRequest<JwtResponse>(result.Errors.Select(e => e.Description));
-        }
-
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        appUser.ModifiedAt = now;
-        var updateResult = await _userManager.UpdateAsync(appUser);
-        if (!updateResult.Succeeded)
-        {
-            _logger.LogWarning("Failed to update ModifiedAt after password change for user {UserId}", appUser.Id);
-        }
-
-        string deviceName;
-        if (!string.IsNullOrWhiteSpace(dto.DeviceName))
-        {
-            deviceName = ResolveDeviceName(dto.DeviceName, userAgent);
-        }
-        else if (currentSessionId.HasValue)
-        {
-            var currentSession = await _unitOfWork.RefreshTokens.GetActiveSessionByIdOrFamilyAsync(
-                currentSessionId.Value,
-                appUser.Id,
-                now,
-                cancellationToken);
-            deviceName = !string.IsNullOrWhiteSpace(currentSession?.DeviceName)
-                ? currentSession.DeviceName
-                : ResolveDeviceName(null, userAgent);
-        }
-        else
-        {
-            deviceName = ResolveDeviceName(null, userAgent);
-        }
-
-        await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(appUser.Id, now, cancellationToken);
-        await _unitOfWork.UserDevices.SoftDeleteByUserIdAsync(appUser.Id, now, cancellationToken);
-        var response = await CreateSessionAndJwtResponseAsync(
-            appUser,
-            deviceName,
-            cancellationToken);
-        await _realtimeSessionRevoker.DisconnectUserAsync(appUser.Id, cancellationToken);
-        _logger.LogInformation("Password changed successfully for user {UserId}", appUser.Id);
-        return AccountResult.Ok(response);
+        await _realtimeSessionRevoker.DisconnectUserAsync(outcome.UserId, CancellationToken.None);
+        _logger.LogInformation("Password changed successfully for user {UserId}", outcome.UserId);
+        return AccountResult.Ok(outcome.Response);
     }
 
     public async Task<AccountResult<Message>> ForgotPasswordAsync(
@@ -694,43 +718,58 @@ internal sealed class AccountService : IAccountService
         ResetPasswordRequest dto,
         CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         const string invalidTokenMessage = "Invalid or expired password reset token.";
         var trimmedEmail = dto.Email.Trim();
-        var appUser = await _userManager.FindByEmailAsync(trimmedEmail);
-        if (appUser == null || appUser.IsDeleted)
-        {
-            _logger.LogWarning("Password reset failed: user not found or deleted");
-            return AccountResult.BadRequest<Message>(invalidTokenMessage);
-        }
+        List<string>? identityErrors = null;
+        Guid resetUserId;
 
-        var result = await _userManager.ResetPasswordAsync(appUser, dto.Token, dto.NewPassword);
-        if (!result.Succeeded)
+        try
         {
-            _logger.LogWarning("Password reset failed for user {UserId}", appUser.Id);
-            var hasInvalidToken = result.Errors.Any(e =>
-                string.Equals(e.Code, "InvalidToken", StringComparison.OrdinalIgnoreCase));
-            if (hasInvalidToken)
+            resetUserId = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
             {
-                return AccountResult.BadRequest<Message>(invalidTokenMessage);
-            }
+                var appUser = await _userManager.FindByEmailAsync(trimmedEmail);
+                if (appUser == null || appUser.IsDeleted)
+                {
+                    _logger.LogWarning("Password reset failed: user not found or deleted");
+                    identityErrors = [invalidTokenMessage];
+                    throw new IdentityRollbackException();
+                }
 
-            return AccountResult.BadRequest<Message>(result.Errors.Select(e => e.Description));
+                var result = await _userManager.ResetPasswordAsync(appUser, dto.Token, dto.NewPassword);
+                if (!result.Succeeded)
+                {
+                    _logger.LogWarning("Password reset failed for user {UserId}", appUser.Id);
+                    var hasInvalidToken = result.Errors.Any(e =>
+                        string.Equals(e.Code, "InvalidToken", StringComparison.OrdinalIgnoreCase));
+                    identityErrors = hasInvalidToken
+                        ? [invalidTokenMessage]
+                        : result.Errors.Select(e => e.Description).ToList();
+                    throw new IdentityRollbackException();
+                }
+
+                var now = _timeProvider.GetUtcNow().UtcDateTime;
+                appUser.ModifiedAt = now;
+                var updateResult = await _userManager.UpdateAsync(appUser);
+                if (!updateResult.Succeeded)
+                {
+                    _logger.LogWarning("Failed to update ModifiedAt after password reset for user {UserId}", appUser.Id);
+                }
+
+                await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(appUser.Id, now, ct);
+                await _unitOfWork.UserDevices.SoftDeleteByUserIdAsync(appUser.Id, now, ct);
+                await _unitOfWork.SaveChangesAsync(ct);
+                return appUser.Id;
+            }, CancellationToken.None);
         }
-
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        appUser.ModifiedAt = now;
-        var updateResult = await _userManager.UpdateAsync(appUser);
-        if (!updateResult.Succeeded)
+        catch (IdentityRollbackException)
         {
-            _logger.LogWarning("Failed to update ModifiedAt after password reset for user {UserId}", appUser.Id);
+            return AccountResult.BadRequest<Message>(identityErrors ?? [invalidTokenMessage]);
         }
 
-        await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(appUser.Id, now, cancellationToken);
-        await _unitOfWork.UserDevices.SoftDeleteByUserIdAsync(appUser.Id, now, cancellationToken);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-        await _realtimeSessionRevoker.DisconnectUserAsync(appUser.Id, cancellationToken);
-
-        _logger.LogInformation("Password reset succeeded for user {UserId}", appUser.Id);
+        await _realtimeSessionRevoker.DisconnectUserAsync(resetUserId, CancellationToken.None);
+        _logger.LogInformation("Password reset succeeded for user {UserId}", resetUserId);
         return AccountResult.Ok(new Message("Your password has been reset successfully."));
     }
 

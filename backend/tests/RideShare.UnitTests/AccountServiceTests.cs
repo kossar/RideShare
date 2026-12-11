@@ -775,6 +775,211 @@ public class AccountServiceTests
     }
 
     [Fact]
+    public async Task ChangePasswordAsync_RevokesPriorRefreshTokensAtomically_AndRollsBackOnRevocationFailure()
+    {
+        var user = CreateUser("atomic-chg@rideshare.ee");
+        user.PasswordHash = "initial-password-hash";
+        user.SecurityStamp = "initial-security-stamp";
+        var harness = CreateHarness(user);
+        var existingToken = new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = Guid.NewGuid(),
+            TokenHash = HashToken("prior-refresh-token"),
+            DeviceName = "Phone",
+            ExpiresAt = harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(30)
+        };
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(existingToken);
+        harness.UnitOfWork.RefreshTokenRepo.RevokeAllException = new InvalidOperationException("Simulated revocation failure");
+
+        var act = () => harness.Service.ChangePasswordAsync(user.Id, new ChangePasswordRequest
+        {
+            CurrentPassword = "OldPassword1!",
+            NewPassword = "NewPassword2!",
+            ConfirmNewPassword = "NewPassword2!"
+        });
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("Simulated revocation failure");
+
+        harness.UnitOfWork.TransactionCount.Should().Be(1);
+        harness.UnitOfWork.RolledBackTransactionCount.Should().Be(1);
+        harness.UnitOfWork.CommittedTransactionCount.Should().Be(0);
+        user.PasswordHash.Should().Be("initial-password-hash");
+        user.SecurityStamp.Should().Be("initial-security-stamp");
+        user.ModifiedAt.Should().BeNull();
+        existingToken.RevokedAt.Should().BeNull();
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Should().ContainSingle().Which.Should().BeSameAs(existingToken);
+        harness.RealtimeRevoker.DisconnectedUsers.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ResetPasswordAsync_RevokesPriorRefreshTokensAtomically_AndRollsBackOnRevocationFailure()
+    {
+        var user = CreateUser("atomic-reset@rideshare.ee");
+        user.PasswordHash = "initial-password-hash";
+        user.SecurityStamp = "initial-security-stamp";
+        var harness = CreateHarness(user);
+        var existingToken = new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = Guid.NewGuid(),
+            TokenHash = HashToken("prior-refresh-token"),
+            DeviceName = "Phone",
+            ExpiresAt = harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(30)
+        };
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(existingToken);
+        harness.UnitOfWork.RefreshTokenRepo.RevokeAllException = new InvalidOperationException("Simulated revocation failure");
+
+        var act = () => harness.Service.ResetPasswordAsync(new ResetPasswordRequest
+        {
+            Email = user.Email!,
+            Token = "reset-token",
+            NewPassword = "NewPassword2!",
+            ConfirmNewPassword = "NewPassword2!"
+        });
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("Simulated revocation failure");
+
+        harness.UnitOfWork.TransactionCount.Should().Be(1);
+        harness.UnitOfWork.RolledBackTransactionCount.Should().Be(1);
+        harness.UnitOfWork.CommittedTransactionCount.Should().Be(0);
+        user.PasswordHash.Should().Be("initial-password-hash");
+        user.SecurityStamp.Should().Be("initial-security-stamp");
+        user.ModifiedAt.Should().BeNull();
+        existingToken.RevokedAt.Should().BeNull();
+        harness.RealtimeRevoker.DisconnectedUsers.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ChangePasswordAsync_CompletesRevocationAndSessionPersistence_WhenClientDisconnectsAfterValidation()
+    {
+        var user = CreateUser("disconnect-chg@rideshare.ee");
+        var harness = CreateHarness(user);
+        var now = harness.TimeProvider.GetUtcNow().UtcDateTime;
+        var token1 = new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = Guid.NewGuid(),
+            TokenHash = HashToken("rt-1"),
+            ExpiresAt = now.AddDays(30)
+        };
+        var token2 = new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = Guid.NewGuid(),
+            TokenHash = HashToken("rt-2"),
+            ExpiresAt = now.AddDays(30)
+        };
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.AddRange([token1, token2]);
+
+        using var cts = new CancellationTokenSource();
+        harness.UserManager.OnAfterPasswordMutated = _ => cts.Cancel();
+
+        var result = await harness.Service.ChangePasswordAsync(
+            user.Id,
+            new ChangePasswordRequest
+            {
+                CurrentPassword = "OldPassword1!",
+                NewPassword = "NewPassword2!",
+                ConfirmNewPassword = "NewPassword2!"
+            },
+            cancellationToken: cts.Token);
+
+        result.Outcome.Should().Be(AccountOutcome.Success);
+        harness.UnitOfWork.CommittedTransactionCount.Should().Be(1);
+        harness.UnitOfWork.TransactionCancellationTokens.Should().ContainSingle().Which.Should().Be(CancellationToken.None);
+        harness.UnitOfWork.RefreshTokenRepo.RevokeAllCancellationTokens.Should().ContainSingle().Which.Should().Be(CancellationToken.None);
+        token1.RevokedAt.Should().NotBeNull();
+        token2.RevokedAt.Should().NotBeNull();
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Count(t => t.RevokedAt == null).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ResetPasswordAsync_CompletesRevocation_WhenClientDisconnectsAfterValidation()
+    {
+        var user = CreateUser("disconnect-reset@rideshare.ee");
+        var harness = CreateHarness(user);
+        var now = harness.TimeProvider.GetUtcNow().UtcDateTime;
+        var token1 = new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = Guid.NewGuid(),
+            TokenHash = HashToken("rt-1"),
+            ExpiresAt = now.AddDays(30)
+        };
+        var token2 = new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = Guid.NewGuid(),
+            TokenHash = HashToken("rt-2"),
+            ExpiresAt = now.AddDays(30)
+        };
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.AddRange([token1, token2]);
+
+        using var cts = new CancellationTokenSource();
+        harness.UserManager.OnAfterPasswordMutated = _ => cts.Cancel();
+
+        var result = await harness.Service.ResetPasswordAsync(
+            new ResetPasswordRequest
+            {
+                Email = user.Email!,
+                Token = "reset-token",
+                NewPassword = "NewPassword2!",
+                ConfirmNewPassword = "NewPassword2!"
+            },
+            cancellationToken: cts.Token);
+
+        result.Outcome.Should().Be(AccountOutcome.Success);
+        harness.UnitOfWork.CommittedTransactionCount.Should().Be(1);
+        harness.UnitOfWork.TransactionCancellationTokens.Should().ContainSingle().Which.Should().Be(CancellationToken.None);
+        harness.UnitOfWork.RefreshTokenRepo.RevokeAllCancellationTokens.Should().ContainSingle().Which.Should().Be(CancellationToken.None);
+        token1.RevokedAt.Should().NotBeNull();
+        token2.RevokedAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task ChangeAndResetPasswordAsync_AbortBeforeTransaction_WhenAlreadyCancelled()
+    {
+        var user = CreateUser("precancel@rideshare.ee");
+        user.PasswordHash = "initial-hash";
+        var harness = CreateHarness(user);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        var changeAct = () => harness.Service.ChangePasswordAsync(
+            user.Id,
+            new ChangePasswordRequest
+            {
+                CurrentPassword = "OldPassword1!",
+                NewPassword = "NewPassword2!",
+                ConfirmNewPassword = "NewPassword2!"
+            },
+            cancellationToken: cts.Token);
+        var resetAct = () => harness.Service.ResetPasswordAsync(
+            new ResetPasswordRequest
+            {
+                Email = user.Email!,
+                Token = "reset-token",
+                NewPassword = "NewPassword2!",
+                ConfirmNewPassword = "NewPassword2!"
+            },
+            cancellationToken: cts.Token);
+
+        await changeAct.Should().ThrowAsync<OperationCanceledException>();
+        await resetAct.Should().ThrowAsync<OperationCanceledException>();
+        harness.UnitOfWork.TransactionCount.Should().Be(0);
+        user.PasswordHash.Should().Be("initial-hash");
+    }
+
+    [Fact]
     public async Task ConfirmAndResendEmailAsync_HandleEdgeCasesCleanly()
     {
         var user = CreateUser("user@rideshare.ee");
@@ -946,7 +1151,7 @@ public class AccountServiceTests
     {
         var userManager = new FakeUserManager(seedUsers);
         var signInManager = new FakeSignInManager(userManager);
-        var uow = new StubUnitOfWork();
+        var uow = new StubUnitOfWork(userManager);
         var reviewService = new StubReviewService();
         var emailSender = new RecordingEmailSender();
         var exportRepo = new StubAccountDataExportRepository();
@@ -1036,6 +1241,7 @@ public class AccountServiceTests
         public IdentityResult ResetPasswordResultOverride { get; set; } = IdentityResult.Success;
         public string EmailConfirmationToken { get; set; } = "email-token";
         public string PasswordResetToken { get; set; } = "reset-token";
+        public Action<User>? OnAfterPasswordMutated { get; set; }
 
         public FakeUserManager(IEnumerable<User> seedUsers)
             : base(
@@ -1117,8 +1323,17 @@ public class AccountServiceTests
             return Task.FromResult(IdentityResult.Success);
         }
 
-        public override Task<IdentityResult> ChangePasswordAsync(User user, string currentPassword, string newPassword) =>
-            Task.FromResult(ChangePasswordResultOverride);
+        public override Task<IdentityResult> ChangePasswordAsync(User user, string currentPassword, string newPassword)
+        {
+            if (ChangePasswordResultOverride.Succeeded)
+            {
+                user.PasswordHash = PasswordHasher.HashPassword(user, newPassword);
+                user.SecurityStamp = Guid.NewGuid().ToString("N");
+                OnAfterPasswordMutated?.Invoke(user);
+            }
+
+            return Task.FromResult(ChangePasswordResultOverride);
+        }
 
         public override Task<string> GenerateEmailConfirmationTokenAsync(User user) =>
             Task.FromResult(EmailConfirmationToken);
@@ -1136,8 +1351,17 @@ public class AccountServiceTests
             return Task.FromResult(ConfirmEmailResultOverride);
         }
 
-        public override Task<IdentityResult> ResetPasswordAsync(User user, string token, string newPassword) =>
-            Task.FromResult(ResetPasswordResultOverride);
+        public override Task<IdentityResult> ResetPasswordAsync(User user, string token, string newPassword)
+        {
+            if (ResetPasswordResultOverride.Succeeded)
+            {
+                user.PasswordHash = PasswordHasher.HashPassword(user, newPassword);
+                user.SecurityStamp = Guid.NewGuid().ToString("N");
+                OnAfterPasswordMutated?.Invoke(user);
+            }
+
+            return Task.FromResult(ResetPasswordResultOverride);
+        }
     }
 
     private sealed class FakeSignInManager : SignInManager<User>
@@ -1244,8 +1468,12 @@ public class AccountServiceTests
             Task.FromResult(ExportsByUser.TryGetValue(userId, out var export) ? export : null);
     }
 
-    private sealed class StubUnitOfWork : IUnitOfWork
+    private sealed class StubUnitOfWork(FakeUserManager userManager) : IUnitOfWork
     {
+        public int TransactionCount { get; private set; }
+        public int CommittedTransactionCount { get; private set; }
+        public int RolledBackTransactionCount { get; private set; }
+        public List<CancellationToken> TransactionCancellationTokens { get; } = [];
         public StubRefreshTokenRepository RefreshTokenRepo { get; } = new();
         public StubSavedAlertRepository SavedAlertRepo { get; } = new();
         public StubUserBlockRepository UserBlockRepo { get; } = new();
@@ -1271,9 +1499,77 @@ public class AccountServiceTests
         public Schedule AddSchedule(Schedule schedule) => throw new NotSupportedException();
         public void Detach(object entity) { }
         public void ClearChangeTracker() { }
-        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(1);
-        public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) =>
-            action(cancellationToken);
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(1);
+        }
+
+        public async Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default)
+        {
+            TransactionCount++;
+            TransactionCancellationTokens.Add(cancellationToken);
+
+            var userSnapshots = userManager.UsersById.ToDictionary(
+                kvp => kvp.Key,
+                kvp => (
+                    kvp.Value.PasswordHash,
+                    kvp.Value.SecurityStamp,
+                    kvp.Value.ModifiedAt,
+                    kvp.Value.Email,
+                    kvp.Value.UserName,
+                    kvp.Value.IsDeleted,
+                    kvp.Value.DeletedAt,
+                    kvp.Value.LockoutEnabled,
+                    kvp.Value.LockoutEnd));
+            var tokenSnapshots = RefreshTokenRepo.Tokens
+                .Select(t => (Token: t, t.RevokedAt, t.ReplacedByTokenHash))
+                .ToList();
+            var revokedAllSnapshot = RefreshTokenRepo.RevokedAllUsers.ToList();
+            var softDeletedDevicesSnapshot = UserDeviceRepo.SoftDeletedUsers.ToList();
+
+            try
+            {
+                var result = await action(cancellationToken);
+                CommittedTransactionCount++;
+                return result;
+            }
+            catch
+            {
+                foreach (var (id, snapshot) in userSnapshots)
+                {
+                    if (userManager.UsersById.TryGetValue(id, out var user))
+                    {
+                        user.PasswordHash = snapshot.PasswordHash;
+                        user.SecurityStamp = snapshot.SecurityStamp;
+                        user.ModifiedAt = snapshot.ModifiedAt;
+                        user.Email = snapshot.Email;
+                        user.UserName = snapshot.UserName;
+                        user.IsDeleted = snapshot.IsDeleted;
+                        user.DeletedAt = snapshot.DeletedAt;
+                        user.LockoutEnabled = snapshot.LockoutEnabled;
+                        user.LockoutEnd = snapshot.LockoutEnd;
+                    }
+                }
+
+                RefreshTokenRepo.Tokens.Clear();
+                foreach (var snapshot in tokenSnapshots)
+                {
+                    snapshot.Token.RevokedAt = snapshot.RevokedAt;
+                    snapshot.Token.ReplacedByTokenHash = snapshot.ReplacedByTokenHash;
+                    RefreshTokenRepo.Tokens.Add(snapshot.Token);
+                }
+
+                RefreshTokenRepo.RevokedAllUsers.Clear();
+                RefreshTokenRepo.RevokedAllUsers.AddRange(revokedAllSnapshot);
+
+                UserDeviceRepo.SoftDeletedUsers.Clear();
+                UserDeviceRepo.SoftDeletedUsers.AddRange(softDeletedDevicesSnapshot);
+
+                RolledBackTransactionCount++;
+                throw;
+            }
+        }
     }
 
     private sealed class StubRefreshTokenRepository : IRefreshTokenRepository
@@ -1281,9 +1577,11 @@ public class AccountServiceTests
         public List<RefreshToken> Tokens { get; } = [];
         public List<Guid> RevokedFamilyIds { get; } = [];
         public List<Guid> RevokedAllUsers { get; } = [];
+        public List<CancellationToken> RevokeAllCancellationTokens { get; } = [];
         public List<(Guid UserId, Guid CurrentFamilyId)> RevokedOtherFamiliesCalls { get; } = [];
         public bool FailTryMarkRotated { get; set; }
         public Action? OnBeforeTryMarkRotated { get; set; }
+        public Exception? RevokeAllException { get; set; }
 
         public RefreshToken Add(RefreshToken entity)
         {
@@ -1349,7 +1647,19 @@ public class AccountServiceTests
 
         public Task<int> RevokeAllForUserAsync(Guid userId, DateTime revokedAtUtc, CancellationToken cancellationToken = default)
         {
+            RevokeAllCancellationTokens.Add(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (RevokeAllException != null)
+            {
+                throw RevokeAllException;
+            }
+
             RevokedAllUsers.Add(userId);
+            foreach (var token in Tokens.Where(t => t.UserId == userId && t.RevokedAt == null))
+            {
+                token.RevokedAt = revokedAtUtc;
+            }
+
             return Task.FromResult(1);
         }
     }
@@ -1359,6 +1669,7 @@ public class AccountServiceTests
         public List<Guid> SoftDeletedUsers { get; } = [];
         public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             SoftDeletedUsers.Add(userId);
             return Task.FromResult(1);
         }
@@ -1376,6 +1687,7 @@ public class AccountServiceTests
         public List<Guid> SoftDeletedUsers { get; } = [];
         public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             SoftDeletedUsers.Add(userId);
             return Task.FromResult(1);
         }
@@ -1393,6 +1705,7 @@ public class AccountServiceTests
         public List<Guid> SoftDeletedUsers { get; } = [];
         public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             SoftDeletedUsers.Add(userId);
             return Task.FromResult(1);
         }
@@ -1410,6 +1723,7 @@ public class AccountServiceTests
         public List<(Guid UserId, Guid CurrentSessionFamilyId)> SoftDeletedOtherSessionFamilies { get; } = [];
         public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             SoftDeletedUsers.Add(userId);
             return Task.FromResult(1);
         }
