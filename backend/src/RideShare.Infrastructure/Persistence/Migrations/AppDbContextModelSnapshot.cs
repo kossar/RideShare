@@ -525,7 +525,8 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.HasIndex("TransportId");
 
                     b.HasIndex("ReviewerId", "TransportId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = false");
 
                     b.HasIndex("RevieweeId", "IsDeleted", "CreatedAt");
 

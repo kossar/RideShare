@@ -1,0 +1,167 @@
+using FluentAssertions;
+using RideShare.Application.Common;
+using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Review;
+using RideShare.Application.DTOs.Transport;
+using RideShare.Application.Interfaces;
+using RideShare.Application.Services;
+using RideShare.Domain.Entities;
+using RideShare.Domain.Enums;
+using Xunit;
+
+namespace RideShare.UnitTests;
+
+public class ReviewServiceTests
+{
+    [Fact]
+    public async Task CreateAsync_UniqueConstraintViolation_DetachesEntityAndReturnsConflict()
+    {
+        var transportId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var access = new TransportReviewAccessInfo(
+            transportId,
+            ETransportStatus.Accepted,
+            passengerId,
+            driverId,
+            DateTime.UtcNow.AddHours(-2));
+
+        var uow = new StubUnitOfWork(access);
+        var service = new ReviewService(uow);
+
+        var result = await service.CreateAsync(
+            new CreateReviewRequest
+            {
+                TransportId = transportId,
+                Rating = 5,
+                Comment = "Great ride!"
+            },
+            passengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        result.ErrorMessage.Should().Be("You have already reviewed this ride.");
+        uow.ReviewRepo.AddedReviews.Should().ContainSingle();
+        uow.DetachedEntities.Should().ContainSingle()
+            .Which.Should().BeSameAs(uow.ReviewRepo.AddedReviews[0]);
+    }
+
+    private sealed class StubUnitOfWork : IUnitOfWork
+    {
+        public StubUnitOfWork(TransportReviewAccessInfo access)
+        {
+            TransportRepo = new StubTransportRepository(access);
+        }
+
+        public StubTransportRepository TransportRepo { get; }
+        public StubReviewRepository ReviewRepo { get; } = new();
+        public List<object> DetachedEntities { get; } = [];
+
+        public ILocationRepository Locations => throw new NotSupportedException();
+        public IVehicleRepository Vehicles => throw new NotSupportedException();
+        public ITransportNeedRepository TransportNeeds => throw new NotSupportedException();
+        public ITransportOfferRepository TransportOffers => throw new NotSupportedException();
+        public ITransportRepository Transports => TransportRepo;
+        public IChatMessageRepository ChatMessages => throw new NotSupportedException();
+        public INotificationRepository Notifications => throw new NotSupportedException();
+        public INotificationPreferenceRepository NotificationPreferences => throw new NotSupportedException();
+        public IUserDeviceRepository UserDevices => throw new NotSupportedException();
+        public IReviewRepository Reviews => ReviewRepo;
+        public IReportRepository Reports => throw new NotSupportedException();
+        public IFaqRepository Faqs => throw new NotSupportedException();
+        public ISavedAlertRepository SavedAlerts => throw new NotSupportedException();
+        public IUserBlockRepository UserBlocks => throw new NotSupportedException();
+        public IRefreshTokenRepository RefreshTokens => throw new NotSupportedException();
+        public IUserRepository Users => throw new NotSupportedException();
+
+        public Schedule AddSchedule(Schedule schedule) => throw new NotSupportedException();
+        public void Detach(object entity) => DetachedEntities.Add(entity);
+        public void ClearChangeTracker() { }
+
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
+            throw new UniqueConstraintViolationException(
+                "IX_Reviews_ReviewerId_TransportId",
+                new InvalidOperationException("Simulated concurrent duplicate review."));
+
+        public Task<T> ExecuteInTransactionAsync<T>(
+            Func<CancellationToken, Task<T>> action,
+            CancellationToken cancellationToken = default) =>
+            action(cancellationToken);
+    }
+
+    private sealed class StubReviewRepository : IReviewRepository
+    {
+        public List<Review> AddedReviews { get; } = [];
+
+        public Task<bool> ExistsAsync(Guid reviewerId, Guid transportId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        public Task<HashSet<Guid>> GetReviewerIdsForTransportAsync(Guid transportId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<ReviewModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<UserRatingSummaryModel> GetSummaryForUserAsync(Guid revieweeUserId, int page, int pageSize, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<PagedResult<ReviewModel>> GetPagedForUserAsync(Guid revieweeUserId, int page, int pageSize, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<(double? AverageRating, int ReviewCount)> GetRatingStatsForUserAsync(Guid revieweeUserId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Review Add(Review review)
+        {
+            AddedReviews.Add(review);
+            return review;
+        }
+    }
+
+    private sealed class StubTransportRepository : ITransportRepository
+    {
+        private readonly TransportReviewAccessInfo _access;
+
+        public StubTransportRepository(TransportReviewAccessInfo access)
+        {
+            _access = access;
+        }
+
+        public Task<TransportReviewAccessInfo?> GetReviewAccessInfoAsync(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult<TransportReviewAccessInfo?>(_access.Id == id ? _access : null);
+
+        public Task<IReadOnlyList<TransportMatchModel>> GetMatchesForNeedAsync(Guid needId, Guid? onlySubmitterUserId, Guid viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TransportMatchModel>> GetMatchesForOfferAsync(Guid offerId, Guid? onlySubmitterUserId, Guid viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportMatchModel?> GetMatchDtoByIdAsync(Guid id, Guid viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Transport?> GetByIdForDecisionAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task LockParentListingForDecisionAsync(Transport transport, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TryTransitionDecisionStatusAsync(Transport transport, ETransportStatus expectedStatus, ETransportStatus newStatus, string? cancellationReason = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportChatAccessInfo?> GetChatAccessInfoAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> HasActiveSubmissionForOfferAsync(Guid offerId, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> GetAcceptedSeatCountForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(Guid userId, int page, int pageSize, bool includePast = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<DueRideCompletionInfo>> GetDueForCompletionAsync(DateTime cutoffUtc, int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TryMarkAsCompletedAsync(Guid transportId, DateTime completedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<DueRideCompletionInfo?> GetDueCompletionInfoByIdAsync(Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<DueRideCompletionInfo>> GetPendingReviewRemindersAsync(int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task MarkReviewRemindersProcessedAsync(Guid transportId, DateTime processedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TryReportNoShowAsync(Transport transport, ETransportStatus expectedStatus, Guid reportedByUserId, DateTime reportedAtUtc, string? reason, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<OverdueSubmittedMatchInfo>> GetOverdueSubmittedAsync(DateTime utcNow, int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TryMarkAsExpiredAsync(Guid transportId, DateTime expiredAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> GetCompletedRidesCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> GetNoShowCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> GetActiveUpcomingMatchCountForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForOffersAsync(IReadOnlyCollection<Guid> offerIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForNeedAsync(Guid needId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForNeedsAsync(IReadOnlyCollection<Guid> needIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetUpcomingActiveMatchInfosForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> HasHistoricalOrPastAcceptedMatchForOfferAsync(Guid offerId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> HasHistoricalOrPastAcceptedMatchForNeedAsync(Guid needId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetCancellableMatchInfosForOfferAsync(Guid offerId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetCancellableMatchInfosForNeedAsync(Guid needId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task CancelMatchesAsync(IReadOnlyCollection<Guid> transportIds, string cancellationReason, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Transport Add(Transport transport) => throw new NotSupportedException();
+    }
+}

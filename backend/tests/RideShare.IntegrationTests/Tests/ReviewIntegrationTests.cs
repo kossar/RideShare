@@ -2,7 +2,10 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
@@ -12,6 +15,7 @@ using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
+using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
 using Xunit;
 
@@ -28,6 +32,41 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
 
     private HttpClient CreateClient() =>
         _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+    private bool IsPostgres()
+    {
+        using var scope = _factory.Services.CreateScope();
+        return scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.IsNpgsql();
+    }
+
+    private static async Task<Guid> CreatePastAcceptedMatchAsync(HttpClient passenger, HttpClient driver)
+    {
+        var needResp = await passenger.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddHours(3)
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need = await needResp.Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        var matchResp = await driver.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need!.Id}", new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "111AAA" },
+            AvailableSeatCount = 2,
+            Price = 10m
+        });
+        matchResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var match = await matchResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        need.StartAt = DateTime.UtcNow.AddHours(-3);
+        (await passenger.PutAsJsonAsync($"api/v1/TransportNeeds/{need.Id}", need)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await passenger.PostAsync($"api/v1/Transports/{match!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        return match.Id;
+    }
 
     private static async Task<string> RegisterAsync(
         HttpClient client,
@@ -312,5 +351,97 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
         overflow.RecentReviews.Should().BeEmpty();
         overflow.AverageRating.Should().Be(4.0);
         overflow.ReviewCount.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task Reviews_ConcurrentDuplicateSubmission_ReturnsOneCreatedAndOneConflict()
+    {
+        using var passengerA = CreateClient();
+        using var passengerB = CreateClient();
+        using var driver = CreateClient();
+
+        var passengerToken = await RegisterAsync(passengerA, $"rev-conc-p-{Guid.NewGuid():N}@rideshare.ee", "Liis", "Lepp");
+        var driverToken = await RegisterAsync(driver, $"rev-conc-d-{Guid.NewGuid():N}@rideshare.ee", "Rasmus", "Rand");
+
+        passengerA.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+        passengerB.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+        driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+
+        var matchId = await CreatePastAcceptedMatchAsync(passengerA, driver);
+
+        var request = new CreateReviewRequest
+        {
+            TransportId = matchId,
+            Rating = 5,
+            Comment = "Concurrent review"
+        };
+
+        HttpResponseMessage[] responses;
+        if (IsPostgres())
+        {
+            responses = await Task.WhenAll(
+                passengerA.PostAsJsonAsync("api/v1/Reviews", request),
+                passengerB.PostAsJsonAsync("api/v1/Reviews", request));
+        }
+        else
+        {
+            var r1 = await passengerA.PostAsJsonAsync("api/v1/Reviews", request);
+            var r2 = await passengerB.PostAsJsonAsync("api/v1/Reviews", request);
+            responses = [r1, r2];
+        }
+
+        responses.Count(r => r.StatusCode == HttpStatusCode.Created).Should().Be(1);
+        responses.Count(r => r.StatusCode == HttpStatusCode.Conflict).Should().Be(1);
+
+        var conflictResponse = responses.Single(r => r.StatusCode == HttpStatusCode.Conflict);
+        var problem = await conflictResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        problem.Should().NotBeNull();
+        problem!.Title.Should().Be("You have already reviewed this ride.");
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var persistedCount = await db.Reviews.CountAsync(r => r.TransportId == matchId && !r.IsDeleted);
+        persistedCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Reviews_SoftDeletedReview_AllowsCreatingReplacementReview()
+    {
+        using var passenger = CreateClient();
+        using var driver = CreateClient();
+
+        var passengerToken = await RegisterAsync(passenger, $"rev-sd-p-{Guid.NewGuid():N}@rideshare.ee", "Liis", "Lepp");
+        var driverToken = await RegisterAsync(driver, $"rev-sd-d-{Guid.NewGuid():N}@rideshare.ee", "Rasmus", "Rand");
+
+        passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+        driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+
+        var matchId = await CreatePastAcceptedMatchAsync(passenger, driver);
+
+        var firstResp = await passenger.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
+        {
+            TransportId = matchId,
+            Rating = 3,
+            Comment = "First attempt"
+        });
+        firstResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var firstReview = await firstResp.Content.ReadFromJsonAsync<ReviewModel>();
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var entity = await db.Reviews.SingleAsync(r => r.Id == firstReview!.Id);
+            entity.IsDeleted = true;
+            entity.DeletedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync();
+        }
+
+        var replacementResp = await passenger.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
+        {
+            TransportId = matchId,
+            Rating = 5,
+            Comment = "Updated review"
+        });
+        replacementResp.StatusCode.Should().Be(HttpStatusCode.Created);
     }
 }
