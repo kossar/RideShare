@@ -334,6 +334,177 @@ public class MatchCascadeAndGuardrailsTests : IClassFixture<RideShareWebApplicat
     }
 
     [Fact]
+    public async Task UpdateNeed_EnforcesAcceptedOfferCapacity409Guardrail_AndNotifiesActiveCounterpartsOnMaterialChanges()
+    {
+        var (factory, emailRecorder) = CreateFactoryWithEmailRecorder();
+        using var _f = factory;
+        using var passengerClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var d1Client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var d2Client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var d1Email = $"nd1-{Guid.NewGuid():N}@rideshare.ee";
+        var d2Email = $"nd2-{Guid.NewGuid():N}@rideshare.ee";
+
+        var (passengerToken, _) = await RegisterAsync(passengerClient, $"npas-{Guid.NewGuid():N}@rideshare.ee", "Need", "Passenger");
+        var (d1Token, _) = await RegisterAsync(d1Client, d1Email, "Accepted", "Driver");
+        var (d2Token, _) = await RegisterAsync(d2Client, d2Email, "Declined", "Driver");
+
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+        d1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", d1Token);
+        d2Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", d2Token);
+
+        var need = await (await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", BuildNeedRequest(persons: 2, price: 12m)))
+            .Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        var m1 = await (await d1Client.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need!.Id}", new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "111AAA" },
+            AvailableSeatCount = 3,
+            Price = 12m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        var m2 = await (await d2Client.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need.Id}", new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "222BBB" },
+            AvailableSeatCount = 4,
+            Price = 12m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        (await passengerClient.PostAsync($"api/v1/Transports/{m1!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await passengerClient.PostAsync($"api/v1/Transports/{m2!.Id}/decline", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Increasing PersonCount from 2 to 4 (exceeding accepted offer's 3 seats) -> 409 Conflict
+        var fetched = await (await passengerClient.GetAsync($"api/v1/TransportNeeds/{need.Id}")).Content.ReadFromJsonAsync<TransportNeedModel>();
+        fetched!.PersonCount = 4;
+        var conflictResp = await passengerClient.PutAsJsonAsync($"api/v1/TransportNeeds/{need.Id}", fetched);
+        conflictResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var problem = await conflictResp.Content.ReadFromJsonAsync<ProblemDetails>();
+        problem!.Status.Should().Be(409);
+
+        var afterConflict = await (await passengerClient.GetAsync($"api/v1/TransportNeeds/{need.Id}")).Content.ReadFromJsonAsync<TransportNeedModel>();
+        afterConflict!.PersonCount.Should().Be(2);
+
+        // Increasing PersonCount to 3 (within accepted offer's 3 seats) -> 204 NoContent and notifies accepted driver
+        fetched.PersonCount = 3;
+        (await passengerClient.PutAsJsonAsync($"api/v1/TransportNeeds/{need.Id}", fetched)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var d1Notifs = await (await d1Client.GetAsync("api/v1/Notifications")).Content.ReadFromJsonAsync<NotificationsResponse>();
+        var d2Notifs = await (await d2Client.GetAsync("api/v1/Notifications")).Content.ReadFromJsonAsync<NotificationsResponse>();
+        d1Notifs!.Items.Should().Contain(n => n.Type == "RideUpdated" && n.RelatedTransportId == m1.Id);
+        d2Notifs!.Items.Should().NotContain(n => n.Type == "RideUpdated");
+        emailRecorder.Sent.Where(e => e.ToEmail == d1Email && e.Subject.Contains("Ride details updated", StringComparison.Ordinal)).Should().ContainSingle();
+        emailRecorder.Sent.Where(e => e.ToEmail == d2Email && e.Subject.Contains("Ride details updated", StringComparison.Ordinal)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task UpdateOfferAndNeed_RejectDepartedCompletedNoShowListingsAndPastStartAt()
+    {
+        var timeProvider = new MutableTimeProvider();
+        using var factory = _baseFactory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton<TimeProvider>(timeProvider);
+            });
+        });
+
+        using var driverClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passengerClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var (driverToken, _) = await RegisterAsync(driverClient, $"grd-drv-{Guid.NewGuid():N}@rideshare.ee", "Guard", "Driver");
+        var (passengerToken, _) = await RegisterAsync(passengerClient, $"grd-pas-{Guid.NewGuid():N}@rideshare.ee", "Guard", "Passenger");
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+
+        var baseNow = DateTime.UtcNow;
+        timeProvider.SetUtcNow(baseNow);
+
+        // 1. Active offer & need: backdating StartAt to past or exact current time -> 400 ValidationProblemDetails
+        var activeOffer = await (await driverClient.PostAsJsonAsync("api/v1/TransportOffers", BuildOfferRequest(startAt: baseNow.AddHours(4))))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        var activeNeed = await (await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", BuildNeedRequest(startAt: baseNow.AddHours(4))))
+            .Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        activeOffer!.StartAt = baseNow.AddMinutes(-5);
+        var backdateOfferResp = await driverClient.PutAsJsonAsync($"api/v1/TransportOffers/{activeOffer.Id}", activeOffer);
+        backdateOfferResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await backdateOfferResp.Content.ReadFromJsonAsync<ValidationProblemDetails>())!.Status.Should().Be(400);
+
+        activeNeed!.StartAt = baseNow;
+        var boundaryNeedResp = await passengerClient.PutAsJsonAsync($"api/v1/TransportNeeds/{activeNeed.Id}", activeNeed);
+        boundaryNeedResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await boundaryNeedResp.Content.ReadFromJsonAsync<ValidationProblemDetails>())!.Status.Should().Be(400);
+
+        // 2. Listing with Completed match (even if StartAt is still in future relative to request) -> 409 Conflict
+        var completedOffer = await (await driverClient.PostAsJsonAsync("api/v1/TransportOffers", BuildOfferRequest(startAt: baseNow.AddHours(6))))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        var completedMatch = await (await passengerClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{completedOffer!.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            Price = 15m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await driverClient.PostAsync($"api/v1/Transports/{completedMatch!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var noShowNeed = await (await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", BuildNeedRequest(startAt: baseNow.AddHours(6))))
+            .Content.ReadFromJsonAsync<TransportNeedModel>();
+        var noShowMatch = await (await driverClient.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{noShowNeed!.Id}", new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "333CCC" },
+            AvailableSeatCount = 2,
+            Price = 12m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await passengerClient.PostAsync($"api/v1/Transports/{noShowMatch!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var t1 = await db.Transports.SingleAsync(t => t.Id == completedMatch.Id);
+            t1.Status = ETransportStatus.Completed;
+            var t2 = await db.Transports.SingleAsync(t => t.Id == noShowMatch.Id);
+            t2.Status = ETransportStatus.NoShow;
+            await db.SaveChangesAsync();
+        }
+
+        completedOffer.Price = 99m;
+        completedOffer.StartAt = baseNow.AddDays(2);
+        (await driverClient.PutAsJsonAsync($"api/v1/TransportOffers/{completedOffer.Id}", completedOffer))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        noShowNeed.Price = 99m;
+        noShowNeed.StartAt = baseNow.AddDays(2);
+        (await passengerClient.PutAsJsonAsync($"api/v1/TransportNeeds/{noShowNeed.Id}", noShowNeed))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // 3. Departed listing (existing.StartAt <= utcNow) -> 409 Conflict even when moving StartAt to future or keeping past
+        timeProvider.SetUtcNow(baseNow.AddHours(4));
+
+        activeOffer.Price = 42m;
+        activeOffer.StartAt = baseNow.AddDays(3);
+        (await driverClient.PutAsJsonAsync($"api/v1/TransportOffers/{activeOffer.Id}", activeOffer))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        activeNeed.Price = 42m;
+        (await passengerClient.PutAsJsonAsync($"api/v1/TransportNeeds/{activeNeed.Id}", activeNeed))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        timeProvider.SetUtcNow(baseNow.AddHours(5));
+        (await driverClient.PutAsJsonAsync($"api/v1/TransportOffers/{activeOffer.Id}", activeOffer))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await passengerClient.PutAsJsonAsync($"api/v1/TransportNeeds/{activeNeed.Id}", activeNeed))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    private sealed class MutableTimeProvider : TimeProvider
+    {
+        private DateTimeOffset _utcNow = DateTimeOffset.UtcNow;
+
+        public override DateTimeOffset GetUtcNow() => _utcNow;
+
+        public void SetUtcNow(DateTime utcNow) =>
+            _utcNow = new DateTimeOffset(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc), TimeSpan.Zero);
+    }
+
+    [Fact]
     public async Task DeleteAccountAndAdminLockUser_HideFutureAds_CancelUpcomingMatches_AndRejectInactiveOwners()
     {
         var (factory, emailRecorder) = CreateFactoryWithEmailRecorder();

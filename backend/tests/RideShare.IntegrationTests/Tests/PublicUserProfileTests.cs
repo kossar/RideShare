@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
@@ -164,8 +165,6 @@ public class PublicUserProfileTests : IClassFixture<RideShareWebApplicationFacto
             Price = 12m
         })).Content.ReadFromJsonAsync<TransportMatchModel>();
         (await passenger1.PostAsync($"api/v1/Transports/{match1!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
-        pastNeed1.StartAt = DateTime.UtcNow.AddHours(-8);
-        (await passenger1.PutAsJsonAsync($"api/v1/TransportNeeds/{pastNeed1.Id}", pastNeed1)).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         var pastNeed2 = await (await passenger2.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
         {
@@ -184,14 +183,16 @@ public class PublicUserProfileTests : IClassFixture<RideShareWebApplicationFacto
             Price = 10m
         })).Content.ReadFromJsonAsync<TransportMatchModel>();
         (await passenger2.PostAsync($"api/v1/Transports/{match2!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
-        pastNeed2.StartAt = DateTime.UtcNow.AddHours(-4);
-        (await passenger2.PutAsJsonAsync($"api/v1/TransportNeeds/{pastNeed2.Id}", pastNeed2)).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        // Explicitly mark match1 Completed in DB so both Completed and past-Accepted are covered
+        // Backdate both listings in DB and explicitly mark match1 Completed so both Completed and past-Accepted are covered
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var t1 = db.Transports.Single(t => t.Id == match1.Id);
+            var n1 = await db.TransportNeed.SingleAsync(n => n.Id == pastNeed1.Id);
+            n1.StartAt = DateTime.UtcNow.AddHours(-8);
+            var n2 = await db.TransportNeed.SingleAsync(n => n.Id == pastNeed2.Id);
+            n2.StartAt = DateTime.UtcNow.AddHours(-4);
+            var t1 = await db.Transports.SingleAsync(t => t.Id == match1.Id);
             t1.Status = ETransportStatus.Completed;
             await db.SaveChangesAsync();
         }

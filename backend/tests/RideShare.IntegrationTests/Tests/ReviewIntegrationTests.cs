@@ -39,7 +39,7 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
         return scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.IsNpgsql();
     }
 
-    private static async Task<Guid> CreatePastAcceptedMatchAsync(HttpClient passenger, HttpClient driver)
+    private async Task<Guid> CreatePastAcceptedMatchAsync(HttpClient passenger, HttpClient driver)
     {
         var needResp = await passenger.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
         {
@@ -63,9 +63,17 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
         var match = await matchResp.Content.ReadFromJsonAsync<TransportMatchModel>();
 
         (await passenger.PostAsync($"api/v1/Transports/{match!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
-        need.StartAt = DateTime.UtcNow.AddHours(-3);
-        (await passenger.PutAsJsonAsync($"api/v1/TransportNeeds/{need.Id}", need)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await BackdateNeedAsync(need.Id, DateTime.UtcNow.AddHours(-3));
         return match.Id;
+    }
+
+    private async Task BackdateNeedAsync(Guid needId, DateTime startAtUtc)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var entity = await db.TransportNeed.SingleAsync(n => n.Id == needId);
+        entity.StartAt = startAtUtc;
+        await db.SaveChangesAsync();
     }
 
     private static async Task<string> RegisterAsync(
@@ -159,11 +167,9 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
             Rating = 5
         })).StatusCode.Should().Be(HttpStatusCode.Conflict);
 
-        // Accept before departure, then move departure into the past via PUT so the ride is eligible for review
+        // Accept before departure, then backdate departure in DB so the ride is eligible for review
         (await passenger.PostAsync($"api/v1/Transports/{pastMatch.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
-        pastNeed.StartAt = DateTime.UtcNow.AddHours(-4);
-        (await passenger.PutAsJsonAsync($"api/v1/TransportNeeds/{pastNeed.Id}", pastNeed))
-            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await BackdateNeedAsync(pastNeed.Id, DateTime.UtcNow.AddHours(-4));
 
         // Default schedule (includePast=false) excludes the past ride; includePast=true shows upcoming first then past with CanReview=true
         var defaultSchedule = await (await passenger.GetAsync("api/v1/Transports/schedule"))
@@ -299,8 +305,7 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
             })).Content.ReadFromJsonAsync<TransportMatchModel>();
 
             (await passenger.PostAsync($"api/v1/Transports/{match!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
-            need.StartAt = DateTime.UtcNow.AddHours(-(i + 2));
-            (await passenger.PutAsJsonAsync($"api/v1/TransportNeeds/{need.Id}", need)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+            await BackdateNeedAsync(need.Id, DateTime.UtcNow.AddHours(-(i + 2)));
 
             await Task.Delay(15);
             var revResp = await passenger.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest

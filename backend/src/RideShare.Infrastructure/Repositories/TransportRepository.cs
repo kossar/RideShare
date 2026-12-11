@@ -236,6 +236,18 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 cancellationToken);
     }
 
+    public async Task<int?> GetAcceptedOfferSeatCountForNeedAsync(Guid needId, CancellationToken cancellationToken = default)
+    {
+        return await ReadOnlyQueryable
+            .Where(t => t.TransportNeedId == needId
+                        && t.Status == ETransportStatus.Accepted
+                        && t.TransportOffer != null
+                        && !t.TransportOffer.IsDeleted)
+            .OrderBy(t => t.TransportOffer!.AvailableSeatCount)
+            .Select(t => (int?)t.TransportOffer!.AvailableSeatCount)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
     public async Task<int> GetAcceptedSeatCountForOfferAsync(Guid offerId, CancellationToken cancellationToken = default)
     {
         return await ReadOnlyQueryable

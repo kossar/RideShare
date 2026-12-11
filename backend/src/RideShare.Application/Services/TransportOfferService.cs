@@ -16,17 +16,20 @@ public class TransportOfferService : ITransportOfferService
     private readonly ISavedAlertService _savedAlertService;
     private readonly IMatchLifecycleService _matchLifecycleService;
     private readonly ILogger<TransportOfferService> _logger;
+    private readonly TimeProvider _timeProvider;
 
     public TransportOfferService(
         IUnitOfWork unitOfWork,
         ISavedAlertService savedAlertService,
         IMatchLifecycleService matchLifecycleService,
-        ILogger<TransportOfferService> logger)
+        ILogger<TransportOfferService> logger,
+        TimeProvider? timeProvider = null)
     {
         _unitOfWork = unitOfWork;
         _savedAlertService = savedAlertService;
         _matchLifecycleService = matchLifecycleService;
         _logger = logger;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public Task<PagedResult<TransportAdListModel>> GetPublicAdsAsync(
@@ -196,35 +199,41 @@ public class TransportOfferService : ITransportOfferService
             var existing = await _unitOfWork.TransportOffers.GetByIdForUpdateAsync(id, userId, ct);
             if (existing == null)
             {
-                return (
-                    Result: ServiceResult.NotFound<bool>("Cannot update. Cannot find id: " + id),
-                    MaterialChanged: false,
-                    RouteLabel: string.Empty,
-                    ChangedFieldsSummary: string.Empty,
-                    ActiveMatches: (IReadOnlyList<ActiveMatchCascadeInfo>)[]);
+                return UpdateFailure(ServiceResult.NotFound<bool>("Cannot update. Cannot find id: " + id));
             }
 
             await _unitOfWork.TransportOffers.LockForUpdateAsync(existing, ct);
             if (existing.IsDeleted)
             {
-                return (
-                    Result: ServiceResult.NotFound<bool>("Cannot update. Cannot find id: " + id),
-                    MaterialChanged: false,
-                    RouteLabel: string.Empty,
-                    ChangedFieldsSummary: string.Empty,
-                    ActiveMatches: (IReadOnlyList<ActiveMatchCascadeInfo>)[]);
+                return UpdateFailure(ServiceResult.NotFound<bool>("Cannot update. Cannot find id: " + id));
+            }
+
+            var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+            if (existing.StartAt <= utcNow)
+            {
+                return UpdateFailure(
+                    ServiceResult.Conflict<bool>("Cannot update a ride offer after its scheduled departure time."));
+            }
+
+            if (await _unitOfWork.Transports.HasHistoricalOrPastAcceptedMatchForOfferAsync(existing.Id, utcNow, ct))
+            {
+                return UpdateFailure(
+                    ServiceResult.Conflict<bool>(
+                        "Cannot update a ride offer that has completed, no-show, or past accepted matches."));
             }
 
             var acceptedSeats = await _unitOfWork.Transports.GetAcceptedSeatCountForOfferAsync(existing.Id, ct);
             if (model.AvailableSeatCount < acceptedSeats)
             {
-                return (
-                    Result: ServiceResult.Conflict<bool>(
-                        $"Available seat count cannot be reduced below currently accepted seats ({acceptedSeats})."),
-                    MaterialChanged: false,
-                    RouteLabel: string.Empty,
-                    ChangedFieldsSummary: string.Empty,
-                    ActiveMatches: (IReadOnlyList<ActiveMatchCascadeInfo>)[]);
+                return UpdateFailure(
+                    ServiceResult.Conflict<bool>(
+                        $"Available seat count cannot be reduced below currently accepted seats ({acceptedSeats})."));
+            }
+
+            var normalizedStartAt = AdFilterParams.ToUtc(model.StartAt);
+            if (normalizedStartAt <= utcNow)
+            {
+                return UpdateFailure(ServiceResult.BadRequest<bool>("Departure time must be in the future."));
             }
 
             var startResult = await AdReferenceHelper.ResolveUpdatedLocationAsync(
@@ -237,12 +246,7 @@ public class TransportOfferService : ITransportOfferService
                 ct);
             if (!startResult.Found)
             {
-                return (
-                    Result: ServiceResult.NotFound<bool>("Referenced start location was not found."),
-                    MaterialChanged: false,
-                    RouteLabel: string.Empty,
-                    ChangedFieldsSummary: string.Empty,
-                    ActiveMatches: (IReadOnlyList<ActiveMatchCascadeInfo>)[]);
+                return UpdateFailure(ServiceResult.NotFound<bool>("Referenced start location was not found."));
             }
 
             var destResult = await AdReferenceHelper.ResolveUpdatedLocationAsync(
@@ -255,12 +259,7 @@ public class TransportOfferService : ITransportOfferService
                 ct);
             if (!destResult.Found)
             {
-                return (
-                    Result: ServiceResult.NotFound<bool>("Referenced destination location was not found."),
-                    MaterialChanged: false,
-                    RouteLabel: string.Empty,
-                    ChangedFieldsSummary: string.Empty,
-                    ActiveMatches: (IReadOnlyList<ActiveMatchCascadeInfo>)[]);
+                return UpdateFailure(ServiceResult.NotFound<bool>("Referenced destination location was not found."));
             }
 
             var vehicleResult = await AdReferenceHelper.ResolveUpdatedVehicleAsync(
@@ -273,15 +272,9 @@ public class TransportOfferService : ITransportOfferService
                 ct);
             if (!vehicleResult.Found)
             {
-                return (
-                    Result: ServiceResult.NotFound<bool>("Referenced vehicle was not found."),
-                    MaterialChanged: false,
-                    RouteLabel: string.Empty,
-                    ChangedFieldsSummary: string.Empty,
-                    ActiveMatches: (IReadOnlyList<ActiveMatchCascadeInfo>)[]);
+                return UpdateFailure(ServiceResult.NotFound<bool>("Referenced vehicle was not found."));
             }
 
-            var normalizedStartAt = AdFilterParams.ToUtc(model.StartAt);
             var changedFields = new List<string>(5);
             if (Math.Abs((existing.StartAt - normalizedStartAt).TotalMilliseconds) >= 1)
             {
@@ -398,6 +391,14 @@ public class TransportOfferService : ITransportOfferService
 
         return updateState.Result;
     }
+
+    private static (
+        ServiceResult<bool> Result,
+        bool MaterialChanged,
+        string RouteLabel,
+        string ChangedFieldsSummary,
+        IReadOnlyList<ActiveMatchCascadeInfo> ActiveMatches) UpdateFailure(ServiceResult<bool> result) =>
+        (result, false, string.Empty, string.Empty, []);
 
     private static bool HasStopLocationsChanged(
         List<TransportOfferStop> existing,
