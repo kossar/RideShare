@@ -177,11 +177,7 @@ public class TransportOfferService : ITransportOfferService
                         model.Price,
                         model.AvailableSeatCount,
                         created.MatchOccurrences),
-                    cancellationToken);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
+                    CancellationToken.None);
             }
             catch (Exception ex)
             {

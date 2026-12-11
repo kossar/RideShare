@@ -2875,7 +2875,10 @@ export interface operations {
     Account_BlockUser: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -5124,7 +5127,10 @@ export interface operations {
     Transports_OfferForNeed: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 needId: string;
             };
@@ -5190,12 +5196,24 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
         };
     };
     Transports_RequestForOffer: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 offerId: string;
             };
@@ -5254,6 +5272,15 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

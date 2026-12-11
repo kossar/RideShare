@@ -117,7 +117,7 @@ public class ModerationService : IModerationService
         _unitOfWork.Reports.Add(report);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        var dto = await _unitOfWork.Reports.GetDtoByIdAsync(report.Id, cancellationToken);
+        var dto = await _unitOfWork.Reports.GetDtoByIdAsync(report.Id, CancellationToken.None);
         return ServiceResult.Ok(dto!);
     }
 
@@ -168,7 +168,7 @@ public class ModerationService : IModerationService
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        var dto = await _unitOfWork.Reports.GetDtoByIdAsync(report.Id, cancellationToken);
+        var dto = await _unitOfWork.Reports.GetDtoByIdAsync(report.Id, CancellationToken.None);
         return ServiceResult.Ok(dto!);
     }
 

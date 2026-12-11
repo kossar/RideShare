@@ -254,6 +254,8 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
         // Idempotent endpoints expose optional Idempotency-Key header parameter and 409 ProblemDetails response
         var idempotentOperations = new (string Path, string Method)[]
         {
+            ("/api/v1/Transports/offer-for-need/{needId}", "post"),
+            ("/api/v1/Transports/request-for-offer/{offerId}", "post"),
             ("/api/v1/Transports/{id}/messages", "post"),
             ("/api/v1/Transports/{id}/accept", "post"),
             ("/api/v1/Transports/{id}/decline", "post"),
@@ -265,7 +267,8 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
             ("/api/v1/Locations", "post"),
             ("/api/v1/Vehicles", "post"),
             ("/api/v1/Alerts", "post"),
-            ("/api/v1/Reports", "post")
+            ("/api/v1/Reports", "post"),
+            ("/api/v1/Account/Blocks", "post")
         };
 
         foreach (var (path, method) in idempotentOperations)

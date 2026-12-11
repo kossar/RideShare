@@ -71,7 +71,7 @@ public class UserBlockService : IUserBlockService
             return ServiceResult.Conflict<BlockedUserModel>("You have already blocked this user.");
         }
 
-        var dto = await _unitOfWork.UserBlocks.GetDtoByIdAsync(entity.Id, blockerId, cancellationToken);
+        var dto = await _unitOfWork.UserBlocks.GetDtoByIdAsync(entity.Id, blockerId, CancellationToken.None);
         return ServiceResult.Ok(dto!);
     }
 
