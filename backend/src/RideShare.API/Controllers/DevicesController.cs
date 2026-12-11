@@ -57,7 +57,11 @@ public class DevicesController : ControllerBase
         [FromBody] RegisterDeviceRequest request,
         CancellationToken cancellationToken = default)
     {
-        var device = await _deviceService.RegisterAsync(User.GetUserId()!.Value, request, cancellationToken);
+        var device = await _deviceService.RegisterAsync(
+            User.GetUserId()!.Value,
+            request,
+            User.GetSessionId(),
+            cancellationToken);
         return Ok(device);
     }
 

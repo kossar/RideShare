@@ -81,8 +81,12 @@ public class UserDeviceRepository : BaseRepository<UserDevice>, IUserDeviceRepos
         Guid userId,
         CancellationToken cancellationToken = default)
     {
+        var nowOffset = DateTimeOffset.UtcNow;
         return await ReadOnlyQueryable
-            .Where(d => d.UserId == userId)
+            .Where(d => d.UserId == userId
+                && d.User != null
+                && !d.User.IsDeleted
+                && (!d.User.LockoutEnabled || d.User.LockoutEnd == null || d.User.LockoutEnd <= nowOffset))
             .OrderByDescending(d => d.LastSeenAt)
             .Select(d => new UserPushTarget(d.UserId, d.Platform.ToString(), d.PushToken))
             .ToListAsync(cancellationToken);
@@ -97,22 +101,63 @@ public class UserDeviceRepository : BaseRepository<UserDevice>, IUserDeviceRepos
             return Array.Empty<UserPushTarget>();
         }
 
+        var nowOffset = DateTimeOffset.UtcNow;
         return await ReadOnlyQueryable
-            .Where(d => userIds.Contains(d.UserId))
+            .Where(d => userIds.Contains(d.UserId)
+                && d.User != null
+                && !d.User.IsDeleted
+                && (!d.User.LockoutEnabled || d.User.LockoutEnd == null || d.User.LockoutEnd <= nowOffset))
             .OrderByDescending(d => d.LastSeenAt)
             .Select(d => new UserPushTarget(d.UserId, d.Platform.ToString(), d.PushToken))
             .ToListAsync(cancellationToken);
     }
 
-    public async Task<int> SoftDeleteByUserIdAsync(
+    public Task<int> SoftDeleteByUserIdAsync(
         Guid userId,
         DateTime deletedAtUtc,
         CancellationToken cancellationToken = default)
     {
+        return SoftDeleteWhereAsync(
+            d => !d.IsDeleted && d.UserId == userId,
+            deletedAtUtc,
+            cancellationToken);
+    }
+
+    public Task<int> SoftDeleteBySessionFamilyAsync(
+        Guid userId,
+        Guid sessionFamilyId,
+        DateTime deletedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        return SoftDeleteWhereAsync(
+            d => !d.IsDeleted && d.UserId == userId && d.SessionFamilyId == sessionFamilyId,
+            deletedAtUtc,
+            cancellationToken);
+    }
+
+    public Task<int> SoftDeleteOtherSessionFamiliesAsync(
+        Guid userId,
+        Guid currentSessionFamilyId,
+        DateTime deletedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        return SoftDeleteWhereAsync(
+            d => !d.IsDeleted
+                 && d.UserId == userId
+                 && (d.SessionFamilyId == null || d.SessionFamilyId != currentSessionFamilyId),
+            deletedAtUtc,
+            cancellationToken);
+    }
+
+    private async Task<int> SoftDeleteWhereAsync(
+        System.Linq.Expressions.Expression<Func<UserDevice, bool>> predicate,
+        DateTime deletedAtUtc,
+        CancellationToken cancellationToken)
+    {
         if (DbContext.Database.IsRelational())
         {
             return await DbSet
-                .Where(d => !d.IsDeleted && d.UserId == userId)
+                .Where(predicate)
                 .ExecuteUpdateAsync(
                     setters => setters
                         .SetProperty(d => d.IsDeleted, true)
@@ -121,8 +166,8 @@ public class UserDeviceRepository : BaseRepository<UserDevice>, IUserDeviceRepos
                     cancellationToken);
         }
 
-        var devices = await Queryable
-            .Where(d => d.UserId == userId)
+        var devices = await DbSet
+            .Where(predicate)
             .ToListAsync(cancellationToken);
 
         foreach (var device in devices)

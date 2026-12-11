@@ -972,6 +972,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)");
 
+                    b.Property<Guid?>("SessionFamilyId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
 
@@ -982,6 +985,8 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                         .HasFilter("\"IsDeleted\" = false");
 
                     b.HasIndex(new[] { "UserId", "IsDeleted", "LastSeenAt" }, "IX_UserDevices_User_IsDeleted_LastSeenAt");
+
+                    b.HasIndex(new[] { "UserId", "SessionFamilyId", "IsDeleted" }, "IX_UserDevices_User_SessionFamily_IsDeleted");
 
                     b.ToTable("UserDevices");
                 });

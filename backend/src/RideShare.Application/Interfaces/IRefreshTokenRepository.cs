@@ -24,6 +24,12 @@ public interface IRefreshTokenRepository
         DateTime utcNow,
         CancellationToken cancellationToken = default);
 
+    Task<bool> IsSessionActiveAsync(
+        Guid userId,
+        Guid familyId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default);
+
     Task<PagedResult<SessionModel>> GetActiveSessionsAsync(
         Guid userId,
         Guid? currentSessionId,

@@ -9,6 +9,7 @@ public class UserDevice : DomainEntity
     public Guid UserId { get; set; }
     public User? User { get; set; }
 
+    public Guid? SessionFamilyId { get; set; }
     public EDevicePlatform Platform { get; set; }
     public string PushToken { get; set; } = default!;
     public string? DeviceName { get; set; }
