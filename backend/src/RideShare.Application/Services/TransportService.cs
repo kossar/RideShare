@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using RideShare.Application.Common;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Transport;
+using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
@@ -30,131 +31,182 @@ public class TransportService : ITransportService
         _logger = logger ?? NullLogger<TransportService>.Instance;
     }
 
+    private sealed record SubmissionCommitInfo(
+        Guid NotifyRecipientId,
+        ENotificationType NotificationType,
+        NotificationTemplate Template,
+        string NotifyLink,
+        Guid TransportId,
+        Guid TransportNeedId,
+        Guid TransportOfferId,
+        Guid NeedOwnerUserId,
+        Guid OfferOwnerUserId);
+
     public async Task<ServiceResult<TransportMatchModel>> OfferForNeedAsync(
         Guid needId,
         OfferForNeedRequest request,
         Guid driverUserId,
         CancellationToken cancellationToken = default)
     {
-        var need = await _unitOfWork.TransportNeeds.GetActiveEntityByIdAsync(needId, cancellationToken);
-        if (need == null || !need.IsAd || !await _unitOfWork.Users.IsActiveAsync(need.UserId, cancellationToken))
-        {
-            return ServiceResult.NotFound<TransportMatchModel>("Ride need listing not found.");
-        }
-
-        if (need.UserId == driverUserId)
-        {
-            return ServiceResult.BadRequest<TransportMatchModel>("You cannot make an offer on your own ride need.");
-        }
-
-        if (await _unitOfWork.UserBlocks.IsBlockedAsync(need.UserId, driverUserId, cancellationToken))
-        {
-            return ServiceResult.Forbidden<TransportMatchModel>("You cannot submit an offer because this user has blocked you.");
-        }
-
-        if (await _unitOfWork.UserBlocks.IsBlockedAsync(driverUserId, need.UserId, cancellationToken))
-        {
-            return ServiceResult.Forbidden<TransportMatchModel>("You cannot submit an offer to a user you have blocked.");
-        }
-
-        if (need.StartAt <= DateTime.UtcNow)
-        {
-            return ServiceResult.Conflict<TransportMatchModel>("Cannot make an offer on a ride need that has already departed.");
-        }
-
-        if (request.AvailableSeatCount < need.PersonCount)
-        {
-            return ServiceResult.BadRequest<TransportMatchModel>(
-                $"Available seat count must be at least {need.PersonCount}.");
-        }
-
-        if (await _unitOfWork.Transports.HasAcceptedMatchForNeedAsync(needId, cancellationToken))
-        {
-            return ServiceResult.Conflict<TransportMatchModel>("This ride need already has an accepted offer.");
-        }
-
-        if (await _unitOfWork.Transports.HasActiveSubmissionForNeedAsync(needId, driverUserId, cancellationToken))
-        {
-            return ServiceResult.Conflict<TransportMatchModel>("You already have an active offer for this ride need.");
-        }
-
-        Vehicle? inlineVehicle = null;
-        var vehicleId = Guid.Empty;
-        if (request.VehicleId.HasValue)
-        {
-            if (!await _unitOfWork.Vehicles.ExistsAsync(request.VehicleId.Value, driverUserId, cancellationToken))
-            {
-                return ServiceResult.BadRequest<TransportMatchModel>("Selected vehicle was not found.");
-            }
-
-            vehicleId = request.VehicleId.Value;
-        }
-        else if (request.Vehicle != null)
-        {
-            inlineVehicle = new Vehicle
-            {
-                UserId = driverUserId,
-                Make = request.Vehicle.Make?.Trim(),
-                Model = request.Vehicle.Model?.Trim(),
-                Number = request.Vehicle.Number?.Trim() ?? string.Empty
-            };
-        }
-        else
-        {
-            return ServiceResult.BadRequest<TransportMatchModel>("Either VehicleId or Vehicle details must be provided.");
-        }
-
-        var counterOffer = new TransportOffer
-        {
-            UserId = driverUserId,
-            StartLocationId = need.StartLocationId,
-            DestinationLocationId = need.DestinationLocationId,
-            VehicleId = vehicleId,
-            Vehicle = inlineVehicle,
-            AvailableSeatCount = request.AvailableSeatCount,
-            Price = request.Price,
-            IsAd = false,
-            Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
-            StartAt = need.StartAt
-        };
-
-        var transport = new Transport
-        {
-            UserId = driverUserId,
-            TransportNeedId = need.Id,
-            TransportOffer = counterOffer,
-            Status = ETransportStatus.Submitted
-        };
-
-        _unitOfWork.Transports.Add(transport);
+        (ServiceResult<TransportMatchModel>? Failure, SubmissionCommitInfo? CommitInfo) outcome;
         try
         {
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            outcome = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+            {
+                var need = await _unitOfWork.TransportNeeds.GetActiveEntityForUpdateAsync(needId, ct);
+                if (need == null || !need.IsAd)
+                {
+                    return (
+                        Failure: ServiceResult.NotFound<TransportMatchModel>("Ride need listing not found."),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
+                await _unitOfWork.TransportNeeds.LockForUpdateAsync(need, ct);
+
+                if (need.IsDeleted
+                    || !need.IsAd
+                    || !await _unitOfWork.Users.IsActiveAsync(need.UserId, ct))
+                {
+                    return (
+                        Failure: ServiceResult.NotFound<TransportMatchModel>("Ride need listing not found."),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
+                if (need.UserId == driverUserId)
+                {
+                    return (
+                        Failure: ServiceResult.BadRequest<TransportMatchModel>("You cannot make an offer on your own ride need."),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
+                if (await _unitOfWork.UserBlocks.IsBlockedAsync(need.UserId, driverUserId, ct))
+                {
+                    return (
+                        Failure: ServiceResult.Forbidden<TransportMatchModel>("You cannot submit an offer because this user has blocked you."),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
+                if (await _unitOfWork.UserBlocks.IsBlockedAsync(driverUserId, need.UserId, ct))
+                {
+                    return (
+                        Failure: ServiceResult.Forbidden<TransportMatchModel>("You cannot submit an offer to a user you have blocked."),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
+                if (need.StartAt <= DateTime.UtcNow)
+                {
+                    return (
+                        Failure: ServiceResult.Conflict<TransportMatchModel>("Cannot make an offer on a ride need that has already departed."),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
+                if (request.AvailableSeatCount < need.PersonCount)
+                {
+                    return (
+                        Failure: ServiceResult.BadRequest<TransportMatchModel>(
+                            $"Available seat count must be at least {need.PersonCount}."),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
+                if (await _unitOfWork.Transports.HasAcceptedMatchForNeedAsync(needId, ct))
+                {
+                    return (
+                        Failure: ServiceResult.Conflict<TransportMatchModel>("This ride need already has an accepted offer."),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
+                if (await _unitOfWork.Transports.HasActiveSubmissionForNeedAsync(needId, driverUserId, ct))
+                {
+                    return (
+                        Failure: ServiceResult.Conflict<TransportMatchModel>("You already have an active offer for this ride need."),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
+                Vehicle? inlineVehicle = null;
+                var vehicleId = Guid.Empty;
+                if (request.VehicleId.HasValue)
+                {
+                    var savedVehicle = await AdReferenceHelper.LockActiveVehicleAsync(
+                        _unitOfWork,
+                        request.VehicleId.Value,
+                        driverUserId,
+                        ct);
+                    if (savedVehicle == null)
+                    {
+                        return (
+                            Failure: ServiceResult.BadRequest<TransportMatchModel>("Selected vehicle was not found."),
+                            CommitInfo: (SubmissionCommitInfo?)null);
+                    }
+
+                    vehicleId = savedVehicle.Id;
+                }
+                else if (request.Vehicle != null)
+                {
+                    inlineVehicle = new Vehicle
+                    {
+                        UserId = driverUserId,
+                        Make = request.Vehicle.Make?.Trim(),
+                        Model = request.Vehicle.Model?.Trim(),
+                        Number = request.Vehicle.Number?.Trim() ?? string.Empty
+                    };
+                }
+                else
+                {
+                    return (
+                        Failure: ServiceResult.BadRequest<TransportMatchModel>("Either VehicleId or Vehicle details must be provided."),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
+                var counterOffer = new TransportOffer
+                {
+                    UserId = driverUserId,
+                    StartLocationId = need.StartLocationId,
+                    DestinationLocationId = need.DestinationLocationId,
+                    VehicleId = vehicleId,
+                    Vehicle = inlineVehicle,
+                    AvailableSeatCount = request.AvailableSeatCount,
+                    Price = request.Price,
+                    IsAd = false,
+                    Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
+                    StartAt = need.StartAt
+                };
+
+                var transport = new Transport
+                {
+                    UserId = driverUserId,
+                    TransportNeedId = need.Id,
+                    TransportOffer = counterOffer,
+                    Status = ETransportStatus.Submitted
+                };
+
+                _unitOfWork.Transports.Add(transport);
+                await _unitOfWork.SaveChangesAsync(ct);
+
+                return (
+                    Failure: (ServiceResult<TransportMatchModel>?)null,
+                    CommitInfo: new SubmissionCommitInfo(
+                        need.UserId,
+                        ENotificationType.OfferReceived,
+                        new NotificationTemplate(NotificationContentKey.OfferReceived, new Dictionary<string, string>()),
+                        $"/transportneeds/{need.Id}",
+                        transport.Id,
+                        need.Id,
+                        counterOffer.Id,
+                        need.UserId,
+                        driverUserId));
+            }, cancellationToken);
         }
         catch (UniqueConstraintViolationException)
         {
             return ServiceResult.Conflict<TransportMatchModel>("You already have an active offer for this ride need.");
         }
 
-        await NotifyTemplatedSafelyAsync(
-            need.UserId,
-            ENotificationType.OfferReceived,
-            new NotificationTemplate(NotificationContentKey.OfferReceived, new Dictionary<string, string>()),
-            $"/transportneeds/{need.Id}",
-            transport.Id,
-            cancellationToken);
+        if (outcome.Failure != null)
+        {
+            return outcome.Failure;
+        }
 
-        await BroadcastMatchStatusChangedSafelyAsync(
-            transport.Id,
-            need.Id,
-            counterOffer.Id,
-            ETransportStatus.Submitted,
-            need.UserId,
-            driverUserId,
-            cancellationToken);
-
-        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(transport.Id, driverUserId, cancellationToken);
-        return ServiceResult.Ok(dto!);
+        return await CompleteSubmissionAsync(outcome.CommitInfo!, driverUserId, cancellationToken);
     }
 
     public async Task<ServiceResult<TransportMatchModel>> RequestForOfferAsync(
@@ -163,91 +215,146 @@ public class TransportService : ITransportService
         Guid passengerUserId,
         CancellationToken cancellationToken = default)
     {
-        var offer = await _unitOfWork.TransportOffers.GetActiveEntityByIdAsync(offerId, cancellationToken);
-        if (offer == null || !offer.IsAd || !await _unitOfWork.Users.IsActiveAsync(offer.UserId, cancellationToken))
-        {
-            return ServiceResult.NotFound<TransportMatchModel>("Ride offer listing not found.");
-        }
-
-        if (offer.UserId == passengerUserId)
-        {
-            return ServiceResult.BadRequest<TransportMatchModel>("You cannot request a seat on your own ride offer.");
-        }
-
-        if (await _unitOfWork.UserBlocks.IsBlockedAsync(offer.UserId, passengerUserId, cancellationToken))
-        {
-            return ServiceResult.Forbidden<TransportMatchModel>("You cannot request a seat because this user has blocked you.");
-        }
-
-        if (await _unitOfWork.UserBlocks.IsBlockedAsync(passengerUserId, offer.UserId, cancellationToken))
-        {
-            return ServiceResult.Forbidden<TransportMatchModel>("You cannot request a seat from a user you have blocked.");
-        }
-
-        if (offer.StartAt <= DateTime.UtcNow)
-        {
-            return ServiceResult.Conflict<TransportMatchModel>("Cannot request a seat on a ride offer that has already departed.");
-        }
-
-        if (await _unitOfWork.Transports.HasActiveSubmissionForOfferAsync(offerId, passengerUserId, cancellationToken))
-        {
-            return ServiceResult.Conflict<TransportMatchModel>("You already have an active request for this ride offer.");
-        }
-
-        var acceptedSeats = await _unitOfWork.Transports.GetAcceptedSeatCountForOfferAsync(offerId, cancellationToken);
-        if (acceptedSeats + request.PersonCount > offer.AvailableSeatCount)
-        {
-            return ServiceResult.Conflict<TransportMatchModel>("Not enough available seats on this ride offer.");
-        }
-
-        var counterNeed = new TransportNeed
-        {
-            UserId = passengerUserId,
-            StartLocationId = offer.StartLocationId,
-            DestinationLocationId = offer.DestinationLocationId,
-            PersonCount = request.PersonCount,
-            Price = request.Price ?? offer.Price,
-            IsAd = false,
-            Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
-            StartAt = offer.StartAt
-        };
-
-        var transport = new Transport
-        {
-            UserId = passengerUserId,
-            TransportOfferId = offer.Id,
-            TransportNeed = counterNeed,
-            Status = ETransportStatus.Submitted
-        };
-
-        _unitOfWork.Transports.Add(transport);
+        (ServiceResult<TransportMatchModel>? Failure, SubmissionCommitInfo? CommitInfo) outcome;
         try
         {
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            outcome = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+            {
+                var offer = await _unitOfWork.TransportOffers.GetActiveEntityForUpdateAsync(offerId, ct);
+                if (offer == null || !offer.IsAd)
+                {
+                    return (
+                        Failure: ServiceResult.NotFound<TransportMatchModel>("Ride offer listing not found."),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
+                await _unitOfWork.TransportOffers.LockForUpdateAsync(offer, ct);
+
+                if (offer.IsDeleted
+                    || !offer.IsAd
+                    || !await _unitOfWork.Users.IsActiveAsync(offer.UserId, ct))
+                {
+                    return (
+                        Failure: ServiceResult.NotFound<TransportMatchModel>("Ride offer listing not found."),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
+                if (offer.UserId == passengerUserId)
+                {
+                    return (
+                        Failure: ServiceResult.BadRequest<TransportMatchModel>("You cannot request a seat on your own ride offer."),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
+                if (await _unitOfWork.UserBlocks.IsBlockedAsync(offer.UserId, passengerUserId, ct))
+                {
+                    return (
+                        Failure: ServiceResult.Forbidden<TransportMatchModel>("You cannot request a seat because this user has blocked you."),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
+                if (await _unitOfWork.UserBlocks.IsBlockedAsync(passengerUserId, offer.UserId, ct))
+                {
+                    return (
+                        Failure: ServiceResult.Forbidden<TransportMatchModel>("You cannot request a seat from a user you have blocked."),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
+                if (offer.StartAt <= DateTime.UtcNow)
+                {
+                    return (
+                        Failure: ServiceResult.Conflict<TransportMatchModel>("Cannot request a seat on a ride offer that has already departed."),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
+                if (await _unitOfWork.Transports.HasActiveSubmissionForOfferAsync(offerId, passengerUserId, ct))
+                {
+                    return (
+                        Failure: ServiceResult.Conflict<TransportMatchModel>("You already have an active request for this ride offer."),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
+                var acceptedSeats = await _unitOfWork.Transports.GetAcceptedSeatCountForOfferAsync(offerId, ct);
+                if (acceptedSeats + request.PersonCount > offer.AvailableSeatCount)
+                {
+                    return (
+                        Failure: ServiceResult.Conflict<TransportMatchModel>("Not enough available seats on this ride offer."),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
+                var counterNeed = new TransportNeed
+                {
+                    UserId = passengerUserId,
+                    StartLocationId = offer.StartLocationId,
+                    DestinationLocationId = offer.DestinationLocationId,
+                    PersonCount = request.PersonCount,
+                    Price = request.Price ?? offer.Price,
+                    IsAd = false,
+                    Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
+                    StartAt = offer.StartAt
+                };
+
+                var transport = new Transport
+                {
+                    UserId = passengerUserId,
+                    TransportOfferId = offer.Id,
+                    TransportNeed = counterNeed,
+                    Status = ETransportStatus.Submitted
+                };
+
+                _unitOfWork.Transports.Add(transport);
+                await _unitOfWork.SaveChangesAsync(ct);
+
+                return (
+                    Failure: (ServiceResult<TransportMatchModel>?)null,
+                    CommitInfo: new SubmissionCommitInfo(
+                        offer.UserId,
+                        ENotificationType.RequestReceived,
+                        new NotificationTemplate(NotificationContentKey.RequestReceived, new Dictionary<string, string>()),
+                        $"/transportoffers/{offer.Id}",
+                        transport.Id,
+                        counterNeed.Id,
+                        offer.Id,
+                        passengerUserId,
+                        offer.UserId));
+            }, cancellationToken);
         }
         catch (UniqueConstraintViolationException)
         {
             return ServiceResult.Conflict<TransportMatchModel>("You already have an active request for this ride offer.");
         }
 
+        if (outcome.Failure != null)
+        {
+            return outcome.Failure;
+        }
+
+        return await CompleteSubmissionAsync(outcome.CommitInfo!, passengerUserId, cancellationToken);
+    }
+
+    private async Task<ServiceResult<TransportMatchModel>> CompleteSubmissionAsync(
+        SubmissionCommitInfo commitInfo,
+        Guid actingUserId,
+        CancellationToken cancellationToken)
+    {
         await NotifyTemplatedSafelyAsync(
-            offer.UserId,
-            ENotificationType.RequestReceived,
-            new NotificationTemplate(NotificationContentKey.RequestReceived, new Dictionary<string, string>()),
-            $"/transportoffers/{offer.Id}",
-            transport.Id,
+            commitInfo.NotifyRecipientId,
+            commitInfo.NotificationType,
+            commitInfo.Template,
+            commitInfo.NotifyLink,
+            commitInfo.TransportId,
             cancellationToken);
 
         await BroadcastMatchStatusChangedSafelyAsync(
-            transport.Id,
-            counterNeed.Id,
-            offer.Id,
+            commitInfo.TransportId,
+            commitInfo.TransportNeedId,
+            commitInfo.TransportOfferId,
             ETransportStatus.Submitted,
-            passengerUserId,
-            offer.UserId,
+            commitInfo.NeedOwnerUserId,
+            commitInfo.OfferOwnerUserId,
             cancellationToken);
 
-        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(transport.Id, passengerUserId, cancellationToken);
+        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(commitInfo.TransportId, actingUserId, cancellationToken);
         return ServiceResult.Ok(dto!);
     }
 

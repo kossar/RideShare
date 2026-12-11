@@ -8,6 +8,120 @@ namespace RideShare.Application.Helpers;
 
 public static class AdReferenceHelper
 {
+    public static async Task<Location?> LockActiveLocationAsync(
+        IUnitOfWork unitOfWork,
+        Guid locationId,
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        if (locationId == Guid.Empty)
+        {
+            return null;
+        }
+
+        var location = await unitOfWork.Locations.GetByIdForUpdateAsync(locationId, userId, cancellationToken);
+        if (location == null)
+        {
+            return null;
+        }
+
+        await unitOfWork.Locations.LockForUpdateAsync(location, cancellationToken);
+        return location.IsDeleted || location.IsSnapshot ? null : location;
+    }
+
+    public static async Task<(bool Found, Location? StartLocation, Location? DestinationLocation)> LockActiveLocationsAsync(
+        IUnitOfWork unitOfWork,
+        Guid userId,
+        Guid? startLocationId,
+        Guid? destinationLocationId,
+        CancellationToken cancellationToken)
+    {
+        Location? start = null;
+        Location? dest = null;
+
+        if (startLocationId.HasValue && destinationLocationId.HasValue)
+        {
+            if (startLocationId.Value == destinationLocationId.Value)
+            {
+                var shared = await LockActiveLocationAsync(unitOfWork, startLocationId.Value, userId, cancellationToken);
+                return shared == null ? (false, null, null) : (true, shared, shared);
+            }
+
+            // Acquire row locks in deterministic ID order to avoid deadlocks.
+            if (startLocationId.Value.CompareTo(destinationLocationId.Value) < 0)
+            {
+                start = await LockActiveLocationAsync(unitOfWork, startLocationId.Value, userId, cancellationToken);
+                if (start == null)
+                {
+                    return (false, null, null);
+                }
+
+                dest = await LockActiveLocationAsync(unitOfWork, destinationLocationId.Value, userId, cancellationToken);
+                if (dest == null)
+                {
+                    return (false, null, null);
+                }
+            }
+            else
+            {
+                dest = await LockActiveLocationAsync(unitOfWork, destinationLocationId.Value, userId, cancellationToken);
+                if (dest == null)
+                {
+                    return (false, null, null);
+                }
+
+                start = await LockActiveLocationAsync(unitOfWork, startLocationId.Value, userId, cancellationToken);
+                if (start == null)
+                {
+                    return (false, null, null);
+                }
+            }
+
+            return (true, start, dest);
+        }
+
+        if (startLocationId.HasValue)
+        {
+            start = await LockActiveLocationAsync(unitOfWork, startLocationId.Value, userId, cancellationToken);
+            if (start == null)
+            {
+                return (false, null, null);
+            }
+        }
+
+        if (destinationLocationId.HasValue)
+        {
+            dest = await LockActiveLocationAsync(unitOfWork, destinationLocationId.Value, userId, cancellationToken);
+            if (dest == null)
+            {
+                return (false, null, null);
+            }
+        }
+
+        return (true, start, dest);
+    }
+
+    public static async Task<Vehicle?> LockActiveVehicleAsync(
+        IUnitOfWork unitOfWork,
+        Guid vehicleId,
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        if (vehicleId == Guid.Empty)
+        {
+            return null;
+        }
+
+        var vehicle = await unitOfWork.Vehicles.GetByIdForUpdateAsync(vehicleId, userId, cancellationToken);
+        if (vehicle == null)
+        {
+            return null;
+        }
+
+        await unitOfWork.Vehicles.LockForUpdateAsync(vehicle, cancellationToken);
+        return vehicle.IsDeleted || vehicle.IsSnapshot ? null : vehicle;
+    }
+
     public static async Task<(bool Found, bool Changed, Location? Location)> ResolveUpdatedLocationAsync(
         IUnitOfWork unitOfWork,
         Guid userId,
@@ -19,13 +133,7 @@ public static class AdReferenceHelper
     {
         if (requestedLocationId.HasValue && requestedLocationId.Value != existingLocationId)
         {
-            if (requestedLocationId.Value == Guid.Empty
-                || !await unitOfWork.Locations.ExistsAsync(requestedLocationId.Value, userId, cancellationToken))
-            {
-                return (false, false, null);
-            }
-
-            var target = await unitOfWork.Locations.GetByIdForUpdateAsync(requestedLocationId.Value, userId, cancellationToken);
+            var target = await LockActiveLocationAsync(unitOfWork, requestedLocationId.Value, userId, cancellationToken);
             if (target == null)
             {
                 return (false, false, null);
@@ -56,13 +164,7 @@ public static class AdReferenceHelper
     {
         if (requestedVehicleId.HasValue && requestedVehicleId.Value != existingVehicleId)
         {
-            if (requestedVehicleId.Value == Guid.Empty
-                || !await unitOfWork.Vehicles.ExistsAsync(requestedVehicleId.Value, userId, cancellationToken))
-            {
-                return (false, false, null);
-            }
-
-            var target = await unitOfWork.Vehicles.GetByIdForUpdateAsync(requestedVehicleId.Value, userId, cancellationToken);
+            var target = await LockActiveVehicleAsync(unitOfWork, requestedVehicleId.Value, userId, cancellationToken);
             if (target == null)
             {
                 return (false, false, null);

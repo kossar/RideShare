@@ -1,0 +1,677 @@
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using RideShare.Application.Common;
+using RideShare.Application.DTOs.Ad;
+using RideShare.Application.DTOs.Alert;
+using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Identity;
+using RideShare.Application.DTOs.Location;
+using RideShare.Application.DTOs.Notification;
+using RideShare.Application.DTOs.Transport;
+using RideShare.Application.DTOs.TransportNeed;
+using RideShare.Application.DTOs.TransportOffer;
+using RideShare.Application.DTOs.Vehicle;
+using RideShare.Application.Interfaces;
+using RideShare.Application.Services;
+using RideShare.Domain.Entities;
+using RideShare.Domain.Enums;
+using Xunit;
+
+namespace RideShare.UnitTests;
+
+public class ConcurrencyLockingUnitTests
+{
+    [Fact]
+    public async Task OfferForNeedAsync_WhenLockedNeedBecomesDeleted_ReturnsNotFoundWithoutSaving()
+    {
+        var needOwnerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var need = new TransportNeed
+        {
+            Id = Guid.NewGuid(),
+            UserId = needOwnerId,
+            IsAd = true,
+            PersonCount = 1,
+            StartAt = DateTime.UtcNow.AddDays(2)
+        };
+
+        var uow = new LockingTestUnitOfWork
+        {
+            NeedRepo =
+            {
+                Need = need,
+                OnLock = n => n.IsDeleted = true
+            }
+        };
+
+        var service = new TransportService(uow, new NoOpNotificationService());
+        var result = await service.OfferForNeedAsync(
+            need.Id,
+            new OfferForNeedRequest
+            {
+                Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "123ABC" },
+                AvailableSeatCount = 2,
+                Price = 10m
+            },
+            driverId);
+
+        result.Outcome.Should().Be(ServiceOutcome.NotFound);
+        uow.TransactionCount.Should().Be(1);
+        uow.NeedRepo.LockCalls.Should().Be(1);
+        uow.SaveChangesCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task OfferForNeedAsync_WhenLockedVehicleBecomesSnapshot_ReturnsBadRequestWithoutSaving()
+    {
+        var needOwnerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var need = new TransportNeed
+        {
+            Id = Guid.NewGuid(),
+            UserId = needOwnerId,
+            IsAd = true,
+            PersonCount = 1,
+            StartAt = DateTime.UtcNow.AddDays(2)
+        };
+        var vehicle = new Vehicle
+        {
+            Id = Guid.NewGuid(),
+            UserId = driverId,
+            Make = "Honda",
+            Model = "Civic",
+            Number = "777DRV"
+        };
+
+        var uow = new LockingTestUnitOfWork
+        {
+            NeedRepo = { Need = need },
+            VehicleRepo =
+            {
+                Vehicle = vehicle,
+                OnLock = v => v.IsSnapshot = true
+            }
+        };
+
+        var service = new TransportService(uow, new NoOpNotificationService());
+        var result = await service.OfferForNeedAsync(
+            need.Id,
+            new OfferForNeedRequest
+            {
+                VehicleId = vehicle.Id,
+                AvailableSeatCount = 2,
+                Price = 10m
+            },
+            driverId);
+
+        result.Outcome.Should().Be(ServiceOutcome.BadRequest);
+        uow.TransactionCount.Should().Be(1);
+        uow.NeedRepo.LockCalls.Should().Be(1);
+        uow.VehicleRepo.LockCalls.Should().Be(1);
+        uow.SaveChangesCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task RequestForOfferAsync_WhenLockedOfferBecomesDeleted_ReturnsNotFoundWithoutSaving()
+    {
+        var driverId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var offer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = driverId,
+            IsAd = true,
+            AvailableSeatCount = 3,
+            Price = 15m,
+            StartAt = DateTime.UtcNow.AddDays(2)
+        };
+
+        var uow = new LockingTestUnitOfWork
+        {
+            OfferRepo =
+            {
+                Offer = offer,
+                OnLock = o => o.IsDeleted = true
+            }
+        };
+
+        var service = new TransportService(uow, new NoOpNotificationService());
+        var result = await service.RequestForOfferAsync(
+            offer.Id,
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m },
+            passengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.NotFound);
+        uow.TransactionCount.Should().Be(1);
+        uow.OfferRepo.LockCalls.Should().Be(1);
+        uow.SaveChangesCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task RequestForOfferAsync_WhenLockedOfferReducesSeatsBelowRequested_ReturnsConflictWithoutSaving()
+    {
+        var driverId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var offer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = driverId,
+            IsAd = true,
+            AvailableSeatCount = 2,
+            Price = 15m,
+            StartAt = DateTime.UtcNow.AddDays(2)
+        };
+
+        var uow = new LockingTestUnitOfWork
+        {
+            OfferRepo =
+            {
+                Offer = offer,
+                OnLock = o => o.AvailableSeatCount = 1
+            },
+            TransportRepo = { AcceptedSeatsForOffer = 1 }
+        };
+
+        var service = new TransportService(uow, new NoOpNotificationService());
+        var result = await service.RequestForOfferAsync(
+            offer.Id,
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m },
+            passengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        uow.TransactionCount.Should().Be(1);
+        uow.OfferRepo.LockCalls.Should().Be(1);
+        uow.SaveChangesCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task TransportOfferService_CreateAsync_WhenLockedLocationBecomesDeleted_ReturnsNullWithoutSaving()
+    {
+        var userId = Guid.NewGuid();
+        var loc = new Location
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            Country = "Estonia",
+            City = "Tallinn",
+            Address = "Viru 1"
+        };
+
+        var uow = new LockingTestUnitOfWork
+        {
+            LocationRepo =
+            {
+                Locations = { [loc.Id] = loc },
+                OnLock = l => l.IsDeleted = true
+            }
+        };
+
+        var service = new TransportOfferService(
+            uow,
+            new NoOpSavedAlertService(),
+            new NoOpMatchLifecycleService(),
+            NullLogger<TransportOfferService>.Instance);
+
+        var created = await service.CreateAsync(new CreateUpdateTransportOfferModel
+        {
+            StartLocationId = loc.Id,
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 2" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Ford", Model = "Focus", Number = "111AAA" },
+            AvailableSeatCount = 2,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(2)
+        }, userId);
+
+        created.Should().BeNull();
+        uow.TransactionCount.Should().Be(1);
+        uow.LocationRepo.LockCalls.Should().Be(1);
+        uow.SaveChangesCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task TransportNeedService_CreateAsync_WhenLockedLocationBecomesSnapshot_ReturnsNullWithoutSaving()
+    {
+        var userId = Guid.NewGuid();
+        var loc = new Location
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            Country = "Estonia",
+            City = "Tallinn",
+            Address = "Viru 1"
+        };
+
+        var uow = new LockingTestUnitOfWork
+        {
+            LocationRepo =
+            {
+                Locations = { [loc.Id] = loc },
+                OnLock = l => l.IsSnapshot = true
+            }
+        };
+
+        var service = new TransportNeedService(
+            uow,
+            new NoOpSavedAlertService(),
+            new NoOpMatchLifecycleService(),
+            NullLogger<TransportNeedService>.Instance);
+
+        var created = await service.CreateAsync(new CreateUpdateTransportNeedModel
+        {
+            StartLocationId = loc.Id,
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 2" },
+            PersonCount = 1,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(2)
+        }, userId);
+
+        created.Should().BeNull();
+        uow.TransactionCount.Should().Be(1);
+        uow.LocationRepo.LockCalls.Should().Be(1);
+        uow.SaveChangesCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task TransportOfferService_DeleteScheduleAsync_LocksAllAndExcludesConcurrentlyDeletedOccurrences()
+    {
+        var userId = Guid.NewGuid();
+        var scheduleId = Guid.NewGuid();
+        var offer1 = new TransportOffer
+        {
+            Id = Guid.Parse("00000000-0000-0000-0000-000000000001"),
+            UserId = userId,
+            ScheduleId = scheduleId,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(2)
+        };
+        var offer2 = new TransportOffer
+        {
+            Id = Guid.Parse("00000000-0000-0000-0000-000000000002"),
+            UserId = userId,
+            ScheduleId = scheduleId,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        };
+
+        var callLog = new List<string>();
+        var uow = new LockingTestUnitOfWork
+        {
+            OfferRepo =
+            {
+                ScheduleOffers = [offer2, offer1],
+                OnLock = o =>
+                {
+                    callLog.Add($"lock:{o.Id}");
+                    if (o.Id == offer1.Id)
+                    {
+                        o.IsDeleted = true;
+                    }
+                }
+            },
+            TransportRepo =
+            {
+                OnQueryOfferMatches = ids =>
+                {
+                    callLog.Add($"query:{string.Join(",", ids)}");
+                }
+            }
+        };
+
+        var service = new TransportOfferService(
+            uow,
+            new NoOpSavedAlertService(),
+            new NoOpMatchLifecycleService(),
+            NullLogger<TransportOfferService>.Instance);
+
+        var deleted = await service.DeleteScheduleAsync(scheduleId, userId);
+
+        deleted.Should().BeTrue();
+        uow.OfferRepo.LockCalls.Should().Be(2);
+        callLog.Should().ContainInOrder($"lock:{offer1.Id}", $"lock:{offer2.Id}", $"query:{offer2.Id}");
+        uow.OfferRepo.RemovedOffers.Should().ContainSingle(o => o.Id == offer2.Id);
+    }
+
+    [Fact]
+    public async Task MatchLifecycleService_CancelActiveMatchesAndFutureAdsForUserAsync_LocksAdsBeforeQueryingMatches()
+    {
+        var userId = Guid.NewGuid();
+        var utcNow = DateTime.UtcNow;
+        var offer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            IsAd = true,
+            StartAt = utcNow.AddDays(2)
+        };
+        var need = new TransportNeed
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            IsAd = true,
+            StartAt = utcNow.AddDays(3)
+        };
+
+        var callLog = new List<string>();
+        var uow = new LockingTestUnitOfWork
+        {
+            OfferRepo =
+            {
+                FutureOpenAds = [offer],
+                OnLock = _ => callLog.Add("lock-offer")
+            },
+            NeedRepo =
+            {
+                FutureOpenAds = [need],
+                OnLock = _ => callLog.Add("lock-need")
+            },
+            TransportRepo =
+            {
+                OnQueryUserMatches = () => callLog.Add("query-user"),
+                OnQueryOfferMatches = _ => callLog.Add("query-offers"),
+                OnQueryNeedMatches = _ => callLog.Add("query-needs")
+            }
+        };
+
+        var service = new MatchLifecycleService(uow, new NoOpNotificationService());
+        await service.CancelActiveMatchesAndFutureAdsForUserAsync(userId, utcNow, "Locked", "locked");
+
+        callLog.Should().ContainInOrder("lock-offer", "lock-need", "query-user", "query-offers", "query-needs");
+        uow.OfferRepo.RemovedOffers.Should().ContainSingle(o => o.Id == offer.Id);
+        uow.NeedRepo.RemovedNeeds.Should().ContainSingle(n => n.Id == need.Id);
+    }
+
+    private sealed class LockingTestUnitOfWork : IUnitOfWork
+    {
+        public int TransactionCount { get; private set; }
+        public int SaveChangesCount { get; private set; }
+        public StubLocationRepository LocationRepo { get; } = new();
+        public StubVehicleRepository VehicleRepo { get; } = new();
+        public StubTransportNeedRepository NeedRepo { get; } = new();
+        public StubTransportOfferRepository OfferRepo { get; } = new();
+        public StubTransportRepository TransportRepo { get; } = new();
+        public StubUserRepository UserRepo { get; } = new();
+        public StubUserBlockRepository UserBlockRepo { get; } = new();
+
+        public ILocationRepository Locations => LocationRepo;
+        public IVehicleRepository Vehicles => VehicleRepo;
+        public ITransportNeedRepository TransportNeeds => NeedRepo;
+        public ITransportOfferRepository TransportOffers => OfferRepo;
+        public ITransportRepository Transports => TransportRepo;
+        public IChatMessageRepository ChatMessages => throw new NotSupportedException();
+        public INotificationRepository Notifications => throw new NotSupportedException();
+        public INotificationPreferenceRepository NotificationPreferences => throw new NotSupportedException();
+        public IUserDeviceRepository UserDevices => throw new NotSupportedException();
+        public IReviewRepository Reviews => throw new NotSupportedException();
+        public IReportRepository Reports => throw new NotSupportedException();
+        public IFaqRepository Faqs => throw new NotSupportedException();
+        public ISavedAlertRepository SavedAlerts => throw new NotSupportedException();
+        public IUserBlockRepository UserBlocks => UserBlockRepo;
+        public IRefreshTokenRepository RefreshTokens => throw new NotSupportedException();
+        public IUserRepository Users => UserRepo;
+
+        public Schedule AddSchedule(Schedule schedule) => schedule;
+        public void Detach(object entity) { }
+        public void ClearChangeTracker() { }
+
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            SaveChangesCount++;
+            return Task.FromResult(1);
+        }
+
+        public Task<T> ExecuteInTransactionAsync<T>(
+            Func<CancellationToken, Task<T>> action,
+            CancellationToken cancellationToken = default)
+        {
+            TransactionCount++;
+            return action(cancellationToken);
+        }
+    }
+
+    private sealed class StubLocationRepository : ILocationRepository
+    {
+        public Dictionary<Guid, Location> Locations { get; } = new();
+        public int LockCalls { get; private set; }
+        public Action<Location>? OnLock { get; set; }
+
+        public Task<Location?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Locations.TryGetValue(id, out var loc) && loc.UserId == userId && !loc.IsDeleted && !loc.IsSnapshot ? loc : null);
+
+        public Task LockForUpdateAsync(Location location, CancellationToken cancellationToken = default)
+        {
+            LockCalls++;
+            OnLock?.Invoke(location);
+            return Task.CompletedTask;
+        }
+
+        public Task<PagedResult<CreateUpdateLocationModel>> GetPagedByUserAsync(Guid userId, int page, int pageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<CreateUpdateLocationModel?> GetDtoByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Location?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> IsReferencedByAdOrBookingAsync(Guid locationId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task ReassignReferencesAsync(Guid fromLocationId, Guid toLocationId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Location Add(Location location) => location;
+        public void Update(Location location) { }
+        public void Remove(Location location) { }
+    }
+
+    private sealed class StubVehicleRepository : IVehicleRepository
+    {
+        public Vehicle? Vehicle { get; set; }
+        public int LockCalls { get; private set; }
+        public Action<Vehicle>? OnLock { get; set; }
+
+        public Task<Vehicle?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Vehicle != null && Vehicle.Id == id && Vehicle.UserId == userId && !Vehicle.IsDeleted && !Vehicle.IsSnapshot ? Vehicle : null);
+
+        public Task LockForUpdateAsync(Vehicle vehicle, CancellationToken cancellationToken = default)
+        {
+            LockCalls++;
+            OnLock?.Invoke(vehicle);
+            return Task.CompletedTask;
+        }
+
+        public Task<PagedResult<VehicleModel>> GetPagedByUserAsync(Guid userId, int page, int pageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<VehicleModel?> GetDtoByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Vehicle?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> IsReferencedByAdOrBookingAsync(Guid vehicleId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task ReassignReferencesAsync(Guid fromVehicleId, Guid toVehicleId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Vehicle Add(Vehicle vehicle) => vehicle;
+        public void Update(Vehicle vehicle) { }
+        public void Remove(Vehicle vehicle) { }
+    }
+
+    private sealed class StubTransportNeedRepository : ITransportNeedRepository
+    {
+        public TransportNeed? Need { get; set; }
+        public List<TransportNeed> FutureOpenAds { get; set; } = [];
+        public List<TransportNeed> RemovedNeeds { get; } = [];
+        public int LockCalls { get; private set; }
+        public Action<TransportNeed>? OnLock { get; set; }
+
+        public Task<TransportNeed?> GetActiveEntityForUpdateAsync(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Need != null && Need.Id == id && !Need.IsDeleted ? Need : null);
+
+        public Task LockForUpdateAsync(TransportNeed need, CancellationToken cancellationToken = default)
+        {
+            LockCalls++;
+            OnLock?.Invoke(need);
+            return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyList<TransportNeed>> GetFutureOpenAdsForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<TransportNeed>>(FutureOpenAds);
+
+        public TransportNeed Add(TransportNeed transportNeed) => transportNeed;
+        public void RemoveRange(IEnumerable<TransportNeed> transportNeeds) => RemovedNeeds.AddRange(transportNeeds);
+
+        public Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, int page, int pageSize, AdFilterParams? filter = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<TransportAdListModel>> GetPagedUserAdsAsync(Guid userId, int page, int pageSize, string? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TransportAdListModel>> GetLatestActiveAdsAsync(int count, Guid? viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportNeedModel?> GetDtoByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportNeed?> GetActiveEntityByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportNeed?> GetActiveEntityForDeleteAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportNeed?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportNeed?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TransportNeed>> GetFutureByScheduleForDeleteAsync(Guid scheduleId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public void Update(TransportNeed transportNeed) { }
+        public void Remove(TransportNeed transportNeed) { }
+    }
+
+    private sealed class StubTransportOfferRepository : ITransportOfferRepository
+    {
+        public TransportOffer? Offer { get; set; }
+        public List<TransportOffer> ScheduleOffers { get; set; } = [];
+        public List<TransportOffer> FutureOpenAds { get; set; } = [];
+        public List<TransportOffer> RemovedOffers { get; } = [];
+        public int LockCalls { get; private set; }
+        public Action<TransportOffer>? OnLock { get; set; }
+
+        public Task<TransportOffer?> GetActiveEntityForUpdateAsync(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Offer != null && Offer.Id == id && !Offer.IsDeleted ? Offer : null);
+
+        public Task LockForUpdateAsync(TransportOffer offer, CancellationToken cancellationToken = default)
+        {
+            LockCalls++;
+            OnLock?.Invoke(offer);
+            return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyList<TransportOffer>> GetFutureByScheduleForDeleteAsync(Guid scheduleId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<TransportOffer>>(ScheduleOffers);
+
+        public Task<IReadOnlyList<TransportOffer>> GetFutureOpenAdsForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<TransportOffer>>(FutureOpenAds);
+
+        public TransportOffer Add(TransportOffer transportOffer) => transportOffer;
+        public void RemoveRange(IEnumerable<TransportOffer> transportOffers) => RemovedOffers.AddRange(transportOffers);
+        public void RemoveStopLocations(IEnumerable<TransportOfferStop> stopLocations) { }
+
+        public Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, int page, int pageSize, AdFilterParams? filter = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<TransportAdListModel>> GetPagedUserAdsAsync(Guid userId, int page, int pageSize, string? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TransportAdListModel>> GetLatestActiveAdsAsync(int count, Guid? viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportOfferModel?> GetDtoByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportOffer?> GetActiveEntityByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportOffer?> GetActiveEntityForDeleteAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportOffer?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportOffer?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public void Update(TransportOffer transportOffer) { }
+        public void Remove(TransportOffer transportOffer) { }
+    }
+
+    private sealed class StubTransportRepository : ITransportRepository
+    {
+        public int AcceptedSeatsForOffer { get; set; }
+        public Action? OnQueryUserMatches { get; set; }
+        public Action<IReadOnlyCollection<Guid>>? OnQueryOfferMatches { get; set; }
+        public Action<IReadOnlyCollection<Guid>>? OnQueryNeedMatches { get; set; }
+
+        public Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<bool> HasActiveSubmissionForOfferAsync(Guid offerId, Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<int> GetAcceptedSeatCountForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) => Task.FromResult(AcceptedSeatsForOffer);
+
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetUpcomingActiveMatchInfosForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default)
+        {
+            OnQueryUserMatches?.Invoke();
+            return Task.FromResult<IReadOnlyList<ActiveMatchCascadeInfo>>([]);
+        }
+
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForOffersAsync(IReadOnlyCollection<Guid> offerIds, CancellationToken cancellationToken = default)
+        {
+            OnQueryOfferMatches?.Invoke(offerIds);
+            return Task.FromResult<IReadOnlyList<ActiveMatchCascadeInfo>>([]);
+        }
+
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForNeedsAsync(IReadOnlyCollection<Guid> needIds, CancellationToken cancellationToken = default)
+        {
+            OnQueryNeedMatches?.Invoke(needIds);
+            return Task.FromResult<IReadOnlyList<ActiveMatchCascadeInfo>>([]);
+        }
+
+        public Transport Add(Transport transport) => transport;
+
+        public Task<IReadOnlyList<TransportMatchModel>> GetMatchesForNeedAsync(Guid needId, Guid? onlySubmitterUserId, Guid viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TransportMatchModel>> GetMatchesForOfferAsync(Guid offerId, Guid? onlySubmitterUserId, Guid viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportMatchModel?> GetMatchDtoByIdAsync(Guid id, Guid viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Transport?> GetByIdForDecisionAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task LockParentListingForDecisionAsync(Transport transport, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TryTransitionDecisionStatusAsync(Transport transport, ETransportStatus expectedStatus, ETransportStatus newStatus, string? cancellationReason = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportChatAccessInfo?> GetChatAccessInfoAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportReviewAccessInfo?> GetReviewAccessInfoAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(Guid userId, int page, int pageSize, bool includePast = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<DueRideCompletionInfo>> GetDueForCompletionAsync(DateTime cutoffUtc, int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TryMarkAsCompletedAsync(Guid transportId, DateTime completedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<DueRideCompletionInfo?> GetDueCompletionInfoByIdAsync(Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<DueRideCompletionInfo>> GetPendingReviewRemindersAsync(int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task MarkReviewRemindersProcessedAsync(Guid transportId, DateTime processedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TryReportNoShowAsync(Transport transport, ETransportStatus expectedStatus, Guid reportedByUserId, DateTime reportedAtUtc, string? reason, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<OverdueSubmittedMatchInfo>> GetOverdueSubmittedAsync(DateTime utcNow, int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TryMarkAsExpiredAsync(Guid transportId, DateTime expiredAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> GetCompletedRidesCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> GetNoShowCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> GetActiveUpcomingMatchCountForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForNeedAsync(Guid needId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> HasHistoricalOrPastAcceptedMatchForOfferAsync(Guid offerId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> HasHistoricalOrPastAcceptedMatchForNeedAsync(Guid needId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetCancellableMatchInfosForOfferAsync(Guid offerId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetCancellableMatchInfosForNeedAsync(Guid needId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task CancelMatchesAsync(IReadOnlyCollection<Guid> transportIds, string cancellationReason, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    private sealed class StubUserRepository : IUserRepository
+    {
+        public Task<PublicUserBasicInfo?> GetPublicProfileInfoAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> IsActiveAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(true);
+    }
+
+    private sealed class StubUserBlockRepository : IUserBlockRepository
+    {
+        public Task<bool> IsBlockedAsync(Guid blockerId, Guid blockedUserId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<PagedResult<BlockedUserModel>> GetPagedByBlockerAsync(Guid blockerId, int page, int pageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<BlockedUserModel?> GetDtoByIdAsync(Guid id, Guid blockerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<UserBlock?> GetActiveBlockAsync(Guid blockerId, Guid targetId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> ActiveUserExistsAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public UserBlock Add(UserBlock userBlock) => throw new NotSupportedException();
+        public void Remove(UserBlock userBlock) => throw new NotSupportedException();
+    }
+
+    private sealed class NoOpNotificationService : INotificationService
+    {
+        public Task<NotificationsResponse> GetForUserAsync(Guid userId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, bool unreadOnly = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ServiceResult<NotificationModel>> MarkAsReadAsync(Guid notificationId, Guid actingUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<MarkAllReadResponse> MarkAllAsReadAsync(Guid actingUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<NotificationPreferencesResponse> GetPreferencesAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<NotificationPreferencesResponse> UpdatePreferencesAsync(Guid userId, UpdateNotificationPreferencesRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task NotifyAsync(Guid recipientUserId, ENotificationType type, string title, string body, string? linkUrl = null, Guid? relatedTransportId = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task NotifyManyAsync(ENotificationType type, IReadOnlyList<NotificationRecipientPayload> recipients, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    private sealed class NoOpSavedAlertService : ISavedAlertService
+    {
+        public Task<PagedResult<SavedAlertModel>> GetAllByUserAsync(Guid userId, int page = 1, int pageSize = 20, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<SavedAlertModel?> GetByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ServiceResult<SavedAlertModel>> CreateAsync(CreateSavedAlertRequest request, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task NotifyMatchingAlertsAsync(AlertMatchContext context, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    private sealed class NoOpMatchLifecycleService : IMatchLifecycleService
+    {
+        public Task<MatchCascadeResult> CancelMatchesForDeletedAdAsync(IReadOnlyCollection<ActiveMatchCascadeInfo> activeMatches, Guid ownerUserId, string cancellationReason, string notificationBodyReason, CancellationToken cancellationToken = default) =>
+            Task.FromResult(MatchCascadeResult.Empty);
+
+        public Task<MatchCascadeResult> CancelActiveMatchesAndFutureAdsForUserAsync(Guid userId, DateTime utcNow, string cancellationReason, string notificationBodyReason, CancellationToken cancellationToken = default) =>
+            Task.FromResult(MatchCascadeResult.Empty);
+
+        public Task DispatchCancellationNotificationsAsync(MatchCascadeResult cascade, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task NotifyMaterialRideUpdateAsync(IReadOnlyCollection<ActiveMatchCascadeInfo> activeMatches, Guid ownerUserId, string linkUrl, string routeLabel, string changedFieldsSummary, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+}

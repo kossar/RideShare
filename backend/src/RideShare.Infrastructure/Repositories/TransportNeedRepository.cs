@@ -410,6 +410,12 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
             .FirstOrDefaultAsync(tn => tn.Id == id, cancellationToken);
     }
 
+    public Task<TransportNeed?> GetActiveEntityForUpdateAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return Queryable
+            .FirstOrDefaultAsync(tn => tn.Id == id, cancellationToken);
+    }
+
     public Task<TransportNeed?> GetActiveEntityForDeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
         return Queryable
