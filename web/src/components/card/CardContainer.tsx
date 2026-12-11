@@ -3,17 +3,14 @@ import DirectionsCarRoundedIcon from "@mui/icons-material/DirectionsCarRounded";
 import PersonSearchRoundedIcon from "@mui/icons-material/PersonSearchRounded";
 import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
 import { Box, Button, Card, CardContent, Chip, Divider, Stack, Typography } from "@mui/material";
-import { useContext } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
 import type { TransportAdListModel } from "../../api/types";
-import { AppContext } from "../../context/AppContext";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import RatingBadge from "../reviews/RatingBadge";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
 import RidePreferenceChips, { hasRidePreferences } from "../ads/RidePreferenceChips";
-import CardLogin from "./CardLogin";
 
 export type ITransportAdCardProps = {
   transportAd: TransportAdListModel;
@@ -27,7 +24,6 @@ export type ITransportAdCardProps = {
 const CardContainer = (props: ITransportAdCardProps) => {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
-  const appState = useContext(AppContext);
   const isNeed = Boolean(props.transportAd.isTransportNeed);
   const seatCount = props.transportAd.personSeatCount ?? 0;
   const remainingSeatCount = props.transportAd.remainingSeatCount;
@@ -156,25 +152,21 @@ const CardContainer = (props: ITransportAdCardProps) => {
               </Typography>
             </Box>
 
-            {appState.auth.token === null ? (
-              <CardLogin name={t("ads.card.loginToView")} />
-            ) : (
-              <Button
-                title={t("common.view")}
-                variant="contained"
-                color={isNeed ? "primary" : "info"}
-                size="medium"
-                component={RouterLink}
-                to={
-                  isNeed
-                    ? `/transportneeds/${props.transportAd.id}`
-                    : `/transportoffers/${props.transportAd.id}`
-                }
-                sx={{ px: 3 }}
-              >
-                {t("common.view")}
-              </Button>
-            )}
+            <Button
+              title={t("common.view")}
+              variant="contained"
+              color={isNeed ? "primary" : "info"}
+              size="medium"
+              component={RouterLink}
+              to={
+                isNeed
+                  ? `/transportneeds/${props.transportAd.id}`
+                  : `/transportoffers/${props.transportAd.id}`
+              }
+              sx={{ px: 3 }}
+            >
+              {t("common.view")}
+            </Button>
           </Stack>
         </Stack>
       </CardContent>

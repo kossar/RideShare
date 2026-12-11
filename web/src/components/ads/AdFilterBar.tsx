@@ -1,4 +1,6 @@
 import AlertIcon from "@mui/icons-material/NotificationsActiveOutlined";
+import SearchIcon from "@mui/icons-material/Search";
+import TuneIcon from "@mui/icons-material/Tune";
 import {
   Alert,
   Box,
@@ -18,9 +20,9 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { FormEvent, useContext, useEffect, useRef, useState } from "react";
+import { FormEvent, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link as RouterLink, useNavigate } from "react-router-dom";
+import { Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
 import type { GeocodeSuggestionModel } from "../../api/types";
 import { AppContext } from "../../context/AppContext";
 import { ESTONIAN_CITIES, findCityNameByCoords } from "../../helpers/estonianCities";
@@ -82,19 +84,29 @@ export function hasCorridorFilters(filters: AdFilterState): boolean {
   );
 }
 
+export function countActiveSecondaryFilters(filters: AdFilterState): number {
+  let count = 0;
+  if (filters.toDate.trim()) count += 1;
+  if (filters.maxPrice.trim()) count += 1;
+  if (filters.minSeats.trim()) count += 1;
+  if (filters.luggageSize?.trim()) count += 1;
+  if (filters.petsAllowed?.trim()) count += 1;
+  if (filters.smokingAllowed?.trim()) count += 1;
+  if (filters.flexiblePickup?.trim()) count += 1;
+  if (hasCorridorFilters(filters)) count += 1;
+  return count;
+}
+
+export function hasSecondaryAdFilters(filters: AdFilterState): boolean {
+  return countActiveSecondaryFilters(filters) > 0;
+}
+
 export function hasActiveAdFilters(filters: AdFilterState): boolean {
   return Boolean(
     filters.originCity ||
     filters.destinationCity ||
     filters.fromDate ||
-    filters.toDate ||
-    filters.maxPrice ||
-    filters.minSeats ||
-    filters.luggageSize ||
-    filters.petsAllowed ||
-    filters.smokingAllowed ||
-    filters.flexiblePickup ||
-    hasCorridorFilters(filters)
+    hasSecondaryAdFilters(filters)
   );
 }
 
@@ -191,6 +203,12 @@ export interface AdFilterBarProps {
   onSortChange: (sortBy: AdSortOption) => void;
 }
 
+interface ActiveFilterChip {
+  key: string;
+  label: string;
+  onDelete: () => void;
+}
+
 const AdFilterBar = ({
   adType,
   filters,
@@ -203,8 +221,9 @@ const AdFilterBar = ({
 }: AdFilterBarProps) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
   const { auth } = useContext(AppContext);
-  const [open, setOpen] = useState(() => hasActiveAdFilters(filters));
+  const [open, setOpen] = useState(() => hasSecondaryAdFilters(filters));
   const [draft, setDraft] = useState<AdFilterState>(filters);
   const labelByCoordsRef = useRef<Map<string, { label: string; city: string }>>(new Map());
   const resolveCoordLabel = (latStr?: string, lngStr?: string): string => {
@@ -260,7 +279,7 @@ const AdFilterBar = ({
 
   const handleSaveAlert = async () => {
     if (!auth.token) {
-      navigate("/login");
+      navigate("/identity/login", { state: { from: location } });
       return;
     }
 
@@ -374,87 +393,205 @@ const AdFilterBar = ({
     }
   };
 
+  const secondaryFilterCount = countActiveSecondaryFilters(filters);
+
+  const activeChips = useMemo<ActiveFilterChip[]>(() => {
+    const chips: ActiveFilterChip[] = [];
+    const removePatch = (patch: Partial<AdFilterState>) => {
+      onApply({ ...filters, ...patch, page: 1 });
+    };
+
+    if (filters.originCity.trim()) {
+      chips.push({
+        key: "originCity",
+        label: `${t("ads.filter.originCity")}: ${filters.originCity.trim()}`,
+        onDelete: () => removePatch({ originCity: "" }),
+      });
+    }
+    if (filters.destinationCity.trim()) {
+      chips.push({
+        key: "destinationCity",
+        label: `${t("ads.filter.destinationCity")}: ${filters.destinationCity.trim()}`,
+        onDelete: () => removePatch({ destinationCity: "" }),
+      });
+    }
+    if (filters.fromDate.trim()) {
+      chips.push({
+        key: "fromDate",
+        label: `${t("ads.filter.fromDate")}: ${filters.fromDate.trim()}`,
+        onDelete: () => removePatch({ fromDate: "" }),
+      });
+    }
+    if (filters.toDate.trim()) {
+      chips.push({
+        key: "toDate",
+        label: `${t("ads.filter.toDate")}: ${filters.toDate.trim()}`,
+        onDelete: () => removePatch({ toDate: "" }),
+      });
+    }
+    if (filters.maxPrice.trim()) {
+      chips.push({
+        key: "maxPrice",
+        label: `${t("ads.filter.maxPrice")}: ${filters.maxPrice.trim()}`,
+        onDelete: () => removePatch({ maxPrice: "" }),
+      });
+    }
+    if (filters.minSeats.trim()) {
+      chips.push({
+        key: "minSeats",
+        label: `${t("ads.filter.minSeats")}: ${filters.minSeats.trim()}`,
+        onDelete: () => removePatch({ minSeats: "" }),
+      });
+    }
+    if (filters.luggageSize?.trim()) {
+      const luggageKey = `ads.preferences.luggage${filters.luggageSize.trim()}`;
+      chips.push({
+        key: "luggageSize",
+        label: t("ads.preferences.luggageChip", { size: t(luggageKey) }),
+        onDelete: () => removePatch({ luggageSize: "" }),
+      });
+    }
+    if (filters.petsAllowed?.trim()) {
+      chips.push({
+        key: "petsAllowed",
+        label:
+          filters.petsAllowed === "true"
+            ? t("ads.preferences.petsAllowed")
+            : t("ads.preferences.petsNotAllowed"),
+        onDelete: () => removePatch({ petsAllowed: "" }),
+      });
+    }
+    if (filters.smokingAllowed?.trim()) {
+      chips.push({
+        key: "smokingAllowed",
+        label:
+          filters.smokingAllowed === "true"
+            ? t("ads.preferences.smokingAllowed")
+            : t("ads.preferences.smokingNotAllowed"),
+        onDelete: () => removePatch({ smokingAllowed: "" }),
+      });
+    }
+    if (filters.flexiblePickup?.trim()) {
+      chips.push({
+        key: "flexiblePickup",
+        label:
+          filters.flexiblePickup === "true"
+            ? t("ads.preferences.flexiblePickup")
+            : t("ads.preferences.fixedPickup"),
+        onDelete: () => removePatch({ flexiblePickup: "" }),
+      });
+    }
+    if (hasCorridorFilters(filters)) {
+      const originLabel = resolveCoordLabel(filters.originLat, filters.originLng);
+      const destLabel = resolveCoordLabel(filters.destLat, filters.destLng);
+      const detourSuffix = filters.maxDetourKm?.trim() ? ` (${filters.maxDetourKm.trim()} km)` : "";
+      chips.push({
+        key: "corridor",
+        label: `${t("ads.filter.corridorChipPrefix")}: ${originLabel} → ${destLabel}${detourSuffix}`,
+        onDelete: () =>
+          removePatch({
+            originLat: "",
+            originLng: "",
+            destLat: "",
+            destLng: "",
+            maxDetourKm: "",
+          }),
+      });
+    }
+
+    return chips;
+  }, [filters, onApply, t]);
+
   const resultUnit = t("common.result", { count: totalCount });
 
   return (
     <Box sx={{ mt: 2, mb: 2 }}>
-      <Stack
-        direction={{ xs: "column", sm: "row" }}
-        justifyContent="space-between"
-        alignItems={{ xs: "stretch", sm: "center" }}
-        spacing={1.5}
-        sx={{ mb: 1.5 }}
-      >
-        <Stack direction="row" spacing={1.5} alignItems="center">
-          <Button
-            variant="outlined"
-            size="small"
-            onClick={() => setOpen((prev) => !prev)}
-            aria-expanded={open}
-          >
-            {open ? t("ads.filter.hideFilters") : t("ads.filter.searchAndFilters")}
-          </Button>
-          {!loading && !hasError ? (
-            <Typography variant="body2" color="text.secondary">
-              {t("ads.filter.foundCount", { count: totalCount, unit: resultUnit })}
-            </Typography>
-          ) : null}
-        </Stack>
+      <Card variant="outlined" sx={{ mb: 1.5 }}>
+        <CardContent sx={{ pb: "16px !important" }}>
+          <Box component="form" onSubmit={handleSubmit}>
+            <Grid container spacing={1.5} alignItems="center">
+              <Grid item xs={12} sm={6} md={3}>
+                <TextField
+                  label={t("ads.filter.originCity")}
+                  size="small"
+                  fullWidth
+                  value={draft.originCity}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, originCity: e.target.value }))}
+                />
+              </Grid>
+              <Grid item xs={12} sm={6} md={3}>
+                <TextField
+                  label={t("ads.filter.destinationCity")}
+                  size="small"
+                  fullWidth
+                  value={draft.destinationCity}
+                  onChange={(e) =>
+                    setDraft((prev) => ({ ...prev, destinationCity: e.target.value }))
+                  }
+                />
+              </Grid>
+              <Grid item xs={12} sm={6} md={2.5}>
+                <TextField
+                  label={t("ads.filter.fromDate")}
+                  type="date"
+                  size="small"
+                  fullWidth
+                  InputLabelProps={{ shrink: true }}
+                  value={draft.fromDate}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, fromDate: e.target.value }))}
+                />
+              </Grid>
+              <Grid item xs={12} sm={6} md={3.5}>
+                <Stack
+                  direction="row"
+                  spacing={1}
+                  alignItems="center"
+                  justifyContent={{ xs: "flex-start", md: "flex-end" }}
+                  flexWrap="wrap"
+                  useFlexGap
+                >
+                  <Button type="submit" variant="contained" startIcon={<SearchIcon />}>
+                    {t("common.search")}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outlined"
+                    startIcon={<TuneIcon />}
+                    onClick={() => setOpen((prev) => !prev)}
+                    aria-expanded={open}
+                  >
+                    {t("ads.filter.moreFilters")}
+                    {secondaryFilterCount > 0 ? (
+                      <Box
+                        component="span"
+                        sx={{
+                          ml: 0.75,
+                          px: 0.75,
+                          py: 0.1,
+                          borderRadius: 10,
+                          fontSize: "0.75rem",
+                          fontWeight: 700,
+                          bgcolor: "primary.main",
+                          color: "primary.contrastText",
+                          lineHeight: 1.4,
+                        }}
+                      >
+                        {secondaryFilterCount}
+                      </Box>
+                    ) : null}
+                  </Button>
+                  <Button type="button" variant="text" onClick={handleReset}>
+                    {t("common.reset")}
+                  </Button>
+                </Stack>
+              </Grid>
+            </Grid>
 
-        <FormControl size="small" sx={{ minWidth: 200 }}>
-          <InputLabel id="ad-sort-select-label">{t("ads.filter.sortLabel")}</InputLabel>
-          <Select
-            labelId="ad-sort-select-label"
-            id="ad-sort-select"
-            label={t("ads.filter.sortLabel")}
-            value={filters.sortBy}
-            onChange={(e) => onSortChange(e.target.value as AdSortOption)}
-          >
-            <MenuItem value="newest">{t("ads.filter.sortNewest")}</MenuItem>
-            <MenuItem value="startAtAsc">{t("ads.filter.sortStartAtAsc")}</MenuItem>
-            <MenuItem value="priceAsc">{t("ads.filter.sortPriceAsc")}</MenuItem>
-            <MenuItem value="priceDesc">{t("ads.filter.sortPriceDesc")}</MenuItem>
-          </Select>
-        </FormControl>
-      </Stack>
+            <Collapse in={open} unmountOnExit>
+              <Divider sx={{ my: 2 }} />
 
-      <Collapse in={open} unmountOnExit>
-        <Card variant="outlined" sx={{ mb: 2 }}>
-          <CardContent>
-            <Box component="form" onSubmit={handleSubmit}>
               <Grid container spacing={2}>
-                <Grid item xs={12} sm={6}>
-                  <TextField
-                    label={t("ads.filter.originCity")}
-                    size="small"
-                    fullWidth
-                    value={draft.originCity}
-                    onChange={(e) => setDraft((prev) => ({ ...prev, originCity: e.target.value }))}
-                  />
-                </Grid>
-                <Grid item xs={12} sm={6}>
-                  <TextField
-                    label={t("ads.filter.destinationCity")}
-                    size="small"
-                    fullWidth
-                    value={draft.destinationCity}
-                    onChange={(e) =>
-                      setDraft((prev) => ({ ...prev, destinationCity: e.target.value }))
-                    }
-                  />
-                </Grid>
-                <Grid item xs={12} sm={6}>
-                  <TextField
-                    label={t("ads.filter.fromDate")}
-                    type="date"
-                    size="small"
-                    fullWidth
-                    InputLabelProps={{ shrink: true }}
-                    value={draft.fromDate}
-                    onChange={(e) => setDraft((prev) => ({ ...prev, fromDate: e.target.value }))}
-                  />
-                </Grid>
-                <Grid item xs={12} sm={6}>
+                <Grid item xs={12} sm={4}>
                   <TextField
                     label={t("ads.filter.toDate")}
                     type="date"
@@ -465,7 +602,7 @@ const AdFilterBar = ({
                     onChange={(e) => setDraft((prev) => ({ ...prev, toDate: e.target.value }))}
                   />
                 </Grid>
-                <Grid item xs={12} sm={6}>
+                <Grid item xs={12} sm={4}>
                   <TextField
                     label={t("ads.filter.maxPrice")}
                     type="number"
@@ -476,7 +613,7 @@ const AdFilterBar = ({
                     onChange={(e) => setDraft((prev) => ({ ...prev, maxPrice: e.target.value }))}
                   />
                 </Grid>
-                <Grid item xs={12} sm={6}>
+                <Grid item xs={12} sm={4}>
                   <TextField
                     label={t("ads.filter.minSeats")}
                     type="number"
@@ -690,64 +827,109 @@ const AdFilterBar = ({
                   />
                 </Grid>
               </Grid>
+            </Collapse>
 
-              <Stack
-                direction={{ xs: "column", sm: "row" }}
-                spacing={1.5}
-                justifyContent="space-between"
-                alignItems={{ xs: "stretch", sm: "center" }}
-                sx={{ mt: 2 }}
-              >
-                <Box>
-                  {adType ? (
-                    <Button
-                      type="button"
-                      variant="outlined"
-                      color="secondary"
-                      startIcon={
-                        savingAlert ? <CircularProgress size={16} color="inherit" /> : <AlertIcon />
-                      }
-                      disabled={savingAlert}
-                      onClick={() => void handleSaveAlert()}
-                    >
-                      {t("ads.filter.saveAlert")}
-                    </Button>
-                  ) : null}
-                </Box>
-                <Stack direction="row" spacing={1.5} justifyContent="flex-end">
-                  <Button type="button" variant="outlined" onClick={handleReset}>
-                    {t("common.reset")}
-                  </Button>
-                  <Button type="submit" variant="contained">
-                    {t("common.search")}
-                  </Button>
-                </Stack>
-              </Stack>
-            </Box>
-            {alertFeedback ? (
-              <Alert
-                severity={alertFeedback.severity}
-                onClose={() => setAlertFeedback(null)}
-                action={
-                  alertFeedback.severity === "success" ? (
-                    <Button
-                      color="inherit"
-                      size="small"
-                      component={RouterLink}
-                      to="/account/profile?tab=alerts"
-                    >
-                      {t("ads.filter.alertManageLink")}
-                    </Button>
-                  ) : undefined
-                }
-                sx={{ mt: 2 }}
-              >
-                {alertFeedback.message}
-              </Alert>
+            {adType ? (
+              <Box sx={{ mt: 1.5, display: "flex", justifyContent: "flex-start" }}>
+                <Button
+                  type="button"
+                  size="small"
+                  variant="outlined"
+                  color="secondary"
+                  startIcon={
+                    savingAlert ? <CircularProgress size={16} color="inherit" /> : <AlertIcon />
+                  }
+                  disabled={savingAlert}
+                  onClick={() => void handleSaveAlert()}
+                >
+                  {t("ads.filter.saveAlert")}
+                </Button>
+              </Box>
             ) : null}
-          </CardContent>
-        </Card>
-      </Collapse>
+          </Box>
+
+          {alertFeedback ? (
+            <Alert
+              severity={alertFeedback.severity}
+              onClose={() => setAlertFeedback(null)}
+              action={
+                alertFeedback.severity === "success" ? (
+                  <Button
+                    color="inherit"
+                    size="small"
+                    component={RouterLink}
+                    to="/account/profile?tab=alerts"
+                  >
+                    {t("ads.filter.alertManageLink")}
+                  </Button>
+                ) : undefined
+              }
+              sx={{ mt: 1.5 }}
+            >
+              {alertFeedback.message}
+            </Alert>
+          ) : null}
+        </CardContent>
+      </Card>
+
+      {activeChips.length > 0 ? (
+        <Stack
+          direction="row"
+          spacing={1}
+          flexWrap="wrap"
+          useFlexGap
+          alignItems="center"
+          aria-label={t("ads.filter.activeFiltersAria")}
+          sx={{ mb: 1.5 }}
+        >
+          {activeChips.map((chip) => (
+            <Chip
+              key={chip.key}
+              label={chip.label}
+              size="small"
+              variant="outlined"
+              color="primary"
+              onDelete={chip.onDelete}
+            />
+          ))}
+          {activeChips.length > 1 ? (
+            <Button size="small" variant="text" onClick={handleReset}>
+              {t("ads.filter.clearAll")}
+            </Button>
+          ) : null}
+        </Stack>
+      ) : null}
+
+      <Stack
+        direction={{ xs: "column", sm: "row" }}
+        justifyContent="space-between"
+        alignItems={{ xs: "stretch", sm: "center" }}
+        spacing={1.5}
+      >
+        <Box>
+          {!loading && !hasError ? (
+            <Typography variant="body2" color="text.secondary">
+              {t("ads.filter.foundCount", { count: totalCount, unit: resultUnit })}
+            </Typography>
+          ) : null}
+        </Box>
+
+        <FormControl size="small" sx={{ minWidth: 200 }}>
+          <InputLabel id="ad-sort-select-label">{t("ads.filter.sortLabel")}</InputLabel>
+          <Select
+            labelId="ad-sort-select-label"
+            id="ad-sort-select"
+            label={t("ads.filter.sortLabel")}
+            value={filters.sortBy}
+            onChange={(e) => onSortChange(e.target.value as AdSortOption)}
+          >
+            <MenuItem value="newest">{t("ads.filter.sortNewest")}</MenuItem>
+            <MenuItem value="startAtAsc">{t("ads.filter.sortStartAtAsc")}</MenuItem>
+            <MenuItem value="priceAsc">{t("ads.filter.sortPriceAsc")}</MenuItem>
+            <MenuItem value="priceDesc">{t("ads.filter.sortPriceDesc")}</MenuItem>
+          </Select>
+        </FormControl>
+      </Stack>
     </Box>
   );
 };

@@ -14,7 +14,7 @@ import {
 } from "@mui/material";
 import { lazy, Suspense } from "react";
 import { useTranslation } from "react-i18next";
-import { Link as RouterLink } from "react-router-dom";
+import { Link as RouterLink, useLocation } from "react-router-dom";
 import type {
   CreateUpdateLocationModel,
   TransportNeedModel,
@@ -77,6 +77,7 @@ const AdDetailView = ({
   onActiveMatchCountChange,
 }: AdDetailViewProps) => {
   const { t, i18n } = useTranslation();
+  const location = useLocation();
   const lang = normalizeLanguage(i18n.language);
   const isNeed = type === "need";
   const offerVehicle = !isNeed ? (ad as TransportOfferModel).vehicle : null;
@@ -248,7 +249,7 @@ const AdDetailView = ({
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
               <Typography variant="body1">
                 <strong>{t("ads.detail.name")}:</strong>{" "}
-                {ad.userId && posterName ? (
+                {jwt && ad.userId && posterName ? (
                   <Link component={RouterLink} to={`/users/${ad.userId}`} underline="hover">
                     {posterName}
                   </Link>
@@ -367,6 +368,27 @@ const AdDetailView = ({
             onMatchesChanged={onMatchesChanged}
             onActiveMatchCountChange={onActiveMatchCountChange}
           />
+        </>
+      ) : ad.id ? (
+        <>
+          <Divider />
+          <Box sx={{ mt: 1 }}>
+            <Typography variant="h6" gutterBottom>
+              {isNeed ? t("matching.nonOwnerOfferHeading") : t("matching.nonOwnerRequestHeading")}
+            </Typography>
+            <Alert severity="info" sx={{ mb: 2 }}>
+              {isNeed ? t("matching.signInToOfferHint") : t("matching.signInToRequestHint")}
+            </Alert>
+            <Button
+              variant="contained"
+              color={isNeed ? "primary" : "info"}
+              component={RouterLink}
+              to="/identity/login"
+              state={{ from: location }}
+            >
+              {isNeed ? t("matching.signInToOffer") : t("matching.signInToRequest")}
+            </Button>
+          </Box>
         </>
       ) : null}
     </Stack>

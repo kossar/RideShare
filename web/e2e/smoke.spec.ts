@@ -72,6 +72,37 @@ async function mockApiAndTiles(page: Page) {
       });
       return;
     }
+    if (url.includes("/TransportOffers/")) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          id: "22222222-2222-2222-2222-222222222222",
+          userId: "user-offer-1",
+          availableSeatCount: 3,
+          remainingSeatCount: 3,
+          price: 12,
+          isAd: true,
+          isOwner: false,
+          contactUnlocked: false,
+          startAt: "2027-05-11T10:30:00Z",
+          createdAt: "2026-12-01T09:00:00Z",
+          startLocation: { country: "Estonia", city: "Tallinn", address: null },
+          destinationLocation: { country: "Estonia", city: "Tartu", address: null },
+          vehicle: { make: "Skoda", model: "Octavia", number: null },
+          poster: {
+            firstName: "Jaan",
+            lastName: null,
+            email: null,
+            phoneNumber: null,
+            contactUnlocked: false,
+            emailConfirmed: true,
+            reviewCount: 0,
+          },
+        }),
+      });
+      return;
+    }
     if (url.includes("/TransportOffers")) {
       await route.fulfill({
         status: 200,
@@ -153,7 +184,7 @@ test.describe("RideShare browser click-through smoke suite", () => {
     await page.getByRole("link", { name: "Soovid" }).click();
     await expect(page.getByRole("heading", { name: "Soovid" })).toBeVisible();
     await expect(page.getByRole("region", { name: "Sõitude kaart" })).toBeVisible();
-    await page.getByRole("button", { name: "Otsing ja filtrid" }).click();
+    await page.getByRole("button", { name: /Rohkem filtreid/i }).click();
     await expect(page.getByText(/Marsruudi koridori otsing/i)).toBeVisible();
 
     // Browse Offers + Map + Route polyline & card selection in Light and Dark mode
@@ -171,6 +202,11 @@ test.describe("RideShare browser click-through smoke suite", () => {
     await page.getByRole("button", { name: "Lülitu tumedale režiimile" }).click();
     await expect(page.getByText("Tallinn → Tartu")).toBeVisible();
     await page.getByRole("button", { name: "Lülitu heledale režiimile" }).click();
+
+    // Guest can open public ride detail preview and see sign-in CTA
+    await page.getByRole("link", { name: "Vaata" }).first().click();
+    await expect(page.getByText("Skoda Octavia")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Logi sisse, et kohta küsida" })).toBeVisible();
 
     // FAQ
     await page.getByRole("link", { name: "KKK" }).click();

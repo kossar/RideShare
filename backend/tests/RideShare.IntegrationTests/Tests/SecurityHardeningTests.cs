@@ -70,9 +70,12 @@ public class SecurityHardeningTests : IClassFixture<RideShareWebApplicationFacto
             Price = 12m
         })).Content.ReadFromJsonAsync<TransportMatchModel>();
 
-        // Bystander must NOT be able to read the private counter-offer (IDOR/PII leak)
+        // Bystander and anonymous caller must NOT be able to read the private counter-offer (IDOR/PII leak)
         var bystanderReadCounterOffer = await bystander.GetAsync($"api/v1/TransportOffers/{matchOnNeed!.TransportOfferId}");
         bystanderReadCounterOffer.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        using var anonClient = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        (await anonClient.GetAsync($"api/v1/TransportOffers/{matchOnNeed.TransportOfferId}")).StatusCode
+            .Should().Be(HttpStatusCode.NotFound);
 
         // Creator of the counter-offer can still read their own record
         var ownerReadCounterOffer = await driver.GetAsync($"api/v1/TransportOffers/{matchOnNeed.TransportOfferId}");
@@ -100,9 +103,11 @@ public class SecurityHardeningTests : IClassFixture<RideShareWebApplicationFacto
             Price = 10m
         })).Content.ReadFromJsonAsync<TransportMatchModel>();
 
-        // Bystander must NOT be able to read the private counter-need (IDOR/PII leak)
+        // Bystander and anonymous caller must NOT be able to read the private counter-need (IDOR/PII leak)
         var bystanderReadCounterNeed = await bystander.GetAsync($"api/v1/TransportNeeds/{matchOnOffer!.TransportNeedId}");
         bystanderReadCounterNeed.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await anonClient.GetAsync($"api/v1/TransportNeeds/{matchOnOffer.TransportNeedId}")).StatusCode
+            .Should().Be(HttpStatusCode.NotFound);
 
         // Creator of the counter-need can still read their own record
         var ownerReadCounterNeed = await passenger.GetAsync($"api/v1/TransportNeeds/{matchOnOffer.TransportNeedId}");

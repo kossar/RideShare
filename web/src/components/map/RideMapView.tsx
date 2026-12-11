@@ -36,7 +36,6 @@ export interface RideMapViewProps {
   focusTick?: number;
   onSelectAd: (id: string) => void;
   onOpenAd?: (item: TransportAdListModel) => void;
-  isAuthenticated?: boolean;
   corridor?: CorridorLine | null;
   visible?: boolean;
 }
@@ -54,7 +53,6 @@ const RideMapView = ({
   focusTick = 0,
   onSelectAd,
   onOpenAd,
-  isAuthenticated = false,
   corridor = null,
   visible = true,
 }: RideMapViewProps) => {
@@ -260,7 +258,7 @@ const RideMapView = ({
           priceEl.textContent = `${item.price ?? 0} €`;
           root.appendChild(priceEl);
 
-          if (isAuthenticated && onOpenRef.current) {
+          if (onOpenRef.current) {
             const btn = document.createElement("button");
             btn.type = "button";
             btn.textContent = t("common.view");
@@ -338,7 +336,6 @@ const RideMapView = ({
     }
   }, [
     corridor,
-    isAuthenticated,
     lang,
     plottedItems,
     t,
@@ -468,9 +465,9 @@ const RideMapView = ({
                 </Typography>
               </Stack>
 
-              {isHighlightedSelected && ((isAuthenticated && onOpenAd) || canFitAll) ? (
+              {isHighlightedSelected && (onOpenAd || canFitAll) ? (
                 <Stack direction="row" spacing={1} alignItems="center">
-                  {isAuthenticated && onOpenAd ? (
+                  {onOpenAd ? (
                     <Button
                       size="small"
                       variant="contained"

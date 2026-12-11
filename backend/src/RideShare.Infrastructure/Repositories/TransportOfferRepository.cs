@@ -431,7 +431,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                     : new PosterContactModel
                     {
                         FirstName = to.User.FirstName,
-                        LastName = to.User.LastName,
+                        LastName = hasViewer ? to.User.LastName : null,
                         Email = contactUnlocked ? to.User.Email : null,
                         PhoneNumber = contactUnlocked ? to.User.PhoneNumber : null,
                         ContactUnlocked = contactUnlocked,

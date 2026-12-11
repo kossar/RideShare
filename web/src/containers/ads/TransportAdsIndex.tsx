@@ -261,7 +261,6 @@ const TransportAdsIndex = ({ type }: TransportAdsIndexProps) => {
               focusTick={focusTick}
               onSelectAd={setSelectedAdId}
               onOpenAd={(item) => navigate(`${basePath}/${item.id}`)}
-              isAuthenticated={Boolean(auth.token)}
               corridor={corridor}
               visible={isDesktop || mobileView === "map"}
             />

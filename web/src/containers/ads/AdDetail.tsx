@@ -150,13 +150,12 @@ const AdDetail = ({ type }: AdDetailProps) => {
   const loadControllerRef = useRef<AbortController | null>(null);
   const tokenRef = useRef(appState.auth.token);
   tokenRef.current = appState.auth.token;
-  const hasToken = Boolean(appState.auth.token);
   const currentUserId = getUserIdFromToken(appState.auth.token);
 
   const loadAd = useCallback(
     async (options?: { silent?: boolean }) => {
       const token = tokenRef.current;
-      if (!id || !hasToken || !token || getUserIdFromToken(token) !== currentUserId) {
+      if (!id || getUserIdFromToken(token) !== currentUserId) {
         setLoading(false);
         return;
       }
@@ -190,7 +189,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
       }
       setLoading(false);
     },
-    [autoEditRequested, currentUserId, endpoint, hasToken, id]
+    [autoEditRequested, currentUserId, endpoint, id]
   );
 
   useEffect(() => {

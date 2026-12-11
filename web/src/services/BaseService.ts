@@ -300,7 +300,7 @@ export abstract class BaseService {
   static async get<TEntity>(
     apiEndPoint: string,
     id: string,
-    jwt?: string,
+    jwt?: string | null,
     signal?: AbortSignal
   ): Promise<IFetchResponse<TEntity>> {
     return this.executeRequest(

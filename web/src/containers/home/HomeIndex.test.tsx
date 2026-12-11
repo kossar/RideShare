@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { vi } from "vitest";
 import type { TransportAdListModel } from "../../api/types";
 import CardContainer from "../../components/card/CardContainer";
@@ -31,7 +31,7 @@ describe("HomeIndex responsive sidebar & request cancellation", () => {
     vi.restoreAllMocks();
   });
 
-  it("does not mount UpcomingRidesSidebar or fetch schedule on mobile/tablet (< lg) viewports", async () => {
+  it("renders compact Next upcoming ride card instead of UpcomingRidesSidebar on mobile/tablet (< lg) viewports", async () => {
     mockMatchMedia(false);
     vi.spyOn(BaseService, "getAll").mockResolvedValue({
       ok: true,
@@ -41,7 +41,32 @@ describe("HomeIndex responsive sidebar & request cancellation", () => {
     const scheduleSpy = vi.spyOn(TransportService, "getSchedule").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: { items: [], page: 1, pageSize: 5, totalCount: 0, totalPages: 0 },
+      data: {
+        items: [
+          {
+            id: "match-1",
+            targetAdId: "offer-99",
+            targetAdType: "Offer",
+            role: "Passenger",
+            originCity: "Tallinn",
+            originAddress: "",
+            destinationCity: "Pärnu",
+            startAt: "2027-05-01T10:00:00Z",
+            status: "Accepted",
+            price: 12,
+            seatCount: 1,
+            unreadMessageCount: 0,
+            canReview: false,
+            hasReviewed: false,
+            canComplete: false,
+            canReportNoShow: false,
+          },
+        ],
+        page: 1,
+        pageSize: 1,
+        totalCount: 1,
+        totalPages: 1,
+      },
     });
 
     render(
@@ -59,7 +84,57 @@ describe("HomeIndex responsive sidebar & request cancellation", () => {
 
     expect(await screen.findByText(/Hetkel aktiivseid kuulutusi ei ole/i)).toBeInTheDocument();
     expect(screen.queryByText(/Järgmised sõidud/i)).not.toBeInTheDocument();
-    expect(scheduleSpy).not.toHaveBeenCalled();
+    expect(await screen.findByText(/Järgmine tulevane sõit/i)).toBeInTheDocument();
+    expect(screen.getByText(/Tallinn → Pärnu/i)).toBeInTheDocument();
+    expect(scheduleSpy).toHaveBeenCalledWith("jwt-123", 1, 1, false, expect.any(AbortSignal));
+  });
+
+  it("navigates from Home search bar with Offers/Requests toggle, route, and date params", async () => {
+    mockMatchMedia(false);
+    const user = userEvent.setup();
+    vi.spyOn(BaseService, "getAll").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [],
+    });
+
+    const TargetProbe = ({ kind }: { kind: string }) => {
+      const loc = useLocation();
+      return (
+        <div>
+          Target: {kind} {loc.search}
+        </div>
+      );
+    };
+
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: null, firstname: "", lastname: "" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/" element={<HomeIndex />} />
+            <Route path="/transportoffers" element={<TargetProbe kind="offers" />} />
+            <Route path="/transportneeds" element={<TargetProbe kind="needs" />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Soovid" }));
+    await user.type(screen.getByLabelText("Alguskoht"), "Tallinn");
+    await user.type(screen.getByLabelText("Sihtkoht"), "Tartu");
+    await user.type(screen.getByLabelText("Kuupäev"), "2026-12-20");
+    await user.click(screen.getByRole("button", { name: /^Otsi$/i }));
+
+    expect(
+      await screen.findByText(
+        "Target: needs ?originCity=Tallinn&destinationCity=Tartu&fromDate=2026-12-20"
+      )
+    ).toBeInTheDocument();
   });
 
   it("mounts UpcomingRidesSidebar and fetches schedule on desktop (>= lg) viewports", async () => {
@@ -206,5 +281,23 @@ describe("CardContainer remaining seats & Full badge", () => {
 
     expect(screen.getByText("Soov: 2 kohta")).toBeInTheDocument();
     expect(screen.queryByText("Täis")).not.toBeInTheDocument();
+  });
+
+  it("renders View link for unauthenticated guests without forcing login", () => {
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: null, firstname: "", lastname: "" },
+            setState: vi.fn(),
+          }}
+        >
+          <CardContainer transportAd={baseOfferAd} />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const viewLink = screen.getByRole("link", { name: "Vaata" });
+    expect(viewLink).toHaveAttribute("href", "/transportoffers/offer-1");
   });
 });
