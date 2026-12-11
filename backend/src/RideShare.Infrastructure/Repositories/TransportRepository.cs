@@ -21,44 +21,78 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         _mutationState = mutationState;
     }
 
-    public async Task<IReadOnlyList<TransportMatchModel>> GetMatchesForNeedAsync(
+    public Task<PagedResult<TransportMatchModel>> GetMatchesForNeedAsync(
         Guid needId,
         Guid? onlySubmitterUserId,
         Guid viewerUserId,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        ETransportStatus? status = null,
         CancellationToken cancellationToken = default)
     {
-        var query = ReadOnlyQueryable
-            .Where(t => t.TransportNeedId == needId);
-
-        if (onlySubmitterUserId.HasValue)
-        {
-            query = query.Where(t => t.UserId == onlySubmitterUserId.Value);
-        }
-
-        return await ProjectMatches(query, viewerUserId)
-            .OrderByDescending(t => t.CreatedAt)
-            .Take(100)
-            .ToListAsync(cancellationToken);
+        var query = ReadOnlyQueryable.Where(t => t.TransportNeedId == needId);
+        return GetPagedMatchesAsync(query, onlySubmitterUserId, viewerUserId, page, pageSize, status, cancellationToken);
     }
 
-    public async Task<IReadOnlyList<TransportMatchModel>> GetMatchesForOfferAsync(
+    public Task<PagedResult<TransportMatchModel>> GetMatchesForOfferAsync(
         Guid offerId,
         Guid? onlySubmitterUserId,
         Guid viewerUserId,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        ETransportStatus? status = null,
         CancellationToken cancellationToken = default)
     {
-        var query = ReadOnlyQueryable
-            .Where(t => t.TransportOfferId == offerId);
+        var query = ReadOnlyQueryable.Where(t => t.TransportOfferId == offerId);
+        return GetPagedMatchesAsync(query, onlySubmitterUserId, viewerUserId, page, pageSize, status, cancellationToken);
+    }
+
+    private static async Task<PagedResult<TransportMatchModel>> GetPagedMatchesAsync(
+        IQueryable<Transport> query,
+        Guid? onlySubmitterUserId,
+        Guid viewerUserId,
+        int page,
+        int pageSize,
+        ETransportStatus? status,
+        CancellationToken cancellationToken)
+    {
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+        var skip = PaginationParams.CalculateSkip(normalizedPage, normalizedPageSize);
 
         if (onlySubmitterUserId.HasValue)
         {
             query = query.Where(t => t.UserId == onlySubmitterUserId.Value);
         }
 
-        return await ProjectMatches(query, viewerUserId)
+        if (status.HasValue)
+        {
+            query = query.Where(t => t.Status == status.Value);
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken);
+        if (totalCount == 0 || skip >= totalCount)
+        {
+            return PaginationParams.EmptyResult<TransportMatchModel>(normalizedPage, normalizedPageSize, totalCount);
+        }
+
+        var pagedQuery = query
             .OrderByDescending(t => t.CreatedAt)
-            .Take(100)
+            .ThenByDescending(t => t.Id)
+            .Skip(skip)
+            .Take(normalizedPageSize);
+
+        var items = await ProjectMatches(pagedQuery, viewerUserId)
+            .OrderByDescending(m => m.CreatedAt)
+            .ThenByDescending(m => m.Id)
             .ToListAsync(cancellationToken);
+
+        return new PagedResult<TransportMatchModel>
+        {
+            Items = items,
+            Page = normalizedPage,
+            PageSize = normalizedPageSize,
+            TotalCount = totalCount
+        };
     }
 
     public Task<TransportMatchModel?> GetMatchDtoByIdAsync(

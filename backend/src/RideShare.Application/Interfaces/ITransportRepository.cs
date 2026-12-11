@@ -68,16 +68,22 @@ public sealed record ActiveMatchCascadeInfo(
 
 public interface ITransportRepository
 {
-    Task<IReadOnlyList<TransportMatchModel>> GetMatchesForNeedAsync(
+    Task<PagedResult<TransportMatchModel>> GetMatchesForNeedAsync(
         Guid needId,
         Guid? onlySubmitterUserId,
         Guid viewerUserId,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        ETransportStatus? status = null,
         CancellationToken cancellationToken = default);
 
-    Task<IReadOnlyList<TransportMatchModel>> GetMatchesForOfferAsync(
+    Task<PagedResult<TransportMatchModel>> GetMatchesForOfferAsync(
         Guid offerId,
         Guid? onlySubmitterUserId,
         Guid viewerUserId,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        ETransportStatus? status = null,
         CancellationToken cancellationToken = default);
 
     Task<TransportMatchModel?> GetMatchDtoByIdAsync(

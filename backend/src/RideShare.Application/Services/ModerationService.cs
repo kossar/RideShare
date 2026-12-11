@@ -2,6 +2,7 @@ using System.Text;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Moderation;
 using RideShare.Application.DTOs.Transport;
+using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Application.Validators;
 using RideShare.Domain.Entities;
@@ -11,8 +12,6 @@ namespace RideShare.Application.Services;
 
 public class ModerationService : IModerationService
 {
-    private const int DefaultLimit = 50;
-    private const int MaxLimit = 100;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IMatchLifecycleService _matchLifecycleService;
     private readonly IRealtimeSessionRevoker _realtimeSessionRevoker;
@@ -121,19 +120,20 @@ public class ModerationService : IModerationService
         return ServiceResult.Ok(dto!);
     }
 
-    public Task<IReadOnlyList<ReportModel>> GetReportsAsync(
+    public Task<PagedResult<ReportModel>> GetReportsAsync(
         string? status = null,
-        int limit = DefaultLimit,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
         CancellationToken cancellationToken = default)
     {
         EReportStatus? parsedStatus = null;
-        if (!string.IsNullOrWhiteSpace(status) && Enum.TryParse<EReportStatus>(status, ignoreCase: true, out var parsed))
+        if (!string.IsNullOrWhiteSpace(status) && EnumParsingHelper.TryParseNamed<EReportStatus>(status, out var parsed))
         {
             parsedStatus = parsed;
         }
 
-        var clampedLimit = limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
-        return _unitOfWork.Reports.GetAllAsync(parsedStatus, clampedLimit, cancellationToken);
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+        return _unitOfWork.Reports.GetAllAsync(parsedStatus, normalizedPage, normalizedPageSize, cancellationToken);
     }
 
     public async Task<ServiceResult<ReportModel>> ResolveReportAsync(
@@ -256,13 +256,14 @@ public class ModerationService : IModerationService
         return ServiceResult.Ok(true);
     }
 
-    public Task<IReadOnlyList<AdminUserModel>> GetUsersAsync(
+    public Task<PagedResult<AdminUserModel>> GetUsersAsync(
         string? search = null,
-        int limit = DefaultLimit,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
         CancellationToken cancellationToken = default)
     {
-        var clampedLimit = limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
-        return _unitOfWork.Reports.GetUsersAsync(search, clampedLimit, cancellationToken);
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+        return _unitOfWork.Reports.GetUsersAsync(search, normalizedPage, normalizedPageSize, cancellationToken);
     }
 
     public async Task<ServiceResult<AdminUserModel>> ExecuteLockUserAsync(

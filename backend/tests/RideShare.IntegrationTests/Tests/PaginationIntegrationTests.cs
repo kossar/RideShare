@@ -1,19 +1,23 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Alert;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Device;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
+using RideShare.Application.DTOs.Moderation;
 using RideShare.Application.DTOs.Notification;
 using RideShare.Application.DTOs.Review;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
+using RideShare.Domain.Identity;
 using RideShare.IntegrationTests.Factories;
 using RideShare.IntegrationTests.Helpers;
 using Xunit;
@@ -306,5 +310,215 @@ public class PaginationIntegrationTests : IClassFixture<RideShareWebApplicationF
         Assert.Empty(reviews.RecentReviews);
         Assert.Equal(expectedPage, reviews.Page);
         Assert.False(reviews.HasMore);
+    }
+
+    [Fact]
+    public async Task MatchLists_AndAdminLists_PaginateCorrectly_FilterByStatus_AndHandleOverflowAndInvalidStatus()
+    {
+        using var factory = _factory.WithWebHostBuilder(b =>
+            b.UseSetting("test_database_name", Guid.NewGuid().ToString()));
+
+        async Task<HttpClient> RegisterClientAsync(string prefix)
+        {
+            var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+            var reg = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
+            {
+                Email = $"{prefix}-{Guid.NewGuid():N}@rideshare.ee",
+                Password = "Password1!",
+                PasswordConfirmation = "Password1!",
+                FirstName = prefix,
+                LastName = "Tester"
+            });
+            reg.EnsureSuccessStatusCode();
+            var jwt = await reg.GetResultAsync<JwtResponse>();
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt.Token);
+            return client;
+        }
+
+        using var ownerClient = await RegisterClientAsync("owner");
+        using var p1 = await RegisterClientAsync("pas1");
+        using var p2 = await RegisterClientAsync("pas2");
+        using var p3 = await RegisterClientAsync("pas3");
+        using var adminClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var adminEmail = $"admin-{Guid.NewGuid():N}@rideshare.ee";
+        var adminReg = await adminClient.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = adminEmail,
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            FirstName = "Admin",
+            LastName = "User"
+        });
+        adminReg.EnsureSuccessStatusCode();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<Role>>();
+            if (!await roleManager.RoleExistsAsync("Admin"))
+            {
+                await roleManager.CreateAsync(new Role { Name = "Admin", DisplayName = "Admin" });
+            }
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+            var adminUser = await userManager.FindByEmailAsync(adminEmail);
+            await userManager.AddToRoleAsync(adminUser!, "Admin");
+        }
+        var adminLogin = await adminClient.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = adminEmail,
+            Password = "Password1!"
+        });
+        adminLogin.EnsureSuccessStatusCode();
+        var adminJwt = await adminLogin.GetResultAsync<JwtResponse>();
+        adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminJwt.Token);
+
+        var startAt = DateTime.UtcNow.AddDays(4);
+        var needResp = await ownerClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = true,
+            StartAt = startAt,
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" }
+        });
+        needResp.EnsureSuccessStatusCode();
+        var need = await needResp.GetResultAsync<TransportNeedModel>();
+
+        var offerResp = await ownerClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            AvailableSeatCount = 5,
+            Price = 10m,
+            IsAd = true,
+            StartAt = startAt,
+            Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "111AAA" },
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 2" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 2" }
+        });
+        offerResp.EnsureSuccessStatusCode();
+        var offer = await offerResp.GetResultAsync<TransportOfferModel>();
+
+        // Create 3 offers on the need and 3 requests on the offer, then accept 1 of each
+        Guid acceptedNeedMatchId = Guid.Empty;
+        Guid acceptedOfferMatchId = Guid.Empty;
+        foreach (var (client, idx) in new[] { (p1, 1), (p2, 2), (p3, 3) })
+        {
+            var needOfferResp = await client.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need.Id}", new OfferForNeedRequest
+            {
+                AvailableSeatCount = 2,
+                Price = 10m,
+                Vehicle = new CreateUpdateVehicleModel { Make = "Make", Model = "Model", Number = $"20{idx}BBB" }
+            });
+            Assert.Equal(HttpStatusCode.Created, needOfferResp.StatusCode);
+            var needMatch = await needOfferResp.GetResultAsync<TransportMatchModel>();
+            if (idx == 1)
+            {
+                acceptedNeedMatchId = needMatch.Id;
+            }
+
+            var offerReqResp = await client.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest
+            {
+                PersonCount = 1,
+                Price = 10m
+            });
+            Assert.Equal(HttpStatusCode.Created, offerReqResp.StatusCode);
+            var offerMatch = await offerReqResp.GetResultAsync<TransportMatchModel>();
+            if (idx == 1)
+            {
+                acceptedOfferMatchId = offerMatch.Id;
+            }
+
+            // Create 3 reports for admin report pagination
+            var repResp = await client.PostAsJsonAsync("api/v1/Reports", new CreateReportRequest
+            {
+                TargetAdId = need.Id,
+                TargetAdType = "Need",
+                Reason = $"Spam report #{idx}"
+            });
+            Assert.Equal(HttpStatusCode.Created, repResp.StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await ownerClient.PostAsync($"api/v1/Transports/{acceptedNeedMatchId}/accept", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await ownerClient.PostAsync($"api/v1/Transports/{acceptedOfferMatchId}/accept", null)).StatusCode);
+
+        // for-need pagination & status filter
+        var needPage1 = await (await ownerClient.GetAsync($"api/v1/Transports/for-need/{need.Id}?page=1&pageSize=2")).GetResultAsync<PagedResult<TransportMatchModel>>();
+        Assert.Equal(1, needPage1.Page);
+        Assert.Equal(2, needPage1.PageSize);
+        Assert.Equal(3, needPage1.TotalCount);
+        Assert.Equal(2, needPage1.TotalPages);
+        Assert.True(needPage1.HasMore);
+        Assert.Equal(2, needPage1.Items.Count);
+
+        var needPage2 = await (await ownerClient.GetAsync($"api/v1/Transports/for-need/{need.Id}?page=2&pageSize=2")).GetResultAsync<PagedResult<TransportMatchModel>>();
+        Assert.Equal(2, needPage2.Page);
+        Assert.False(needPage2.HasMore);
+        Assert.Single(needPage2.Items);
+        Assert.DoesNotContain(needPage2.Items[0].Id, needPage1.Items.Select(x => x.Id));
+
+        var needAcceptedOnly = await (await ownerClient.GetAsync($"api/v1/Transports/for-need/{need.Id}?status=Accepted")).GetResultAsync<PagedResult<TransportMatchModel>>();
+        Assert.Equal(1, needAcceptedOnly.TotalCount);
+        Assert.Equal(acceptedNeedMatchId, Assert.Single(needAcceptedOnly.Items).Id);
+
+        // for-offer pagination & status filter
+        var offerPage1 = await (await ownerClient.GetAsync($"api/v1/Transports/for-offer/{offer.Id}?page=1&pageSize=2")).GetResultAsync<PagedResult<TransportMatchModel>>();
+        Assert.Equal(3, offerPage1.TotalCount);
+        Assert.True(offerPage1.HasMore);
+        Assert.Equal(2, offerPage1.Items.Count);
+
+        var offerAcceptedOnly = await (await ownerClient.GetAsync($"api/v1/Transports/for-offer/{offer.Id}?status=Accepted")).GetResultAsync<PagedResult<TransportMatchModel>>();
+        Assert.Equal(1, offerAcceptedOnly.TotalCount);
+        Assert.Equal(acceptedOfferMatchId, Assert.Single(offerAcceptedOnly.Items).Id);
+
+        // Invalid status returns 400 ValidationProblemDetails
+        Assert.Equal(HttpStatusCode.BadRequest, (await ownerClient.GetAsync($"api/v1/Transports/for-need/{need.Id}?status=Bogus")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await ownerClient.GetAsync($"api/v1/Transports/for-offer/{offer.Id}?status=10")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await adminClient.GetAsync("api/v1/Admin/reports?status=Bogus")).StatusCode);
+
+        // Admin/reports pagination
+        var reportsPage1 = await (await adminClient.GetAsync("api/v1/Admin/reports?status=Open&page=1&pageSize=2")).GetResultAsync<PagedResult<ReportModel>>();
+        Assert.Equal(1, reportsPage1.Page);
+        Assert.Equal(2, reportsPage1.PageSize);
+        Assert.Equal(3, reportsPage1.TotalCount);
+        Assert.True(reportsPage1.HasMore);
+        Assert.Equal(2, reportsPage1.Items.Count);
+
+        var reportsPage2 = await (await adminClient.GetAsync("api/v1/Admin/reports?status=Open&page=2&pageSize=2")).GetResultAsync<PagedResult<ReportModel>>();
+        Assert.False(reportsPage2.HasMore);
+        Assert.Single(reportsPage2.Items);
+
+        // Admin/users pagination & clamping & overflow
+        var usersPage1 = await (await adminClient.GetAsync("api/v1/Admin/users?page=1&pageSize=2")).GetResultAsync<PagedResult<AdminUserModel>>();
+        Assert.Equal(1, usersPage1.Page);
+        Assert.Equal(2, usersPage1.PageSize);
+        Assert.True(usersPage1.TotalCount >= 5);
+        Assert.True(usersPage1.HasMore);
+        Assert.Equal(2, usersPage1.Items.Count);
+
+        var usersClamped = await (await adminClient.GetAsync("api/v1/Admin/users?page=-1&pageSize=500")).GetResultAsync<PagedResult<AdminUserModel>>();
+        Assert.Equal(1, usersClamped.Page);
+        Assert.Equal(PaginationParams.MaxPageSize, usersClamped.PageSize);
+
+        const string overflowQuery = "page=2147483647&pageSize=100";
+        var expectedOverflowPage = PaginationParams.GetMaxPage(100);
+
+        var needOverflow = await (await ownerClient.GetAsync($"api/v1/Transports/for-need/{need.Id}?{overflowQuery}")).GetResultAsync<PagedResult<TransportMatchModel>>();
+        Assert.Empty(needOverflow.Items);
+        Assert.Equal(3, needOverflow.TotalCount);
+        Assert.Equal(expectedOverflowPage, needOverflow.Page);
+
+        var offerOverflow = await (await ownerClient.GetAsync($"api/v1/Transports/for-offer/{offer.Id}?{overflowQuery}")).GetResultAsync<PagedResult<TransportMatchModel>>();
+        Assert.Empty(offerOverflow.Items);
+        Assert.Equal(3, offerOverflow.TotalCount);
+        Assert.Equal(expectedOverflowPage, offerOverflow.Page);
+
+        var reportsOverflow = await (await adminClient.GetAsync($"api/v1/Admin/reports?{overflowQuery}")).GetResultAsync<PagedResult<ReportModel>>();
+        Assert.Empty(reportsOverflow.Items);
+        Assert.Equal(3, reportsOverflow.TotalCount);
+        Assert.Equal(expectedOverflowPage, reportsOverflow.Page);
+
+        var usersOverflow = await (await adminClient.GetAsync($"api/v1/Admin/users?{overflowQuery}")).GetResultAsync<PagedResult<AdminUserModel>>();
+        Assert.Empty(usersOverflow.Items);
+        Assert.True(usersOverflow.TotalCount >= 5);
+        Assert.Equal(expectedOverflowPage, usersOverflow.Page);
     }
 }

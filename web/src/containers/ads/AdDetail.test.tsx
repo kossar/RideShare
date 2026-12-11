@@ -80,12 +80,12 @@ describe("AdDetail page", () => {
     vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: [],
+      data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0, hasMore: false },
     });
     vi.spyOn(TransportService, "getForNeed").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: [],
+      data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0, hasMore: false },
     });
   });
 
@@ -384,11 +384,29 @@ describe("AdDetail page", () => {
       });
 
     vi.spyOn(TransportService, "getForOffer")
-      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: [match1] })
       .mockResolvedValueOnce({
         ok: true,
         statusCode: 200,
-        data: [{ ...match1, status: "Accepted", canDecide: false }],
+        data: {
+          items: [match1],
+          page: 1,
+          pageSize: 50,
+          totalCount: 1,
+          totalPages: 1,
+          hasMore: false,
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          items: [{ ...match1, status: "Accepted", canDecide: false }],
+          page: 1,
+          pageSize: 50,
+          totalCount: 1,
+          totalPages: 1,
+          hasMore: false,
+        },
       });
     vi.spyOn(TransportService, "accept").mockResolvedValue({
       ok: true,
@@ -430,7 +448,7 @@ describe("AdDetail page", () => {
     vi.spyOn(TransportService, "getForOffer").mockResolvedValueOnce({
       ok: true,
       statusCode: 200,
-      data: [],
+      data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0, hasMore: false },
     });
 
     render(
@@ -757,7 +775,14 @@ describe("AdDetail page", () => {
     vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: [activeMatch],
+      data: {
+        items: [activeMatch],
+        page: 1,
+        pageSize: 50,
+        totalCount: 1,
+        totalPages: 1,
+        hasMore: false,
+      },
     });
     const putSpy = vi.spyOn(BaseService, "put").mockResolvedValue({
       ok: true,

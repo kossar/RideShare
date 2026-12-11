@@ -11,9 +11,10 @@ public interface IModerationService
         Guid reporterUserId,
         CancellationToken cancellationToken = default);
 
-    Task<IReadOnlyList<ReportModel>> GetReportsAsync(
+    Task<PagedResult<ReportModel>> GetReportsAsync(
         string? status = null,
-        int limit = 50,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
         CancellationToken cancellationToken = default);
 
     Task<ServiceResult<ReportModel>> ResolveReportAsync(
@@ -27,9 +28,10 @@ public interface IModerationService
         Guid adId,
         CancellationToken cancellationToken = default);
 
-    Task<IReadOnlyList<AdminUserModel>> GetUsersAsync(
+    Task<PagedResult<AdminUserModel>> GetUsersAsync(
         string? search = null,
-        int limit = 50,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
         CancellationToken cancellationToken = default);
 
     Task<ServiceResult<AdminUserModel>> ExecuteLockUserAsync(

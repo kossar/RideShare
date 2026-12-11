@@ -514,15 +514,15 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
 
         // Moderation signal: Open report + AdminUserModel.NoShowCount
         var reports = await (await admin.GetAsync("api/v1/Admin/reports?status=Open"))
-            .Content.ReadFromJsonAsync<List<ReportModel>>();
-        reports!.Should().ContainSingle(r =>
+            .Content.ReadFromJsonAsync<PagedResult<ReportModel>>();
+        reports!.Items.Should().ContainSingle(r =>
             r.TargetUserId == driverId
             && r.ReporterId == passengerId
             && r.Reason.Contains("Driver never arrived at pickup point", StringComparison.Ordinal));
 
         var adminUsers = await (await admin.GetAsync($"api/v1/Admin/users?search={Uri.EscapeDataString(driverEmail)}"))
-            .Content.ReadFromJsonAsync<List<AdminUserModel>>();
-        adminUsers!.Should().ContainSingle(u => u.Id == driverId && u.NoShowCount == 1);
+            .Content.ReadFromJsonAsync<PagedResult<AdminUserModel>>();
+        adminUsers!.Items.Should().ContainSingle(u => u.Id == driverId && u.NoShowCount == 1);
 
         // Schedule displays NoShow badge with CanReview=false; Reviews & Chat are blocked
         var passengerSchedule = await (await passenger.GetAsync("api/v1/Transports/schedule?includePast=true"))

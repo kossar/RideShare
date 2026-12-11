@@ -6,6 +6,7 @@ import {
   CardContent,
   Chip,
   Container,
+  Pagination,
   Paper,
   Skeleton,
   Stack,
@@ -45,11 +46,16 @@ const AdminDashboard = () => {
   // Reports tab
   const [reportFilter, setReportFilter] = useState<string>("Open");
   const [reports, setReports] = useState<ReportModel[]>([]);
+  const [reportsPage, setReportsPage] = useState(1);
+  const [reportsTotalPages, setReportsTotalPages] = useState(1);
   const [reportsLoading, setReportsLoading] = useState(false);
 
   // Users tab
   const [userSearch, setUserSearch] = useState("");
+  const [submittedUserSearch, setSubmittedUserSearch] = useState("");
   const [users, setUsers] = useState<AdminUserModel[]>([]);
+  const [usersPage, setUsersPage] = useState(1);
+  const [usersTotalPages, setUsersTotalPages] = useState(1);
   const [usersLoading, setUsersLoading] = useState(false);
 
   // FAQ tab
@@ -78,9 +84,15 @@ const AdminDashboard = () => {
   const loadReports = useCallback(async () => {
     if (!jwt || !isAdmin) return;
     setReportsLoading(true);
-    const res = await ModerationService.getReports(jwt, reportFilter);
+    const res = await ModerationService.getReports(jwt, reportFilter, reportsPage);
     if (res.ok && res.data) {
-      setReports(res.data);
+      const nextTotalPages = Math.max(1, res.data.totalPages ?? 1);
+      setReportsTotalPages(nextTotalPages);
+      if (reportsPage > nextTotalPages) {
+        setReportsPage(nextTotalPages);
+      } else {
+        setReports(res.data.items ?? []);
+      }
     } else {
       setFeedback({
         type: "error",
@@ -88,27 +100,30 @@ const AdminDashboard = () => {
       });
     }
     setReportsLoading(false);
-  }, [isAdmin, jwt, reportFilter, t]);
+  }, [isAdmin, jwt, reportFilter, reportsPage, t]);
 
-  const loadUsers = useCallback(
-    async (searchTerm = "") => {
-      if (!jwt || !isAdmin) return;
-      const reqId = ++usersReqIdRef.current;
-      setUsersLoading(true);
-      const res = await ModerationService.getUsers(jwt, searchTerm);
-      if (reqId !== usersReqIdRef.current) return;
-      if (res.ok && res.data) {
-        setUsers(res.data);
+  const loadUsers = useCallback(async () => {
+    if (!jwt || !isAdmin) return;
+    const reqId = ++usersReqIdRef.current;
+    setUsersLoading(true);
+    const res = await ModerationService.getUsers(jwt, submittedUserSearch, usersPage);
+    if (reqId !== usersReqIdRef.current) return;
+    if (res.ok && res.data) {
+      const nextTotalPages = Math.max(1, res.data.totalPages ?? 1);
+      setUsersTotalPages(nextTotalPages);
+      if (usersPage > nextTotalPages) {
+        setUsersPage(nextTotalPages);
       } else {
-        setFeedback({
-          type: "error",
-          text: res.messages?.filter(Boolean).join(" ") || t("admin.actionFailed"),
-        });
+        setUsers(res.data.items ?? []);
       }
-      setUsersLoading(false);
-    },
-    [isAdmin, jwt, t]
-  );
+    } else {
+      setFeedback({
+        type: "error",
+        text: res.messages?.filter(Boolean).join(" ") || t("admin.actionFailed"),
+      });
+    }
+    setUsersLoading(false);
+  }, [isAdmin, jwt, submittedUserSearch, t, usersPage]);
 
   const loadFaqs = useCallback(async () => {
     setFaqsLoading(true);
@@ -182,7 +197,7 @@ const AdminDashboard = () => {
     if (res.ok) {
       setFeedback({ type: "success", text: t("admin.actionSuccess") });
       if (tab === 1) {
-        await loadUsers(userSearch);
+        await loadUsers();
       }
     } else {
       setFeedback({
@@ -268,7 +283,10 @@ const AdminDashboard = () => {
                 label={opt.label}
                 color={reportFilter === opt.value ? "primary" : "default"}
                 variant={reportFilter === opt.value ? "filled" : "outlined"}
-                onClick={() => setReportFilter(opt.value)}
+                onClick={() => {
+                  setReportsPage(1);
+                  setReportFilter(opt.value);
+                }}
               />
             ))}
           </Stack>
@@ -409,6 +427,16 @@ const AdminDashboard = () => {
               </Table>
             </TableContainer>
           )}
+          {!reportsLoading && reportsTotalPages > 1 ? (
+            <Box sx={{ display: "flex", justifyContent: "center", mt: 2 }}>
+              <Pagination
+                count={reportsTotalPages}
+                page={reportsPage}
+                onChange={(_e, nextPage) => setReportsPage(nextPage)}
+                color="primary"
+              />
+            </Box>
+          ) : null}
         </Box>
       ) : tab === 1 ? (
         <Box>
@@ -419,7 +447,12 @@ const AdminDashboard = () => {
             sx={{ mb: 2 }}
             onSubmit={(e) => {
               e.preventDefault();
-              void loadUsers(userSearch);
+              if (usersPage === 1 && submittedUserSearch === userSearch) {
+                void loadUsers();
+              } else {
+                setUsersPage(1);
+                setSubmittedUserSearch(userSearch);
+              }
             }}
           >
             <TextField
@@ -508,6 +541,16 @@ const AdminDashboard = () => {
               </Table>
             </TableContainer>
           )}
+          {!usersLoading && usersTotalPages > 1 ? (
+            <Box sx={{ display: "flex", justifyContent: "center", mt: 2 }}>
+              <Pagination
+                count={usersTotalPages}
+                page={usersPage}
+                onChange={(_e, nextPage) => setUsersPage(nextPage)}
+                color="primary"
+              />
+            </Box>
+          ) : null}
         </Box>
       ) : (
         <Stack spacing={3}>

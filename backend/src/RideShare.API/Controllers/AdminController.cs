@@ -7,6 +7,7 @@ using RideShare.API.Configuration;
 using RideShare.Application.Common;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Moderation;
+using RideShare.Application.Helpers;
 using RideShare.Application.Services;
 using RideShare.Domain.Enums;
 using RideShare.Domain.Identity;
@@ -40,19 +41,29 @@ public class AdminController : ControllerBase
     }
 
     /// <summary>
-    /// Lists abuse reports, optionally filtered by status (Open, Resolved, Dismissed).
+    /// Lists paginated abuse reports, optionally filtered by status (Open, Resolved, Dismissed).
     /// </summary>
     [HttpGet("reports")]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(IReadOnlyList<ReportModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PagedResult<ReportModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
-    public async Task<ActionResult<IReadOnlyList<ReportModel>>> GetReports(
+    public async Task<ActionResult<PagedResult<ReportModel>>> GetReports(
         [FromQuery][OpenApiStringEnum(typeof(EReportStatus))] string? status = null,
-        [FromQuery] int limit = 50,
+        [FromQuery] int page = PaginationParams.DefaultPage,
+        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
         CancellationToken cancellationToken = default)
     {
-        var reports = await _moderationService.GetReportsAsync(status, limit, cancellationToken);
+        if (!string.IsNullOrWhiteSpace(status) && !EnumParsingHelper.TryParseNamed<EReportStatus>(status, out _))
+        {
+            return this.ValidationProblemResponse(
+                "Status must be one of: Open, Resolved, Dismissed.",
+                field: "status",
+                errorCode: ApiErrorCodes.ValidationFailed);
+        }
+
+        var reports = await _moderationService.GetReportsAsync(status, page, pageSize, cancellationToken);
         return Ok(reports);
     }
 
@@ -100,19 +111,20 @@ public class AdminController : ControllerBase
     }
 
     /// <summary>
-    /// Lists non-deleted user accounts for moderation (limit clamped to 1..100).
+    /// Lists paginated non-deleted user accounts for moderation.
     /// </summary>
     [HttpGet("users")]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(IReadOnlyList<AdminUserModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PagedResult<AdminUserModel>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
-    public async Task<ActionResult<IReadOnlyList<AdminUserModel>>> GetUsers(
+    public async Task<ActionResult<PagedResult<AdminUserModel>>> GetUsers(
         [FromQuery] string? search = null,
-        [FromQuery] int limit = 50,
+        [FromQuery] int page = PaginationParams.DefaultPage,
+        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
         CancellationToken cancellationToken = default)
     {
-        var results = await _moderationService.GetUsersAsync(search, limit, cancellationToken);
+        var results = await _moderationService.GetUsersAsync(search, page, pageSize, cancellationToken);
         return Ok(results);
     }
 

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Moderation;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
@@ -16,11 +17,15 @@ public class ReportRepository : IReportRepository
         _dbContext = dbContext;
     }
 
-    public async Task<IReadOnlyList<ReportModel>> GetAllAsync(
+    public async Task<PagedResult<ReportModel>> GetAllAsync(
         EReportStatus? status,
-        int limit,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
         CancellationToken cancellationToken = default)
     {
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+        var skip = PaginationParams.CalculateSkip(normalizedPage, normalizedPageSize);
+
         var query = _dbContext.Reports
             .AsNoTracking()
             .Where(r => !r.IsDeleted);
@@ -30,10 +35,17 @@ public class ReportRepository : IReportRepository
             query = query.Where(r => r.Status == status.Value);
         }
 
-        return await query
+        var totalCount = await query.CountAsync(cancellationToken);
+        if (totalCount == 0 || skip >= totalCount)
+        {
+            return PaginationParams.EmptyResult<ReportModel>(normalizedPage, normalizedPageSize, totalCount);
+        }
+
+        var items = await query
             .OrderByDescending(r => r.CreatedAt)
             .ThenByDescending(r => r.Id)
-            .Take(limit)
+            .Skip(skip)
+            .Take(normalizedPageSize)
             .Select(r => new ReportModel
             {
                 Id = r.Id,
@@ -54,6 +66,14 @@ public class ReportRepository : IReportRepository
                 CreatedAt = r.CreatedAt
             })
             .ToListAsync(cancellationToken);
+
+        return new PagedResult<ReportModel>
+        {
+            Items = items,
+            Page = normalizedPage,
+            PageSize = normalizedPageSize,
+            TotalCount = totalCount
+        };
     }
 
     public Task<Report?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
@@ -89,11 +109,14 @@ public class ReportRepository : IReportRepository
             .FirstOrDefaultAsync(cancellationToken);
     }
 
-    public async Task<IReadOnlyList<AdminUserModel>> GetUsersAsync(
+    public async Task<PagedResult<AdminUserModel>> GetUsersAsync(
         string? search,
-        int limit,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
         CancellationToken cancellationToken = default)
     {
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+        var skip = PaginationParams.CalculateSkip(normalizedPage, normalizedPageSize);
         var now = DateTimeOffset.UtcNow;
         var query = _dbContext.Users
             .AsNoTracking()
@@ -110,9 +133,17 @@ public class ReportRepository : IReportRepository
 #pragma warning restore CA1304, CA1311, CA1862
         }
 
-        return await query
+        var totalCount = await query.CountAsync(cancellationToken);
+        if (totalCount == 0 || skip >= totalCount)
+        {
+            return PaginationParams.EmptyResult<AdminUserModel>(normalizedPage, normalizedPageSize, totalCount);
+        }
+
+        var items = await query
             .OrderByDescending(u => u.CreatedAt)
-            .Take(limit)
+            .ThenByDescending(u => u.Id)
+            .Skip(skip)
+            .Take(normalizedPageSize)
             .Select(u => new AdminUserModel
             {
                 Id = u.Id,
@@ -133,6 +164,14 @@ public class ReportRepository : IReportRepository
                 CreatedAt = u.CreatedAt
             })
             .ToListAsync(cancellationToken);
+
+        return new PagedResult<AdminUserModel>
+        {
+            Items = items,
+            Page = normalizedPage,
+            PageSize = normalizedPageSize,
+            TotalCount = totalCount
+        };
     }
 
     public Task<bool> ActiveUserExistsAsync(Guid userId, CancellationToken cancellationToken = default)

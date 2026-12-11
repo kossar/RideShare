@@ -251,6 +251,44 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
         readPath.TryGetProperty("post", out var readOp).Should().BeTrue();
         readOp.GetProperty("operationId").GetString().Should().Be("Transports_MarkMessagesAsRead");
 
+        // Single-match GET endpoint exists with participant 403/404 responses
+        paths.TryGetProperty("/api/v1/Transports/{id}", out var getMatchPath).Should().BeTrue();
+        getMatchPath.TryGetProperty("get", out var getMatchOp).Should().BeTrue();
+        getMatchOp.GetProperty("operationId").GetString().Should().Be("Transports_GetById");
+        var getMatchResponses = getMatchOp.GetProperty("responses");
+        getMatchResponses.TryGetProperty("200", out _).Should().BeTrue();
+        getMatchResponses.TryGetProperty("401", out _).Should().BeTrue();
+        getMatchResponses.TryGetProperty("403", out _).Should().BeTrue();
+        getMatchResponses.TryGetProperty("404", out _).Should().BeTrue();
+
+        // Paginated match & admin list endpoints document page/pageSize and PagedResult schemas
+        foreach (var (pagedPath, pagedSchemaName, hasStatusEnum) in new[]
+        {
+            ("/api/v1/Transports/for-need/{needId}", "RideShare.Application.DTOs.Common.PagedResult_TransportMatchModel", true),
+            ("/api/v1/Transports/for-offer/{offerId}", "RideShare.Application.DTOs.Common.PagedResult_TransportMatchModel", true),
+            ("/api/v1/Admin/reports", "RideShare.Application.DTOs.Common.PagedResult_ReportModel", true),
+            ("/api/v1/Admin/users", "RideShare.Application.DTOs.Common.PagedResult_AdminUserModel", false)
+        })
+        {
+            var getOp = paths.GetProperty(pagedPath).GetProperty("get");
+            var paramNames = getOp.GetProperty("parameters").EnumerateArray()
+                .Select(p => p.GetProperty("name").GetString())
+                .ToArray();
+            paramNames.Should().Contain(["page", "pageSize"]);
+            if (hasStatusEnum)
+            {
+                paramNames.Should().Contain("status");
+                getOp.GetProperty("responses").TryGetProperty("400", out _).Should().BeTrue($"{pagedPath} should document 400 ValidationProblemDetails");
+            }
+
+            var okSchema = getOp.GetProperty("responses").GetProperty("200")
+                .GetProperty("content").GetProperty("application/json").GetProperty("schema");
+            var okSchemaRef = okSchema.TryGetProperty("$ref", out var r)
+                ? r.GetString()
+                : okSchema.GetProperty("allOf")[0].GetProperty("$ref").GetString();
+            okSchemaRef.Should().Be($"#/components/schemas/{pagedSchemaName}");
+        }
+
         // Idempotent endpoints expose optional Idempotency-Key header parameter and 409 ProblemDetails response
         var idempotentOperations = new (string Path, string Method)[]
         {

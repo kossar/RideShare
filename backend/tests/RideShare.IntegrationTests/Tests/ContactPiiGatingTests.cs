@@ -175,9 +175,9 @@ public class ContactPiiGatingTests : IClassFixture<RideShareWebApplicationFactor
 
         // Driver owner viewing Submitted matches on for-offer cannot read submitter email/phone or plate either
         var ownerMatchesWhileSubmitted = await (await driverClient.GetAsync($"api/v1/Transports/for-offer/{offer.Id}"))
-            .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
-        ownerMatchesWhileSubmitted.Should().HaveCount(2);
-        ownerMatchesWhileSubmitted!.Should().AllSatisfy(m =>
+            .Content.ReadFromJsonAsync<PagedResult<TransportMatchModel>>();
+        ownerMatchesWhileSubmitted!.Items.Should().HaveCount(2);
+        ownerMatchesWhileSubmitted.Items.Should().AllSatisfy(m =>
         {
             m.ContactUnlocked.Should().BeFalse();
             m.Submitter!.ContactUnlocked.Should().BeFalse();
@@ -232,7 +232,7 @@ public class ContactPiiGatingTests : IClassFixture<RideShareWebApplicationFactor
 
         // Owner sees unlocked PII for Accepted match and masked PII for Denied match in for-offer
         var ownerMatchesAfterAccept = (await (await driverClient.GetAsync($"api/v1/Transports/for-offer/{offer.Id}"))
-            .Content.ReadFromJsonAsync<List<TransportMatchModel>>())!;
+            .Content.ReadFromJsonAsync<PagedResult<TransportMatchModel>>())!.Items;
         var acceptedInList = ownerMatchesAfterAccept.Single(m => m.Id == submittedMatch.Id);
         acceptedInList.ContactUnlocked.Should().BeTrue();
         acceptedInList.Submitter!.Email.Should().Be(passengerEmail);
@@ -263,8 +263,8 @@ public class ContactPiiGatingTests : IClassFixture<RideShareWebApplicationFactor
         passengerOfferWhenCompleted.Vehicle!.Number.Should().Be("999SEC");
 
         var ownerMatchesWhenCompleted = await (await driverClient.GetAsync($"api/v1/Transports/for-offer/{offer.Id}"))
-            .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
-        var completedInList = ownerMatchesWhenCompleted!.Single(m => m.Id == submittedMatch.Id);
+            .Content.ReadFromJsonAsync<PagedResult<TransportMatchModel>>();
+        var completedInList = ownerMatchesWhenCompleted!.Items.Single(m => m.Id == submittedMatch.Id);
         completedInList.ContactUnlocked.Should().BeTrue();
         completedInList.Submitter!.Email.Should().Be(passengerEmail);
         completedInList.Submitter.PhoneNumber.Should().Be(passengerPhone);
@@ -346,7 +346,7 @@ public class ContactPiiGatingTests : IClassFixture<RideShareWebApplicationFactor
 
         // Passenger owner viewing for-need sees driver Make/Model but NOT email, phone, or plate while Submitted
         var ownerMatchesBefore = (await (await passengerClient.GetAsync($"api/v1/Transports/for-need/{need.Id}"))
-            .Content.ReadFromJsonAsync<List<TransportMatchModel>>())!;
+            .Content.ReadFromJsonAsync<PagedResult<TransportMatchModel>>())!.Items;
         ownerMatchesBefore.Should().ContainSingle();
         ownerMatchesBefore[0].ContactUnlocked.Should().BeFalse();
         ownerMatchesBefore[0].Submitter!.Email.Should().BeNull();
@@ -368,7 +368,7 @@ public class ContactPiiGatingTests : IClassFixture<RideShareWebApplicationFactor
         driverNeedAccepted.DestinationLocation!.Address.Should().Be("Private Dropoff 11");
 
         var ownerMatchesAccepted = (await (await passengerClient.GetAsync($"api/v1/Transports/for-need/{need.Id}"))
-            .Content.ReadFromJsonAsync<List<TransportMatchModel>>())!;
+            .Content.ReadFromJsonAsync<PagedResult<TransportMatchModel>>())!.Items;
         ownerMatchesAccepted[0].ContactUnlocked.Should().BeTrue();
         ownerMatchesAccepted[0].Submitter!.Email.Should().Be(driverEmail);
         ownerMatchesAccepted[0].Submitter!.PhoneNumber.Should().Be(driverPhone);
@@ -401,7 +401,7 @@ public class ContactPiiGatingTests : IClassFixture<RideShareWebApplicationFactor
         driverNeedCancelled.DestinationLocation!.Address.Should().BeNull();
 
         var ownerMatchesCancelled = (await (await passengerClient.GetAsync($"api/v1/Transports/for-need/{need.Id}"))
-            .Content.ReadFromJsonAsync<List<TransportMatchModel>>())!;
+            .Content.ReadFromJsonAsync<PagedResult<TransportMatchModel>>())!.Items;
         ownerMatchesCancelled[0].ContactUnlocked.Should().BeFalse();
         ownerMatchesCancelled[0].Submitter!.Email.Should().BeNull();
         ownerMatchesCancelled[0].Submitter!.PhoneNumber.Should().BeNull();

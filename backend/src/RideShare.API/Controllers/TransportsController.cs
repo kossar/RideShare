@@ -5,10 +5,13 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using RideShare.API.Configuration;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Transport;
+using RideShare.Application.Helpers;
 using RideShare.Application.Services;
+using RideShare.Domain.Enums;
 
 namespace RideShare.API.Controllers;
 
@@ -197,18 +200,53 @@ public class TransportsController : ControllerBase
     }
 
     /// <summary>
-    /// Lists ride offers submitted for a TransportNeed (all for owner, own only for non-owners).
+    /// Gets a single ride match by ID (strictly scoped to the two participants).
+    /// </summary>
+    [HttpGet("{id:guid}")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<TransportMatchModel>> GetById(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _transportService.GetByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
+        return ToOkOrError(result);
+    }
+
+    /// <summary>
+    /// Lists paginated ride offers submitted for a TransportNeed (all for owner, own only for non-owners; supports optional status filter).
     /// </summary>
     [HttpGet("for-need/{needId:guid}")]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(IReadOnlyList<TransportMatchModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PagedResult<TransportMatchModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<IReadOnlyList<TransportMatchModel>>> GetForNeed(
+    public async Task<ActionResult<PagedResult<TransportMatchModel>>> GetForNeed(
         Guid needId,
+        [FromQuery] int page = PaginationParams.DefaultPage,
+        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
+        [FromQuery][OpenApiStringEnum(typeof(ETransportStatus))] string? status = null,
         CancellationToken cancellationToken = default)
     {
-        var result = await _transportService.GetForNeedAsync(needId, User.GetUserId()!.Value, cancellationToken);
+        if (!TryParseOptionalStatus(status, out var parsedStatus))
+        {
+            return this.ValidationProblemResponse(
+                "Status must be one of: Submitted, Accepted, Denied, Completed, Cancelled, NoShow, Expired.",
+                field: "status",
+                errorCode: ApiErrorCodes.ValidationFailed);
+        }
+
+        var result = await _transportService.GetForNeedAsync(
+            needId,
+            User.GetUserId()!.Value,
+            page,
+            pageSize,
+            parsedStatus,
+            cancellationToken);
         return ToOkOrError(result);
     }
 
@@ -257,18 +295,36 @@ public class TransportsController : ControllerBase
     }
 
     /// <summary>
-    /// Lists seat requests submitted for a TransportOffer (all for owner, own only for non-owners).
+    /// Lists paginated seat requests submitted for a TransportOffer (all for owner, own only for non-owners; supports optional status filter).
     /// </summary>
     [HttpGet("for-offer/{offerId:guid}")]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(IReadOnlyList<TransportMatchModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PagedResult<TransportMatchModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<IReadOnlyList<TransportMatchModel>>> GetForOffer(
+    public async Task<ActionResult<PagedResult<TransportMatchModel>>> GetForOffer(
         Guid offerId,
+        [FromQuery] int page = PaginationParams.DefaultPage,
+        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
+        [FromQuery][OpenApiStringEnum(typeof(ETransportStatus))] string? status = null,
         CancellationToken cancellationToken = default)
     {
-        var result = await _transportService.GetForOfferAsync(offerId, User.GetUserId()!.Value, cancellationToken);
+        if (!TryParseOptionalStatus(status, out var parsedStatus))
+        {
+            return this.ValidationProblemResponse(
+                "Status must be one of: Submitted, Accepted, Denied, Completed, Cancelled, NoShow, Expired.",
+                field: "status",
+                errorCode: ApiErrorCodes.ValidationFailed);
+        }
+
+        var result = await _transportService.GetForOfferAsync(
+            offerId,
+            User.GetUserId()!.Value,
+            page,
+            pageSize,
+            parsedStatus,
+            cancellationToken);
         return ToOkOrError(result);
     }
 
@@ -332,6 +388,24 @@ public class TransportsController : ControllerBase
     {
         var result = await _chatService.SendMessageAsync(id, request, User.GetUserId()!.Value, cancellationToken);
         return ToCreatedOrError(result);
+    }
+
+    private static bool TryParseOptionalStatus(string? status, out ETransportStatus? parsed)
+    {
+        if (string.IsNullOrWhiteSpace(status))
+        {
+            parsed = null;
+            return true;
+        }
+
+        if (EnumParsingHelper.TryParseNamed<ETransportStatus>(status, out var value))
+        {
+            parsed = value;
+            return true;
+        }
+
+        parsed = null;
+        return false;
     }
 
     private ActionResult<T> ToCreatedOrError<T>(ServiceResult<T> result) =>

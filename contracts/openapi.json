@@ -1089,7 +1089,7 @@
         "tags": [
           "Admin"
         ],
-        "summary": "Lists abuse reports, optionally filtered by status (Open, Resolved, Dismissed).",
+        "summary": "Lists paginated abuse reports, optionally filtered by status (Open, Resolved, Dismissed).",
         "operationId": "Admin_GetReports",
         "parameters": [
           {
@@ -1105,12 +1105,21 @@
             }
           },
           {
-            "name": "limit",
+            "name": "page",
             "in": "query",
             "schema": {
               "type": "integer",
               "format": "int32",
-              "default": 50
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
             }
           }
         ],
@@ -1120,10 +1129,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Moderation.ReportModel"
-                  }
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.PagedResult_ReportModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
@@ -1333,7 +1349,7 @@
         "tags": [
           "Admin"
         ],
-        "summary": "Lists non-deleted user accounts for moderation (limit clamped to 1..100).",
+        "summary": "Lists paginated non-deleted user accounts for moderation.",
         "operationId": "Admin_GetUsers",
         "parameters": [
           {
@@ -1344,12 +1360,21 @@
             }
           },
           {
-            "name": "limit",
+            "name": "page",
             "in": "query",
             "schema": {
               "type": "integer",
               "format": "int32",
-              "default": 50
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
             }
           }
         ],
@@ -1359,10 +1384,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Moderation.AdminUserModel"
-                  }
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.PagedResult_AdminUserModel"
                 }
               }
             }
@@ -5138,16 +5160,16 @@
         ]
       }
     },
-    "/api/v1/Transports/for-need/{needId}": {
+    "/api/v1/Transports/{id}": {
       "get": {
         "tags": [
           "Transports"
         ],
-        "summary": "Lists ride offers submitted for a TransportNeed (all for owner, own only for non-owners).",
-        "operationId": "Transports_GetForNeed",
+        "summary": "Gets a single ride match by ID (strictly scoped to the two participants).",
+        "operationId": "Transports_GetById",
         "parameters": [
           {
-            "name": "needId",
+            "name": "id",
             "in": "path",
             "required": true,
             "schema": {
@@ -5162,10 +5184,118 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.TransportMatchModel"
-                  }
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.TransportMatchModel"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/Transports/for-need/{needId}": {
+      "get": {
+        "tags": [
+          "Transports"
+        ],
+        "summary": "Lists paginated ride offers submitted for a TransportNeed (all for owner, own only for non-owners; supports optional status filter).",
+        "operationId": "Transports_GetForNeed",
+        "parameters": [
+          {
+            "name": "needId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "Submitted",
+                "Accepted",
+                "Denied",
+                "Completed",
+                "Cancelled",
+                "NoShow",
+                "Expired"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.PagedResult_TransportMatchModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
@@ -5331,7 +5461,7 @@
         "tags": [
           "Transports"
         ],
-        "summary": "Lists seat requests submitted for a TransportOffer (all for owner, own only for non-owners).",
+        "summary": "Lists paginated seat requests submitted for a TransportOffer (all for owner, own only for non-owners; supports optional status filter).",
         "operationId": "Transports_GetForOffer",
         "parameters": [
           {
@@ -5342,6 +5472,40 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "Submitted",
+                "Accepted",
+                "Denied",
+                "Completed",
+                "Cancelled",
+                "NoShow",
+                "Expired"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -5350,10 +5514,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.TransportMatchModel"
-                  }
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.PagedResult_TransportMatchModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
@@ -6410,6 +6581,47 @@
         },
         "additionalProperties": false
       },
+      "RideShare.Application.DTOs.Common.PagedResult_AdminUserModel": {
+        "required": [
+          "hasMore",
+          "items",
+          "page",
+          "pageSize",
+          "totalCount",
+          "totalPages"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RideShare.Application.DTOs.Moderation.AdminUserModel"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int32",
+            "readOnly": true
+          },
+          "hasMore": {
+            "type": "boolean",
+            "readOnly": true
+          }
+        },
+        "additionalProperties": false
+      },
       "RideShare.Application.DTOs.Common.PagedResult_BlockedUserModel": {
         "required": [
           "hasMore",
@@ -6466,6 +6678,47 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int32",
+            "readOnly": true
+          },
+          "hasMore": {
+            "type": "boolean",
+            "readOnly": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideShare.Application.DTOs.Common.PagedResult_ReportModel": {
+        "required": [
+          "hasMore",
+          "items",
+          "page",
+          "pageSize",
+          "totalCount",
+          "totalPages"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RideShare.Application.DTOs.Moderation.ReportModel"
             }
           },
           "page": {
@@ -6671,6 +6924,47 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.TransportAdListModel"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int32",
+            "readOnly": true
+          },
+          "hasMore": {
+            "type": "boolean",
+            "readOnly": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideShare.Application.DTOs.Common.PagedResult_TransportMatchModel": {
+        "required": [
+          "hasMore",
+          "items",
+          "page",
+          "pageSize",
+          "totalCount",
+          "totalPages"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.TransportMatchModel"
             }
           },
           "page": {

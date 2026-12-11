@@ -120,19 +120,19 @@ public class TransportMatchingTests : IClassFixture<RideShareWebApplicationFacto
         (await bystanderClient.PostAsync($"api/v1/Transports/{match.Id}/cancel", null)).StatusCode
             .Should().Be(HttpStatusCode.Forbidden);
         var bystanderList = await (await bystanderClient.GetAsync($"api/v1/Transports/for-need/{need.Id}"))
-            .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
-        bystanderList.Should().BeEmpty();
+            .Content.ReadFromJsonAsync<PagedResult<TransportMatchModel>>();
+        bystanderList!.Items.Should().BeEmpty();
 
         // Passenger owner sees incoming offer (contact PII & plate masked while Submitted) and accepts it
         var ownerList = await (await passengerClient.GetAsync($"api/v1/Transports/for-need/{need.Id}"))
-            .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
-        ownerList.Should().ContainSingle();
-        ownerList![0].CanDecide.Should().BeTrue();
-        ownerList[0].ContactUnlocked.Should().BeFalse();
-        ownerList[0].Submitter!.ContactUnlocked.Should().BeFalse();
-        ownerList[0].Submitter!.Email.Should().BeNull();
-        ownerList[0].Submitter!.PhoneNumber.Should().BeNull();
-        ownerList[0].Vehicle!.Number.Should().BeNull();
+            .Content.ReadFromJsonAsync<PagedResult<TransportMatchModel>>();
+        ownerList!.Items.Should().ContainSingle();
+        ownerList.Items[0].CanDecide.Should().BeTrue();
+        ownerList.Items[0].ContactUnlocked.Should().BeFalse();
+        ownerList.Items[0].Submitter!.ContactUnlocked.Should().BeFalse();
+        ownerList.Items[0].Submitter!.Email.Should().BeNull();
+        ownerList.Items[0].Submitter!.PhoneNumber.Should().BeNull();
+        ownerList.Items[0].Vehicle!.Number.Should().BeNull();
 
         var acceptResp = await passengerClient.PostAsync($"api/v1/Transports/{match.Id}/accept", null);
         acceptResp.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -158,8 +158,8 @@ public class TransportMatchingTests : IClassFixture<RideShareWebApplicationFacto
         cancelled.CancellationReason.Should().Be("Car needs urgent repair");
 
         var ownerAfterCancel = await (await passengerClient.GetAsync($"api/v1/Transports/for-need/{need.Id}"))
-            .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
-        ownerAfterCancel.Should().ContainSingle(x => x.Id == match.Id && x.CancellationReason == "Car needs urgent repair");
+            .Content.ReadFromJsonAsync<PagedResult<TransportMatchModel>>();
+        ownerAfterCancel!.Items.Should().ContainSingle(x => x.Id == match.Id && x.CancellationReason == "Car needs urgent repair");
     }
 
     [Fact]
@@ -537,9 +537,9 @@ public class TransportMatchingTests : IClassFixture<RideShareWebApplicationFacto
 
         // Projection reports CanCancel=false for past Accepted match, while Submitted match remains cancellable
         var offerMatches = await (await driverClient.GetAsync($"api/v1/Transports/for-offer/{offer.Id}"))
-            .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
-        offerMatches!.Single(m => m.Id == acceptedMatch.Id).CanCancel.Should().BeFalse();
-        offerMatches!.Single(m => m.Id == pendingMatch.Id).CanCancel.Should().BeTrue();
+            .Content.ReadFromJsonAsync<PagedResult<TransportMatchModel>>();
+        offerMatches!.Items.Single(m => m.Id == acceptedMatch.Id).CanCancel.Should().BeFalse();
+        offerMatches.Items.Single(m => m.Id == pendingMatch.Id).CanCancel.Should().BeTrue();
 
         var cancelPendingResp = await passenger2Client.PostAsJsonAsync(
             $"api/v1/Transports/{pendingMatch.Id}/cancel",
@@ -555,6 +555,94 @@ public class TransportMatchingTests : IClassFixture<RideShareWebApplicationFacto
             persistedAccepted.Status.Should().Be(ETransportStatus.Accepted);
             persistedNeedOffer.Status.Should().Be(ETransportStatus.Submitted);
         }
+    }
+
+    [Fact]
+    public async Task GetById_EnforcesParticipantAuthorization_Returns403ForNonParticipant_404WhenMissing_AndWorksAfterAdDeletion()
+    {
+        using var anonClient = CreateClient();
+        using var passengerClient = CreateClient();
+        using var driverClient = CreateClient();
+        using var bystanderClient = CreateClient();
+
+        var passengerToken = await RegisterAsync(passengerClient, $"getbyid-p-{Guid.NewGuid():N}@rideshare.ee", "+372 5500 0001", "Kadi", "Kask");
+        var driverToken = await RegisterAsync(driverClient, $"getbyid-d-{Guid.NewGuid():N}@rideshare.ee", "+372 5500 0002", "Mikk", "Mets");
+        var bystanderToken = await RegisterAsync(bystanderClient, $"getbyid-b-{Guid.NewGuid():N}@rideshare.ee", "+372 5500 0003", "Olev", "Oja");
+
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        bystanderClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bystanderToken);
+
+        var needResp = await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            PersonCount = 1,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need = (await needResp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        var offerResp = await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{need.Id}",
+            new OfferForNeedRequest
+            {
+                Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Superb", Number = "888ABC" },
+                AvailableSeatCount = 2,
+                Price = 15m
+            });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var match = (await offerResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        // Unauthenticated -> 401
+        (await anonClient.GetAsync($"api/v1/Transports/{match.Id}")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // Missing -> 404
+        (await passengerClient.GetAsync($"api/v1/Transports/{Guid.NewGuid()}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // Non-participant -> 403
+        (await bystanderClient.GetAsync($"api/v1/Transports/{match.Id}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // Both participants can read while Submitted (contact PII and plate remain masked)
+        var passengerViewResp = await passengerClient.GetAsync($"api/v1/Transports/{match.Id}");
+        passengerViewResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var passengerView = (await passengerViewResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        passengerView.Id.Should().Be(match.Id);
+        passengerView.Status.Should().Be("Submitted");
+        passengerView.CanDecide.Should().BeTrue();
+        passengerView.ContactUnlocked.Should().BeFalse();
+        passengerView.Submitter!.PhoneNumber.Should().BeNull();
+        passengerView.Vehicle!.Number.Should().BeNull();
+
+        var driverViewResp = await driverClient.GetAsync($"api/v1/Transports/{match.Id}");
+        driverViewResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var driverView = (await driverViewResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        driverView.Id.Should().Be(match.Id);
+        driverView.CanDecide.Should().BeFalse();
+        driverView.CanCancel.Should().BeTrue();
+
+        // Accept unlocks PII on GET /{id}
+        (await passengerClient.PostAsync($"api/v1/Transports/{match.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var acceptedView = (await passengerClient.GetFromJsonAsync<TransportMatchModel>($"api/v1/Transports/{match.Id}"))!;
+        acceptedView.Status.Should().Be("Accepted");
+        acceptedView.ContactUnlocked.Should().BeTrue();
+        acceptedView.Submitter!.PhoneNumber.Should().Be("+372 5500 0002");
+        acceptedView.Vehicle!.Number.Should().Be("888ABC");
+
+        // Deleting parent listing cancels the match, yet both participants can still fetch GET /{id}
+        (await passengerClient.DeleteAsync($"api/v1/TransportNeeds/{need.Id}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var afterDeleteDriverResp = await driverClient.GetAsync($"api/v1/Transports/{match.Id}");
+        afterDeleteDriverResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var afterDeleteDriverView = (await afterDeleteDriverResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        afterDeleteDriverView.Status.Should().Be("Cancelled");
+        afterDeleteDriverView.ContactUnlocked.Should().BeFalse();
+        afterDeleteDriverView.CancellationReason.Should().NotBeNullOrWhiteSpace();
+
+        // Bystander still gets 403 after deletion
+        (await bystanderClient.GetAsync($"api/v1/Transports/{match.Id}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     private sealed class MutableTimeProvider : TimeProvider

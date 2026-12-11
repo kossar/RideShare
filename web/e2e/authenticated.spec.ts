@@ -554,7 +554,15 @@ async function setupAuthenticatedMockApi(page: Page) {
     const getMatchesForNeed = path.match(/^\/Transports\/for-need\/([^/]+)$/);
     if (getMatchesForNeed && method === "GET") {
       const needId = getMatchesForNeed[1];
-      return json(200, state.matchesByNeed[needId] ?? []);
+      const matches = state.matchesByNeed[needId] ?? [];
+      return json(200, {
+        items: matches,
+        page: 1,
+        pageSize: 50,
+        totalCount: matches.length,
+        totalPages: 1,
+        hasMore: false,
+      });
     }
 
     const offerForNeed = path.match(/^\/Transports\/offer-for-need\/([^/]+)$/);

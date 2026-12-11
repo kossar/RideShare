@@ -666,8 +666,8 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             acceptResponse.StatusCode.Should().BeOneOf(HttpStatusCode.OK, HttpStatusCode.Conflict);
 
             var matchesAfter = await (await driver.GetAsync($"api/v1/Transports/for-offer/{offer.Id}"))
-                .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
-            matchesAfter.Should().ContainSingle(m =>
+                .Content.ReadFromJsonAsync<PagedResult<TransportMatchModel>>();
+            matchesAfter!.Items.Should().ContainSingle(m =>
                 m.Id == match.Id
                 && m.Status == "Cancelled"
                 && m.CancellationReason == "Plans changed");
@@ -726,8 +726,8 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
         acceptResponse.StatusCode.Should().BeOneOf(HttpStatusCode.OK, HttpStatusCode.Conflict);
 
         var matchesAfter = await (await passenger.GetAsync($"api/v1/Transports/for-need/{need.Id}"))
-            .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
-        matchesAfter.Should().ContainSingle(m =>
+            .Content.ReadFromJsonAsync<PagedResult<TransportMatchModel>>();
+        matchesAfter!.Items.Should().ContainSingle(m =>
             m.Id == match.Id
             && m.Status == "Cancelled"
             && m.CancellationReason == "Vehicle unavailable");
@@ -782,8 +782,8 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             var expectedRemainingSeats = acceptResponse.StatusCode == HttpStatusCode.OK ? 0 : 1;
 
             var matchesAfter = await (await driver.GetAsync($"api/v1/Transports/for-offer/{offer.Id}"))
-                .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
-            matchesAfter.Should().ContainSingle(m => m.Id == match.Id && m.Status == expectedStatus);
+                .Content.ReadFromJsonAsync<PagedResult<TransportMatchModel>>();
+            matchesAfter!.Items.Should().ContainSingle(m => m.Id == match.Id && m.Status == expectedStatus);
 
             var offerAfter = await (await driver.GetAsync($"api/v1/TransportOffers/{offer.Id}"))
                 .Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -835,8 +835,8 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
 
         var expectedStatus = declineResponse.StatusCode == HttpStatusCode.OK ? "Denied" : "Cancelled";
         var matchesAfter = await (await driver.GetAsync($"api/v1/Transports/for-offer/{offer.Id}"))
-            .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
-        matchesAfter.Should().ContainSingle(m => m.Id == match.Id && m.Status == expectedStatus);
+            .Content.ReadFromJsonAsync<PagedResult<TransportMatchModel>>();
+        matchesAfter!.Items.Should().ContainSingle(m => m.Id == match.Id && m.Status == expectedStatus);
     }
 
     private async Task<(HttpClient Client, Guid UserId)> CreateAdminClientAsync(string email)

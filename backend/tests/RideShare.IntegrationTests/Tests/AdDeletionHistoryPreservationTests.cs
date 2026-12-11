@@ -341,8 +341,8 @@ public class AdDeletionHistoryPreservationTests : IClassFixture<RideShareWebAppl
 
         // Admin NoShowCount and Public Profile NoShowCount & CompletedRidesCount remain intact
         var adminUsers = await (await adminClient.GetAsync($"api/v1/Admin/users?search={Uri.EscapeDataString(driverEmail)}"))
-            .Content.ReadFromJsonAsync<List<AdminUserModel>>();
-        adminUsers!.Should().ContainSingle(u => u.Id == driverId && u.NoShowCount == 1);
+            .Content.ReadFromJsonAsync<PagedResult<AdminUserModel>>();
+        adminUsers!.Items.Should().ContainSingle(u => u.Id == driverId && u.NoShowCount == 1);
 
         var driverProfileBeforePostHideActions = await (await passengerClient.GetAsync($"api/v1/Users/{driverId}/public-profile"))
             .Content.ReadFromJsonAsync<PublicUserProfileModel>();

@@ -438,6 +438,41 @@ public class TransportServiceTests
         harness.Notifications.SentCalls.Should().Be(1);
     }
 
+    [Fact]
+    public async Task GetByIdAsync_WhenMatchMissing_ReturnsNotFound()
+    {
+        var harness = CreateOfferMatchHarness(ETransportStatus.Submitted);
+
+        var result = await harness.Service.GetByIdAsync(Guid.NewGuid(), harness.PassengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.NotFound);
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_WhenViewerIsNotParticipant_ReturnsForbidden()
+    {
+        var harness = CreateOfferMatchHarness(ETransportStatus.Accepted);
+
+        var result = await harness.Service.GetByIdAsync(harness.Transport.Id, Guid.NewGuid());
+
+        result.Outcome.Should().Be(ServiceOutcome.Forbidden);
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_WhenViewerIsParticipantAndAdDeleted_ReturnsMatch()
+    {
+        var harness = CreateOfferMatchHarness(ETransportStatus.Cancelled);
+        harness.Transport.TransportOffer!.IsDeleted = true;
+        harness.Transport.CancellationReason = "Listing was deleted by owner.";
+
+        var result = await harness.Service.GetByIdAsync(harness.Transport.Id, harness.PassengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        result.Data!.Id.Should().Be(harness.Transport.Id);
+        result.Data.Status.Should().Be("Cancelled");
+        result.Data.CancellationReason.Should().Be("Listing was deleted by owner.");
+    }
+
     private static TestHarness CreateOfferMatchHarness(ETransportStatus initialStatus, DateTime? startAt = null) =>
         CreateMatchHarness(initialStatus, startAt, isNeedAd: false, timeProvider: null);
 
@@ -625,9 +660,23 @@ public class TransportServiceTests
         public Task<int?> GetAcceptedOfferSeatCountForNeedAsync(Guid needId, CancellationToken cancellationToken = default) =>
             Task.FromResult<int?>(null);
 
-        public Task<IReadOnlyList<TransportMatchModel>> GetMatchesForNeedAsync(Guid needId, Guid? onlySubmitterUserId, Guid viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<TransportMatchModel>> GetMatchesForOfferAsync(Guid offerId, Guid? onlySubmitterUserId, Guid viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<TransportChatAccessInfo?> GetChatAccessInfoAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<TransportMatchModel>> GetMatchesForNeedAsync(Guid needId, Guid? onlySubmitterUserId, Guid viewerUserId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, ETransportStatus? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<TransportMatchModel>> GetMatchesForOfferAsync(Guid offerId, Guid? onlySubmitterUserId, Guid viewerUserId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, ETransportStatus? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportChatAccessInfo?> GetChatAccessInfoAsync(Guid id, CancellationToken cancellationToken = default)
+        {
+            if (id != transport.Id || transport.IsDeleted || transport.TransportNeed == null || transport.TransportOffer == null)
+            {
+                return Task.FromResult<TransportChatAccessInfo?>(null);
+            }
+
+            return Task.FromResult<TransportChatAccessInfo?>(new TransportChatAccessInfo(
+                transport.Id,
+                transport.Status,
+                transport.TransportNeed.UserId,
+                transport.TransportOffer.UserId,
+                transport.TransportNeed.IsAd ? transport.TransportNeedId : transport.TransportOfferId,
+                transport.TransportNeed.IsAd));
+        }
         public Task<TransportReviewAccessInfo?> GetReviewAccessInfoAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> HasActiveSubmissionForOfferAsync(Guid offerId, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -720,10 +769,10 @@ public class TransportServiceTests
     private sealed class StubReportRepository : IReportRepository
     {
         public List<Report> Added { get; } = [];
-        public Task<IReadOnlyList<RideShare.Application.DTOs.Moderation.ReportModel>> GetAllAsync(EReportStatus? status, int limit, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<RideShare.Application.DTOs.Moderation.ReportModel>> GetAllAsync(EReportStatus? status, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Report?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<RideShare.Application.DTOs.Moderation.ReportModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<RideShare.Application.DTOs.Moderation.AdminUserModel>> GetUsersAsync(string? search, int limit, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<RideShare.Application.DTOs.Moderation.AdminUserModel>> GetUsersAsync(string? search, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> ActiveUserExistsAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Report Add(Report report)
         {

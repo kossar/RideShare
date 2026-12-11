@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.Moderation;
@@ -171,8 +172,8 @@ public class ModerationAndAdminIntegrationTests : IClassFixture<RideShareWebAppl
 
         // Admin lists open reports and sees it
         var openReports = await (await adminClient.GetAsync("api/v1/Admin/reports?status=Open"))
-            .Content.ReadFromJsonAsync<List<ReportModel>>();
-        openReports.Should().ContainSingle(r => r.Id == report.Id);
+            .Content.ReadFromJsonAsync<PagedResult<ReportModel>>();
+        openReports!.Items.Should().ContainSingle(r => r.Id == report.Id);
 
         // Admin hides (soft-deletes) the abusive listing -> 204, listing now returns 404
         (await adminClient.DeleteAsync($"api/v1/Admin/ads/need/{abusiveNeed.Id}")).StatusCode
@@ -193,8 +194,8 @@ public class ModerationAndAdminIntegrationTests : IClassFixture<RideShareWebAppl
 
         // Admin lists users and locks the abusive account
         var users = await (await adminClient.GetAsync($"api/v1/Admin/users?search={Uri.EscapeDataString(abusiveEmail)}"))
-            .Content.ReadFromJsonAsync<List<AdminUserModel>>();
-        users.Should().ContainSingle(u => u.Id == abusiveNeed.UserId && !u.IsLockedOut);
+            .Content.ReadFromJsonAsync<PagedResult<AdminUserModel>>();
+        users!.Items.Should().ContainSingle(u => u.Id == abusiveNeed.UserId && !u.IsLockedOut);
 
         var lockResp = await adminClient.PostAsync($"api/v1/Admin/users/{abusiveNeed.UserId}/lock", null);
         lockResp.StatusCode.Should().Be(HttpStatusCode.OK);
