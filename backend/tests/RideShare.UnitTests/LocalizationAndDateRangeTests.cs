@@ -52,6 +52,26 @@ public class LocalizationAndDateRangeTests
     }
 
     [Fact]
+    public void ApiDateInput_TypeConverter_SupportsScalarStringConversionAndRejectsUnspecified()
+    {
+        var converter = System.ComponentModel.TypeDescriptor.GetConverter(typeof(ApiDateInput));
+
+        converter.CanConvertFrom(typeof(string)).Should().BeTrue();
+        converter.CanConvertTo(typeof(string)).Should().BeTrue();
+
+        var dateOnly = (ApiDateInput)converter.ConvertFromInvariantString("2027-05-12")!;
+        dateOnly.IsDateOnly.Should().BeTrue();
+        converter.ConvertToInvariantString(dateOnly).Should().Be("2027-05-12");
+
+        var offset = (ApiDateInput)converter.ConvertFromInvariantString("2027-05-12T00:00:00+02:00")!;
+        offset.IsDateOnly.Should().BeFalse();
+        offset.UtcDateTime.Should().Be(new DateTime(2027, 5, 11, 22, 0, 0, DateTimeKind.Utc));
+
+        var act = () => converter.ConvertFromInvariantString("2027-05-12T00:00:00");
+        act.Should().Throw<FormatException>();
+    }
+
+    [Fact]
     public void AdFilterParams_ToUtc_ThrowsOnUnspecifiedKind()
     {
         var unspecified = new DateTime(2027, 5, 12, 10, 0, 0, DateTimeKind.Unspecified);

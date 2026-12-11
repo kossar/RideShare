@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -5,6 +6,7 @@ using System.Text.RegularExpressions;
 
 namespace RideShare.Application.Common;
 
+[TypeConverter(typeof(ApiDateInputTypeConverter))]
 [JsonConverter(typeof(ApiDateInputJsonConverter))]
 public readonly partial record struct ApiDateInput
 {
@@ -146,5 +148,41 @@ public sealed class ApiDateInputJsonConverter : JsonConverter<ApiDateInput>
         }
 
         writer.WriteStringValue(value.Value.ToString("O", CultureInfo.InvariantCulture));
+    }
+}
+
+public sealed class ApiDateInputTypeConverter : TypeConverter
+{
+    public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType) =>
+        sourceType == typeof(string) || base.CanConvertFrom(context, sourceType);
+
+    public override object? ConvertFrom(ITypeDescriptorContext? context, CultureInfo? culture, object value)
+    {
+        if (value is string raw)
+        {
+            if (ApiDateInput.TryParse(raw, out var parsed, out var error))
+            {
+                return parsed;
+            }
+
+            throw new FormatException(error);
+        }
+
+        return base.ConvertFrom(context, culture, value);
+    }
+
+    public override bool CanConvertTo(ITypeDescriptorContext? context, Type? destinationType) =>
+        destinationType == typeof(string) || base.CanConvertTo(context, destinationType);
+
+    public override object? ConvertTo(ITypeDescriptorContext? context, CultureInfo? culture, object? value, Type destinationType)
+    {
+        if (destinationType == typeof(string) && value is ApiDateInput input)
+        {
+            return input.IsDateOnly
+                ? input.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+                : input.Value.ToString("O", CultureInfo.InvariantCulture);
+        }
+
+        return base.ConvertTo(context, culture, value, destinationType);
     }
 }

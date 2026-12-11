@@ -3171,21 +3171,7 @@
             }
           },
           {
-            "name": "FromDate.IsDateOnly",
-            "in": "query",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "name": "FromDate.IsUnspecified",
-            "in": "query",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "name": "FromDate.UtcDateTime",
+            "name": "FromDate",
             "in": "query",
             "schema": {
               "type": "string",
@@ -3193,21 +3179,7 @@
             }
           },
           {
-            "name": "ToDate.IsDateOnly",
-            "in": "query",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "name": "ToDate.IsUnspecified",
-            "in": "query",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "name": "ToDate.UtcDateTime",
+            "name": "ToDate",
             "in": "query",
             "schema": {
               "type": "string",
@@ -3795,21 +3767,7 @@
             }
           },
           {
-            "name": "FromDate.IsDateOnly",
-            "in": "query",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "name": "FromDate.IsUnspecified",
-            "in": "query",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "name": "FromDate.UtcDateTime",
+            "name": "FromDate",
             "in": "query",
             "schema": {
               "type": "string",
@@ -3817,21 +3775,7 @@
             }
           },
           {
-            "name": "ToDate.IsDateOnly",
-            "in": "query",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "name": "ToDate.IsUnspecified",
-            "in": "query",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "name": "ToDate.UtcDateTime",
+            "name": "ToDate",
             "in": "query",
             "schema": {
               "type": "string",

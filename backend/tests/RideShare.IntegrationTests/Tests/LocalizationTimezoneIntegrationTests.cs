@@ -372,6 +372,34 @@ public class LocalizationTimezoneIntegrationTests : IClassFixture<RideShareWebAp
         subNotifs!.Items.Should().ContainSingle(n => n.Type == "AlertMatched");
     }
 
+    [Fact]
+    public void OpenApiSpec_ExposesFromDateAndToDateAsScalarStringQueryParameters()
+    {
+        using var scope = _baseFactory.Services.CreateScope();
+        var swaggerProvider = scope.ServiceProvider.GetRequiredService<Swashbuckle.AspNetCore.Swagger.ISwaggerProvider>();
+        var doc = swaggerProvider.GetSwagger("v1");
+
+        foreach (var path in new[] { "/api/v1/TransportNeeds", "/api/v1/TransportOffers" })
+        {
+            doc.Paths.Should().ContainKey(path);
+            var getOp = doc.Paths[path].Operations[Microsoft.OpenApi.Models.OperationType.Get];
+            var paramNames = getOp.Parameters.Select(p => p.Name).ToList();
+
+            paramNames.Should().Contain("FromDate");
+            paramNames.Should().Contain("ToDate");
+            paramNames.Should().NotContain(n => n.StartsWith("FromDate.", StringComparison.Ordinal));
+            paramNames.Should().NotContain(n => n.StartsWith("ToDate.", StringComparison.Ordinal));
+
+            var fromParam = getOp.Parameters.Single(p => p.Name == "FromDate");
+            fromParam.Schema.Type.Should().Be("string");
+            fromParam.Schema.Format.Should().Be("date-time");
+
+            var toParam = getOp.Parameters.Single(p => p.Name == "ToDate");
+            toParam.Schema.Type.Should().Be("string");
+            toParam.Schema.Format.Should().Be("date-time");
+        }
+    }
+
     private static async Task CreateOfferAsync(HttpClient client, string originCity, string destCity, DateTime startAtUtc)
     {
         var resp = await client.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
