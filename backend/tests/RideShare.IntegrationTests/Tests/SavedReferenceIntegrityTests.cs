@@ -350,8 +350,8 @@ public class SavedReferenceIntegrityTests : IClassFixture<RideShareWebApplicatio
         offerAfter.Vehicle.Model.Should().Be("Octavia");
         offerAfter.Vehicle.Number.Should().Be("123ABC");
 
-        var matchesAfter = (await driver.GetFromJsonAsync<List<TransportMatchModel>>($"api/v1/Transports/for-offer/{offer.Id}"))!;
-        matchesAfter.Should().ContainSingle(m =>
+        var matchesAfter = (await driver.GetFromJsonAsync<PagedResult<TransportMatchModel>>($"api/v1/Transports/for-offer/{offer.Id}"))!;
+        matchesAfter.Items.Should().ContainSingle(m =>
             m.Id == match.Id
             && m.Vehicle != null
             && m.Vehicle.Make == "Skoda"
@@ -444,8 +444,8 @@ public class SavedReferenceIntegrityTests : IClassFixture<RideShareWebApplicatio
         needAfter.StartLocation!.City.Should().Be("Tallinn");
         needAfter.StartLocation.Address.Should().Be("Narva mnt 5");
 
-        var matchesAfter = (await passenger.GetFromJsonAsync<List<TransportMatchModel>>($"api/v1/Transports/for-need/{need.Id}"))!;
-        matchesAfter.Should().ContainSingle(m =>
+        var matchesAfter = (await passenger.GetFromJsonAsync<PagedResult<TransportMatchModel>>($"api/v1/Transports/for-need/{need.Id}"))!;
+        matchesAfter.Items.Should().ContainSingle(m =>
             m.Id == match.Id
             && m.Vehicle != null
             && m.Vehicle.Make == "Volvo"

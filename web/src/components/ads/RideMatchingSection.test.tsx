@@ -8,6 +8,15 @@ import { BaseService } from "../../services/BaseService";
 import { TransportService } from "../../services/TransportService";
 import RideMatchingSection from "./RideMatchingSection";
 
+const paged = <T,>(items: T[]) => ({
+  items,
+  page: 1,
+  pageSize: 50,
+  totalCount: items.length,
+  totalPages: items.length > 0 ? 1 : 0,
+  hasMore: false,
+});
+
 const mockRealtime = vi.hoisted(() => {
   const matchListeners = new Set<(e: MatchStatusChangedEvent) => void>();
   const notifListeners = new Set<(n: NotificationModel) => void>();
@@ -100,12 +109,12 @@ describe("RideMatchingSection", () => {
     const user = userEvent.setup();
     const getSpy = vi
       .spyOn(TransportService, "getForOffer")
-      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: [] })
-      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: [submittedMatch] })
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([]) })
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([submittedMatch]) })
       .mockResolvedValueOnce({
         ok: true,
         statusCode: 200,
-        data: [{ ...submittedMatch, status: "Cancelled", canCancel: false }],
+        data: paged([{ ...submittedMatch, status: "Cancelled", canCancel: false }]),
       });
     const reqSpy = vi
       .spyOn(TransportService, "requestForOffer")
@@ -169,11 +178,11 @@ describe("RideMatchingSection", () => {
     };
 
     vi.spyOn(TransportService, "getForOffer")
-      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: [ownerViewMatch] })
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([ownerViewMatch]) })
       .mockResolvedValueOnce({
         ok: true,
         statusCode: 200,
-        data: [
+        data: paged([
           {
             ...submittedMatch,
             status: "Accepted",
@@ -181,7 +190,7 @@ describe("RideMatchingSection", () => {
             submitter: { ...submittedMatch.submitter!, contactUnlocked: true },
             canDecide: false,
           },
-        ],
+        ]),
       });
     const acceptSpy = vi.spyOn(TransportService, "accept").mockResolvedValue({
       ok: true,
@@ -237,8 +246,8 @@ describe("RideMatchingSection", () => {
     const user = userEvent.setup();
 
     vi.spyOn(TransportService, "getForNeed")
-      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: [] })
-      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: [submittedMatch] });
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([]) })
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([submittedMatch]) });
     const offerSpy = vi
       .spyOn(TransportService, "offerForNeed")
       .mockResolvedValue({ ok: true, statusCode: 201, data: submittedMatch });
@@ -278,7 +287,7 @@ describe("RideMatchingSection", () => {
       .mockResolvedValueOnce({
         ok: true,
         statusCode: 200,
-        data: [
+        data: paged([
           {
             ...submittedMatch,
             vehicle: { make: "Skoda", model: "Octavia", number: null },
@@ -291,12 +300,12 @@ describe("RideMatchingSection", () => {
             },
             canDecide: true,
           },
-        ],
+        ]),
       })
       .mockResolvedValueOnce({
         ok: true,
         statusCode: 200,
-        data: [{ ...submittedMatch, status: "Denied", canDecide: false, canCancel: false }],
+        data: paged([{ ...submittedMatch, status: "Denied", canDecide: false, canCancel: false }]),
       });
     const declineSpy = vi.spyOn(TransportService, "decline").mockResolvedValue({
       ok: true,
@@ -332,7 +341,7 @@ describe("RideMatchingSection", () => {
     vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: [],
+      data: paged([]),
     });
 
     const { unmount } = render(
@@ -357,7 +366,7 @@ describe("RideMatchingSection", () => {
     vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: [],
+      data: paged([]),
     });
 
     render(
@@ -388,11 +397,11 @@ describe("RideMatchingSection", () => {
   it("refreshes matches on MatchStatusChanged and updates unread badge on NotificationCreated", async () => {
     const onMatchesChanged = vi.fn();
     vi.spyOn(TransportService, "getForOffer")
-      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: [submittedMatch] })
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([submittedMatch]) })
       .mockResolvedValueOnce({
         ok: true,
         statusCode: 200,
-        data: [{ ...submittedMatch, status: "Accepted", canCancel: true }],
+        data: paged([{ ...submittedMatch, status: "Accepted", canCancel: true }]),
       });
 
     render(
@@ -450,18 +459,18 @@ describe("RideMatchingSection", () => {
     };
 
     vi.spyOn(TransportService, "getForOffer")
-      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: [acceptedMatch] })
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([acceptedMatch]) })
       .mockResolvedValueOnce({
         ok: true,
         statusCode: 200,
-        data: [
+        data: paged([
           {
             ...acceptedMatch,
             status: "Cancelled",
             canCancel: false,
             cancellationReason: "Plaanid muutusid",
           },
-        ],
+        ]),
       });
     const cancelSpy = vi.spyOn(TransportService, "cancel").mockResolvedValue({
       ok: true,
@@ -516,7 +525,7 @@ describe("RideMatchingSection", () => {
     vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: [acceptedMatch],
+      data: paged([acceptedMatch]),
     });
 
     const { unmount } = render(
@@ -545,7 +554,7 @@ describe("RideMatchingSection", () => {
     vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: [
+      data: paged([
         {
           ...submittedMatch,
           status: "Cancelled",
@@ -559,7 +568,7 @@ describe("RideMatchingSection", () => {
           canDecide: false,
           canCancel: true,
         },
-      ],
+      ]),
     });
 
     render(
@@ -593,8 +602,8 @@ describe("RideMatchingSection", () => {
 
     const getForNeedSpy = vi
       .spyOn(TransportService, "getForNeed")
-      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: [] })
-      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: [submittedMatch] });
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([]) })
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([submittedMatch]) });
     const offerSpy = vi
       .spyOn(TransportService, "offerForNeed")
       .mockResolvedValue({ ok: true, statusCode: 201, data: submittedMatch });
@@ -644,7 +653,7 @@ describe("RideMatchingSection", () => {
 
     const getForOfferSpy = vi
       .spyOn(TransportService, "getForOffer")
-      .mockResolvedValue({ ok: true, statusCode: 200, data: [] });
+      .mockResolvedValue({ ok: true, statusCode: 200, data: paged([]) });
 
     const offerView = render(
       <MemoryRouter>
@@ -686,7 +695,7 @@ describe("RideMatchingSection", () => {
     vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: [acceptedMatch],
+      data: paged([acceptedMatch]),
     });
     const getMessagesSpy = vi
       .spyOn(TransportService, "getMessages")
@@ -758,25 +767,25 @@ describe("RideMatchingSection", () => {
       .mockResolvedValueOnce({
         ok: true,
         statusCode: 200,
-        data: [pastAccepted, expiredMatch, noShowMatch],
+        data: paged([pastAccepted, expiredMatch, noShowMatch]),
       })
       .mockResolvedValueOnce({
         ok: true,
         statusCode: 200,
-        data: [
+        data: paged([
           { ...pastAccepted, status: "Completed", canComplete: false, canReportNoShow: true },
           expiredMatch,
           noShowMatch,
-        ],
+        ]),
       })
       .mockResolvedValueOnce({
         ok: true,
         statusCode: 200,
-        data: [
+        data: paged([
           { ...pastAccepted, status: "NoShow", canComplete: false, canReportNoShow: false },
           expiredMatch,
           noShowMatch,
-        ],
+        ]),
       });
 
     const completeSpy = vi.spyOn(TransportService, "complete").mockResolvedValue({
@@ -852,17 +861,19 @@ describe("RideMatchingSection", () => {
       .mockResolvedValueOnce({
         ok: true,
         statusCode: 200,
-        data: [pastAccepted],
+        data: paged([pastAccepted]),
       })
       .mockResolvedValueOnce({
         ok: true,
         statusCode: 200,
-        data: [{ ...pastAccepted, status: "Completed", canComplete: false, canReportNoShow: true }],
+        data: paged([
+          { ...pastAccepted, status: "Completed", canComplete: false, canReportNoShow: true },
+        ]),
       })
       .mockResolvedValueOnce({
         ok: true,
         statusCode: 200,
-        data: [
+        data: paged([
           {
             ...pastAccepted,
             status: "NoShow",
@@ -870,7 +881,7 @@ describe("RideMatchingSection", () => {
             canComplete: false,
             canReportNoShow: false,
           },
-        ],
+        ]),
       });
 
     vi.spyOn(TransportService, "getMessages").mockResolvedValue({
@@ -953,7 +964,9 @@ describe("RideMatchingSection", () => {
     vi.spyOn(TransportService, "getForOffer").mockResolvedValueOnce({
       ok: true,
       statusCode: 200,
-      data: [{ ...submittedMatch, id: "match-nonowner-exp", status: "Expired", canCancel: false }],
+      data: paged([
+        { ...submittedMatch, id: "match-nonowner-exp", status: "Expired", canCancel: false },
+      ]),
     });
 
     render(

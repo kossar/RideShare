@@ -945,35 +945,82 @@ public class TransportService : ITransportService
         || (!allowDeletedParentAds
             && (transport.TransportNeed.IsDeleted || transport.TransportOffer.IsDeleted));
 
-    public async Task<ServiceResult<IReadOnlyList<TransportMatchModel>>> GetForNeedAsync(
+    public async Task<ServiceResult<TransportMatchModel>> GetByIdAsync(
+        Guid transportId,
+        Guid viewerUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var access = await _unitOfWork.Transports.GetChatAccessInfoAsync(transportId, cancellationToken);
+        if (access == null)
+        {
+            return ServiceResult.NotFound<TransportMatchModel>("Transport match not found.");
+        }
+
+        if (access.NeedUserId != viewerUserId && access.OfferUserId != viewerUserId)
+        {
+            return ServiceResult.Forbidden<TransportMatchModel>("You are not a participant of this ride match.");
+        }
+
+        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(transportId, viewerUserId, cancellationToken);
+        if (dto == null)
+        {
+            return ServiceResult.NotFound<TransportMatchModel>("Transport match not found.");
+        }
+
+        return ServiceResult.Ok(dto);
+    }
+
+    public async Task<ServiceResult<PagedResult<TransportMatchModel>>> GetForNeedAsync(
         Guid needId,
         Guid viewerUserId,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        ETransportStatus? status = null,
         CancellationToken cancellationToken = default)
     {
         var need = await _unitOfWork.TransportNeeds.GetActiveEntityByIdAsync(needId, cancellationToken);
         if (need == null || !need.IsAd || !await _unitOfWork.Users.IsActiveAsync(need.UserId, cancellationToken))
         {
-            return ServiceResult.NotFound<IReadOnlyList<TransportMatchModel>>("Ride need listing not found.");
+            return ServiceResult.NotFound<PagedResult<TransportMatchModel>>("Ride need listing not found.");
         }
 
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
         Guid? onlySubmitter = need.UserId == viewerUserId ? null : viewerUserId;
-        var matches = await _unitOfWork.Transports.GetMatchesForNeedAsync(needId, onlySubmitter, viewerUserId, cancellationToken);
+        var matches = await _unitOfWork.Transports.GetMatchesForNeedAsync(
+            needId,
+            onlySubmitter,
+            viewerUserId,
+            normalizedPage,
+            normalizedPageSize,
+            status,
+            cancellationToken);
         return ServiceResult.Ok(matches);
     }
 
-    public async Task<ServiceResult<IReadOnlyList<TransportMatchModel>>> GetForOfferAsync(
+    public async Task<ServiceResult<PagedResult<TransportMatchModel>>> GetForOfferAsync(
         Guid offerId,
         Guid viewerUserId,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        ETransportStatus? status = null,
         CancellationToken cancellationToken = default)
     {
         var offer = await _unitOfWork.TransportOffers.GetActiveEntityByIdAsync(offerId, cancellationToken);
         if (offer == null || !offer.IsAd || !await _unitOfWork.Users.IsActiveAsync(offer.UserId, cancellationToken))
         {
-            return ServiceResult.NotFound<IReadOnlyList<TransportMatchModel>>("Ride offer listing not found.");
+            return ServiceResult.NotFound<PagedResult<TransportMatchModel>>("Ride offer listing not found.");
         }
 
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
         Guid? onlySubmitter = offer.UserId == viewerUserId ? null : viewerUserId;
-        var matches = await _unitOfWork.Transports.GetMatchesForOfferAsync(offerId, onlySubmitter, viewerUserId, cancellationToken);
+        var matches = await _unitOfWork.Transports.GetMatchesForOfferAsync(
+            offerId,
+            onlySubmitter,
+            viewerUserId,
+            normalizedPage,
+            normalizedPageSize,
+            status,
+            cancellationToken);
         return ServiceResult.Ok(matches);
     }
 

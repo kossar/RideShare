@@ -1,5 +1,6 @@
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Transport;
+using RideShare.Domain.Enums;
 
 namespace RideShare.Application.Services;
 
@@ -44,14 +45,25 @@ public interface ITransportService
         Guid actingUserId,
         CancellationToken cancellationToken = default);
 
-    Task<ServiceResult<IReadOnlyList<TransportMatchModel>>> GetForNeedAsync(
-        Guid needId,
+    Task<ServiceResult<TransportMatchModel>> GetByIdAsync(
+        Guid transportId,
         Guid viewerUserId,
         CancellationToken cancellationToken = default);
 
-    Task<ServiceResult<IReadOnlyList<TransportMatchModel>>> GetForOfferAsync(
+    Task<ServiceResult<PagedResult<TransportMatchModel>>> GetForNeedAsync(
+        Guid needId,
+        Guid viewerUserId,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        ETransportStatus? status = null,
+        CancellationToken cancellationToken = default);
+
+    Task<ServiceResult<PagedResult<TransportMatchModel>>> GetForOfferAsync(
         Guid offerId,
         Guid viewerUserId,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        ETransportStatus? status = null,
         CancellationToken cancellationToken = default);
 
     Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(

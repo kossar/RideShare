@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Skeleton, Stack, Typography } from "@mui/material";
+import { Alert, Box, Button, Pagination, Skeleton, Stack, Typography } from "@mui/material";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TransportMatchModel, VehicleModel } from "../../api/types";
@@ -49,6 +49,8 @@ const RideMatchingSection = ({
   const maxRequestSeats =
     !isNeed && typeof remainingSeats === "number" ? Math.max(1, remainingSeats) : defaultCount;
   const [matches, setMatches] = useState<TransportMatchModel[]>([]);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionErrors, setActionErrors] = useState<string[]>([]);
@@ -94,15 +96,17 @@ const RideMatchingSection = ({
       }
 
       const res = isNeed
-        ? await TransportService.getForNeed(adId, token)
-        : await TransportService.getForOffer(adId, token);
+        ? await TransportService.getForNeed(adId, token, page)
+        : await TransportService.getForOffer(adId, token, page);
 
       if (reqId !== requestIdRef.current) return;
 
       if (res.ok && res.data) {
-        setMatches(res.data);
+        const items = res.data.items ?? [];
+        setMatches(items);
+        setTotalPages(Math.max(1, res.data.totalPages ?? 1));
         setLoadError(null);
-        const activeCount = res.data.filter(
+        const activeCount = items.filter(
           (m) => m.status === "Submitted" || m.status === "Accepted"
         ).length;
         onActiveMatchCountChangeRef.current?.(activeCount);
@@ -113,8 +117,12 @@ const RideMatchingSection = ({
         setLoading(false);
       }
     },
-    [adId, currentUserId, hasToken, isNeed]
+    [adId, currentUserId, hasToken, isNeed, page]
   );
+
+  useEffect(() => {
+    setPage(1);
+  }, [adId, type]);
 
   useEffect(() => {
     setShowSubmitForm(false);
@@ -417,6 +425,16 @@ const RideMatchingSection = ({
                 onReportNoShow={setNoShowTargetId}
               />
             ))}
+            {totalPages > 1 ? (
+              <Box sx={{ display: "flex", justifyContent: "center", pt: 1 }}>
+                <Pagination
+                  count={totalPages}
+                  page={page}
+                  onChange={(_e, nextPage) => setPage(nextPage)}
+                  color="primary"
+                />
+              </Box>
+            ) : null}
           </Stack>
         )
       ) : activeUserMatch ? (

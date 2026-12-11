@@ -273,7 +273,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Lists abuse reports, optionally filtered by status (Open, Resolved, Dismissed). */
+        /** Lists paginated abuse reports, optionally filtered by status (Open, Resolved, Dismissed). */
         get: operations["Admin_GetReports"];
         put?: never;
         post?: never;
@@ -324,7 +324,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Lists non-deleted user accounts for moderation (limit clamped to 1..100). */
+        /** Lists paginated non-deleted user accounts for moderation. */
         get: operations["Admin_GetUsers"];
         put?: never;
         post?: never;
@@ -928,6 +928,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/Transports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gets a single ride match by ID (strictly scoped to the two participants). */
+        get: operations["Transports_GetById"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/Transports/for-need/{needId}": {
         parameters: {
             query?: never;
@@ -935,7 +952,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Lists ride offers submitted for a TransportNeed (all for owner, own only for non-owners). */
+        /** Lists paginated ride offers submitted for a TransportNeed (all for owner, own only for non-owners; supports optional status filter). */
         get: operations["Transports_GetForNeed"];
         put?: never;
         post?: never;
@@ -986,7 +1003,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Lists seat requests submitted for a TransportOffer (all for owner, own only for non-owners). */
+        /** Lists paginated seat requests submitted for a TransportOffer (all for owner, own only for non-owners; supports optional status filter). */
         get: operations["Transports_GetForOffer"];
         put?: never;
         post?: never;
@@ -1200,6 +1217,18 @@ export interface components {
         "RideShare.Application.DTOs.Common.Message": {
             messages: string[];
         };
+        "RideShare.Application.DTOs.Common.PagedResult_AdminUserModel": {
+            items: components["schemas"]["RideShare.Application.DTOs.Moderation.AdminUserModel"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int32 */
+            totalCount: number;
+            /** Format: int32 */
+            readonly totalPages: number;
+            readonly hasMore: boolean;
+        };
         "RideShare.Application.DTOs.Common.PagedResult_BlockedUserModel": {
             items: components["schemas"]["RideShare.Application.DTOs.Identity.BlockedUserModel"][];
             /** Format: int32 */
@@ -1214,6 +1243,18 @@ export interface components {
         };
         "RideShare.Application.DTOs.Common.PagedResult_CreateUpdateLocationModel": {
             items: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int32 */
+            totalCount: number;
+            /** Format: int32 */
+            readonly totalPages: number;
+            readonly hasMore: boolean;
+        };
+        "RideShare.Application.DTOs.Common.PagedResult_ReportModel": {
+            items: components["schemas"]["RideShare.Application.DTOs.Moderation.ReportModel"][];
             /** Format: int32 */
             page: number;
             /** Format: int32 */
@@ -1274,6 +1315,18 @@ export interface components {
         };
         "RideShare.Application.DTOs.Common.PagedResult_TransportAdListModel": {
             items: components["schemas"]["RideShare.Application.DTOs.Ad.TransportAdListModel"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int32 */
+            totalCount: number;
+            /** Format: int32 */
+            readonly totalPages: number;
+            readonly hasMore: boolean;
+        };
+        "RideShare.Application.DTOs.Common.PagedResult_TransportMatchModel": {
+            items: components["schemas"]["RideShare.Application.DTOs.Transport.TransportMatchModel"][];
             /** Format: int32 */
             page: number;
             /** Format: int32 */
@@ -2984,7 +3037,8 @@ export interface operations {
         parameters: {
             query?: {
                 status?: "Open" | "Resolved" | "Dismissed";
-                limit?: number;
+                page?: number;
+                pageSize?: number;
             };
             header?: never;
             path?: never;
@@ -2998,7 +3052,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RideShare.Application.DTOs.Moderation.ReportModel"][];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_ReportModel"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
                 };
             };
             /** @description Unauthorized */
@@ -3144,7 +3207,8 @@ export interface operations {
         parameters: {
             query?: {
                 search?: string;
-                limit?: number;
+                page?: number;
+                pageSize?: number;
             };
             header?: never;
             path?: never;
@@ -3158,7 +3222,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RideShare.Application.DTOs.Moderation.AdminUserModel"][];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_AdminUserModel"];
                 };
             };
             /** @description Unauthorized */
@@ -5632,9 +5696,62 @@ export interface operations {
             };
         };
     };
-    Transports_GetForNeed: {
+    Transports_GetById: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.TransportMatchModel"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+        };
+    };
+    Transports_GetForNeed: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                status?: "Submitted" | "Accepted" | "Denied" | "Completed" | "Cancelled" | "NoShow" | "Expired";
+            };
             header?: never;
             path: {
                 needId: string;
@@ -5649,7 +5766,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.TransportMatchModel"][];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_TransportMatchModel"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
                 };
             };
             /** @description Unauthorized */
@@ -5740,7 +5866,11 @@ export interface operations {
     };
     Transports_GetForOffer: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+                pageSize?: number;
+                status?: "Submitted" | "Accepted" | "Denied" | "Completed" | "Cancelled" | "NoShow" | "Expired";
+            };
             header?: never;
             path: {
                 offerId: string;
@@ -5755,7 +5885,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.TransportMatchModel"][];
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_TransportMatchModel"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
                 };
             };
             /** @description Unauthorized */

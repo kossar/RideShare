@@ -138,8 +138,8 @@ public class RideChatIntegrationTests : IClassFixture<RideShareWebApplicationFac
 
         // Passenger sees UnreadMessageCount == 1 on matches list and schedule
         var ownerMatches = await (await passenger.GetAsync($"api/v1/Transports/for-need/{needId}"))
-            .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
-        ownerMatches.Should().ContainSingle(m => m.Id == matchId && m.UnreadMessageCount == 1);
+            .Content.ReadFromJsonAsync<RideShare.Application.DTOs.Common.PagedResult<TransportMatchModel>>();
+        ownerMatches!.Items.Should().ContainSingle(m => m.Id == matchId && m.UnreadMessageCount == 1);
 
         var passengerSchedule = await (await passenger.GetAsync("api/v1/Transports/schedule"))
             .Content.ReadFromJsonAsync<RideShare.Application.DTOs.Common.PagedResult<ScheduleItemModel>>();
@@ -147,8 +147,8 @@ public class RideChatIntegrationTests : IClassFixture<RideShareWebApplicationFac
 
         // Driver sees UnreadMessageCount == 0 for own message
         var driverMatches = await (await driver.GetAsync($"api/v1/Transports/for-need/{needId}"))
-            .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
-        driverMatches.Should().ContainSingle(m => m.Id == matchId && m.UnreadMessageCount == 0);
+            .Content.ReadFromJsonAsync<RideShare.Application.DTOs.Common.PagedResult<TransportMatchModel>>();
+        driverMatches!.Items.Should().ContainSingle(m => m.Id == matchId && m.UnreadMessageCount == 0);
 
         // Passenger fetches chat (GET) -> receives message with IsOwnMessage == false and ReadAt == null (GET is read-only)
         var passengerMsgsResp = await passenger.GetAsync($"api/v1/Transports/{matchId}/messages");
@@ -161,8 +161,8 @@ public class RideChatIntegrationTests : IClassFixture<RideShareWebApplicationFac
 
         // Passenger's unread count is STILL 1 after GET
         var ownerMatchesAfterGet = await (await passenger.GetAsync($"api/v1/Transports/for-need/{needId}"))
-            .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
-        ownerMatchesAfterGet.Should().ContainSingle(m => m.Id == matchId && m.UnreadMessageCount == 1);
+            .Content.ReadFromJsonAsync<RideShare.Application.DTOs.Common.PagedResult<TransportMatchModel>>();
+        ownerMatchesAfterGet!.Items.Should().ContainSingle(m => m.Id == matchId && m.UnreadMessageCount == 1);
 
         // Passenger explicitly marks messages as read via POST /messages/read
         var markReadResp = await passenger.PostAsync($"api/v1/Transports/{matchId}/messages/read", null);
@@ -184,8 +184,8 @@ public class RideChatIntegrationTests : IClassFixture<RideShareWebApplicationFac
         passengerMsgsAfterRead.Items[0].ReadAt.Should().NotBeNull();
 
         var ownerMatchesAfterRead = await (await passenger.GetAsync($"api/v1/Transports/for-need/{needId}"))
-            .Content.ReadFromJsonAsync<List<TransportMatchModel>>();
-        ownerMatchesAfterRead.Should().ContainSingle(m => m.Id == matchId && m.UnreadMessageCount == 0);
+            .Content.ReadFromJsonAsync<RideShare.Application.DTOs.Common.PagedResult<TransportMatchModel>>();
+        ownerMatchesAfterRead!.Items.Should().ContainSingle(m => m.Id == matchId && m.UnreadMessageCount == 0);
 
         // Passenger replies -> driver reads both messages in chronological order
         var replyResp = await passenger.PostAsJsonAsync($"api/v1/Transports/{matchId}/messages", new SendChatMessageRequest

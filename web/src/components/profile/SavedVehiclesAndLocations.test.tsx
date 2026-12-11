@@ -240,7 +240,7 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
     vi.spyOn(TransportService, "getForNeed").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: [],
+      data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0, hasMore: false },
     });
     vi.spyOn(BaseService, "getPaged").mockResolvedValue({
       ok: true,

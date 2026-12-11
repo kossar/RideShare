@@ -15,19 +15,46 @@ import { IFetchResponse } from "../types/IFetchResponse";
 import { BaseService, type IPagedResult } from "./BaseService";
 
 export abstract class TransportService {
+  static async getById(id: string, jwt: string): Promise<IFetchResponse<TransportMatchModel>> {
+    return BaseService.getResource<TransportMatchModel>(`${CTransports}/${id}`, jwt);
+  }
+
   static async getForNeed(
     needId: string,
-    jwt: string
-  ): Promise<IFetchResponse<TransportMatchModel[]>> {
-    return BaseService.getResource<TransportMatchModel[]>(`${CTransports}/for-need/${needId}`, jwt);
+    jwt: string,
+    page = 1,
+    pageSize = 50,
+    status?: string
+  ): Promise<IFetchResponse<IPagedResult<TransportMatchModel>>> {
+    const params = new URLSearchParams({
+      page: String(page),
+      pageSize: String(pageSize),
+    });
+    if (status) {
+      params.set("status", status);
+    }
+    return BaseService.getPaged<TransportMatchModel>(
+      `${CTransports}/for-need/${needId}?${params.toString()}`,
+      jwt
+    );
   }
 
   static async getForOffer(
     offerId: string,
-    jwt: string
-  ): Promise<IFetchResponse<TransportMatchModel[]>> {
-    return BaseService.getResource<TransportMatchModel[]>(
-      `${CTransports}/for-offer/${offerId}`,
+    jwt: string,
+    page = 1,
+    pageSize = 50,
+    status?: string
+  ): Promise<IFetchResponse<IPagedResult<TransportMatchModel>>> {
+    const params = new URLSearchParams({
+      page: String(page),
+      pageSize: String(pageSize),
+    });
+    if (status) {
+      params.set("status", status);
+    }
+    return BaseService.getPaged<TransportMatchModel>(
+      `${CTransports}/for-offer/${offerId}?${params.toString()}`,
       jwt
     );
   }

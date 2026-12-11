@@ -105,20 +105,27 @@ describe("ReportDialog & AdminDashboard", () => {
     vi.mocked(ModerationService.getReports).mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: [
-        {
-          id: "rep-1",
-          reporterId: "u-1",
-          reporterName: "Kertu Kask",
-          targetUserId: "u-bad",
-          targetUserName: "Kurja Kasutaja",
-          targetAdId: "ad-bad",
-          targetAdType: "Need",
-          reason: "Spam listing",
-          status: "Open",
-          createdAt: "2026-12-06T09:00:00Z",
-        },
-      ],
+      data: {
+        items: [
+          {
+            id: "rep-1",
+            reporterId: "u-1",
+            reporterName: "Kertu Kask",
+            targetUserId: "u-bad",
+            targetUserName: "Kurja Kasutaja",
+            targetAdId: "ad-bad",
+            targetAdType: "Need",
+            reason: "Spam listing",
+            status: "Open",
+            createdAt: "2026-12-06T09:00:00Z",
+          },
+        ],
+        page: 1,
+        pageSize: 50,
+        totalCount: 1,
+        totalPages: 1,
+        hasMore: false,
+      },
     });
     vi.mocked(ModerationService.resolveReport).mockResolvedValue({
       ok: true,
@@ -139,18 +146,25 @@ describe("ReportDialog & AdminDashboard", () => {
     vi.mocked(ModerationService.getUsers).mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: [
-        {
-          id: "u-bad",
-          firstName: "Kurja",
-          lastName: "Kasutaja",
-          email: "bad@rideshare.ee",
-          isLockedOut: false,
-          isAdmin: false,
-          noShowCount: 0,
-          createdAt: "2026-12-01T09:00:00Z",
-        },
-      ],
+      data: {
+        items: [
+          {
+            id: "u-bad",
+            firstName: "Kurja",
+            lastName: "Kasutaja",
+            email: "bad@rideshare.ee",
+            isLockedOut: false,
+            isAdmin: false,
+            noShowCount: 0,
+            createdAt: "2026-12-01T09:00:00Z",
+          },
+        ],
+        page: 1,
+        pageSize: 50,
+        totalCount: 1,
+        totalPages: 1,
+        hasMore: false,
+      },
     });
     vi.mocked(ModerationService.lockUser).mockResolvedValue({
       ok: true,
