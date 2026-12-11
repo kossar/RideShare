@@ -305,6 +305,188 @@ public class AccountServiceTests
     }
 
     [Fact]
+    public async Task RefreshAsync_RetriesWithinGraceWindow_ReturnsSuccessorWithoutRevokingFamily()
+    {
+        var user = CreateUser("user@rideshare.ee");
+        var harness = CreateHarness(user);
+        var familyId = Guid.NewGuid();
+        var rawToken = "active-refresh-token";
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = familyId,
+            TokenHash = HashToken(rawToken),
+            DeviceName = "iPhone 15",
+            ExpiresAt = harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(10)
+        });
+
+        var first = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
+        first.Outcome.Should().Be(AccountOutcome.Success);
+
+        // Simulate dropped mobile response and retry 10s later (inside 30s grace window)
+        harness.TimeProvider.Advance(TimeSpan.FromSeconds(10));
+        var retry = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
+
+        retry.Outcome.Should().Be(AccountOutcome.Success);
+        retry.Data!.RefreshToken.Should().Be(first.Data!.RefreshToken);
+        harness.UnitOfWork.RefreshTokenRepo.RevokedFamilyIds.Should().BeEmpty();
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Should().HaveCount(2);
+
+        // Using the successor token rotates cleanly
+        var next = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = first.Data.RefreshToken! });
+        next.Outcome.Should().Be(AccountOutcome.Success);
+        next.Data!.RefreshToken.Should().NotBe(first.Data.RefreshToken);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_RetryAfterGraceWindowExpires_RevokesFamily()
+    {
+        var user = CreateUser("user@rideshare.ee");
+        var harness = CreateHarness(user);
+        var familyId = Guid.NewGuid();
+        var rawToken = "active-refresh-token";
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = familyId,
+            TokenHash = HashToken(rawToken),
+            DeviceName = "iPhone 15",
+            ExpiresAt = harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(10)
+        });
+
+        var first = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
+        first.Outcome.Should().Be(AccountOutcome.Success);
+
+        // Advance past default 30s grace window
+        harness.TimeProvider.Advance(TimeSpan.FromSeconds(31));
+        var delayedReplay = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
+
+        delayedReplay.Outcome.Should().Be(AccountOutcome.Unauthorized);
+        harness.UnitOfWork.RefreshTokenRepo.RevokedFamilyIds.Should().ContainSingle().Which.Should().Be(familyId);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_ReplayWithinGraceWindowAfterSuccessorConsumed_RevokesFamily()
+    {
+        var user = CreateUser("user@rideshare.ee");
+        var harness = CreateHarness(user);
+        var familyId = Guid.NewGuid();
+        var rawToken = "active-refresh-token";
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = familyId,
+            TokenHash = HashToken(rawToken),
+            DeviceName = "iPhone 15",
+            ExpiresAt = harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(10)
+        });
+
+        var first = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
+        first.Outcome.Should().Be(AccountOutcome.Success);
+
+        harness.TimeProvider.Advance(TimeSpan.FromSeconds(2));
+        var second = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = first.Data!.RefreshToken! });
+        second.Outcome.Should().Be(AccountOutcome.Success);
+
+        // Still inside 30s from first rotation, but successor has already been rotated
+        harness.TimeProvider.Advance(TimeSpan.FromSeconds(2));
+        var replay = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
+
+        replay.Outcome.Should().Be(AccountOutcome.Unauthorized);
+        harness.UnitOfWork.RefreshTokenRepo.RevokedFamilyIds.Should().ContainSingle().Which.Should().Be(familyId);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_WithIdempotencyKey_RequiresMatchingKeyWithinGraceWindow()
+    {
+        var user = CreateUser("user@rideshare.ee");
+        var harness = CreateHarness(user);
+        var familyId = Guid.NewGuid();
+        var rawToken = "active-refresh-token";
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = familyId,
+            TokenHash = HashToken(rawToken),
+            DeviceName = "Android App",
+            ExpiresAt = harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(10)
+        });
+
+        var first = await harness.Service.RefreshAsync(
+            new RefreshTokenRequest { RefreshToken = rawToken },
+            idempotencyKey: "key-1");
+        first.Outcome.Should().Be(AccountOutcome.Success);
+
+        var matchingRetry = await harness.Service.RefreshAsync(
+            new RefreshTokenRequest { RefreshToken = rawToken },
+            idempotencyKey: "key-1");
+        matchingRetry.Outcome.Should().Be(AccountOutcome.Success);
+        matchingRetry.Data!.RefreshToken.Should().Be(first.Data!.RefreshToken);
+
+        var mismatchedRetry = await harness.Service.RefreshAsync(
+            new RefreshTokenRequest { RefreshToken = rawToken },
+            idempotencyKey: "key-2");
+        mismatchedRetry.Outcome.Should().Be(AccountOutcome.Unauthorized);
+        harness.UnitOfWork.RefreshTokenRepo.RevokedFamilyIds.Should().ContainSingle().Which.Should().Be(familyId);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_ConcurrentRotationRace_ResolvesGraceReplayWhenAlreadyRotatedInWindow()
+    {
+        var user = CreateUser("user@rideshare.ee");
+        var harness = CreateHarness(user);
+        var familyId = Guid.NewGuid();
+        var rawToken = "race-token";
+        var successorRaw = "successor-token";
+        var successorHash = HashToken(successorRaw);
+        var now = harness.TimeProvider.GetUtcNow().UtcDateTime;
+
+        var existingToken = new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = familyId,
+            TokenHash = HashToken(rawToken),
+            DeviceName = "Mobile",
+            ExpiresAt = now.AddDays(10)
+        };
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(existingToken);
+        harness.UnitOfWork.RefreshTokenRepo.OnBeforeTryMarkRotated = () =>
+        {
+            // Advance clock so the winner's RevokedAt is strictly later than the loser's initial entry timestamp
+            harness.TimeProvider.Advance(TimeSpan.FromMilliseconds(50));
+            var winnerNow = harness.TimeProvider.GetUtcNow().UtcDateTime;
+
+            // Simulate concurrent winner finishing rotation before this request's TryMarkRotatedAsync runs
+            existingToken.RevokedAt = winnerNow;
+            existingToken.ReplacedByTokenHash = successorHash;
+            harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
+            {
+                Id = Guid.NewGuid(),
+                UserId = user.Id,
+                FamilyId = familyId,
+                TokenHash = successorHash,
+                DeviceName = "Mobile",
+                ExpiresAt = winnerNow.AddDays(30)
+            });
+            harness.GraceCache.Set(
+                HashToken(rawToken),
+                new RefreshTokenGraceEntry(user.Id, familyId, successorHash, successorRaw, null, winnerNow.AddSeconds(30)),
+                TimeSpan.FromSeconds(30));
+        };
+
+        var result = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
+
+        result.Outcome.Should().Be(AccountOutcome.Success);
+        result.Data!.RefreshToken.Should().Be(successorRaw);
+        harness.UnitOfWork.RefreshTokenRepo.RevokedFamilyIds.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task LogoutAsync_HandlesTokenOwnershipAndSessionScopeAndMissingAuth()
     {
         var ownerId = Guid.NewGuid();
@@ -501,6 +683,54 @@ public class AccountServiceTests
     }
 
     [Fact]
+    public async Task ChangePasswordAsync_PreservesExplicitOrExistingSessionDeviceName()
+    {
+        var user = CreateUser("user@rideshare.ee");
+        var harness = CreateHarness(user);
+        var familyId = Guid.NewGuid();
+        var now = harness.TimeProvider.GetUtcNow().UtcDateTime;
+
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = familyId,
+            TokenHash = HashToken("existing-token"),
+            DeviceName = "Ott's iPhone 15 Pro",
+            ExpiresAt = now.AddDays(30)
+        });
+
+        var preservedResult = await harness.Service.ChangePasswordAsync(
+            user.Id,
+            new ChangePasswordRequest
+            {
+                CurrentPassword = "OldPassword1!",
+                NewPassword = "NewPassword1!",
+                ConfirmNewPassword = "NewPassword1!"
+            },
+            userAgent: "Dart/3.5 (dart:io)",
+            currentSessionId: familyId);
+
+        preservedResult.Outcome.Should().Be(AccountOutcome.Success);
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Last().DeviceName.Should().Be("Ott's iPhone 15 Pro");
+
+        var explicitResult = await harness.Service.ChangePasswordAsync(
+            user.Id,
+            new ChangePasswordRequest
+            {
+                CurrentPassword = "NewPassword1!",
+                NewPassword = "NewerPassword2!",
+                ConfirmNewPassword = "NewerPassword2!",
+                DeviceName = "  Ott's Pixel 9  "
+            },
+            userAgent: "Dart/3.5 (dart:io)",
+            currentSessionId: familyId);
+
+        explicitResult.Outcome.Should().Be(AccountOutcome.Success);
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Last().DeviceName.Should().Be("Ott's Pixel 9");
+    }
+
+    [Fact]
     public async Task ForgotAndResetPasswordAsync_RespectUniformResponsesAndRevokeSessions()
     {
         var user = CreateUser("user@rideshare.ee", firstName: "Kati", lastName: "Karu");
@@ -646,6 +876,8 @@ public class AccountServiceTests
         var reviewService = new StubReviewService();
         var emailSender = new RecordingEmailSender();
         var exportRepo = new StubAccountDataExportRepository();
+        var graceCache = new RefreshTokenGraceCache();
+        var timeProvider = new MutableTimeProvider();
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -653,6 +885,7 @@ public class AccountServiceTests
                 ["JWT:Issuer"] = JwtIssuer,
                 ["JWT:AccessTokenExpireMinutes"] = "15",
                 ["JWT:RefreshTokenExpireDays"] = "30",
+                ["JWT:RefreshGraceWindowSeconds"] = "30",
                 ["Frontend:BaseUrl"] = "https://app.rideshare.test/"
             })
             .Build();
@@ -665,9 +898,11 @@ public class AccountServiceTests
             reviewService,
             uow,
             emailSender,
-            exportRepo);
+            exportRepo,
+            graceCache,
+            timeProvider);
 
-        return new TestHarness(service, userManager, signInManager, uow, reviewService, emailSender, exportRepo);
+        return new TestHarness(service, userManager, signInManager, uow, reviewService, emailSender, exportRepo, graceCache, timeProvider);
     }
 
     private sealed record TestHarness(
@@ -677,7 +912,18 @@ public class AccountServiceTests
         StubUnitOfWork UnitOfWork,
         StubReviewService ReviewService,
         RecordingEmailSender EmailSender,
-        StubAccountDataExportRepository ExportRepo);
+        StubAccountDataExportRepository ExportRepo,
+        RefreshTokenGraceCache GraceCache,
+        MutableTimeProvider TimeProvider);
+
+    private sealed class MutableTimeProvider : TimeProvider
+    {
+        private DateTimeOffset _utcNow = DateTimeOffset.UtcNow;
+
+        public override DateTimeOffset GetUtcNow() => _utcNow;
+
+        public void Advance(TimeSpan delta) => _utcNow = _utcNow.Add(delta);
+    }
 
     private sealed class FakeUserManager : UserManager<User>
     {
@@ -933,6 +1179,7 @@ public class AccountServiceTests
         public List<Guid> RevokedAllUsers { get; } = [];
         public List<(Guid UserId, Guid CurrentFamilyId)> RevokedOtherFamiliesCalls { get; } = [];
         public bool FailTryMarkRotated { get; set; }
+        public Action? OnBeforeTryMarkRotated { get; set; }
 
         public RefreshToken Add(RefreshToken entity)
         {
@@ -943,8 +1190,14 @@ public class AccountServiceTests
         public Task<RefreshToken?> GetByTokenHashAsync(string tokenHash, CancellationToken cancellationToken = default) =>
             Task.FromResult(Tokens.FirstOrDefault(t => t.TokenHash == tokenHash));
 
+        public Task<RefreshToken?> GetByTokenHashReadOnlyAsync(string tokenHash, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Tokens.FirstOrDefault(t => t.TokenHash == tokenHash));
+
         public Task<bool> TryMarkRotatedAsync(Guid id, DateTime revokedAtUtc, string replacedByTokenHash, CancellationToken cancellationToken = default)
         {
+            OnBeforeTryMarkRotated?.Invoke();
+            OnBeforeTryMarkRotated = null;
+
             if (FailTryMarkRotated)
             {
                 return Task.FromResult(false);

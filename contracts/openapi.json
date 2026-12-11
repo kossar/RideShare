@@ -6939,6 +6939,10 @@
           },
           "confirmNewPassword": {
             "type": "string"
+          },
+          "deviceName": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false

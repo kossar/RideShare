@@ -25,6 +25,39 @@ public class ChangePasswordRequestValidatorTests
     }
 
     [Fact]
+    public void Validate_OptionalDeviceName_AllowsNullOrValidLengthAndRejectsOver256Chars()
+    {
+        var withDevice = new ChangePasswordRequest
+        {
+            CurrentPassword = "OldPassword1!",
+            NewPassword = "NewPassword2!",
+            ConfirmNewPassword = "NewPassword2!",
+            DeviceName = "iPhone 16 Pro"
+        };
+        _validator.Validate(withDevice).IsValid.Should().BeTrue();
+
+        var withMaxDevice = new ChangePasswordRequest
+        {
+            CurrentPassword = "OldPassword1!",
+            NewPassword = "NewPassword2!",
+            ConfirmNewPassword = "NewPassword2!",
+            DeviceName = new string('d', 256)
+        };
+        _validator.Validate(withMaxDevice).IsValid.Should().BeTrue();
+
+        var withTooLongDevice = new ChangePasswordRequest
+        {
+            CurrentPassword = "OldPassword1!",
+            NewPassword = "NewPassword2!",
+            ConfirmNewPassword = "NewPassword2!",
+            DeviceName = new string('d', 257)
+        };
+        var invalidResult = _validator.Validate(withTooLongDevice);
+        invalidResult.IsValid.Should().BeFalse();
+        invalidResult.Errors.Should().Contain(e => e.PropertyName == nameof(ChangePasswordRequest.DeviceName));
+    }
+
+    [Fact]
     public void Validate_MinimumLengthBoundaryOfEightCharacters_Succeeds()
     {
         var request = new ChangePasswordRequest

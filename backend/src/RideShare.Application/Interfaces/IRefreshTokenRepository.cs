@@ -10,6 +10,8 @@ public interface IRefreshTokenRepository
 
     Task<RefreshToken?> GetByTokenHashAsync(string tokenHash, CancellationToken cancellationToken = default);
 
+    Task<RefreshToken?> GetByTokenHashReadOnlyAsync(string tokenHash, CancellationToken cancellationToken = default);
+
     Task<bool> TryMarkRotatedAsync(
         Guid id,
         DateTime revokedAtUtc,

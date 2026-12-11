@@ -1364,6 +1364,7 @@ export interface components {
             currentPassword: string;
             newPassword: string;
             confirmNewPassword: string;
+            deviceName?: string | null;
         };
         "RideShare.Application.DTOs.Identity.ConfirmEmailRequest": {
             email: string;

@@ -81,8 +81,39 @@ public class AccountController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<JwtResponse>> Refresh([FromBody] RefreshTokenRequest dto, CancellationToken cancellationToken)
     {
+        string? idempotencyKey = null;
+        if (Request.Headers.TryGetValue(IdempotencyHeaders.Key, out var rawKeys))
+        {
+            if (rawKeys.Count > 1)
+            {
+                return this.ValidationProblemResponse(
+                    "Multiple Idempotency-Key headers are not supported.",
+                    field: IdempotencyHeaders.Key,
+                    errorCode: ApiErrorCodes.InvalidIdempotencyKey);
+            }
+
+            var trimmed = rawKeys[0]?.Trim() ?? string.Empty;
+            if (trimmed.Length == 0)
+            {
+                return this.ValidationProblemResponse(
+                    "Idempotency-Key header cannot be empty.",
+                    field: IdempotencyHeaders.Key,
+                    errorCode: ApiErrorCodes.InvalidIdempotencyKey);
+            }
+
+            if (trimmed.Length > IdempotencyHeaders.MaxKeyLength)
+            {
+                return this.ValidationProblemResponse(
+                    $"Idempotency-Key header cannot exceed {IdempotencyHeaders.MaxKeyLength} characters.",
+                    field: IdempotencyHeaders.Key,
+                    errorCode: ApiErrorCodes.InvalidIdempotencyKey);
+            }
+
+            idempotencyKey = trimmed;
+        }
+
         var userAgent = Request.Headers.UserAgent.ToString();
-        var result = await _accountService.RefreshAsync(dto, userAgent, cancellationToken);
+        var result = await _accountService.RefreshAsync(dto, userAgent, idempotencyKey, cancellationToken);
         return ToActionResult(result);
     }
 
@@ -261,7 +292,12 @@ public class AccountController : ControllerBase
         }
 
         var userAgent = Request.Headers.UserAgent.ToString();
-        var result = await _accountService.ChangePasswordAsync(userId.Value, dto, userAgent, cancellationToken);
+        var result = await _accountService.ChangePasswordAsync(
+            userId.Value,
+            dto,
+            userAgent,
+            User.GetSessionId(),
+            cancellationToken);
         return ToActionResult(result);
     }
 
