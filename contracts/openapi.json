@@ -5822,7 +5822,7 @@
         "tags": [
           "Transports"
         ],
-        "summary": "Gets a paginated view of the authenticated user's schedule (own open listings and matched rides; supports optional timeframe, status, and needsReview filters).",
+        "summary": "Gets a paginated view of the authenticated user's schedule (own open listings and matched rides; supports optional timeframe, role, status, needsReview, and needsAction filters).",
         "operationId": "Transports_GetSchedule",
         "parameters": [
           {
@@ -5864,6 +5864,17 @@
             }
           },
           {
+            "name": "role",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "Passenger",
+                "Driver"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "name": "status",
             "in": "query",
             "schema": {
@@ -5883,6 +5894,14 @@
           },
           {
             "name": "needsReview",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "needsAction",
             "in": "query",
             "schema": {
               "type": "boolean",
@@ -5934,7 +5953,7 @@
         "tags": [
           "Transports"
         ],
-        "summary": "Gets a paginated view of the authenticated user's schedule (supports optional timeframe, status, and needsReview filters).",
+        "summary": "Gets a paginated view of the authenticated user's schedule (supports optional timeframe, role, status, needsReview, and needsAction filters).",
         "operationId": "Transports_GetSchedulePaged",
         "parameters": [
           {
@@ -5976,6 +5995,17 @@
             }
           },
           {
+            "name": "role",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "Passenger",
+                "Driver"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "name": "status",
             "in": "query",
             "schema": {
@@ -6000,6 +6030,14 @@
               "type": "boolean",
               "default": false
             }
+          },
+          {
+            "name": "needsAction",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           }
         ],
         "responses": {
@@ -6009,6 +6047,65 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.PagedResult_ScheduleItemModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/Transports/schedule/needs-action-count": {
+      "get": {
+        "tags": [
+          "Transports"
+        ],
+        "summary": "Gets the count of upcoming schedule requests awaiting the authenticated user's decision (optionally filtered by role).",
+        "operationId": "Transports_GetScheduleNeedsActionCount",
+        "parameters": [
+          {
+            "name": "role",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "Passenger",
+                "Driver"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.ScheduleNeedsActionCountModel"
                 }
               }
             }
@@ -7068,12 +7165,14 @@
           "isTransportNeed",
           "lateCancellationCount",
           "passengerCompletedRidesCount",
+          "pendingRequestCount",
           "personSeatCount",
           "posterEmailConfirmed",
           "posterReviewCount",
           "price",
           "startAt",
           "startLocationCity",
+          "unreadMessageCount",
           "userCanView"
         ],
         "type": "object",
@@ -7264,6 +7363,14 @@
             "type": "number",
             "format": "double",
             "nullable": true
+          },
+          "pendingRequestCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unreadMessageCount": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "additionalProperties": false
@@ -10210,8 +10317,10 @@
       "RideShare.Application.DTOs.Transport.ScheduleItemModel": {
         "required": [
           "canComplete",
+          "canDecide",
           "canReportNoShow",
           "canReview",
+          "destinationAddress",
           "destinationCity",
           "hasReviewed",
           "id",
@@ -10272,6 +10381,9 @@
           "destinationCity": {
             "type": "string"
           },
+          "destinationAddress": {
+            "type": "string"
+          },
           "startAt": {
             "type": "string",
             "format": "date-time"
@@ -10324,6 +10436,18 @@
             "type": "string",
             "nullable": true
           },
+          "counterpartPhoneNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "vehicle": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+              }
+            ],
+            "nullable": true
+          },
           "cancellationReason": {
             "type": "string",
             "nullable": true
@@ -10331,6 +10455,9 @@
           "unreadMessageCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "canDecide": {
+            "type": "boolean"
           },
           "canReview": {
             "type": "boolean"
@@ -10343,6 +10470,19 @@
           },
           "canReportNoShow": {
             "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideShare.Application.DTOs.Transport.ScheduleNeedsActionCountModel": {
+        "required": [
+          "count"
+        ],
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "additionalProperties": false

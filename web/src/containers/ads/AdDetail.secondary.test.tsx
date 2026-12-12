@@ -592,6 +592,8 @@ describe("AdDetail page (stops, auth refresh, reviews, reliability, suggestions)
             lateCancellationCount: 0,
             instantBookEnabled: false,
             instantBookVerifiedOnly: false,
+            pendingRequestCount: 0,
+            unreadMessageCount: 0,
           },
         ],
         page: 1,

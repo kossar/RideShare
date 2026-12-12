@@ -592,6 +592,13 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             now,
             cancellationToken);
 
+        await TransportAdQueryHelper.PopulateOwnerAdActionCountsAsync(
+            DbContext,
+            items,
+            userId,
+            isNeed: false,
+            cancellationToken);
+
         return new PagedResult<TransportAdListModel>
         {
             Items = items,

@@ -9,6 +9,7 @@ using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
+using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
@@ -215,5 +216,80 @@ public class AdHistoryAndRescheduleTests : IClassFixture<RideShareWebApplication
         invalidOfferStatusResp.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
         var invalidOfferStatusProblem = await invalidOfferStatusResp.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ValidationProblemDetails>();
         invalidOfferStatusProblem!.Errors.Should().ContainKey("status");
+    }
+
+    [Fact]
+    public async Task MyAds_PopulatesPendingRequestCountAndUnreadMessageCount_WithoutLeakingToPublicAds()
+    {
+        var driver = await CreateAuthenticatedClientAsync($"myads_drv_{Guid.NewGuid():N}@test.com");
+        var passenger = await CreateAuthenticatedClientAsync($"myads_pas_{Guid.NewGuid():N}@test.com");
+
+        var offerResp = await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            AvailableSeatCount = 3,
+            Price = 15,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3),
+            StartLocation = MakeLocation("Tallinn", "Viru 1"),
+            DestinationLocation = MakeLocation("Tartu", "Raekoja 1"),
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111MYA" }
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var needResp = await passenger.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            PersonCount = 1,
+            Price = 12,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(4),
+            StartLocation = MakeLocation("Pärnu", "Rüütli 1"),
+            DestinationLocation = MakeLocation("Tallinn", "Viru 2")
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need = (await needResp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        // Passenger requests driver's offer and sends 2 unread messages
+        var reqMatch = (await (await passenger.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await passenger.PostAsJsonAsync($"api/v1/Transports/{reqMatch.Id}/messages", new SendChatMessageRequest { Content = "Tere 1" }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        (await passenger.PostAsJsonAsync($"api/v1/Transports/{reqMatch.Id}/messages", new SendChatMessageRequest { Content = "Tere 2" }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Driver offers on passenger's need and sends 1 unread message
+        var offerMatch = (await (await driver.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{need.Id}",
+            new OfferForNeedRequest
+            {
+                AvailableSeatCount = 2,
+                Price = 12,
+                Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111MYA" }
+            })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driver.PostAsJsonAsync($"api/v1/Transports/{offerMatch.Id}/messages", new SendChatMessageRequest { Content = "Saabun" }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Owner /mine endpoints include accurate counts
+        var myOffers = await driver.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportOffers/mine");
+        var myOfferItem = myOffers!.Items.Single(i => i.Id == offer.Id);
+        myOfferItem.PendingRequestCount.Should().Be(1);
+        myOfferItem.UnreadMessageCount.Should().Be(2);
+
+        var myNeeds = await passenger.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportNeeds/mine");
+        var myNeedItem = myNeeds!.Items.Single(i => i.Id == need.Id);
+        myNeedItem.PendingRequestCount.Should().Be(1);
+        myNeedItem.UnreadMessageCount.Should().Be(1);
+
+        // Public endpoints never expose pending/unread counts
+        var publicOffers = await passenger.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportOffers?page=1&pageSize=50");
+        var pubOffer = publicOffers!.Items.Single(i => i.Id == offer.Id);
+        pubOffer.PendingRequestCount.Should().Be(0);
+        pubOffer.UnreadMessageCount.Should().Be(0);
+
+        var publicNeeds = await driver.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportNeeds?page=1&pageSize=50");
+        var pubNeed = publicNeeds!.Items.Single(i => i.Id == need.Id);
+        pubNeed.PendingRequestCount.Should().Be(0);
+        pubNeed.UnreadMessageCount.Should().Be(0);
     }
 }

@@ -1597,4 +1597,61 @@ describe("RideMatchingSection", () => {
     expect(await screen.findByText(/Koguhind:/i)).toBeInTheDocument();
     expect(screen.getByText(/30 € \(15 € \/ koht\)/i)).toBeInTheDocument();
   });
+
+  it("groups owner matches into Pending Requests (pinned at top), Confirmed Passengers with seat summary, and History", async () => {
+    const pendingMatch: TransportMatchModel = {
+      ...submittedMatch,
+      id: "m-pending",
+      status: "Submitted",
+      canDecide: true,
+      submitter: { ...submittedMatch.submitter!, firstName: "Ootel", lastName: "Reisija" },
+    };
+    const confirmedMatch: TransportMatchModel = {
+      ...submittedMatch,
+      id: "m-accepted",
+      status: "Accepted",
+      personCount: 2,
+      canDecide: false,
+      submitter: { ...submittedMatch.submitter!, firstName: "Kinnitatud", lastName: "Reisija" },
+    };
+    const historyMatch: TransportMatchModel = {
+      ...submittedMatch,
+      id: "m-denied",
+      status: "Denied",
+      canDecide: false,
+      canCancel: false,
+      submitter: { ...submittedMatch.submitter!, firstName: "Keeldutud", lastName: "Reisija" },
+    };
+
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValueOnce({
+      ok: true,
+      statusCode: 200,
+      data: paged([pendingMatch, confirmedMatch, historyMatch]),
+    });
+
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={true}
+          defaultCount={4}
+          defaultPrice={15}
+          jwt="jwt-driver"
+        />
+      </MemoryRouter>
+    );
+
+    const pendingHeading = await screen.findByText("Ootel taotlused");
+    const confirmedHeading = screen.getByText("Kinnitatud reisijad");
+    const historyHeading = screen.getByText("Ajalugu");
+    expect(screen.getByText("2 / 4 kohta kinnitatud")).toBeInTheDocument();
+
+    expect(
+      pendingHeading.compareDocumentPosition(confirmedHeading) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      confirmedHeading.compareDocumentPosition(historyHeading) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
 });

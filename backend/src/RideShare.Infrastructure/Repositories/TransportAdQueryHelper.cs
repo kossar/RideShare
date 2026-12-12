@@ -1,8 +1,11 @@
+using Microsoft.EntityFrameworkCore;
 using RideShare.Application.Common;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.Helpers;
 using RideShare.Domain.Common;
+using RideShare.Domain.Enums;
+using RideShare.Infrastructure.Persistence;
 
 namespace RideShare.Infrastructure.Repositories;
 
@@ -329,5 +332,69 @@ internal static class TransportAdQueryHelper
         }
 
         return query;
+    }
+
+    public static async Task PopulateOwnerAdActionCountsAsync(
+        AppDbContext dbContext,
+        IReadOnlyList<TransportAdListModel> items,
+        Guid ownerUserId,
+        bool isNeed,
+        CancellationToken cancellationToken = default)
+    {
+        if (items.Count == 0)
+        {
+            return;
+        }
+
+        var adIds = items.Select(i => i.Id).Distinct().ToList();
+
+        var pendingRows = await (isNeed
+            ? dbContext.Transports.AsNoTracking()
+                .Where(t => !t.IsDeleted
+                            && adIds.Contains(t.TransportNeedId)
+                            && t.Status == ETransportStatus.Submitted
+                            && t.TransportOffer != null
+                            && !t.TransportOffer.IsDeleted)
+                .GroupBy(t => t.TransportNeedId)
+                .Select(g => new { AdId = g.Key, Count = g.Count() })
+            : dbContext.Transports.AsNoTracking()
+                .Where(t => !t.IsDeleted
+                            && adIds.Contains(t.TransportOfferId)
+                            && t.Status == ETransportStatus.Submitted
+                            && t.TransportNeed != null
+                            && !t.TransportNeed.IsDeleted)
+                .GroupBy(t => t.TransportOfferId)
+                .Select(g => new { AdId = g.Key, Count = g.Count() }))
+            .ToListAsync(cancellationToken);
+
+        var unreadRows = await (isNeed
+            ? dbContext.ChatMessages.AsNoTracking()
+                .Where(m => !m.IsDeleted
+                            && m.SenderId != ownerUserId
+                            && m.ReadAt == null
+                            && m.Transport != null
+                            && !m.Transport.IsDeleted
+                            && adIds.Contains(m.Transport.TransportNeedId))
+                .GroupBy(m => m.Transport!.TransportNeedId)
+                .Select(g => new { AdId = g.Key, Count = g.Count() })
+            : dbContext.ChatMessages.AsNoTracking()
+                .Where(m => !m.IsDeleted
+                            && m.SenderId != ownerUserId
+                            && m.ReadAt == null
+                            && m.Transport != null
+                            && !m.Transport.IsDeleted
+                            && adIds.Contains(m.Transport.TransportOfferId))
+                .GroupBy(m => m.Transport!.TransportOfferId)
+                .Select(g => new { AdId = g.Key, Count = g.Count() }))
+            .ToListAsync(cancellationToken);
+
+        var pendingByAdId = pendingRows.ToDictionary(r => r.AdId, r => r.Count);
+        var unreadByAdId = unreadRows.ToDictionary(r => r.AdId, r => r.Count);
+
+        foreach (var item in items)
+        {
+            item.PendingRequestCount = pendingByAdId.GetValueOrDefault(item.Id);
+            item.UnreadMessageCount = unreadByAdId.GetValueOrDefault(item.Id);
+        }
     }
 }

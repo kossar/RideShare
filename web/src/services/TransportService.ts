@@ -9,6 +9,7 @@ import type {
   ReportNoShowRequest,
   RequestForOfferRequest,
   ScheduleItemModel,
+  ScheduleNeedsActionCountModel,
   SendChatMessageRequest,
   TransportAdListModel,
   TransportMatchModel,
@@ -20,6 +21,7 @@ import { BaseService, type IPagedResult } from "./BaseService";
 
 export interface ScheduleQueryOptions {
   timeframe?: "upcoming" | "past" | "all";
+  role?: "Passenger" | "Driver";
   status?:
     | "Open"
     | "Submitted"
@@ -31,6 +33,36 @@ export interface ScheduleQueryOptions {
     | "Expired"
     | "CancelledOrDenied";
   needsReview?: boolean;
+  needsAction?: boolean;
+}
+
+function buildScheduleParams(
+  page: number,
+  pageSize: number,
+  includePast: boolean,
+  options?: ScheduleQueryOptions
+): URLSearchParams {
+  const params = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+    includePast: includePast ? "true" : "false",
+  });
+  if (options?.timeframe) {
+    params.set("timeframe", options.timeframe);
+  }
+  if (options?.role) {
+    params.set("role", options.role);
+  }
+  if (options?.status) {
+    params.set("status", options.status);
+  }
+  if (options?.needsReview) {
+    params.set("needsReview", "true");
+  }
+  if (options?.needsAction) {
+    params.set("needsAction", "true");
+  }
+  return params;
 }
 
 export abstract class TransportService {
@@ -140,20 +172,7 @@ export abstract class TransportService {
     signal?: AbortSignal,
     options?: ScheduleQueryOptions
   ): Promise<IFetchResponse<IPagedResult<ScheduleItemModel>>> {
-    const params = new URLSearchParams({
-      page: String(page),
-      pageSize: String(pageSize),
-      includePast: includePast ? "true" : "false",
-    });
-    if (options?.timeframe) {
-      params.set("timeframe", options.timeframe);
-    }
-    if (options?.status) {
-      params.set("status", options.status);
-    }
-    if (options?.needsReview) {
-      params.set("needsReview", "true");
-    }
+    const params = buildScheduleParams(page, pageSize, includePast, options);
     return BaseService.getPaged<ScheduleItemModel>(
       `${CTransports}/schedule?${params.toString()}`,
       jwt,
@@ -169,22 +188,26 @@ export abstract class TransportService {
     signal?: AbortSignal,
     options?: ScheduleQueryOptions
   ): Promise<IFetchResponse<IPagedResult<ScheduleItemModel>>> {
-    const params = new URLSearchParams({
-      page: String(page),
-      pageSize: String(pageSize),
-      includePast: includePast ? "true" : "false",
-    });
-    if (options?.timeframe) {
-      params.set("timeframe", options.timeframe);
-    }
-    if (options?.status) {
-      params.set("status", options.status);
-    }
-    if (options?.needsReview) {
-      params.set("needsReview", "true");
-    }
+    const params = buildScheduleParams(page, pageSize, includePast, options);
     return BaseService.getPaged<ScheduleItemModel>(
       `${CTransports}/schedule/paged?${params.toString()}`,
+      jwt,
+      signal
+    );
+  }
+
+  static async getScheduleNeedsActionCount(
+    jwt: string,
+    role?: "Passenger" | "Driver",
+    signal?: AbortSignal
+  ): Promise<IFetchResponse<ScheduleNeedsActionCountModel>> {
+    const params = new URLSearchParams();
+    if (role) {
+      params.set("role", role);
+    }
+    const qs = params.toString();
+    return BaseService.getResource<ScheduleNeedsActionCountModel>(
+      `${CTransports}/schedule/needs-action-count${qs ? `?${qs}` : ""}`,
       jwt,
       signal
     );

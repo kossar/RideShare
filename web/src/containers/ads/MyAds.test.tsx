@@ -67,6 +67,16 @@ describe("MyAds history & reschedule flow", () => {
                 startAt: futureDate,
                 createdAt: futureDate,
                 userCanView: true,
+                posterEmailConfirmed: true,
+                posterReviewCount: 0,
+                driverCompletedRidesCount: 0,
+                passengerCompletedRidesCount: 0,
+                acceptedCancellationCount: 0,
+                lateCancellationCount: 0,
+                instantBookEnabled: false,
+                instantBookVerifiedOnly: false,
+                pendingRequestCount: 2,
+                unreadMessageCount: 3,
               },
             ],
             page: 1,
@@ -92,6 +102,16 @@ describe("MyAds history & reschedule flow", () => {
                 startAt: pastDate,
                 createdAt: pastDate,
                 userCanView: true,
+                posterEmailConfirmed: true,
+                posterReviewCount: 0,
+                driverCompletedRidesCount: 0,
+                passengerCompletedRidesCount: 0,
+                acceptedCancellationCount: 0,
+                lateCancellationCount: 0,
+                instantBookEnabled: false,
+                instantBookVerifiedOnly: false,
+                pendingRequestCount: 0,
+                unreadMessageCount: 0,
               },
             ],
             page: 1,
@@ -121,8 +141,10 @@ describe("MyAds history & reschedule flow", () => {
       </MemoryRouter>
     );
 
-    // Active tab shows active need
+    // Active tab shows active need and actionable pending/unread badges
     expect(await screen.findByText(/Tallinn → Tartu/)).toBeInTheDocument();
+    expect(screen.getByText(/2 ootel taotlust/i)).toBeInTheDocument();
+    expect(screen.getByText(/3 lugemata sõnumit/i)).toBeInTheDocument();
     expect(screen.queryByText(/Pärnu → Tallinn/)).not.toBeInTheDocument();
 
     // Switch to History / Expired tab
@@ -244,6 +266,16 @@ describe("MyAds history & reschedule flow", () => {
       startAt: new Date(futureBase + index * 60_000).toISOString(),
       createdAt: new Date(futureBase - index * 60_000).toISOString(),
       userCanView: true,
+      posterEmailConfirmed: true,
+      posterReviewCount: 0,
+      driverCompletedRidesCount: 0,
+      passengerCompletedRidesCount: 0,
+      acceptedCancellationCount: 0,
+      lateCancellationCount: 0,
+      instantBookEnabled: false,
+      instantBookVerifiedOnly: false,
+      pendingRequestCount: 0,
+      unreadMessageCount: 0,
     });
 
     const page1Items = Array.from({ length: 50 }, (_, i) => makeNeed(i + 1));
@@ -343,6 +375,16 @@ describe("MyAds history & reschedule flow", () => {
                 startAt: futureDate,
                 createdAt: futureDate,
                 userCanView: true,
+                posterEmailConfirmed: true,
+                posterReviewCount: 0,
+                driverCompletedRidesCount: 0,
+                passengerCompletedRidesCount: 0,
+                acceptedCancellationCount: 0,
+                lateCancellationCount: 0,
+                instantBookEnabled: false,
+                instantBookVerifiedOnly: false,
+                pendingRequestCount: 0,
+                unreadMessageCount: 0,
               },
             ],
             page: 1,
@@ -414,6 +456,16 @@ describe("MyAds history & reschedule flow", () => {
                     scheduleId: "sched-offer-1",
                     scheduleName: "Iganädalane sõit",
                     userCanView: true,
+                    posterEmailConfirmed: true,
+                    posterReviewCount: 0,
+                    driverCompletedRidesCount: 0,
+                    passengerCompletedRidesCount: 0,
+                    acceptedCancellationCount: 0,
+                    lateCancellationCount: 0,
+                    instantBookEnabled: false,
+                    instantBookVerifiedOnly: false,
+                    pendingRequestCount: 0,
+                    unreadMessageCount: 0,
                   },
                 ],
             page: 1,
@@ -441,6 +493,16 @@ describe("MyAds history & reschedule flow", () => {
                 scheduleId: null,
                 scheduleName: null,
                 userCanView: true,
+                posterEmailConfirmed: true,
+                posterReviewCount: 0,
+                driverCompletedRidesCount: 0,
+                passengerCompletedRidesCount: 0,
+                acceptedCancellationCount: 0,
+                lateCancellationCount: 0,
+                instantBookEnabled: false,
+                instantBookVerifiedOnly: false,
+                pendingRequestCount: 0,
+                unreadMessageCount: 0,
               },
             ],
             page: 1,
@@ -468,6 +530,16 @@ describe("MyAds history & reschedule flow", () => {
                 scheduleId: "sched-need-past",
                 scheduleName: null,
                 userCanView: true,
+                posterEmailConfirmed: true,
+                posterReviewCount: 0,
+                driverCompletedRidesCount: 0,
+                passengerCompletedRidesCount: 0,
+                acceptedCancellationCount: 0,
+                lateCancellationCount: 0,
+                instantBookEnabled: false,
+                instantBookVerifiedOnly: false,
+                pendingRequestCount: 0,
+                unreadMessageCount: 0,
               },
             ],
             page: 1,
@@ -502,14 +574,15 @@ describe("MyAds history & reschedule flow", () => {
       </MemoryRouter>
     );
 
-    // Recurring badge is shown for the offer series, and only 1 delete-series button exists (not on standalone need)
+    // Recurring badge is shown for the offer series, and only 1 more-actions menu button exists (not on standalone need)
     expect(await screen.findByText("Iganädalane sõit")).toBeInTheDocument();
     expect(screen.getByText(/Pärnu → Tallinn/)).toBeInTheDocument();
-    const deleteSeriesButtons = screen.getAllByRole("button", { name: /Kustuta kogu sari/i });
-    expect(deleteSeriesButtons).toHaveLength(1);
+    const moreActionButtons = screen.getAllByRole("button", { name: /Rohkem tegevusi/i });
+    expect(moreActionButtons).toHaveLength(1);
 
     // Cancel confirmation dialog does not call deleteResource
-    await user.click(deleteSeriesButtons[0]);
+    await user.click(moreActionButtons[0]);
+    await user.click(await screen.findByRole("menuitem", { name: /Kustuta kogu sari/i }));
     expect(await screen.findByText(/Kustutada kogu korduv sari\?/i)).toBeInTheDocument();
     expect(screen.getByText(/Iganädalane sõit/i, { selector: "p" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Tühista/i }));
@@ -519,7 +592,8 @@ describe("MyAds history & reschedule flow", () => {
     expect(deleteSpy).not.toHaveBeenCalled();
 
     // Confirm deletion calls deleteResource and reloads active ads
-    await user.click(await screen.findByRole("button", { name: /Kustuta kogu sari/i }));
+    await user.click(await screen.findByRole("button", { name: /Rohkem tegevusi/i }));
+    await user.click(await screen.findByRole("menuitem", { name: /Kustuta kogu sari/i }));
     await user.click(await screen.findByRole("button", { name: /^Kustuta$/i }));
 
     await waitFor(() => {
@@ -565,6 +639,16 @@ describe("MyAds history & reschedule flow", () => {
                 scheduleId: "sched-need-1",
                 scheduleName: "Koolitee",
                 userCanView: true,
+                posterEmailConfirmed: true,
+                posterReviewCount: 0,
+                driverCompletedRidesCount: 0,
+                passengerCompletedRidesCount: 0,
+                acceptedCancellationCount: 0,
+                lateCancellationCount: 0,
+                instantBookEnabled: false,
+                instantBookVerifiedOnly: false,
+                pendingRequestCount: 0,
+                unreadMessageCount: 0,
               },
             ],
             page: 1,
@@ -601,7 +685,8 @@ describe("MyAds history & reschedule flow", () => {
     );
 
     expect(await screen.findByText("Koolitee")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Kustuta kogu sari/i }));
+    await user.click(screen.getByRole("button", { name: /Rohkem tegevusi/i }));
+    await user.click(await screen.findByRole("menuitem", { name: /Kustuta kogu sari/i }));
     await user.click(await screen.findByRole("button", { name: /^Kustuta$/i }));
 
     await waitFor(() => {

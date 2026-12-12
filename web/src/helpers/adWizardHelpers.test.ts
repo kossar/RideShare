@@ -35,6 +35,8 @@ describe("adWizardHelpers", () => {
         lateCancellationCount: 0,
         instantBookEnabled: false,
         instantBookVerifiedOnly: false,
+        pendingRequestCount: 0,
+        unreadMessageCount: 0,
       },
       {
         id: "2",
@@ -54,6 +56,8 @@ describe("adWizardHelpers", () => {
         lateCancellationCount: 0,
         instantBookEnabled: false,
         instantBookVerifiedOnly: false,
+        pendingRequestCount: 0,
+        unreadMessageCount: 0,
       },
       {
         id: "3",
@@ -73,6 +77,8 @@ describe("adWizardHelpers", () => {
         lateCancellationCount: 0,
         instantBookEnabled: false,
         instantBookVerifiedOnly: false,
+        pendingRequestCount: 0,
+        unreadMessageCount: 0,
       },
     ];
 
