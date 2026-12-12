@@ -56,6 +56,8 @@ const MySchedule = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const searchParamsRef = useRef(searchParams);
   searchParamsRef.current = searchParams;
+  const setSearchParamsRef = useRef(setSearchParams);
+  setSearchParamsRef.current = setSearchParams;
   const rawPage = Number.parseInt(searchParams.get("page") ?? "1", 10);
   const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
   const tabParam = searchParams.get("tab");
@@ -238,7 +240,7 @@ const MySchedule = () => {
         } else {
           nextParams.set("page", String(result.data.totalPages));
         }
-        setSearchParams(nextParams, { replace: true });
+        setSearchParamsRef.current(nextParams, { replace: true });
         return;
       }
       setItems(result.data.items);
@@ -248,7 +250,7 @@ const MySchedule = () => {
       setLoadError(result.messages?.filter(Boolean).join(" ") || "");
     }
     setLoading(false);
-  }, [activeTab, auth.token, page, setSearchParams]);
+  }, [activeTab, auth.token, page]);
 
   useEffect(() => {
     void loadSchedule();
@@ -273,8 +275,11 @@ const MySchedule = () => {
 
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete("reviewTransportId");
+    if (activeTab !== "upcoming" && !nextParams.get("tab")) {
+      nextParams.set("tab", activeTab);
+    }
     setSearchParams(nextParams, { replace: true });
-  }, [items, loading, reviewTransportId, searchParams, setSearchParams]);
+  }, [activeTab, items, loading, reviewTransportId, searchParams, setSearchParams]);
 
   const pendingReviews = useMemo(
     () => items.filter((item) => item.canReview && Boolean(item.id)),

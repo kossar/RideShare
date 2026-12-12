@@ -201,37 +201,54 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
   });
 
   it("highlights pending reviews and opens ReviewDialog automatically from reviewTransportId deep link", async () => {
-    vi.spyOn(TransportService, "getSchedulePaged").mockResolvedValue({
-      ok: true,
-      statusCode: 200,
-      data: {
-        items: [
-          {
-            id: "completed-match-1",
-            targetAdId: "offer-99",
-            targetAdType: "Offer",
-            role: "Passenger",
-            status: "Completed",
-            originCity: "Tallinn",
-            originAddress: "Viru 1",
-            destinationCity: "Pärnu",
-            startAt: "2026-12-01T10:00:00Z",
-            price: 12,
-            seatCount: 1,
-            counterpartName: "Mari Mets",
-            unreadMessageCount: 0,
-            canReview: true,
-            hasReviewed: false,
-            canComplete: false,
-            canReportNoShow: false,
+    const completedItem: ScheduleItemModel = {
+      id: "completed-match-1",
+      targetAdId: "offer-99",
+      targetAdType: "Offer",
+      role: "Passenger",
+      status: "Completed",
+      originCity: "Tallinn",
+      originAddress: "Viru 1",
+      destinationCity: "Pärnu",
+      startAt: "2026-12-01T10:00:00Z",
+      price: 12,
+      seatCount: 1,
+      counterpartName: "Mari Mets",
+      unreadMessageCount: 0,
+      canReview: true,
+      hasReviewed: false,
+      canComplete: false,
+      canReportNoShow: false,
+    };
+
+    const pagedSpy = vi
+      .spyOn(TransportService, "getSchedulePaged")
+      .mockImplementation(async (_jwt, _page, _pageSize, _includePast, _signal, options) => {
+        if (options?.needsReview) {
+          return {
+            ok: true,
+            statusCode: 200,
+            data: {
+              items: [completedItem],
+              page: 1,
+              pageSize: 50,
+              totalCount: 1,
+              totalPages: 1,
+            },
+          };
+        }
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: [],
+            page: 1,
+            pageSize: 50,
+            totalCount: 0,
+            totalPages: 0,
           },
-        ],
-        page: 1,
-        pageSize: 50,
-        totalCount: 1,
-        totalPages: 1,
-      },
-    });
+        };
+      });
     vi.spyOn(ReviewService, "create").mockResolvedValue({
       ok: true,
       statusCode: 201,
@@ -284,6 +301,15 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       screen.queryByText(/Sul on 1 lõpetatud sõit, mis ootab sinu hinnangut/i)
     ).not.toBeInTheDocument();
     expect(screen.getAllByText(/Hinnatud/i)).not.toHaveLength(0);
+    expect(await screen.findByRole("tab", { name: /Ootab hinnangut/i })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    expect(pagedSpy).toHaveBeenCalledTimes(1);
+    expect(pagedSpy).toHaveBeenCalledWith("jwt-123", 1, 50, true, expect.any(AbortSignal), {
+      timeframe: "past",
+      needsReview: true,
+    });
   });
 
   it("paginates through more than 50 schedule items across pages", async () => {
