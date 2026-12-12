@@ -74,6 +74,7 @@ public class RideCompletionService : IRideCompletionService
             cancellationToken.ThrowIfCancellationRequested();
 
             var pendingRides = await _unitOfWork.Transports.GetPendingReviewRemindersAsync(
+                nowUtc,
                 effectiveBatchSize,
                 cancellationToken);
 
@@ -92,7 +93,11 @@ public class RideCompletionService : IRideCompletionService
                     continue;
                 }
 
-                if (await ProcessReviewRemindersForCompletedRideAsync(ride, nowUtc, cancellationToken))
+                if (await ProcessReviewRemindersForCompletedRideAsync(
+                        ride,
+                        nowUtc,
+                        alreadyClaimed: false,
+                        cancellationToken))
                 {
                     processedInBatch++;
                 }
@@ -108,42 +113,47 @@ public class RideCompletionService : IRideCompletionService
     private async Task<bool> ProcessReviewRemindersForCompletedRideAsync(
         DueRideCompletionInfo ride,
         DateTime nowUtc,
+        bool alreadyClaimed,
         CancellationToken cancellationToken)
     {
-        var remindersHandled = ride.PassengerUserId == ride.DriverUserId
-            || await ReviewReminderHelper.SendReviewRemindersSafelyAsync(
-                _unitOfWork,
-                _notificationService,
-                _logger,
-                ride,
-                cancellationToken);
+        if (!alreadyClaimed)
+        {
+            bool claimed;
+            try
+            {
+                claimed = await _unitOfWork.Transports.TryClaimReviewRemindersAsync(
+                    ride.TransportId,
+                    nowUtc,
+                    nowUtc + ReviewReminderHelper.ClaimLeaseDuration,
+                    cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _unitOfWork.ClearChangeTracker();
+                _logger.LogWarning(
+                    ex,
+                    "Failed to claim review reminder processing for transport {TransportId}.",
+                    ride.TransportId);
+                return false;
+            }
 
-        if (!remindersHandled)
-        {
-            return false;
+            if (!claimed)
+            {
+                return false;
+            }
         }
 
-        try
-        {
-            await _unitOfWork.Transports.MarkReviewRemindersProcessedAsync(
-                ride.TransportId,
-                nowUtc,
-                cancellationToken);
-            return true;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _unitOfWork.ClearChangeTracker();
-            _logger.LogWarning(
-                ex,
-                "Failed to record review reminder completion state for transport {TransportId}.",
-                ride.TransportId);
-            return false;
-        }
+        return await ReviewReminderHelper.SendAndFinalizeClaimedReviewRemindersAsync(
+            _unitOfWork,
+            _notificationService,
+            _logger,
+            ride,
+            nowUtc,
+            cancellationToken);
     }
 
     private async Task<int> CompleteDueAcceptedRidesAsync(
@@ -176,6 +186,7 @@ public class RideCompletionService : IRideCompletionService
                 var transitioned = await _unitOfWork.Transports.TryMarkAsCompletedAsync(
                     ride.TransportId,
                     nowUtc,
+                    nowUtc + ReviewReminderHelper.ClaimLeaseDuration,
                     cancellationToken);
 
                 if (!transitioned)
@@ -201,7 +212,11 @@ public class RideCompletionService : IRideCompletionService
                         nowUtc),
                     cancellationToken);
 
-                await ProcessReviewRemindersForCompletedRideAsync(ride, nowUtc, cancellationToken);
+                await ProcessReviewRemindersForCompletedRideAsync(
+                    ride,
+                    nowUtc,
+                    alreadyClaimed: true,
+                    cancellationToken);
             }
 
             if (dueRides.Count < effectiveBatchSize || transitionedInBatch == 0)

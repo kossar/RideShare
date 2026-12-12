@@ -382,6 +382,10 @@ namespace RideShare.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("UserId", "IsDeleted", "ReadAt", "CreatedAt");
 
+                    b.HasIndex(new[] { "UserId", "RelatedTransportId", "Type" }, "IX_Notifications_Unique_ReviewReminder")
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = false AND \"RelatedTransportId\" IS NOT NULL AND \"Type\" = 7");
+
                     b.ToTable("Notifications");
                 });
 
@@ -769,6 +773,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("RespondedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("ReviewRemindersClaimedUntilUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTime?>("ReviewRemindersProcessedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -821,7 +828,7 @@ namespace RideShare.Infrastructure.Persistence.Migrations
 
                     b.HasIndex(new[] { "TransportOfferId", "IsDeleted", "Status" }, "IX_Transports_Offer_IsDeleted_Status");
 
-                    b.HasIndex(new[] { "IsDeleted", "Status", "ReviewRemindersProcessedAt" }, "IX_Transports_PendingReviewReminders")
+                    b.HasIndex(new[] { "IsDeleted", "Status", "ReviewRemindersProcessedAt", "ReviewRemindersClaimedUntilUtc" }, "IX_Transports_PendingReviewReminders")
                         .HasFilter("\"IsDeleted\" = false AND \"Status\" = 40 AND \"ReviewRemindersProcessedAt\" IS NULL");
 
                     b.HasIndex(new[] { "PickupStopId" }, "IX_Transports_PickupStopId")

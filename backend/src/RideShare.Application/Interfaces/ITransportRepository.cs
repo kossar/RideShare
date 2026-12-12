@@ -164,6 +164,16 @@ public interface ITransportRepository
         bool? isLateCancellation = null,
         bool? wasAccepted = null,
         CancellationToken cancellationToken = default);
+    Task<bool> TryCompleteAndClaimReviewRemindersAsync(
+        Transport transport,
+        DateTime completedAtUtc,
+        DateTime reviewRemindersClaimedUntilUtc,
+        CancellationToken cancellationToken = default) =>
+        TryTransitionDecisionStatusAsync(
+            transport,
+            ETransportStatus.Accepted,
+            ETransportStatus.Completed,
+            cancellationToken: cancellationToken);
     Task<TransportChatAccessInfo?> GetChatAccessInfoAsync(Guid id, CancellationToken cancellationToken = default);
     Task<TransportReviewAccessInfo?> GetReviewAccessInfoAsync(Guid id, CancellationToken cancellationToken = default);
     Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default);
@@ -247,6 +257,13 @@ public interface ITransportRepository
         DateTime completedAtUtc,
         CancellationToken cancellationToken = default);
 
+    Task<bool> TryMarkAsCompletedAsync(
+        Guid transportId,
+        DateTime completedAtUtc,
+        DateTime? reviewRemindersClaimedUntilUtc,
+        CancellationToken cancellationToken = default) =>
+        TryMarkAsCompletedAsync(transportId, completedAtUtc, cancellationToken);
+
     Task<DueRideCompletionInfo?> GetDueCompletionInfoByIdAsync(
         Guid transportId,
         CancellationToken cancellationToken = default);
@@ -254,6 +271,24 @@ public interface ITransportRepository
     Task<IReadOnlyList<DueRideCompletionInfo>> GetPendingReviewRemindersAsync(
         int batchSize,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<DueRideCompletionInfo>> GetPendingReviewRemindersAsync(
+        DateTime utcNow,
+        int batchSize,
+        CancellationToken cancellationToken = default) =>
+        GetPendingReviewRemindersAsync(batchSize, cancellationToken);
+
+    Task<bool> TryClaimReviewRemindersAsync(
+        Guid transportId,
+        DateTime utcNow,
+        DateTime leaseUntilUtc,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(true);
+
+    Task ReleaseReviewRemindersClaimAsync(
+        Guid transportId,
+        CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
 
     Task MarkReviewRemindersProcessedAsync(
         Guid transportId,

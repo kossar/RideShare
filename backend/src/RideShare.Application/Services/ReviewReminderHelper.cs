@@ -7,6 +7,99 @@ namespace RideShare.Application.Services;
 
 internal static class ReviewReminderHelper
 {
+    public static readonly TimeSpan ClaimLeaseDuration = TimeSpan.FromMinutes(2);
+
+    public static async Task<bool> SendAndFinalizeClaimedReviewRemindersAsync(
+        IUnitOfWork unitOfWork,
+        INotificationService notificationService,
+        ILogger logger,
+        DueRideCompletionInfo ride,
+        DateTime processedAtUtc,
+        CancellationToken cancellationToken)
+    {
+        bool remindersHandled;
+        try
+        {
+            remindersHandled = ride.PassengerUserId == ride.DriverUserId
+                || await SendReviewRemindersSafelyAsync(
+                    unitOfWork,
+                    notificationService,
+                    logger,
+                    ride,
+                    cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            unitOfWork.ClearChangeTracker();
+            await ReleaseReviewRemindersClaimSafelyAsync(unitOfWork, logger, ride.TransportId);
+            throw;
+        }
+
+        if (!remindersHandled)
+        {
+            await ReleaseReviewRemindersClaimSafelyAsync(unitOfWork, logger, ride.TransportId);
+            return false;
+        }
+
+        return await MarkReviewRemindersProcessedSafelyAsync(
+            unitOfWork,
+            logger,
+            ride.TransportId,
+            processedAtUtc,
+            cancellationToken);
+    }
+
+    public static async Task<bool> MarkReviewRemindersProcessedSafelyAsync(
+        IUnitOfWork unitOfWork,
+        ILogger logger,
+        Guid transportId,
+        DateTime processedAtUtc,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await unitOfWork.Transports.MarkReviewRemindersProcessedAsync(
+                transportId,
+                processedAtUtc,
+                cancellationToken);
+            return true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            unitOfWork.ClearChangeTracker();
+            logger.LogWarning(
+                ex,
+                "Failed to record review reminder completion state for transport {TransportId}.",
+                transportId);
+            return false;
+        }
+    }
+
+    public static async Task ReleaseReviewRemindersClaimSafelyAsync(
+        IUnitOfWork unitOfWork,
+        ILogger logger,
+        Guid transportId)
+    {
+        try
+        {
+            await unitOfWork.Transports.ReleaseReviewRemindersClaimAsync(
+                transportId,
+                CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            unitOfWork.ClearChangeTracker();
+            logger.LogWarning(
+                ex,
+                "Failed to release review reminder claim for transport {TransportId}.",
+                transportId);
+        }
+    }
+
     public static async Task<bool> SendReviewRemindersSafelyAsync(
         IUnitOfWork unitOfWork,
         INotificationService notificationService,
