@@ -96,9 +96,26 @@ public class GeoCorridorMathTests
 
         validator.Validate(new AdFilterParams
         {
+            OriginLat = TallinnLat
+        }).IsValid.Should().BeFalse();
+
+        validator.Validate(new AdFilterParams
+        {
+            DestLng = TartuLon
+        }).IsValid.Should().BeFalse();
+
+        // Single-sided origin-only and destination-only pairs are valid
+        validator.Validate(new AdFilterParams
+        {
             OriginLat = TallinnLat,
             OriginLng = TallinnLon
-        }).IsValid.Should().BeFalse();
+        }).IsValid.Should().BeTrue();
+
+        validator.Validate(new AdFilterParams
+        {
+            DestLat = TartuLat,
+            DestLng = TartuLon
+        }).IsValid.Should().BeTrue();
 
         validator.Validate(new AdFilterParams
         {

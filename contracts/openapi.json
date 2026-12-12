@@ -6935,6 +6935,55 @@
         },
         "additionalProperties": { }
       },
+      "RideShare.Application.DTOs.Ad.MatchedStopModel": {
+        "required": [
+          "city",
+          "isRouteDestination",
+          "isRouteOrigin",
+          "orderIndex"
+        ],
+        "type": "object",
+        "properties": {
+          "stopId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "orderIndex": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "city": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string",
+            "nullable": true
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "estimatedOffsetMinutes": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "isRouteOrigin": {
+            "type": "boolean"
+          },
+          "isRouteDestination": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "RideShare.Application.DTOs.Ad.PosterContactModel": {
         "required": [
           "acceptedCancellationCount",
@@ -7064,6 +7113,37 @@
             "items": {
               "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportOffer.StopLocationModel"
             },
+            "nullable": true
+          },
+          "matchedPickupStop": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.MatchedStopModel"
+              }
+            ],
+            "nullable": true
+          },
+          "matchedDropoffStop": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.MatchedStopModel"
+              }
+            ],
+            "nullable": true
+          },
+          "estimatedPickupAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "segmentPrice": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "legRemainingSeatCount": {
+            "type": "integer",
+            "format": "int32",
             "nullable": true
           },
           "personSeatCount": {
@@ -10113,6 +10193,16 @@
           "description": {
             "type": "string",
             "nullable": true
+          },
+          "pickupStopId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "dropoffStopId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -10185,6 +10275,37 @@
           "startAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "matchedPickupStop": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.MatchedStopModel"
+              }
+            ],
+            "nullable": true
+          },
+          "matchedDropoffStop": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.MatchedStopModel"
+              }
+            ],
+            "nullable": true
+          },
+          "estimatedPickupAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "segmentPrice": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "legRemainingSeatCount": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
           },
           "price": {
             "type": "number",
@@ -10304,6 +10425,37 @@
           "price": {
             "type": "number",
             "format": "double"
+          },
+          "matchedPickupStop": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.MatchedStopModel"
+              }
+            ],
+            "nullable": true
+          },
+          "matchedDropoffStop": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.MatchedStopModel"
+              }
+            ],
+            "nullable": true
+          },
+          "estimatedPickupAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "segmentPrice": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "legRemainingSeatCount": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
           },
           "description": {
             "type": "string",
@@ -10837,6 +10989,11 @@
             "type": "integer",
             "format": "int32",
             "nullable": true
+          },
+          "priceFromStart": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -10995,6 +11152,14 @@
           "remainingSeatCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "legRemainingSeatCounts": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "nullable": true
           },
           "activeMatchCount": {
             "type": "integer",

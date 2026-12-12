@@ -104,7 +104,8 @@ function hasMaterialChanges(
         trimOrEmpty(inc.address) !== trimOrEmpty(e.address) ||
         (inc.latitude ?? null) !== (e.latitude ?? null) ||
         (inc.longitude ?? null) !== (e.longitude ?? null) ||
-        (inc.estimatedOffsetMinutes ?? null) !== (e.estimatedOffsetMinutes ?? null)
+        (inc.estimatedOffsetMinutes ?? null) !== (e.estimatedOffsetMinutes ?? null) ||
+        (inc.priceFromStart ?? null) !== (e.priceFromStart ?? null)
       );
     });
 
@@ -447,9 +448,13 @@ const AdDetail = ({ type }: AdDetailProps) => {
       ? ((ad as TransportNeedModel).personCount ?? 0)
       : ((ad as TransportOfferModel).availableSeatCount ?? 0)
     : 0;
+  const offerLegRemainingCounts =
+    !isNeed && ad ? (ad as TransportOfferModel).legRemainingSeatCounts : undefined;
   const remainingSeatCount =
     !isNeed && ad && typeof (ad as TransportOfferModel).remainingSeatCount === "number"
-      ? (ad as TransportOfferModel).remainingSeatCount
+      ? offerLegRemainingCounts && offerLegRemainingCounts.length > 0
+        ? Math.max(...offerLegRemainingCounts)
+        : (ad as TransportOfferModel).remainingSeatCount
       : undefined;
   const isFull = typeof remainingSeatCount === "number" && remainingSeatCount <= 0;
   const countLabel = t("common.seat", { count });

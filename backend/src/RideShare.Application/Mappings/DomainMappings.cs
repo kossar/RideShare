@@ -135,7 +135,8 @@ public static class DomainMappings
         Address = entity.Address,
         Latitude = entity.Latitude,
         Longitude = entity.Longitude,
-        EstimatedOffsetMinutes = entity.EstimatedOffsetMinutes
+        EstimatedOffsetMinutes = entity.EstimatedOffsetMinutes,
+        PriceFromStart = entity.PriceFromStart
     };
 
     public static TransportOfferStop ToEntity(this StopLocationModel dto, int orderIndex) => new()
@@ -146,7 +147,8 @@ public static class DomainMappings
         Address = string.IsNullOrWhiteSpace(dto.Address) ? null : dto.Address.Trim(),
         Latitude = dto.Latitude,
         Longitude = dto.Longitude,
-        EstimatedOffsetMinutes = dto.EstimatedOffsetMinutes
+        EstimatedOffsetMinutes = dto.EstimatedOffsetMinutes,
+        PriceFromStart = dto.PriceFromStart
     };
 
     public static List<TransportOfferStop> BuildStopEntities(IEnumerable<StopLocationModel>? stops)

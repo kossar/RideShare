@@ -24,6 +24,7 @@ export const MAX_STOP_LOCATIONS = 10;
 export interface StopRowError {
   cityError?: string;
   offsetError?: string;
+  priceError?: string;
 }
 
 export interface StopLocationsEditorProps {
@@ -51,6 +52,7 @@ const StopLocationsEditor = ({
         latitude: null,
         longitude: null,
         estimatedOffsetMinutes: null,
+        priceFromStart: null,
       },
     ]);
   };
@@ -179,7 +181,7 @@ const StopLocationsEditor = ({
                 />
 
                 <Grid container spacing={1.5}>
-                  <Grid item xs={12} sm={5}>
+                  <Grid item xs={12} sm={4}>
                     <TextField
                       required
                       fullWidth
@@ -212,7 +214,7 @@ const StopLocationsEditor = ({
                       }
                     />
                   </Grid>
-                  <Grid item xs={12} sm={3}>
+                  <Grid item xs={6} sm={2}>
                     <TextField
                       fullWidth
                       size="small"
@@ -231,6 +233,30 @@ const StopLocationsEditor = ({
                           const parsed = Number.parseInt(raw, 10);
                           handleUpdateStop(index, {
                             estimatedOffsetMinutes: Number.isFinite(parsed) ? parsed : null,
+                          });
+                        }
+                      }}
+                    />
+                  </Grid>
+                  <Grid item xs={6} sm={2}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      type="number"
+                      label={t("ads.stops.priceFromStartLabel")}
+                      placeholder={t("ads.stops.priceFromStartAuto")}
+                      inputProps={{ min: 0, step: "0.01" }}
+                      value={stop.priceFromStart ?? ""}
+                      error={Boolean(rowErr?.priceError)}
+                      helperText={rowErr?.priceError}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        if (!raw) {
+                          handleUpdateStop(index, { priceFromStart: null });
+                        } else {
+                          const parsed = Number.parseFloat(raw);
+                          handleUpdateStop(index, {
+                            priceFromStart: Number.isFinite(parsed) ? parsed : null,
                           });
                         }
                       }}

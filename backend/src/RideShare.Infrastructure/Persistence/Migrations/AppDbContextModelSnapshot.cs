@@ -670,6 +670,12 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("DeletedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("DropoffStopId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("EstimatedPickupAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
@@ -687,6 +693,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid?>("NoShowReportedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("PickupStopId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTime?>("RespondedAt")
@@ -729,6 +738,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.HasIndex(new[] { "CancelledByUserId", "IsDeleted", "Status", "CancelledAt" }, "IX_Transports_CancelledByUserId_Status_CancelledAt")
                         .HasFilter("\"IsDeleted\" = false AND \"Status\" = 50 AND \"CancelledByUserId\" IS NOT NULL");
 
+                    b.HasIndex(new[] { "DropoffStopId" }, "IX_Transports_DropoffStopId")
+                        .HasFilter("\"DropoffStopId\" IS NOT NULL");
+
                     b.HasIndex(new[] { "IsDeleted", "RespondedAt" }, "IX_Transports_IsDeleted_RespondedAt")
                         .HasFilter("\"IsDeleted\" = false AND \"RespondedAt\" IS NOT NULL");
 
@@ -743,6 +755,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
 
                     b.HasIndex(new[] { "IsDeleted", "Status", "ReviewRemindersProcessedAt" }, "IX_Transports_PendingReviewReminders")
                         .HasFilter("\"IsDeleted\" = false AND \"Status\" = 40 AND \"ReviewRemindersProcessedAt\" IS NULL");
+
+                    b.HasIndex(new[] { "PickupStopId" }, "IX_Transports_PickupStopId")
+                        .HasFilter("\"PickupStopId\" IS NOT NULL");
 
                     b.HasIndex(new[] { "TransportNeedId" }, "IX_Transports_TransportNeedId");
 
@@ -958,6 +973,10 @@ namespace RideShare.Infrastructure.Persistence.Migrations
 
                     b.Property<int>("OrderIndex")
                         .HasColumnType("integer");
+
+                    b.Property<decimal?>("PriceFromStart")
+                        .HasPrecision(9, 2)
+                        .HasColumnType("numeric(9,2)");
 
                     b.Property<Guid>("TransportOfferId")
                         .HasColumnType("uuid");
@@ -1470,6 +1489,16 @@ namespace RideShare.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("RideShare.Domain.Entities.Transport", b =>
                 {
+                    b.HasOne("RideShare.Domain.Entities.TransportOfferStop", "DropoffStop")
+                        .WithMany()
+                        .HasForeignKey("DropoffStopId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("RideShare.Domain.Entities.TransportOfferStop", "PickupStop")
+                        .WithMany()
+                        .HasForeignKey("PickupStopId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("RideShare.Domain.Entities.TransportNeed", "TransportNeed")
                         .WithMany("Transports")
                         .HasForeignKey("TransportNeedId")
@@ -1487,6 +1516,10 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("DropoffStop");
+
+                    b.Navigation("PickupStop");
 
                     b.Navigation("TransportNeed");
 

@@ -90,13 +90,16 @@ export const EMPTY_AD_FILTERS: AdFilterState = {
   page: 1,
 };
 
+export function hasOriginCorridor(filters: AdFilterState): boolean {
+  return Boolean(filters.originLat?.trim() && filters.originLng?.trim());
+}
+
+export function hasDestCorridor(filters: AdFilterState): boolean {
+  return Boolean(filters.destLat?.trim() && filters.destLng?.trim());
+}
+
 export function hasCorridorFilters(filters: AdFilterState): boolean {
-  return Boolean(
-    filters.originLat?.trim() &&
-    filters.originLng?.trim() &&
-    filters.destLat?.trim() &&
-    filters.destLng?.trim()
-  );
+  return hasOriginCorridor(filters) || hasDestCorridor(filters);
 }
 
 export function countActiveSecondaryFilters(filters: AdFilterState): number {
@@ -200,12 +203,16 @@ function appendCommonFilterParams(params: URLSearchParams, filters: AdFilterStat
   if (filters.includeFull === "true") params.set("includeFull", "true");
   if (filters.minRating?.trim()) params.set("minRating", filters.minRating.trim());
   if (filters.verifiedEmailOnly === "true") params.set("verifiedEmailOnly", "true");
-  if (hasCorridorFilters(filters)) {
+  if (hasOriginCorridor(filters)) {
     params.set("originLat", filters.originLat!.trim());
     params.set("originLng", filters.originLng!.trim());
+  }
+  if (hasDestCorridor(filters)) {
     params.set("destLat", filters.destLat!.trim());
     params.set("destLng", filters.destLng!.trim());
-    if (filters.maxDetourKm?.trim()) params.set("maxDetourKm", filters.maxDetourKm.trim());
+  }
+  if (hasCorridorFilters(filters) && filters.maxDetourKm?.trim()) {
+    params.set("maxDetourKm", filters.maxDetourKm.trim());
   }
   if (filters.sortBy && filters.sortBy !== "newest") params.set("sortBy", filters.sortBy);
 }
@@ -538,12 +545,30 @@ const AdFilterBar = ({
       });
     }
     if (hasCorridorFilters(filters)) {
-      const originLabel = resolveCoordLabel(filters.originLat, filters.originLng);
-      const destLabel = resolveCoordLabel(filters.destLat, filters.destLng);
+      const originSet = hasOriginCorridor(filters);
+      const destSet = hasDestCorridor(filters);
       const detourSuffix = filters.maxDetourKm?.trim() ? ` (${filters.maxDetourKm.trim()} km)` : "";
+      let chipLabel: string;
+      if (originSet && destSet) {
+        const originLabel = resolveCoordLabel(filters.originLat, filters.originLng);
+        const destLabel = resolveCoordLabel(filters.destLat, filters.destLng);
+        chipLabel = `${t("ads.filter.corridorChipPrefix")}: ${originLabel} → ${destLabel}${detourSuffix}`;
+      } else if (originSet) {
+        const originLabel = resolveCoordLabel(filters.originLat, filters.originLng);
+        chipLabel = t("ads.filter.corridorOriginOnlyChip", {
+          origin: originLabel,
+          detour: detourSuffix,
+        });
+      } else {
+        const destLabel = resolveCoordLabel(filters.destLat, filters.destLng);
+        chipLabel = t("ads.filter.corridorDestOnlyChip", {
+          dest: destLabel,
+          detour: detourSuffix,
+        });
+      }
       chips.push({
         key: "corridor",
-        label: `${t("ads.filter.corridorChipPrefix")}: ${originLabel} → ${destLabel}${detourSuffix}`,
+        label: chipLabel,
         onDelete: () =>
           removePatch({
             originLat: "",
@@ -803,8 +828,15 @@ const AdFilterBar = ({
 
               <Divider sx={{ my: 2 }} />
 
-              <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1.5 }}>
+              <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
                 {t("ads.filter.corridorTitle")}
+              </Typography>
+              <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
+                {hasOriginCorridor(draft) !== hasDestCorridor(draft)
+                  ? t("ads.filter.corridorSingleSidedActive", {
+                      point: hasOriginCorridor(draft) ? corridorOriginLabel : corridorDestLabel,
+                    })
+                  : t("ads.filter.corridorSingleSidedHint")}
               </Typography>
               <Grid container spacing={2}>
                 <Grid item xs={12} sm={5}>

@@ -1,10 +1,22 @@
 import CampaignIcon from "@mui/icons-material/CampaignOutlined";
-import { Alert, Box, Button, Pagination, Skeleton, Stack, Typography } from "@mui/material";
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  Pagination,
+  Paper,
+  Skeleton,
+  Stack,
+  Typography,
+} from "@mui/material";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import type {
   BroadcastOfferMessageResponse,
+  CreateUpdateLocationModel,
+  StopLocationModel,
   TransportMatchModel,
   VehicleModel,
 } from "../../api/types";
@@ -45,6 +57,13 @@ export interface RideMatchingSectionProps {
   startAt?: string | null;
   instantBookEnabled?: boolean;
   instantBookMinRating?: number | null;
+  startLocation?: CreateUpdateLocationModel | null;
+  destinationLocation?: CreateUpdateLocationModel | null;
+  stopLocations?: StopLocationModel[];
+  legRemainingSeatCounts?: number[] | null;
+  selectedPickupStopId?: string | null;
+  selectedDropoffStopId?: string | null;
+  formOpenTrigger?: number;
   jwt: string;
   onMatchesChanged?: () => void;
   onActiveMatchCountChange?: (count: number) => void;
@@ -64,6 +83,13 @@ const RideMatchingSection = ({
   startAt,
   instantBookEnabled = false,
   instantBookMinRating = null,
+  startLocation = null,
+  destinationLocation = null,
+  stopLocations = [],
+  legRemainingSeatCounts = null,
+  selectedPickupStopId = null,
+  selectedDropoffStopId = null,
+  formOpenTrigger = 0,
   jwt,
   onMatchesChanged,
   onActiveMatchCountChange,
@@ -71,9 +97,22 @@ const RideMatchingSection = ({
   const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
   const isNeed = type === "need";
-  const isOfferFull = !isNeed && typeof remainingSeats === "number" && remainingSeats <= 0;
+  const orderedStops = useMemo(
+    () => [...stopLocations].sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0)),
+    [stopLocations]
+  );
+  const maxAvailableLegSeats = useMemo(() => {
+    if (!isNeed && legRemainingSeatCounts && legRemainingSeatCounts.length > 0) {
+      return Math.max(...legRemainingSeatCounts);
+    }
+    return remainingSeats;
+  }, [isNeed, legRemainingSeatCounts, remainingSeats]);
+  const isOfferFull =
+    !isNeed && typeof maxAvailableLegSeats === "number" && maxAvailableLegSeats <= 0;
   const maxRequestSeats =
-    !isNeed && typeof remainingSeats === "number" ? Math.max(1, remainingSeats) : defaultCount;
+    !isNeed && typeof maxAvailableLegSeats === "number"
+      ? Math.max(1, maxAvailableLegSeats)
+      : defaultCount;
   const [matches, setMatches] = useState<TransportMatchModel[]>([]);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -164,6 +203,12 @@ const RideMatchingSection = ({
   useEffect(() => {
     setPage(1);
   }, [adId, type]);
+
+  useEffect(() => {
+    if (formOpenTrigger > 0 && !isOwner && !isNeed && !isExpired && !isOfferFull) {
+      setShowSubmitForm(true);
+    }
+  }, [formOpenTrigger, isExpired, isNeed, isOfferFull, isOwner]);
 
   useEffect(() => {
     setShowSubmitForm(false);
@@ -287,6 +332,92 @@ const RideMatchingSection = ({
     () => matches.filter((m) => m.status === "Accepted").length,
     [matches]
   );
+
+  const stopManifestRows = useMemo(() => {
+    if (!isOwner || isNeed || orderedStops.length === 0) {
+      return [];
+    }
+
+    const acceptedMatches = matches.filter((m) => m.status === "Accepted");
+    const routePoints = [
+      {
+        key: "origin",
+        city: startLocation?.city || "-",
+        stopId: null as string | null,
+        isOrigin: true,
+        isDest: false,
+      },
+      ...orderedStops.map((s, idx) => ({
+        key: s.id ?? `stop-${idx}`,
+        city: s.city,
+        stopId: s.id ?? null,
+        isOrigin: false,
+        isDest: false,
+      })),
+      {
+        key: "dest",
+        city: destinationLocation?.city || "-",
+        stopId: null as string | null,
+        isOrigin: false,
+        isDest: true,
+      },
+    ];
+
+    const resolveBoardIdx = (m: TransportMatchModel): number => {
+      if (m.matchedPickupStop?.stopId) {
+        const idx = orderedStops.findIndex((s) => s.id === m.matchedPickupStop?.stopId);
+        if (idx >= 0) return 1 + idx;
+      }
+      return 0;
+    };
+
+    const resolveAlightIdx = (m: TransportMatchModel): number => {
+      if (m.matchedDropoffStop?.stopId) {
+        const idx = orderedStops.findIndex((s) => s.id === m.matchedDropoffStop?.stopId);
+        if (idx >= 0) return 1 + idx;
+      }
+      return routePoints.length - 1;
+    };
+
+    return routePoints.map((pt, ptIdx) => {
+      const boarding: string[] = [];
+      let boardingSeats = 0;
+      const alighting: string[] = [];
+      let alightingSeats = 0;
+      let occupiedAfter = 0;
+
+      for (const m of acceptedMatches) {
+        const bIdx = resolveBoardIdx(m);
+        const aIdx = resolveAlightIdx(m);
+        const seats = m.personCount ?? 1;
+        const name = m.submitter
+          ? [m.submitter.firstName, m.submitter.lastName].filter(Boolean).join(" ") ||
+            t("common.user")
+          : t("common.user");
+
+        if (bIdx === ptIdx) {
+          boarding.push(`${name} (${seats})`);
+          boardingSeats += seats;
+        }
+        if (aIdx === ptIdx) {
+          alighting.push(`${name} (${seats})`);
+          alightingSeats += seats;
+        }
+        if (ptIdx < routePoints.length - 1 && bIdx <= ptIdx && ptIdx < aIdx) {
+          occupiedAfter += seats;
+        }
+      }
+
+      return {
+        ...pt,
+        boarding,
+        boardingSeats,
+        alighting,
+        alightingSeats,
+        occupiedAfter: ptIdx < routePoints.length - 1 ? occupiedAfter : null,
+      };
+    });
+  }, [destinationLocation?.city, isNeed, isOwner, matches, orderedStops, startLocation?.city, t]);
 
   const openChatParam = searchParams.get("openChat");
   useEffect(() => {
@@ -426,6 +557,12 @@ const RideMatchingSection = ({
         personCount: values.personCount,
         price: values.price,
         description: values.description?.trim() || null,
+        ...(orderedStops.length > 0
+          ? {
+              pickupStopId: values.pickupStopId || null,
+              dropoffStopId: values.dropoffStopId || null,
+            }
+          : {}),
       },
       token
     );
@@ -606,6 +743,70 @@ const RideMatchingSection = ({
           </Typography>
         ) : (
           <Stack spacing={2}>
+            {stopManifestRows.length > 0 ? (
+              <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+                <Typography variant="subtitle2" fontWeight={600} sx={{ mb: 1 }}>
+                  {t("ads.stops.manifestTitle")}
+                </Typography>
+                {acceptedMatchCount === 0 ? (
+                  <Typography variant="body2" color="text.secondary">
+                    {t("ads.stops.manifestNoAccepted")}
+                  </Typography>
+                ) : (
+                  <Stack spacing={1}>
+                    {stopManifestRows.map((row) => (
+                      <Box
+                        key={row.key}
+                        sx={{
+                          display: "flex",
+                          flexWrap: "wrap",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 1,
+                          borderBottom: 1,
+                          borderColor: "divider",
+                          pb: 0.75,
+                          "&:last-of-type": { borderBottom: 0, pb: 0 },
+                        }}
+                      >
+                        <Box>
+                          <Typography variant="body2" fontWeight={600}>
+                            {row.city}
+                          </Typography>
+                          {row.boarding.length > 0 ? (
+                            <Typography variant="caption" color="success.main" display="block">
+                              {t("ads.stops.manifestBoarding", {
+                                count: row.boardingSeats,
+                                names: row.boarding.join(", "),
+                              })}
+                            </Typography>
+                          ) : null}
+                          {row.alighting.length > 0 ? (
+                            <Typography variant="caption" color="text.secondary" display="block">
+                              {t("ads.stops.manifestAlighting", {
+                                count: row.alightingSeats,
+                                names: row.alighting.join(", "),
+                              })}
+                            </Typography>
+                          ) : null}
+                        </Box>
+                        {typeof row.occupiedAfter === "number" ? (
+                          <Chip
+                            size="small"
+                            variant="outlined"
+                            color={row.occupiedAfter >= defaultCount ? "warning" : "default"}
+                            label={t("ads.stops.manifestOccupancy", {
+                              occupied: row.occupiedAfter,
+                              total: defaultCount,
+                            })}
+                          />
+                        ) : null}
+                      </Box>
+                    ))}
+                  </Stack>
+                )}
+              </Paper>
+            ) : null}
             {matches.map((match) => (
               <MatchCard
                 key={match.id}
@@ -699,6 +900,17 @@ const RideMatchingSection = ({
                     defaultCount={maxRequestSeats}
                     defaultPrice={defaultPrice}
                     instantBookEnabled={instantBookEnabled}
+                    startCity={startLocation?.city}
+                    destinationCity={destinationLocation?.city}
+                    startLat={startLocation?.latitude}
+                    startLng={startLocation?.longitude}
+                    destLat={destinationLocation?.latitude}
+                    destLng={destinationLocation?.longitude}
+                    startAt={startAt}
+                    stopLocations={orderedStops}
+                    legRemainingSeatCounts={legRemainingSeatCounts}
+                    initialPickupStopId={selectedPickupStopId}
+                    initialDropoffStopId={selectedDropoffStopId}
                     onSubmit={handleSubmitRequest}
                     onCancel={() => setShowSubmitForm(false)}
                   />
@@ -740,6 +952,17 @@ const RideMatchingSection = ({
           defaultCount={maxRequestSeats}
           defaultPrice={defaultPrice}
           instantBookEnabled={instantBookEnabled}
+          startCity={startLocation?.city}
+          destinationCity={destinationLocation?.city}
+          startLat={startLocation?.latitude}
+          startLng={startLocation?.longitude}
+          destLat={destinationLocation?.latitude}
+          destLng={destinationLocation?.longitude}
+          startAt={startAt}
+          stopLocations={orderedStops}
+          legRemainingSeatCounts={legRemainingSeatCounts}
+          initialPickupStopId={selectedPickupStopId}
+          initialDropoffStopId={selectedDropoffStopId}
           onSubmit={handleSubmitRequest}
           onCancel={() => setShowSubmitForm(false)}
         />

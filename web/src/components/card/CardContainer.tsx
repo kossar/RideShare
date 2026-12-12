@@ -37,8 +37,11 @@ const CardContainer = (props: ITransportAdCardProps) => {
   const isNeed = Boolean(props.transportAd.isTransportNeed);
   const seatCount = props.transportAd.personSeatCount ?? 0;
   const remainingSeatCount = props.transportAd.remainingSeatCount;
-  const hasRemaining = !isNeed && typeof remainingSeatCount === "number";
-  const isFull = hasRemaining && remainingSeatCount <= 0;
+  const legRemainingSeatCount = props.transportAd.legRemainingSeatCount;
+  const effectiveRemainingSeats =
+    typeof legRemainingSeatCount === "number" ? legRemainingSeatCount : remainingSeatCount;
+  const hasRemaining = !isNeed && typeof effectiveRemainingSeats === "number";
+  const isFull = hasRemaining && effectiveRemainingSeats <= 0;
   const accentColor = isNeed ? "primary.main" : "info.main";
   const accentContrast = isNeed ? "primary.contrastText" : "info.contrastText";
 
@@ -46,8 +49,20 @@ const CardContainer = (props: ITransportAdCardProps) => {
   const adTitle = isNeed
     ? t("ads.card.needTitle", { count: seatCount, unit })
     : hasRemaining
-      ? t("ads.card.offerRemainingTitle", { remaining: remainingSeatCount, total: seatCount })
+      ? t("ads.card.offerRemainingTitle", { remaining: effectiveRemainingSeats, total: seatCount })
       : t("ads.card.offerTitle", { count: seatCount, unit });
+
+  const matchedPickupCity = props.transportAd.matchedPickupStop?.city?.trim() || null;
+  const matchedDropoffCity = props.transportAd.matchedDropoffStop?.city?.trim() || null;
+  const hasMatchedSegment = !isNeed && Boolean(matchedPickupCity && matchedDropoffCity);
+  const hasSegmentPrice =
+    !isNeed &&
+    typeof props.transportAd.segmentPrice === "number" &&
+    props.transportAd.segmentPrice !== props.transportAd.price;
+  const displayPrice =
+    !isNeed && typeof props.transportAd.segmentPrice === "number"
+      ? props.transportAd.segmentPrice
+      : (props.transportAd.price ?? 0);
 
   const createdAtText = t("ads.card.createdAt", {
     date: props.transportAd.createdAt
@@ -195,6 +210,46 @@ const CardContainer = (props: ITransportAdCardProps) => {
               </Stack>
             ) : null}
 
+            {hasMatchedSegment ? (
+              <Stack
+                direction="row"
+                spacing={1}
+                alignItems="center"
+                flexWrap="wrap"
+                useFlexGap
+                sx={{ mt: 0.75 }}
+              >
+                <Chip
+                  size="small"
+                  color="info"
+                  variant="outlined"
+                  label={t("ads.card.matchedSegment", {
+                    from: matchedPickupCity,
+                    to: matchedDropoffCity,
+                  })}
+                />
+                {props.transportAd.estimatedPickupAt ? (
+                  <Typography variant="caption" color="text.secondary">
+                    {t("ads.card.estimatedPickup", {
+                      time: ToTextHelper.dateToText(props.transportAd.estimatedPickupAt, lang),
+                    })}
+                  </Typography>
+                ) : null}
+                {typeof legRemainingSeatCount === "number" &&
+                legRemainingSeatCount !== remainingSeatCount ? (
+                  <Chip
+                    size="small"
+                    variant="outlined"
+                    color={legRemainingSeatCount > 0 ? "success" : "error"}
+                    label={t("ads.card.legSeatsRemaining", {
+                      remaining: legRemainingSeatCount,
+                      total: seatCount,
+                    })}
+                  />
+                ) : null}
+              </Stack>
+            ) : null}
+
             {posterFirstName || vehicleLabel ? (
               <Stack
                 direction="row"
@@ -256,8 +311,13 @@ const CardContainer = (props: ITransportAdCardProps) => {
                 {isNeed ? t("ads.card.price") : t("ads.card.pricePerSeat")}
               </Typography>
               <Typography variant="h5" component="p" fontWeight={800} color={accentColor}>
-                {props.transportAd.price ?? 0} €
+                {displayPrice} €
               </Typography>
+              {hasSegmentPrice ? (
+                <Typography variant="caption" color="text.secondary" display="block">
+                  {t("ads.card.fullRoutePriceHint", { price: props.transportAd.price ?? 0 })}
+                </Typography>
+              ) : null}
             </Box>
 
             <Button

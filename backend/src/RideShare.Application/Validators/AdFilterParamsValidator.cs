@@ -66,15 +66,12 @@ public class AdFilterParamsValidator : AbstractValidator<AdFilterParams>
             .When(x => x.MaxDetourKm.HasValue);
 
         RuleFor(x => x)
-            .Must(x =>
-            {
-                var count = (x.OriginLat.HasValue ? 1 : 0)
-                    + (x.OriginLng.HasValue ? 1 : 0)
-                    + (x.DestLat.HasValue ? 1 : 0)
-                    + (x.DestLng.HasValue ? 1 : 0);
-                return count is 0 or 4;
-            })
-            .WithMessage("OriginLat, OriginLng, DestLat, and DestLng must all be provided together.");
+            .Must(x => x.OriginLat.HasValue == x.OriginLng.HasValue)
+            .WithMessage("OriginLat and OriginLng must both be provided together.");
+
+        RuleFor(x => x)
+            .Must(x => x.DestLat.HasValue == x.DestLng.HasValue)
+            .WithMessage("DestLat and DestLng must both be provided together.");
 
         RuleFor(x => x.SortBy)
             .Must(AdFilterParams.IsValidSortBy)

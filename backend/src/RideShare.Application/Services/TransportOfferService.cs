@@ -225,12 +225,34 @@ public class TransportOfferService : ITransportOfferService
                         "Cannot update a ride offer that has completed, no-show, or past accepted matches."));
             }
 
-            var acceptedSeats = await _unitOfWork.Transports.GetAcceptedSeatCountForOfferAsync(existing.Id, ct);
-            if (model.AvailableSeatCount < acceptedSeats)
+            var activeExistingStops = existing.StopLocations?
+                .Where(s => !s.IsDeleted)
+                .OrderBy(s => s.OrderIndex)
+                .ToList() ?? new List<TransportOfferStop>();
+            var activeStopInfos = activeExistingStops
+                .Select(s => new RouteStopInfo(
+                    s.Id,
+                    s.OrderIndex,
+                    s.City,
+                    s.Address,
+                    s.Latitude,
+                    s.Longitude,
+                    s.EstimatedOffsetMinutes,
+                    s.PriceFromStart))
+                .ToList();
+            var acceptedSegments = await _unitOfWork.Transports.GetAcceptedBookedSegmentsForOfferAsync(existing.Id, ct);
+            var legRemainingAtCurrentCapacity = MultiStopRouteHelper.ComputeLegRemainingSeats(
+                existing.AvailableSeatCount,
+                activeStopInfos,
+                acceptedSegments);
+            var maxOccupiedSeats = legRemainingAtCurrentCapacity.Length > 0
+                ? existing.AvailableSeatCount - legRemainingAtCurrentCapacity.Min()
+                : 0;
+            if (model.AvailableSeatCount < maxOccupiedSeats)
             {
                 return UpdateFailure(
                     ServiceResult.Conflict<bool>(
-                        $"Available seat count cannot be reduced below currently accepted seats ({acceptedSeats})."));
+                        $"Available seat count cannot be reduced below currently accepted seats ({maxOccupiedSeats})."));
             }
 
             var normalizedStartAt = AdFilterParams.ToUtc(model.StartAt);
@@ -279,7 +301,8 @@ public class TransportOfferService : ITransportOfferService
             }
 
             var changedFields = new List<string>(5);
-            if (Math.Abs((existing.StartAt - normalizedStartAt).TotalMilliseconds) >= 1)
+            var startTimeChanged = Math.Abs((existing.StartAt - normalizedStartAt).TotalMilliseconds) >= 1;
+            if (startTimeChanged)
             {
                 changedFields.Add("departureTime");
             }
@@ -304,10 +327,6 @@ public class TransportOfferService : ITransportOfferService
                 changedFields.Add("vehicle");
             }
 
-            var activeExistingStops = existing.StopLocations?
-                .Where(s => !s.IsDeleted)
-                .OrderBy(s => s.OrderIndex)
-                .ToList() ?? new List<TransportOfferStop>();
             var stopLocationsChanged = HasStopLocationsChanged(activeExistingStops, model.StopLocations);
             if (stopLocationsChanged)
             {
@@ -360,6 +379,15 @@ public class TransportOfferService : ITransportOfferService
             }
 
             await _unitOfWork.SaveChangesAsync(ct);
+
+            if (startTimeChanged && !stopLocationsChanged)
+            {
+                await _unitOfWork.Transports.UpdateOfferActiveEstimatedPickupsAsync(
+                    existing.Id,
+                    normalizedStartAt,
+                    activeStopInfos,
+                    ct);
+            }
 
             var activeMatches = changedFields.Count > 0
                 ? await _unitOfWork.Transports.GetActiveMatchInfosForOfferAsync(existing.Id, ct)
@@ -430,7 +458,8 @@ public class TransportOfferService : ITransportOfferService
                 || !string.Equals(e.Address, incAddress, StringComparison.Ordinal)
                 || e.Latitude != inc.Latitude
                 || e.Longitude != inc.Longitude
-                || e.EstimatedOffsetMinutes != inc.EstimatedOffsetMinutes)
+                || e.EstimatedOffsetMinutes != inc.EstimatedOffsetMinutes
+                || e.PriceFromStart != inc.PriceFromStart)
             {
                 return true;
             }

@@ -601,6 +601,7 @@ describe("Faster ad posting wizard UX", () => {
         latitude: null,
         longitude: null,
         estimatedOffsetMinutes: null,
+        priceFromStart: null,
       },
       {
         id: undefined,
@@ -610,6 +611,7 @@ describe("Faster ad posting wizard UX", () => {
         latitude: 58.8856,
         longitude: 25.5572,
         estimatedOffsetMinutes: 60,
+        priceFromStart: null,
       },
     ]);
   });

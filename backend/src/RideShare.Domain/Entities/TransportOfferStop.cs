@@ -12,4 +12,5 @@ public class TransportOfferStop : DomainEntity
     public double? Latitude { get; set; }
     public double? Longitude { get; set; }
     public int? EstimatedOffsetMinutes { get; set; }
+    public decimal? PriceFromStart { get; set; }
 }

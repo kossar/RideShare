@@ -586,4 +586,61 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
       "/account/profile?tab=alerts"
     );
   });
+
+  it("supports single-sided corridor coordinates and displays active hint and chip", async () => {
+    const user = userEvent.setup();
+    const getPagedSpy = vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 10, totalCount: 1, totalPages: 1 },
+    });
+
+    const parsedOriginOnly = parseAdFiltersFromSearchParams(
+      new URLSearchParams("originLat=58.8856&originLng=25.5572")
+    );
+    const originOnlyUrl = buildAdListEndpoint(CTransportOffers, parsedOriginOnly, 10);
+    expect(originOnlyUrl).toContain("originLat=58.8856");
+    expect(originOnlyUrl).toContain("originLng=25.5572");
+    expect(originOnlyUrl).not.toContain("destLat=");
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: null, firstname: "", lastname: "" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers" element={<TransportOffersIndex />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole("button", { name: /Rohkem filtreid/i }));
+
+    const destPresetGroup = screen.getByRole("group", {
+      name: /Koridori lõpp — Kiirvalik linnadest/i,
+    });
+    await user.click(within(destPresetGroup).getByRole("button", { name: "Tartu" }));
+
+    expect(
+      screen.getByText(
+        /Ühepoolne koridorifilter on aktiivne — otsitakse sõite punkti Tartu lähedalt/i
+      )
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Otsi$/i }));
+
+    await waitFor(() => {
+      const lastCallUrl = getPagedSpy.mock.calls[getPagedSpy.mock.calls.length - 1][0];
+      expect(lastCallUrl).toContain("destLat=58.378");
+      expect(lastCallUrl).toContain("destLng=26.729");
+      expect(lastCallUrl).not.toContain("originLat=");
+    });
+
+    const activeFiltersGroup = screen.getByLabelText("Aktiivsed filtrid");
+    expect(within(activeFiltersGroup).getByText(/Koridor kuni: Tartu/i)).toBeInTheDocument();
+  });
 });

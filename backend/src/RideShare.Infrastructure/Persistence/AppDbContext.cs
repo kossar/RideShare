@@ -90,6 +90,26 @@ public class AppDbContext : IdentityDbContext<
             .HasForeignKey(t => t.TransportOfferId);
 
         builder.Entity<Transport>()
+            .HasOne(t => t.PickupStop)
+            .WithMany()
+            .HasForeignKey(t => t.PickupStopId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<Transport>()
+            .HasOne(t => t.DropoffStop)
+            .WithMany()
+            .HasForeignKey(t => t.DropoffStopId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<Transport>()
+            .HasIndex(t => t.PickupStopId, "IX_Transports_PickupStopId")
+            .HasFilter("\"PickupStopId\" IS NOT NULL");
+
+        builder.Entity<Transport>()
+            .HasIndex(t => t.DropoffStopId, "IX_Transports_DropoffStopId")
+            .HasFilter("\"DropoffStopId\" IS NOT NULL");
+
+        builder.Entity<Transport>()
             .HasIndex(t => t.TransportNeedId, "IX_Transports_TransportNeedId");
 
         builder.Entity<Transport>()
@@ -212,6 +232,7 @@ public class AppDbContext : IdentityDbContext<
 
         builder.Entity<TransportOfferStop>().Property(s => s.City).HasMaxLength(128).IsRequired();
         builder.Entity<TransportOfferStop>().Property(s => s.Address).HasMaxLength(256);
+        builder.Entity<TransportOfferStop>().Property(s => s.PriceFromStart).HasPrecision(9, 2);
         builder.Entity<TransportOfferStop>().HasIndex(
             s => new { s.TransportOfferId, s.IsDeleted, s.OrderIndex },
             "IX_TransportOfferStops_Offer_IsDeleted_OrderIndex");

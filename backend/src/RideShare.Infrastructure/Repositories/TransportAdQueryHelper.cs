@@ -8,18 +8,29 @@ namespace RideShare.Infrastructure.Repositories;
 
 internal sealed class CorridorStopPoint
 {
+    public Guid Id { get; set; }
+    public int OrderIndex { get; set; }
+    public string City { get; set; } = string.Empty;
     public double Latitude { get; set; }
     public double Longitude { get; set; }
+    public int? EstimatedOffsetMinutes { get; set; }
+    public decimal? PriceFromStart { get; set; }
 }
 
 internal sealed class CorridorCandidate
 {
     public Guid Id { get; set; }
+    public string StartCity { get; set; } = string.Empty;
     public double? StartLat { get; set; }
     public double? StartLng { get; set; }
+    public string DestCity { get; set; } = string.Empty;
     public double? DestLat { get; set; }
     public double? DestLng { get; set; }
+    public int AvailableSeatCount { get; set; }
+    public decimal Price { get; set; }
+    public DateTime StartAt { get; set; }
     public List<CorridorStopPoint>? StopPoints { get; set; }
+    public List<BookedSegmentInfo>? AcceptedSegments { get; set; }
 }
 
 internal static class TransportAdQueryHelper
@@ -32,6 +43,37 @@ internal static class TransportAdQueryHelper
     public static (DateTime EndBoundary, bool IsExclusive) GetToDateBound(DateTimeOffset toDate, bool isDateOnly = false) =>
         ApiDateInput.GetToDateBound(toDate, isDateOnly);
 
+    public static (double MinLat, double MaxLat, double MinLon, double MaxLon) GetSearchBoundingBox(AdFilterParams filter)
+    {
+        var maxDetourKm = filter.GetEffectiveMaxDetourKm();
+        if (filter.HasFullCorridorSearch())
+        {
+            return GeoCorridorMath.GetBoundingBox(
+                filter.OriginLat!.Value,
+                filter.OriginLng!.Value,
+                filter.DestLat!.Value,
+                filter.DestLng!.Value,
+                maxDetourKm);
+        }
+
+        if (filter.HasOriginCorridor())
+        {
+            return GeoCorridorMath.GetBoundingBox(
+                filter.OriginLat!.Value,
+                filter.OriginLng!.Value,
+                filter.OriginLat!.Value,
+                filter.OriginLng!.Value,
+                maxDetourKm);
+        }
+
+        return GeoCorridorMath.GetBoundingBox(
+            filter.DestLat!.Value,
+            filter.DestLng!.Value,
+            filter.DestLat!.Value,
+            filter.DestLng!.Value,
+            maxDetourKm);
+    }
+
     public static (List<Guid> PageIds, int TotalCount) FilterAndPageCorridorCandidates(
         IEnumerable<CorridorCandidate> candidates,
         AdFilterParams filter,
@@ -39,37 +81,36 @@ internal static class TransportAdQueryHelper
         int pageSize,
         bool isOfferCorridor)
     {
-        var originLat = filter.OriginLat!.Value;
-        var originLng = filter.OriginLng!.Value;
-        var destLat = filter.DestLat!.Value;
-        var destLng = filter.DestLng!.Value;
+        var hasOrigin = filter.HasOriginCorridor();
+        var hasDest = filter.HasDestCorridor();
         var maxDetourKm = filter.GetEffectiveMaxDetourKm();
+        var effectiveMinSeats = isOfferCorridor
+            ? filter.MinSeats ?? (filter.IncludeFull == true ? (int?)null : 1)
+            : null;
 
-        var matchedIds = candidates
-            .Where(c => isOfferCorridor
-                ? GeoCorridorMath.IsOfferInCorridor(
-                    c.StartLat,
-                    c.StartLng,
-                    c.DestLat,
-                    c.DestLng,
-                    c.StopPoints?.Select(s => (s.Latitude, s.Longitude)).ToList(),
-                    originLat,
-                    originLng,
-                    destLat,
-                    destLng,
-                    maxDetourKm)
-                : GeoCorridorMath.IsRideInCorridor(
-                    c.StartLat,
-                    c.StartLng,
-                    c.DestLat,
-                    c.DestLng,
-                    originLat,
-                    originLng,
-                    destLat,
-                    destLng,
-                    maxDetourKm))
-            .Select(c => c.Id)
-            .ToList();
+        var matchedIds = new List<Guid>();
+        foreach (var c in candidates)
+        {
+            var matchesGeo = isOfferCorridor
+                ? MatchesOfferCorridor(c, filter, hasOrigin, hasDest, maxDetourKm)
+                : MatchesNeedCorridor(c, filter, hasOrigin, hasDest, maxDetourKm);
+
+            if (!matchesGeo)
+            {
+                continue;
+            }
+
+            if (isOfferCorridor && effectiveMinSeats.HasValue)
+            {
+                var remainingForLeg = ComputeCandidateMatchedRemainingSeats(c, filter);
+                if (remainingForLeg < effectiveMinSeats.Value)
+                {
+                    continue;
+                }
+            }
+
+            matchedIds.Add(c.Id);
+        }
 
         var (_, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
         var skip = PaginationParams.CalculateSkip(page, pageSize);
@@ -77,6 +118,137 @@ internal static class TransportAdQueryHelper
             ? new List<Guid>()
             : matchedIds.Skip(skip).Take(normalizedPageSize).ToList();
         return (pageIds, matchedIds.Count);
+    }
+
+    private static bool MatchesOfferCorridor(
+        CorridorCandidate c,
+        AdFilterParams filter,
+        bool hasOrigin,
+        bool hasDest,
+        double maxDetourKm)
+    {
+        var stopCoords = c.StopPoints?
+            .Select(s => (s.Latitude, s.Longitude))
+            .ToList();
+
+        if (hasOrigin && hasDest)
+        {
+            return GeoCorridorMath.IsOfferInCorridor(
+                c.StartLat,
+                c.StartLng,
+                c.DestLat,
+                c.DestLng,
+                stopCoords,
+                filter.OriginLat!.Value,
+                filter.OriginLng!.Value,
+                filter.DestLat!.Value,
+                filter.DestLng!.Value,
+                maxDetourKm);
+        }
+
+        if (hasOrigin)
+        {
+            return GeoCorridorMath.IsOfferOriginInCorridor(
+                c.StartLat,
+                c.StartLng,
+                c.DestLat,
+                c.DestLng,
+                stopCoords,
+                filter.OriginLat!.Value,
+                filter.OriginLng!.Value,
+                maxDetourKm);
+        }
+
+        return GeoCorridorMath.IsOfferDestInCorridor(
+            c.StartLat,
+            c.StartLng,
+            c.DestLat,
+            c.DestLng,
+            stopCoords,
+            filter.DestLat!.Value,
+            filter.DestLng!.Value,
+            maxDetourKm);
+    }
+
+    private static bool MatchesNeedCorridor(
+        CorridorCandidate c,
+        AdFilterParams filter,
+        bool hasOrigin,
+        bool hasDest,
+        double maxDetourKm)
+    {
+        if (hasOrigin && hasDest)
+        {
+            return GeoCorridorMath.IsRideInCorridor(
+                c.StartLat,
+                c.StartLng,
+                c.DestLat,
+                c.DestLng,
+                filter.OriginLat!.Value,
+                filter.OriginLng!.Value,
+                filter.DestLat!.Value,
+                filter.DestLng!.Value,
+                maxDetourKm);
+        }
+
+        if (hasOrigin)
+        {
+            return GeoCorridorMath.IsRideOriginInCorridor(
+                c.StartLat,
+                c.StartLng,
+                filter.OriginLat!.Value,
+                filter.OriginLng!.Value,
+                maxDetourKm);
+        }
+
+        return GeoCorridorMath.IsRideDestInCorridor(
+            c.DestLat,
+            c.DestLng,
+            filter.DestLat!.Value,
+            filter.DestLng!.Value,
+            maxDetourKm);
+    }
+
+    private static int ComputeCandidateMatchedRemainingSeats(CorridorCandidate c, AdFilterParams filter)
+    {
+        var stops = c.StopPoints?
+            .OrderBy(s => s.OrderIndex)
+            .Select(s => new RouteStopInfo(
+                s.Id,
+                s.OrderIndex,
+                s.City,
+                null,
+                s.Latitude,
+                s.Longitude,
+                s.EstimatedOffsetMinutes,
+                s.PriceFromStart))
+            .ToList() ?? [];
+
+        var legRemaining = MultiStopRouteHelper.ComputeLegRemainingSeats(
+            c.AvailableSeatCount,
+            stops,
+            c.AcceptedSegments ?? []);
+
+        var start = new RouteEndpointInfo(c.StartCity, null, c.StartLat, c.StartLng);
+        var dest = new RouteEndpointInfo(c.DestCity, null, c.DestLat, c.DestLng);
+        var bounds = MultiStopRouteHelper.FindMatchedSegmentIndices(
+            start,
+            stops,
+            dest,
+            filter.OriginCity,
+            filter.DestinationCity,
+            filter.OriginLat,
+            filter.OriginLng,
+            filter.DestLat,
+            filter.DestLng,
+            filter.GetEffectiveMaxDetourKm());
+
+        if (bounds.HasValue)
+        {
+            return MultiStopRouteHelper.GetSegmentRemainingSeats(legRemaining, bounds.Value.BoardIndex, bounds.Value.AlightIndex);
+        }
+
+        return legRemaining.Length > 0 ? legRemaining.Max() : c.AvailableSeatCount;
     }
 
     public static PagedResult<TransportAdListModel> BuildOrderedCorridorPage(

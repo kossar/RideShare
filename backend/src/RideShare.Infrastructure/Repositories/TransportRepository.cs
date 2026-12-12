@@ -88,6 +88,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .ThenByDescending(m => m.Id)
             .ToListAsync(cancellationToken);
 
+        await PopulateMatchSegmentMetadataAsync(items, viewerUserId, cancellationToken);
         await UserReliabilityQueryHelper.PopulateMatchSubmitterReliabilityAsync(
             DbContext,
             items,
@@ -114,6 +115,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         var dto = await ProjectMatches(query, viewerUserId).FirstOrDefaultAsync(cancellationToken);
         if (dto != null)
         {
+            await PopulateMatchSegmentMetadataAsync([dto], viewerUserId, cancellationToken);
             await UserReliabilityQueryHelper.PopulateMatchSubmitterReliabilityAsync(
                 DbContext,
                 [dto],
@@ -353,6 +355,56 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .SumAsync(t => t.TransportNeed != null && !t.TransportNeed.IsDeleted ? t.TransportNeed.PersonCount : 0, cancellationToken);
     }
 
+    public async Task<IReadOnlyList<BookedSegmentInfo>> GetAcceptedBookedSegmentsForOfferAsync(
+        Guid offerId,
+        CancellationToken cancellationToken = default)
+    {
+        return await ReadOnlyQueryable
+            .Where(t => t.TransportOfferId == offerId
+                        && t.Status == ETransportStatus.Accepted
+                        && t.TransportNeed != null
+                        && !t.TransportNeed.IsDeleted)
+            .Select(t => new BookedSegmentInfo(
+                t.PickupStopId,
+                t.DropoffStopId,
+                t.TransportNeed!.PersonCount))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task UpdateOfferActiveEstimatedPickupsAsync(
+        Guid offerId,
+        DateTime offerStartAtUtc,
+        IReadOnlyList<RouteStopInfo> activeStops,
+        CancellationToken cancellationToken = default)
+    {
+        var activeTransports = await Queryable
+            .Where(t => t.TransportOfferId == offerId
+                        && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted)
+                        && t.TransportNeed != null
+                        && !t.TransportNeed.IsAd)
+            .ToListAsync(cancellationToken);
+
+        if (activeTransports.Count == 0)
+        {
+            return;
+        }
+
+        var offsetByStopId = activeStops.ToDictionary(s => s.Id, s => s.EstimatedOffsetMinutes);
+        foreach (var t in activeTransports)
+        {
+            if (!t.PickupStopId.HasValue)
+            {
+                t.EstimatedPickupAt = offerStartAtUtc;
+            }
+            else if (offsetByStopId.TryGetValue(t.PickupStopId.Value, out var offset))
+            {
+                t.EstimatedPickupAt = offset.HasValue ? offerStartAtUtc.AddMinutes(offset.Value) : null;
+            }
+        }
+
+        await DbContext.SaveChangesAsync(cancellationToken);
+    }
+
     public async Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(
         Guid userId,
         int page,
@@ -489,6 +541,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             resultItems.AddRange(pastSlice);
         }
 
+        await PopulateScheduleSegmentMetadataAsync(resultItems, userId, cancellationToken);
+
         return new PagedResult<ScheduleItemModel>
         {
             Items = resultItems,
@@ -543,7 +597,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         };
     }
 
-    private static async Task<PagedResult<ScheduleItemModel>> GetPagedMatchedScheduleAsync(
+    private async Task<PagedResult<ScheduleItemModel>> GetPagedMatchedScheduleAsync(
         IQueryable<Transport> query,
         Guid userId,
         DateTime now,
@@ -565,6 +619,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 includeReviewFlags,
                 now)
             .ToListAsync(cancellationToken);
+
+        await PopulateScheduleSegmentMetadataAsync(items, userId, cancellationToken);
 
         return new PagedResult<ScheduleItemModel>
         {
@@ -1393,6 +1449,256 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 ? t.ChatMessages.Count(m => !m.IsDeleted && m.SenderId != viewerUserId && m.ReadAt == null)
                 : 0
         });
+    }
+
+    private sealed record ResolvedSegmentMetadata(
+        MatchedStopModel PickupStop,
+        MatchedStopModel DropoffStop,
+        DateTime? EstimatedPickupAt,
+        decimal SegmentPrice,
+        int LegRemainingSeatCount);
+
+    private async Task PopulateMatchSegmentMetadataAsync(
+        List<TransportMatchModel> items,
+        Guid viewerUserId,
+        CancellationToken cancellationToken)
+    {
+        if (items.Count == 0)
+        {
+            return;
+        }
+
+        var transportIds = items.Select(m => m.Id).Distinct().ToList();
+        var unlockByTransportId = items.ToDictionary(
+            m => m.Id,
+            m => m.ContactUnlocked || m.Status is "Accepted" or "Completed" or "NoShow");
+
+        var metadata = await LoadSegmentMetadataByTransportIdAsync(
+            transportIds,
+            viewerUserId,
+            unlockByTransportId,
+            cancellationToken);
+
+        foreach (var item in items)
+        {
+            if (metadata.TryGetValue(item.Id, out var seg))
+            {
+                item.MatchedPickupStop = seg.PickupStop;
+                item.MatchedDropoffStop = seg.DropoffStop;
+                item.EstimatedPickupAt = seg.EstimatedPickupAt;
+                item.SegmentPrice = seg.SegmentPrice;
+                item.LegRemainingSeatCount = seg.LegRemainingSeatCount;
+            }
+        }
+    }
+
+    private async Task PopulateScheduleSegmentMetadataAsync(
+        IReadOnlyList<ScheduleItemModel> items,
+        Guid viewerUserId,
+        CancellationToken cancellationToken)
+    {
+        var matchedOfferItems = items
+            .Where(i => i.TargetAdType == "Offer" && i.Status != "Open")
+            .ToList();
+        if (matchedOfferItems.Count == 0)
+        {
+            return;
+        }
+
+        var transportIds = matchedOfferItems.Select(i => i.Id).Distinct().ToList();
+        var unlockByTransportId = matchedOfferItems.ToDictionary(
+            i => i.Id,
+            i => i.Status is "Accepted" or "Completed" or "NoShow");
+
+        var metadata = await LoadSegmentMetadataByTransportIdAsync(
+            transportIds,
+            viewerUserId,
+            unlockByTransportId,
+            cancellationToken);
+
+        foreach (var item in matchedOfferItems)
+        {
+            if (metadata.TryGetValue(item.Id, out var seg))
+            {
+                item.MatchedPickupStop = seg.PickupStop;
+                item.MatchedDropoffStop = seg.DropoffStop;
+                item.EstimatedPickupAt = seg.EstimatedPickupAt;
+                item.SegmentPrice = seg.SegmentPrice;
+                item.LegRemainingSeatCount = seg.LegRemainingSeatCount;
+            }
+        }
+    }
+
+    private async Task<Dictionary<Guid, ResolvedSegmentMetadata>> LoadSegmentMetadataByTransportIdAsync(
+        List<Guid> transportIds,
+        Guid viewerUserId,
+        Dictionary<Guid, bool> contactUnlockedByTransportId,
+        CancellationToken cancellationToken)
+    {
+        var transportRows = await ReadOnlyQueryable
+            .Where(t => transportIds.Contains(t.Id)
+                        && t.TransportNeed != null
+                        && !t.TransportNeed.IsAd
+                        && t.TransportOffer != null)
+            .Select(t => new
+            {
+                t.Id,
+                t.TransportOfferId,
+                OfferOwnerUserId = t.TransportOffer!.UserId,
+                t.PickupStopId,
+                t.DropoffStopId,
+                t.EstimatedPickupAt,
+                PickupStop = t.PickupStop == null
+                    ? null
+                    : new RouteStopInfo(
+                        t.PickupStop.Id,
+                        t.PickupStop.OrderIndex,
+                        t.PickupStop.City,
+                        t.PickupStop.Address,
+                        t.PickupStop.Latitude,
+                        t.PickupStop.Longitude,
+                        t.PickupStop.EstimatedOffsetMinutes,
+                        t.PickupStop.PriceFromStart),
+                DropoffStop = t.DropoffStop == null
+                    ? null
+                    : new RouteStopInfo(
+                        t.DropoffStop.Id,
+                        t.DropoffStop.OrderIndex,
+                        t.DropoffStop.City,
+                        t.DropoffStop.Address,
+                        t.DropoffStop.Latitude,
+                        t.DropoffStop.Longitude,
+                        t.DropoffStop.EstimatedOffsetMinutes,
+                        t.DropoffStop.PriceFromStart)
+            })
+            .ToListAsync(cancellationToken);
+
+        if (transportRows.Count == 0)
+        {
+            return new Dictionary<Guid, ResolvedSegmentMetadata>();
+        }
+
+        var offerIds = transportRows.Select(r => r.TransportOfferId).Distinct().ToList();
+        var offerRows = (await ReadOnlyQueryableFor<TransportOffer>()
+                .Where(o => offerIds.Contains(o.Id))
+                .Select(o => new
+                {
+                    o.Id,
+                    o.Price,
+                    o.AvailableSeatCount,
+                    o.StartAt,
+                    StartCity = o.StartLocation != null ? o.StartLocation.City : string.Empty,
+                    StartAddress = o.StartLocation != null ? o.StartLocation.Address : null,
+                    StartLat = o.StartLocation != null ? o.StartLocation.Latitude : null,
+                    StartLng = o.StartLocation != null ? o.StartLocation.Longitude : null,
+                    DestCity = o.DestinationLocation != null ? o.DestinationLocation.City : string.Empty,
+                    DestAddress = o.DestinationLocation != null ? o.DestinationLocation.Address : null,
+                    DestLat = o.DestinationLocation != null ? o.DestinationLocation.Latitude : null,
+                    DestLng = o.DestinationLocation != null ? o.DestinationLocation.Longitude : null,
+                    ActiveStops = o.StopLocations != null
+                        ? o.StopLocations
+                            .Where(s => !s.IsDeleted)
+                            .OrderBy(s => s.OrderIndex)
+                            .Select(s => new RouteStopInfo(
+                                s.Id,
+                                s.OrderIndex,
+                                s.City,
+                                s.Address,
+                                s.Latitude,
+                                s.Longitude,
+                                s.EstimatedOffsetMinutes,
+                                s.PriceFromStart))
+                            .ToList()
+                        : new List<RouteStopInfo>(),
+                    AcceptedSegments = o.Transports != null
+                        ? o.Transports
+                            .Where(tr => !tr.IsDeleted
+                                         && tr.Status == ETransportStatus.Accepted
+                                         && tr.TransportNeed != null
+                                         && !tr.TransportNeed.IsDeleted)
+                            .Select(tr => new BookedSegmentInfo(
+                                tr.PickupStopId,
+                                tr.DropoffStopId,
+                                tr.TransportNeed!.PersonCount))
+                            .ToList()
+                        : new List<BookedSegmentInfo>()
+                })
+                .ToListAsync(cancellationToken))
+            .ToDictionary(o => o.Id);
+
+        var result = new Dictionary<Guid, ResolvedSegmentMetadata>(transportRows.Count);
+        foreach (var row in transportRows)
+        {
+            if (!offerRows.TryGetValue(row.TransportOfferId, out var offer))
+            {
+                continue;
+            }
+
+            var includeAddress = (contactUnlockedByTransportId.TryGetValue(row.Id, out var unlocked) && unlocked)
+                                 || row.OfferOwnerUserId == viewerUserId;
+            var start = new RouteEndpointInfo(offer.StartCity, offer.StartAddress, offer.StartLat, offer.StartLng);
+            var dest = new RouteEndpointInfo(offer.DestCity, offer.DestAddress, offer.DestLat, offer.DestLng);
+
+            var legRemaining = MultiStopRouteHelper.ComputeLegRemainingSeats(
+                offer.AvailableSeatCount,
+                offer.ActiveStops,
+                offer.AcceptedSegments);
+
+            var (boardIndex, alightIndex) = MultiStopRouteHelper.ResolvePersistedSegmentBounds(
+                offer.ActiveStops,
+                row.PickupStopId,
+                row.DropoffStopId);
+
+            var pickupModel = row.PickupStop != null
+                ? new MatchedStopModel
+                {
+                    StopId = row.PickupStop.Id,
+                    OrderIndex = row.PickupStop.OrderIndex,
+                    City = row.PickupStop.City,
+                    Address = includeAddress ? row.PickupStop.Address : null,
+                    Latitude = row.PickupStop.Latitude,
+                    Longitude = row.PickupStop.Longitude,
+                    EstimatedOffsetMinutes = row.PickupStop.EstimatedOffsetMinutes,
+                    IsRouteOrigin = false,
+                    IsRouteDestination = false
+                }
+                : MultiStopRouteHelper.BuildMatchedStopModel(start, offer.ActiveStops, dest, 0, includeAddress);
+
+            var dropoffModel = row.DropoffStop != null
+                ? new MatchedStopModel
+                {
+                    StopId = row.DropoffStop.Id,
+                    OrderIndex = row.DropoffStop.OrderIndex,
+                    City = row.DropoffStop.City,
+                    Address = includeAddress ? row.DropoffStop.Address : null,
+                    Latitude = row.DropoffStop.Latitude,
+                    Longitude = row.DropoffStop.Longitude,
+                    EstimatedOffsetMinutes = row.DropoffStop.EstimatedOffsetMinutes,
+                    IsRouteOrigin = false,
+                    IsRouteDestination = false
+                }
+                : MultiStopRouteHelper.BuildMatchedStopModel(start, offer.ActiveStops, dest, offer.ActiveStops.Count + 1, includeAddress);
+
+            var segmentPrice = MultiStopRouteHelper.ComputeSegmentPrice(
+                offer.Price,
+                start,
+                offer.ActiveStops,
+                dest,
+                boardIndex,
+                alightIndex);
+            var legRemainingCount = MultiStopRouteHelper.GetSegmentRemainingSeats(legRemaining, boardIndex, alightIndex);
+            var estimatedPickupAt = row.EstimatedPickupAt
+                                    ?? (!row.PickupStopId.HasValue ? offer.StartAt : null);
+
+            result[row.Id] = new ResolvedSegmentMetadata(
+                pickupModel,
+                dropoffModel,
+                estimatedPickupAt,
+                segmentPrice,
+                legRemainingCount);
+        }
+
+        return result;
     }
 
     public async Task<ConversationsResponse> GetConversationsPagedAsync(
