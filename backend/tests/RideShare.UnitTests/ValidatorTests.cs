@@ -404,6 +404,15 @@ public class ValidatorTests
 
         validator.Validate(new AdFilterParams { SortBy = null }).IsValid.Should().BeTrue();
         validator.Validate(new AdFilterParams { SortBy = "invalidSort" }).IsValid.Should().BeFalse();
+
+        validator.Validate(new AdFilterParams { MinRating = 1.0 }).IsValid.Should().BeTrue();
+        validator.Validate(new AdFilterParams { MinRating = 4.5 }).IsValid.Should().BeTrue();
+        validator.Validate(new AdFilterParams { MinRating = 5.0 }).IsValid.Should().BeTrue();
+        validator.Validate(new AdFilterParams { MinRating = 0.9 }).IsValid.Should().BeFalse();
+        validator.Validate(new AdFilterParams { MinRating = 5.1 }).IsValid.Should().BeFalse();
+        validator.Validate(new AdFilterParams { MinRating = double.NaN }).IsValid.Should().BeFalse();
+        validator.Validate(new AdFilterParams { MinRating = double.PositiveInfinity }).IsValid.Should().BeFalse();
+        validator.Validate(new AdFilterParams { VerifiedEmailOnly = true }).IsValid.Should().BeTrue();
     }
 
     [Fact]

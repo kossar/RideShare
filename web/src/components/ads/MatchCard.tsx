@@ -4,6 +4,7 @@ import StarIcon from "@mui/icons-material/StarRounded";
 import {
   Alert,
   Badge,
+  Box,
   Button,
   Card,
   CardContent,
@@ -17,6 +18,7 @@ import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
 import type { TransportMatchModel } from "../../api/types";
 import RatingBadge from "../reviews/RatingBadge";
+import ReliabilityBadges from "../reviews/ReliabilityBadges";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
 
 function formatPerSeatUnit(totalPrice: number, seats: number): number {
@@ -143,6 +145,18 @@ export const MatchCard = ({
         </Stack>
 
         <Stack spacing={0.5} sx={{ mb: 1.5 }}>
+          {match.submitter ? (
+            <Box sx={{ mb: 0.5 }}>
+              <ReliabilityBadges
+                driverCompletedRidesCount={match.submitter.driverCompletedRidesCount}
+                passengerCompletedRidesCount={match.submitter.passengerCompletedRidesCount}
+                acceptedCancellationCount={match.submitter.acceptedCancellationCount}
+                lateCancellationCount={match.submitter.lateCancellationCount}
+                reliableCompletionRatePercent={match.submitter.reliableCompletionRatePercent}
+                medianResponseMinutes={match.submitter.medianResponseMinutes}
+              />
+            </Box>
+          ) : null}
           {isContactUnlocked && match.submitter?.email ? (
             <Typography variant="body2">
               <strong>{t("auth.email")}:</strong>{" "}

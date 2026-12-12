@@ -10,4 +10,10 @@ public class PosterContactModel
     public bool EmailConfirmed { get; set; }
     public double? AverageRating { get; set; }
     public int ReviewCount { get; set; }
+    public int DriverCompletedRidesCount { get; set; }
+    public int PassengerCompletedRidesCount { get; set; }
+    public int AcceptedCancellationCount { get; set; }
+    public int LateCancellationCount { get; set; }
+    public double? ReliableCompletionRatePercent { get; set; }
+    public int? MedianResponseMinutes { get; set; }
 }

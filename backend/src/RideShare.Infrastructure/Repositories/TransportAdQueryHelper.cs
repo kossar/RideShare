@@ -135,4 +135,27 @@ internal static class TransportAdQueryHelper
 
         return query;
     }
+
+    public static IQueryable<T> ApplyTrustFilters<T>(
+        IQueryable<T> query,
+        AdFilterParams filter)
+        where T : class, IUserOwned
+    {
+        if (filter.VerifiedEmailOnly == true)
+        {
+            query = query.Where(x => x.User != null && x.User.EmailConfirmed);
+        }
+
+        if (filter.MinRating.HasValue)
+        {
+            var minRating = filter.MinRating.Value;
+            query = query.Where(x =>
+                x.User != null
+                && x.User.ReviewsReceived != null
+                && x.User.ReviewsReceived.Any(r => !r.IsDeleted)
+                && x.User.ReviewsReceived.Where(r => !r.IsDeleted).Average(r => (double?)r.Rating) >= minRating);
+        }
+
+        return query;
+    }
 }

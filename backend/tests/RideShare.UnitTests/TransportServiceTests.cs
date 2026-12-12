@@ -497,6 +497,102 @@ public class TransportServiceTests
     private static TestHarness CreateOfferMatchHarness(ETransportStatus initialStatus, DateTime? startAt = null) =>
         CreateMatchHarness(initialStatus, startAt, isNeedAd: false, timeProvider: null);
 
+    [Fact]
+    public async Task AcceptAndDecline_SetRespondedAt_AndAcceptSetsWasAccepted()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
+        var acceptHarness = CreateMatchHarness(
+            ETransportStatus.Submitted,
+            startAt: fixedNow.UtcDateTime.AddDays(2),
+            isNeedAd: false,
+            timeProvider: new MutableTimeProvider(fixedNow));
+
+        var acceptResult = await acceptHarness.Service.AcceptAsync(
+            acceptHarness.Transport.Id,
+            acceptHarness.DriverId);
+
+        acceptResult.Outcome.Should().Be(ServiceOutcome.Success);
+        acceptHarness.Transport.Status.Should().Be(ETransportStatus.Accepted);
+        acceptHarness.Transport.RespondedAt.Should().Be(fixedNow.UtcDateTime);
+        acceptHarness.Transport.WasAccepted.Should().BeTrue();
+
+        var declineHarness = CreateMatchHarness(
+            ETransportStatus.Submitted,
+            startAt: fixedNow.UtcDateTime.AddDays(2),
+            isNeedAd: false,
+            timeProvider: new MutableTimeProvider(fixedNow));
+
+        var declineResult = await declineHarness.Service.DeclineAsync(
+            declineHarness.Transport.Id,
+            declineHarness.DriverId);
+
+        declineResult.Outcome.Should().Be(ServiceOutcome.Success);
+        declineHarness.Transport.Status.Should().Be(ETransportStatus.Denied);
+        declineHarness.Transport.RespondedAt.Should().Be(fixedNow.UtcDateTime);
+        declineHarness.Transport.WasAccepted.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task CancelAsync_TracksAttributionAndLateCancellationOnlyForAcceptedMatchesWithin24Hours()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
+
+        // Accepted match departing in 6 hours -> Late cancellation
+        var lateHarness = CreateMatchHarness(
+            ETransportStatus.Accepted,
+            startAt: fixedNow.UtcDateTime.AddHours(6),
+            isNeedAd: false,
+            timeProvider: new MutableTimeProvider(fixedNow));
+
+        var lateResult = await lateHarness.Service.CancelAsync(
+            lateHarness.Transport.Id,
+            new CancelTransportRequest { Reason = "Emergency" },
+            lateHarness.PassengerId);
+
+        lateResult.Outcome.Should().Be(ServiceOutcome.Success);
+        lateHarness.Transport.Status.Should().Be(ETransportStatus.Cancelled);
+        lateHarness.Transport.CancelledByUserId.Should().Be(lateHarness.PassengerId);
+        lateHarness.Transport.CancelledAt.Should().Be(fixedNow.UtcDateTime);
+        lateHarness.Transport.IsLateCancellation.Should().BeTrue();
+        lateHarness.Transport.WasAccepted.Should().BeTrue();
+
+        // Accepted match departing in exactly 24 hours -> Not late
+        var boundaryHarness = CreateMatchHarness(
+            ETransportStatus.Accepted,
+            startAt: fixedNow.UtcDateTime.AddHours(24),
+            isNeedAd: false,
+            timeProvider: new MutableTimeProvider(fixedNow));
+
+        var boundaryResult = await boundaryHarness.Service.CancelAsync(
+            boundaryHarness.Transport.Id,
+            null,
+            boundaryHarness.DriverId);
+
+        boundaryResult.Outcome.Should().Be(ServiceOutcome.Success);
+        boundaryHarness.Transport.CancelledByUserId.Should().Be(boundaryHarness.DriverId);
+        boundaryHarness.Transport.CancelledAt.Should().Be(fixedNow.UtcDateTime);
+        boundaryHarness.Transport.IsLateCancellation.Should().BeFalse();
+        boundaryHarness.Transport.WasAccepted.Should().BeTrue();
+
+        // Submitted (never accepted) match departing in 2 hours -> Not late and WasAccepted stays false
+        var submittedHarness = CreateMatchHarness(
+            ETransportStatus.Submitted,
+            startAt: fixedNow.UtcDateTime.AddHours(2),
+            isNeedAd: false,
+            timeProvider: new MutableTimeProvider(fixedNow));
+
+        var submittedResult = await submittedHarness.Service.CancelAsync(
+            submittedHarness.Transport.Id,
+            null,
+            submittedHarness.PassengerId);
+
+        submittedResult.Outcome.Should().Be(ServiceOutcome.Success);
+        submittedHarness.Transport.CancelledByUserId.Should().Be(submittedHarness.PassengerId);
+        submittedHarness.Transport.CancelledAt.Should().Be(fixedNow.UtcDateTime);
+        submittedHarness.Transport.IsLateCancellation.Should().BeFalse();
+        submittedHarness.Transport.WasAccepted.Should().BeFalse();
+    }
+
     private static TestHarness CreateMatchHarness(
         ETransportStatus initialStatus,
         DateTime? startAt,
@@ -637,6 +733,11 @@ public class TransportServiceTests
             ETransportStatus expectedStatus,
             ETransportStatus newStatus,
             string? cancellationReason = null,
+            DateTime? respondedAtUtc = null,
+            Guid? cancelledByUserId = null,
+            DateTime? cancelledAtUtc = null,
+            bool? isLateCancellation = null,
+            bool? wasAccepted = null,
             CancellationToken cancellationToken = default)
         {
             TransitionCalls++;
@@ -646,9 +747,22 @@ public class TransportServiceTests
             }
 
             target.Status = newStatus;
+            if (respondedAtUtc.HasValue)
+            {
+                target.RespondedAt = respondedAtUtc.Value;
+            }
+
+            if (wasAccepted.HasValue)
+            {
+                target.WasAccepted = wasAccepted.Value;
+            }
+
             if (newStatus == ETransportStatus.Cancelled)
             {
                 target.CancellationReason = cancellationReason;
+                target.CancelledByUserId = cancelledByUserId;
+                target.CancelledAt = cancelledAtUtc;
+                target.IsLateCancellation = isLateCancellation ?? false;
             }
 
             return Task.FromResult(true);
@@ -752,6 +866,7 @@ public class TransportServiceTests
         public Task<bool> TryMarkAsExpiredAsync(Guid transportId, DateTime expiredAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> GetCompletedRidesCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> GetNoShowCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<RideShare.Application.DTOs.Identity.UserReliabilityMetrics> GetReliabilityMetricsForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> GetActiveUpcomingMatchCountForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForOffersAsync(IReadOnlyCollection<Guid> offerIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();

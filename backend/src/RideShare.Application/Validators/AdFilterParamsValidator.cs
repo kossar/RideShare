@@ -85,6 +85,12 @@ public class AdFilterParamsValidator : AbstractValidator<AdFilterParams>
             .Must(RidePreferenceHelper.IsValidLuggageSize)
             .WithMessage("LuggageSize must be one of: None, Small, Medium, Large.")
             .When(x => !string.IsNullOrWhiteSpace(x.LuggageSize));
+
+        RuleFor(x => x.MinRating)
+            .Must(v => double.IsFinite(v!.Value))
+            .WithMessage("MinRating must be a finite number.")
+            .InclusiveBetween(1.0, 5.0)
+            .When(x => x.MinRating.HasValue);
     }
 
     internal static bool IsValidDateRange(ApiDateInput fromDate, ApiDateInput toDate)

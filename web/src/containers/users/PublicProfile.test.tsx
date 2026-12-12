@@ -1,9 +1,10 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { vi } from "vitest";
 import type { PublicUserProfileModel } from "../../api/types";
 import { AppContextProvider } from "../../context/AppContext";
+import { setAppLanguage } from "../../i18n";
 import { UserService } from "../../services/UserService";
 import PublicProfile from "./PublicProfile";
 
@@ -13,6 +14,12 @@ const sampleProfile: PublicUserProfileModel = {
   memberSince: "2025-11-15T10:00:00Z",
   emailConfirmed: true,
   completedRidesCount: 7,
+  driverCompletedRidesCount: 5,
+  passengerCompletedRidesCount: 2,
+  acceptedCancellationCount: 1,
+  lateCancellationCount: 0,
+  reliableCompletionRatePercent: 87.5,
+  medianResponseMinutes: 14,
   noShowCount: 0,
   averageRating: 4.8,
   reviewCount: 2,
@@ -24,6 +31,9 @@ const sampleProfile: PublicUserProfileModel = {
         reviewerId: "user-1",
         reviewerName: "Liis Lepp",
         revieweeId: "user-42",
+        revieweeRole: "Driver",
+        originCity: "Tallinn",
+        destinationCity: "Tartu",
         rating: 5,
         comment: "Väga täpne ja sõbralik juht.",
         createdAt: "2026-12-01T14:30:00Z",
@@ -34,6 +44,9 @@ const sampleProfile: PublicUserProfileModel = {
         reviewerId: "user-2",
         reviewerName: "Rasmus Rand",
         revieweeId: "user-42",
+        revieweeRole: "Passenger",
+        originCity: "Pärnu",
+        destinationCity: "Tallinn",
         rating: 4,
         comment: null,
         createdAt: "2026-11-20T09:00:00Z",
@@ -65,11 +78,14 @@ function renderPublicProfile(initialEntry = "/users/user-42") {
 }
 
 describe("PublicProfile page", () => {
-  afterEach(() => {
+  afterEach(async () => {
+    await act(async () => {
+      await setAppLanguage("et");
+    });
     vi.restoreAllMocks();
   });
 
-  it("renders non-PII trust stats, verified badge, and reviews", async () => {
+  it("renders non-PII trust stats, reliability scorecard, review role/route context, and verified badge in ET and EN", async () => {
     const spy = vi.spyOn(UserService, "getPublicProfile").mockResolvedValue({
       ok: true,
       statusCode: 200,
@@ -86,12 +102,26 @@ describe("PublicProfile page", () => {
     expect(screen.queryByText(/mitteilmum/i)).not.toBeInTheDocument();
     expect(screen.getByText("15.11.2025")).toBeInTheDocument();
     expect(screen.getByText("7")).toBeInTheDocument();
+    expect(screen.getByText("5 juhina · 2 reisijana")).toBeInTheDocument();
+    expect(screen.getByText("87.5%")).toBeInTheDocument();
+    expect(screen.getByText("~14 min")).toBeInTheDocument();
+    expect(screen.getByText("Juhina")).toBeInTheDocument();
+    expect(screen.getByText("Tallinn → Tartu")).toBeInTheDocument();
+    expect(screen.getByText("Reisijana")).toBeInTheDocument();
+    expect(screen.getByText("Pärnu → Tallinn")).toBeInTheDocument();
     expect(screen.getByText(/Hinnangud \(2\)/i)).toBeInTheDocument();
     expect(screen.getByText("Liis Lepp")).toBeInTheDocument();
     expect(screen.getByText("Väga täpne ja sõbralik juht.")).toBeInTheDocument();
     expect(screen.getByText("Rasmus Rand")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /mailto:/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /tel:/i })).not.toBeInTheDocument();
+
+    await act(async () => {
+      await setAppLanguage("en");
+    });
+    expect(screen.getByText("5 as driver · 2 as passenger")).toBeInTheDocument();
+    expect(screen.getByText("As driver")).toBeInTheDocument();
+    expect(screen.getByText("As passenger")).toBeInTheDocument();
   });
 
   it("shows empty reviews state when user has no reviews", async () => {
@@ -197,18 +227,25 @@ describe("PublicProfile page", () => {
     expect(await screen.findByRole("heading", { name: "Marten" })).toBeInTheDocument();
   });
 
-  it("displays no-show reliability badge when user has reported no-shows", async () => {
+  it("displays no-show reliability badge and late cancellation breakdown when present", async () => {
     vi.spyOn(UserService, "getPublicProfile").mockResolvedValue({
       ok: true,
       statusCode: 200,
       data: {
         ...sampleProfile,
         noShowCount: 2,
+        acceptedCancellationCount: 3,
+        lateCancellationCount: 2,
+        reliableCompletionRatePercent: null,
+        medianResponseMinutes: null,
       },
     });
 
     renderPublicProfile();
 
     expect(await screen.findByText("2 mitteilmumist")).toBeInTheDocument();
+    expect(screen.getByText("Uus (<3 sõitu)")).toBeInTheDocument();
+    expect(screen.getByText("Vastused puuduvad")).toBeInTheDocument();
+    expect(screen.getByText("3 (2 hilist)")).toBeInTheDocument();
   });
 });

@@ -37,6 +37,8 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
       flexiblePickup: "",
       instantBookOnly: "",
       includeFull: "",
+      minRating: "",
+      verifiedEmailOnly: "",
       sortBy: "priceAsc",
       page: 2,
     });
@@ -431,5 +433,70 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
 
     const activeFiltersGroup = screen.getByLabelText("Aktiivsed filtrid");
     expect(within(activeFiltersGroup).getByText("Kaasa arvatud täis sõidud")).toBeInTheDocument();
+  });
+
+  it("supports minRating and verifiedEmailOnly filters and syncs URL/query params", async () => {
+    const user = userEvent.setup();
+    const getPagedSpy = vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [],
+        page: 1,
+        pageSize: 10,
+        totalCount: 1,
+        totalPages: 1,
+      },
+    });
+
+    const parsedTrust = parseAdFiltersFromSearchParams(
+      new URLSearchParams("minRating=4.5&verifiedEmailOnly=true")
+    );
+    expect(parsedTrust.minRating).toBe("4.5");
+    expect(parsedTrust.verifiedEmailOnly).toBe("true");
+    const trustEndpoint = buildAdListEndpoint(CTransportOffers, parsedTrust, 10);
+    expect(trustEndpoint).toContain("minRating=4.5");
+    expect(trustEndpoint).toContain("verifiedEmailOnly=true");
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: null, firstname: "", lastname: "" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers" element={<TransportOffersIndex />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const verifiedChip = await screen.findByRole("button", {
+      name: /Ainult kinnitatud e-mail/i,
+    });
+    await user.click(verifiedChip);
+
+    await waitFor(() => {
+      const lastCallUrl = getPagedSpy.mock.calls[getPagedSpy.mock.calls.length - 1][0];
+      expect(lastCallUrl).toContain("verifiedEmailOnly=true");
+    });
+
+    await user.click(screen.getByRole("button", { name: /Rohkem filtreid/i }));
+    const minRatingSelect = screen.getByLabelText(/Minimaalne hinne/i);
+    await user.click(minRatingSelect);
+    await user.click(await screen.findByRole("option", { name: /4\.5\+ tähte/i }));
+    await user.click(screen.getByRole("button", { name: /^Otsi$/i }));
+
+    await waitFor(() => {
+      const lastCallUrl = getPagedSpy.mock.calls[getPagedSpy.mock.calls.length - 1][0];
+      expect(lastCallUrl).toContain("minRating=4.5");
+      expect(lastCallUrl).toContain("verifiedEmailOnly=true");
+    });
+
+    const activeFiltersGroup = screen.getByLabelText("Aktiivsed filtrid");
+    expect(within(activeFiltersGroup).getByText("Kinnitatud e-mail")).toBeInTheDocument();
+    expect(within(activeFiltersGroup).getByText("Hinne: 4.5★+")).toBeInTheDocument();
   });
 });

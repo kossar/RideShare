@@ -327,7 +327,13 @@
       "preferencesTitle": "Sõidu eelistused",
       "anyOption": "Kõik",
       "includeFullToggle": "Kaasa täis sõidud",
-      "includeFullChip": "Kaasa arvatud täis sõidud"
+      "includeFullChip": "Kaasa arvatud täis sõidud",
+      "minRatingLabel": "Minimaalne hinne",
+      "anyRating": "Kõik hinded",
+      "minRatingOption": "{{rating}}+ tähte",
+      "minRatingChip": "Hinne: {{rating}}★+",
+      "verifiedEmailOnlyToggle": "Ainult kinnitatud e-mail",
+      "verifiedEmailOnlyChip": "Kinnitatud e-mail"
     },
     "map": {
       "ariaLabel": "Sõitude kaart",
@@ -912,5 +918,28 @@
     "paginationAria": "Hinnangute leheküljed",
     "noShowsBadge_one": "{{count}} mitteilmumine",
     "noShowsBadge_other": "{{count}} mitteilmumist"
+  },
+  "reliability": {
+    "completionRateChip": "{{rate}}% täituvus",
+    "completionRateLabel": "Täituvuskindlus",
+    "completionRateNew": "Uus (<3 sõitu)",
+    "responseTimeLabel": "Keskmine vastamisaeg",
+    "responseTimeNoData": "Vastused puuduvad",
+    "responseUnderMinute": "Vastab <1 min",
+    "responseMinutes": "Vastab ~{{count}} min",
+    "responseHours": "Vastab ~{{count}} t",
+    "responseDays": "Vastab ~{{count}} p",
+    "responseValueUnderMinute": "<1 min",
+    "responseValueMinutes": "~{{count}} min",
+    "responseValueHours": "~{{count}} t",
+    "responseValueDays": "~{{count}} p",
+    "roleSplitSummary": "{{driver}} juhina · {{passenger}} reisijana",
+    "roleDriver": "Juhina",
+    "rolePassenger": "Reisijana",
+    "cancellations90dLabel": "Tühistamisi (90 p)",
+    "cancellationsChip_one": "{{count}} tühistamine (90 p)",
+    "cancellationsChip_other": "{{count}} tühistamist (90 p)",
+    "lateCancellationsChip": "{{count}} hiline (90 p)",
+    "cancellationsWithLate": "{{total}} ({{late}} hilist)"
   }
 }

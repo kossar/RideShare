@@ -14,6 +14,11 @@ public class Transport : DomainEntity
     public TransportOffer? TransportOffer { get; set; }
     public ETransportStatus Status { get; set; }
     public string? CancellationReason { get; set; }
+    public Guid? CancelledByUserId { get; set; }
+    public DateTime? CancelledAt { get; set; }
+    public bool IsLateCancellation { get; set; }
+    public DateTime? RespondedAt { get; set; }
+    public bool WasAccepted { get; set; }
     public Guid? NoShowReportedByUserId { get; set; }
     public DateTime? NoShowReportedAt { get; set; }
     public string? NoShowReason { get; set; }

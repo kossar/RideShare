@@ -27,6 +27,12 @@ public class TransportAdListModel
     public bool PosterEmailConfirmed { get; set; }
     public double? PosterAverageRating { get; set; }
     public int PosterReviewCount { get; set; }
+    public int DriverCompletedRidesCount { get; set; }
+    public int PassengerCompletedRidesCount { get; set; }
+    public int AcceptedCancellationCount { get; set; }
+    public int LateCancellationCount { get; set; }
+    public double? ReliableCompletionRatePercent { get; set; }
+    public int? MedianResponseMinutes { get; set; }
     public string? VehicleMake { get; set; }
     public string? VehicleModel { get; set; }
 

@@ -221,6 +221,10 @@ describe("CardContainer remaining seats & Full badge", () => {
     userCanView: true,
     posterEmailConfirmed: true,
     posterReviewCount: 0,
+    driverCompletedRidesCount: 0,
+    passengerCompletedRidesCount: 0,
+    acceptedCancellationCount: 0,
+    lateCancellationCount: 0,
     instantBookEnabled: false,
     instantBookVerifiedOnly: false,
   };
@@ -335,5 +339,30 @@ describe("CardContainer remaining seats & Full badge", () => {
       await setAppLanguage("en");
     });
     expect(screen.getByText("Price per seat:")).toBeInTheDocument();
+  });
+
+  it("displays reliability, response speed, and role-split badges on CardContainer in ET and EN", async () => {
+    renderCard({
+      ...baseOfferAd,
+      driverCompletedRidesCount: 5,
+      passengerCompletedRidesCount: 2,
+      acceptedCancellationCount: 1,
+      lateCancellationCount: 1,
+      reliableCompletionRatePercent: 87.5,
+      medianResponseMinutes: 15,
+    });
+
+    expect(screen.getByText("87.5% täituvus")).toBeInTheDocument();
+    expect(screen.getByText("Vastab ~15 min")).toBeInTheDocument();
+    expect(screen.getByText("5 juhina · 2 reisijana")).toBeInTheDocument();
+    expect(screen.getByText("1 hiline (90 p)")).toBeInTheDocument();
+
+    await act(async () => {
+      await setAppLanguage("en");
+    });
+    expect(screen.getByText("87.5% completion")).toBeInTheDocument();
+    expect(screen.getByText("Replies ~15 min")).toBeInTheDocument();
+    expect(screen.getByText("5 as driver · 2 as passenger")).toBeInTheDocument();
+    expect(screen.getByText("1 late (90d)")).toBeInTheDocument();
   });
 });

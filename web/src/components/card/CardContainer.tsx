@@ -17,6 +17,7 @@ import {
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import RatingBadge from "../reviews/RatingBadge";
+import ReliabilityBadges from "../reviews/ReliabilityBadges";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
 import InstantBookBadge from "../ads/InstantBookBadge";
 import RidePreferenceChips, { hasRidePreferences } from "../ads/RidePreferenceChips";
@@ -228,6 +229,17 @@ const CardContainer = (props: ITransportAdCardProps) => {
                 <RidePreferenceChips preferences={props.transportAd} size="small" />
               </Box>
             ) : null}
+
+            <Box sx={{ mt: 0.75 }}>
+              <ReliabilityBadges
+                driverCompletedRidesCount={props.transportAd.driverCompletedRidesCount}
+                passengerCompletedRidesCount={props.transportAd.passengerCompletedRidesCount}
+                acceptedCancellationCount={props.transportAd.acceptedCancellationCount}
+                lateCancellationCount={props.transportAd.lateCancellationCount}
+                reliableCompletionRatePercent={props.transportAd.reliableCompletionRatePercent}
+                medianResponseMinutes={props.transportAd.medianResponseMinutes}
+              />
+            </Box>
           </Box>
 
           <Divider flexItem orientation="vertical" sx={{ display: { xs: "none", sm: "block" } }} />

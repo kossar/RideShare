@@ -2,6 +2,7 @@ import AlertIcon from "@mui/icons-material/NotificationsActiveOutlined";
 import BoltRoundedIcon from "@mui/icons-material/BoltRounded";
 import SearchIcon from "@mui/icons-material/Search";
 import TuneIcon from "@mui/icons-material/Tune";
+import VerifiedIcon from "@mui/icons-material/VerifiedOutlined";
 import {
   Alert,
   Box,
@@ -50,12 +51,15 @@ export interface AdFilterState {
   flexiblePickup?: string;
   instantBookOnly?: string;
   includeFull?: string;
+  minRating?: string;
+  verifiedEmailOnly?: string;
   sortBy: AdSortOption;
   page: number;
 }
 
 const VALID_SORTS: readonly AdSortOption[] = ["newest", "startAtAsc", "priceAsc", "priceDesc"];
 const VALID_LUGGAGE_SIZES = ["None", "Small", "Medium", "Large"] as const;
+const MIN_RATING_OPTIONS = ["3", "3.5", "4", "4.5"] as const;
 const QUICK_CITY_PRESETS = ESTONIAN_CITIES.slice(0, 8);
 
 export const EMPTY_AD_FILTERS: AdFilterState = {
@@ -76,6 +80,8 @@ export const EMPTY_AD_FILTERS: AdFilterState = {
   flexiblePickup: "",
   instantBookOnly: "",
   includeFull: "",
+  minRating: "",
+  verifiedEmailOnly: "",
   sortBy: "newest",
   page: 1,
 };
@@ -94,6 +100,7 @@ export function countActiveSecondaryFilters(filters: AdFilterState): number {
   if (filters.toDate.trim()) count += 1;
   if (filters.maxPrice.trim()) count += 1;
   if (filters.minSeats.trim()) count += 1;
+  if (filters.minRating?.trim()) count += 1;
   if (filters.luggageSize?.trim()) count += 1;
   if (filters.petsAllowed?.trim()) count += 1;
   if (filters.smokingAllowed?.trim()) count += 1;
@@ -113,6 +120,7 @@ export function hasActiveAdFilters(filters: AdFilterState): boolean {
     filters.fromDate ||
     filters.instantBookOnly === "true" ||
     filters.includeFull === "true" ||
+    filters.verifiedEmailOnly === "true" ||
     hasSecondaryAdFilters(filters)
   );
 }
@@ -121,6 +129,16 @@ function parseBoolParam(raw: string | null): string {
   if (!raw) return "";
   const normalized = raw.trim().toLowerCase();
   return normalized === "true" || normalized === "false" ? normalized : "";
+}
+
+function parseMinRatingParam(raw: string | null): string {
+  if (!raw) return "";
+  const trimmed = raw.trim();
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < 1 || parsed > 5) {
+    return "";
+  }
+  return trimmed;
 }
 
 function parseLuggageParam(raw: string | null): string {
@@ -156,6 +174,8 @@ export function parseAdFiltersFromSearchParams(params: URLSearchParams): AdFilte
     flexiblePickup: parseBoolParam(params.get("flexiblePickup")),
     instantBookOnly: parseBoolParam(params.get("instantBookOnly")) === "true" ? "true" : "",
     includeFull: parseBoolParam(params.get("includeFull")) === "true" ? "true" : "",
+    minRating: parseMinRatingParam(params.get("minRating")),
+    verifiedEmailOnly: parseBoolParam(params.get("verifiedEmailOnly")) === "true" ? "true" : "",
     sortBy,
     page,
   };
@@ -174,6 +194,8 @@ function appendCommonFilterParams(params: URLSearchParams, filters: AdFilterStat
   if (filters.flexiblePickup?.trim()) params.set("flexiblePickup", filters.flexiblePickup.trim());
   if (filters.instantBookOnly === "true") params.set("instantBookOnly", "true");
   if (filters.includeFull === "true") params.set("includeFull", "true");
+  if (filters.minRating?.trim()) params.set("minRating", filters.minRating.trim());
+  if (filters.verifiedEmailOnly === "true") params.set("verifiedEmailOnly", "true");
   if (hasCorridorFilters(filters)) {
     params.set("originLat", filters.originLat!.trim());
     params.set("originLng", filters.originLng!.trim());
@@ -506,6 +528,20 @@ const AdFilterBar = ({
         onDelete: () => removePatch({ includeFull: "" }),
       });
     }
+    if (filters.minRating?.trim()) {
+      chips.push({
+        key: "minRating",
+        label: t("ads.filter.minRatingChip", { rating: filters.minRating.trim() }),
+        onDelete: () => removePatch({ minRating: "" }),
+      });
+    }
+    if (filters.verifiedEmailOnly === "true") {
+      chips.push({
+        key: "verifiedEmailOnly",
+        label: t("ads.filter.verifiedEmailOnlyChip"),
+        onDelete: () => removePatch({ verifiedEmailOnly: "" }),
+      });
+    }
     if (hasCorridorFilters(filters)) {
       const originLabel = resolveCoordLabel(filters.originLat, filters.originLng);
       const destLabel = resolveCoordLabel(filters.destLat, filters.destLng);
@@ -616,7 +652,7 @@ const AdFilterBar = ({
               <Divider sx={{ my: 2 }} />
 
               <Grid container spacing={2}>
-                <Grid item xs={12} sm={4}>
+                <Grid item xs={12} sm={6} md={3}>
                   <TextField
                     label={t("ads.filter.toDate")}
                     type="date"
@@ -627,7 +663,7 @@ const AdFilterBar = ({
                     onChange={(e) => setDraft((prev) => ({ ...prev, toDate: e.target.value }))}
                   />
                 </Grid>
-                <Grid item xs={12} sm={4}>
+                <Grid item xs={12} sm={6} md={3}>
                   <TextField
                     label={t("ads.filter.maxPrice")}
                     type="number"
@@ -638,7 +674,7 @@ const AdFilterBar = ({
                     onChange={(e) => setDraft((prev) => ({ ...prev, maxPrice: e.target.value }))}
                   />
                 </Grid>
-                <Grid item xs={12} sm={4}>
+                <Grid item xs={12} sm={6} md={3}>
                   <TextField
                     label={t("ads.filter.minSeats")}
                     type="number"
@@ -648,6 +684,29 @@ const AdFilterBar = ({
                     value={draft.minSeats}
                     onChange={(e) => setDraft((prev) => ({ ...prev, minSeats: e.target.value }))}
                   />
+                </Grid>
+                <Grid item xs={12} sm={6} md={3}>
+                  <FormControl size="small" fullWidth>
+                    <InputLabel id="filter-min-rating-label">
+                      {t("ads.filter.minRatingLabel")}
+                    </InputLabel>
+                    <Select
+                      labelId="filter-min-rating-label"
+                      id="filter-min-rating-select"
+                      label={t("ads.filter.minRatingLabel")}
+                      value={draft.minRating ?? ""}
+                      onChange={(e) => setDraft((prev) => ({ ...prev, minRating: e.target.value }))}
+                    >
+                      <MenuItem value="">
+                        <em>{t("ads.filter.anyRating")}</em>
+                      </MenuItem>
+                      {MIN_RATING_OPTIONS.map((rating) => (
+                        <MenuItem key={rating} value={rating}>
+                          {t("ads.filter.minRatingOption", { rating })}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
                 </Grid>
               </Grid>
 
@@ -894,6 +953,19 @@ const AdFilterBar = ({
                     />
                   </>
                 ) : null}
+                <Chip
+                  clickable
+                  size="small"
+                  icon={<VerifiedIcon fontSize="small" />}
+                  label={t("ads.filter.verifiedEmailOnlyToggle")}
+                  color={filters.verifiedEmailOnly === "true" ? "success" : "default"}
+                  variant={filters.verifiedEmailOnly === "true" ? "filled" : "outlined"}
+                  aria-pressed={filters.verifiedEmailOnly === "true"}
+                  onClick={() => {
+                    const nextValue = filters.verifiedEmailOnly === "true" ? "" : "true";
+                    onApply({ ...draft, verifiedEmailOnly: nextValue, page: 1 });
+                  }}
+                />
                 <Button
                   type="button"
                   size="small"

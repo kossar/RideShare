@@ -124,6 +124,25 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
                 ? (r.Reviewer.FirstName + " " + r.Reviewer.LastName).Trim()
                 : string.Empty,
             RevieweeId = r.RevieweeId,
+            RevieweeRole = r.Transport != null && r.Transport.TransportOffer != null && r.Transport.TransportOffer.UserId == r.RevieweeId
+                ? "Driver"
+                : r.Transport != null && r.Transport.TransportNeed != null && r.Transport.TransportNeed.UserId == r.RevieweeId
+                    ? "Passenger"
+                    : null,
+            OriginCity = r.Transport != null && r.Transport.TransportNeed != null
+                ? (r.Transport.TransportNeed.IsAd
+                    ? (r.Transport.TransportNeed.StartLocation != null ? r.Transport.TransportNeed.StartLocation.City : null)
+                    : (r.Transport.TransportOffer != null && r.Transport.TransportOffer.StartLocation != null
+                        ? r.Transport.TransportOffer.StartLocation.City
+                        : null))
+                : null,
+            DestinationCity = r.Transport != null && r.Transport.TransportNeed != null
+                ? (r.Transport.TransportNeed.IsAd
+                    ? (r.Transport.TransportNeed.DestinationLocation != null ? r.Transport.TransportNeed.DestinationLocation.City : null)
+                    : (r.Transport.TransportOffer != null && r.Transport.TransportOffer.DestinationLocation != null
+                        ? r.Transport.TransportOffer.DestinationLocation.City
+                        : null))
+                : null,
             Rating = r.Rating,
             Comment = r.Comment,
             CreatedAt = r.CreatedAt
