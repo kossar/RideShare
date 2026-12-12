@@ -7,6 +7,7 @@ using System.Threading.RateLimiting;
 using Asp.Versioning;
 using Asp.Versioning.ApiExplorer;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
@@ -252,11 +253,21 @@ builder.Services.AddRateLimiter(options =>
                 return RateLimitPartition.GetNoLimiter("disabled");
             }
 
-            var userId = httpContext.User.GetUserId();
+            var endpoint = httpContext.GetEndpoint();
+            // UseAuthentication runs before UseRateLimiter and populates User even on anonymous routes;
+            // force IP partitioning for the auth policy and anonymous endpoints so Bearer tokens cannot rotate buckets.
+            var isAnonymousEndpoint =
+                endpoint?.Metadata.GetMetadata<IAllowAnonymous>() != null
+                || endpoint?.Metadata.GetMetadata<IAuthorizeData>() == null;
+            var useIpPartition =
+                string.Equals(policyName, "auth", StringComparison.Ordinal)
+                || isAnonymousEndpoint;
+
+            var userId = useIpPartition ? null : httpContext.User.GetUserId();
             var principalKey = userId.HasValue
                 ? $"user:{userId.Value:N}"
                 : $"ip:{httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
-            var actionName = httpContext.GetEndpoint()?.DisplayName ?? policyName;
+            var actionName = endpoint?.DisplayName ?? policyName;
             return RateLimitPartition.GetFixedWindowLimiter(
                 partitionKey: $"{principalKey}:{actionName}",
                 factory: _ => new FixedWindowRateLimiterOptions
