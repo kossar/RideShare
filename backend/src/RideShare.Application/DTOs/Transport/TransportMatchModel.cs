@@ -29,4 +29,8 @@ public class TransportMatchModel
     public bool CanComplete { get; set; }
     public bool CanReportNoShow { get; set; }
     public int UnreadMessageCount { get; set; }
+    public bool InstantBookFallback { get; set; }
+
+    [OpenApiStringEnum("EmailNotVerified", "MinRatingNotMet", "EmailNotVerifiedAndMinRatingNotMet")]
+    public string? InstantBookFallbackReason { get; set; }
 }

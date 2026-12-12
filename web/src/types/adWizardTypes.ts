@@ -57,4 +57,7 @@ export interface TransportOfferDraft {
   petsAllowed?: boolean | null;
   smokingAllowed?: boolean | null;
   flexiblePickup?: boolean | null;
+  instantBookEnabled: boolean;
+  instantBookVerifiedOnly: boolean;
+  instantBookMinRating?: number | null;
 }

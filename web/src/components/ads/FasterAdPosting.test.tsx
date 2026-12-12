@@ -63,6 +63,8 @@ const RECENT_ADS: TransportAdListModel[] = [
     userCanView: true,
     posterEmailConfirmed: true,
     posterReviewCount: 0,
+    instantBookEnabled: false,
+    instantBookVerifiedOnly: false,
   },
   {
     id: "ad-2",
@@ -76,6 +78,8 @@ const RECENT_ADS: TransportAdListModel[] = [
     userCanView: true,
     posterEmailConfirmed: true,
     posterReviewCount: 0,
+    instantBookEnabled: false,
+    instantBookVerifiedOnly: false,
   },
   {
     id: "ad-3",
@@ -89,6 +93,8 @@ const RECENT_ADS: TransportAdListModel[] = [
     userCanView: true,
     posterEmailConfirmed: true,
     posterReviewCount: 0,
+    instantBookEnabled: false,
+    instantBookVerifiedOnly: false,
   },
 ];
 

@@ -432,6 +432,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         canComplete: false,
         canReportNoShow: false,
         unreadMessageCount: 0,
+        instantBookFallback: false,
         cancellationReason: "Sõit jäi ära",
       },
     });
@@ -605,6 +606,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         canComplete: false,
         canReportNoShow: false,
         unreadMessageCount: 0,
+        instantBookFallback: false,
       },
     });
     const noShowSpy = vi.spyOn(TransportService, "reportNoShow").mockResolvedValue({
@@ -626,6 +628,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         canComplete: false,
         canReportNoShow: false,
         unreadMessageCount: 0,
+        instantBookFallback: false,
       },
     });
 

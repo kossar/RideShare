@@ -100,6 +100,9 @@ public sealed class AccountDataExportRepository : IAccountDataExportRepository
                 PetsAllowed = o.PetsAllowed,
                 SmokingAllowed = o.SmokingAllowed,
                 FlexiblePickup = o.FlexiblePickup,
+                InstantBookEnabled = o.InstantBookEnabled,
+                InstantBookVerifiedOnly = o.InstantBookVerifiedOnly,
+                InstantBookMinRating = o.InstantBookMinRating,
                 CreatedAt = o.CreatedAt,
                 ModifiedAt = o.ModifiedAt
             })

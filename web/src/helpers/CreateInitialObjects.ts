@@ -49,6 +49,9 @@ export class CreateInitialObjects {
       petsAllowed: null,
       smokingAllowed: null,
       flexiblePickup: null,
+      instantBookEnabled: false,
+      instantBookVerifiedOnly: false,
+      instantBookMinRating: null,
     };
   }
 

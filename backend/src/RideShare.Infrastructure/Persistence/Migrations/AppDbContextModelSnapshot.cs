@@ -817,6 +817,16 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Property<bool?>("FlexiblePickup")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("InstantBookEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal?>("InstantBookMinRating")
+                        .HasPrecision(3, 2)
+                        .HasColumnType("numeric(3,2)");
+
+                    b.Property<bool>("InstantBookVerifiedOnly")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("IsAd")
                         .HasColumnType("boolean");
 
@@ -867,6 +877,8 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.HasIndex("UserId", "IsDeleted");
 
                     b.HasIndex("IsDeleted", "IsAd", "StartAt", "CreatedAt");
+
+                    b.HasIndex("IsDeleted", "IsAd", "InstantBookEnabled", "StartAt", "CreatedAt");
 
                     b.HasIndex("IsDeleted", "IsAd", "LuggageSize", "PetsAllowed", "SmokingAllowed", "FlexiblePickup", "StartAt");
 

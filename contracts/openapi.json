@@ -3335,6 +3335,13 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "InstantBookOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -3922,6 +3929,13 @@
           },
           {
             "name": "FlexiblePickup",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "InstantBookOnly",
             "in": "query",
             "schema": {
               "type": "boolean"
@@ -6500,6 +6514,8 @@
           "createdAt",
           "destinationLocationCity",
           "id",
+          "instantBookEnabled",
+          "instantBookVerifiedOnly",
           "isTransportNeed",
           "personSeatCount",
           "posterEmailConfirmed",
@@ -6616,6 +6632,17 @@
           },
           "flexiblePickup": {
             "type": "boolean",
+            "nullable": true
+          },
+          "instantBookEnabled": {
+            "type": "boolean"
+          },
+          "instantBookVerifiedOnly": {
+            "type": "boolean"
+          },
+          "instantBookMinRating": {
+            "type": "number",
+            "format": "double",
             "nullable": true
           }
         },
@@ -7888,6 +7915,8 @@
           "destinationAddress",
           "destinationCity",
           "id",
+          "instantBookEnabled",
+          "instantBookVerifiedOnly",
           "originAddress",
           "originCity",
           "price",
@@ -7952,6 +7981,17 @@
           },
           "flexiblePickup": {
             "type": "boolean",
+            "nullable": true
+          },
+          "instantBookEnabled": {
+            "type": "boolean"
+          },
+          "instantBookVerifiedOnly": {
+            "type": "boolean"
+          },
+          "instantBookMinRating": {
+            "type": "number",
+            "format": "double",
             "nullable": true
           },
           "createdAt": {
@@ -9490,6 +9530,7 @@
           "contactUnlocked",
           "createdAt",
           "id",
+          "instantBookFallback",
           "personCount",
           "price",
           "status",
@@ -9590,6 +9631,18 @@
           "unreadMessageCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "instantBookFallback": {
+            "type": "boolean"
+          },
+          "instantBookFallbackReason": {
+            "enum": [
+              "EmailNotVerified",
+              "MinRatingNotMet",
+              "EmailNotVerifiedAndMinRatingNotMet"
+            ],
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -9900,6 +9953,8 @@
       "RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel": {
         "required": [
           "availableSeatCount",
+          "instantBookEnabled",
+          "instantBookVerifiedOnly",
           "isAd",
           "price",
           "startAt"
@@ -9993,6 +10048,17 @@
             "type": "boolean",
             "nullable": true
           },
+          "instantBookEnabled": {
+            "type": "boolean"
+          },
+          "instantBookVerifiedOnly": {
+            "type": "boolean"
+          },
+          "instantBookMinRating": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
           "recurrenceDates": {
             "type": "array",
             "items": {
@@ -10056,6 +10122,8 @@
           "contactUnlocked",
           "createdAt",
           "id",
+          "instantBookEnabled",
+          "instantBookVerifiedOnly",
           "isAd",
           "isOwner",
           "price",
@@ -10152,6 +10220,17 @@
             "type": "boolean",
             "nullable": true
           },
+          "instantBookEnabled": {
+            "type": "boolean"
+          },
+          "instantBookVerifiedOnly": {
+            "type": "boolean"
+          },
+          "instantBookMinRating": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
           "recurrenceDates": {
             "type": "array",
             "items": {
@@ -10209,6 +10288,8 @@
       "RideShare.Application.DTOs.TransportOffer.UpdateTransportOfferRequest": {
         "required": [
           "availableSeatCount",
+          "instantBookEnabled",
+          "instantBookVerifiedOnly",
           "price",
           "startAt"
         ],
@@ -10301,6 +10382,17 @@
           },
           "flexiblePickup": {
             "type": "boolean",
+            "nullable": true
+          },
+          "instantBookEnabled": {
+            "type": "boolean"
+          },
+          "instantBookVerifiedOnly": {
+            "type": "boolean"
+          },
+          "instantBookMinRating": {
+            "type": "number",
+            "format": "double",
             "nullable": true
           }
         },

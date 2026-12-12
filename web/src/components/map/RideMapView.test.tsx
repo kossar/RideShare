@@ -30,6 +30,8 @@ const ride1: TransportAdListModel = {
   userCanView: true,
   posterEmailConfirmed: true,
   posterReviewCount: 0,
+  instantBookEnabled: false,
+  instantBookVerifiedOnly: false,
 };
 
 const ride2: TransportAdListModel = {
@@ -48,6 +50,8 @@ const ride2: TransportAdListModel = {
   userCanView: true,
   posterEmailConfirmed: true,
   posterReviewCount: 0,
+  instantBookEnabled: false,
+  instantBookVerifiedOnly: false,
 };
 
 describe("RideMapView and corridor filter URL sync", () => {

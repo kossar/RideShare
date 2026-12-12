@@ -10,6 +10,7 @@ import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import RatingBadge from "../reviews/RatingBadge";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
+import InstantBookBadge from "../ads/InstantBookBadge";
 import RidePreferenceChips, { hasRidePreferences } from "../ads/RidePreferenceChips";
 
 export type ITransportAdCardProps = {
@@ -88,6 +89,9 @@ const CardContainer = (props: ITransportAdCardProps) => {
                 "& .MuiChip-icon": { color: "inherit" },
               }}
             />
+            {!isNeed && props.transportAd.instantBookEnabled ? (
+              <InstantBookBadge size="small" />
+            ) : null}
             {isFull ? <Chip label={t("ads.card.full")} size="small" color="error" /> : null}
             <RatingBadge
               averageRating={props.transportAd.posterAverageRating}

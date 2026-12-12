@@ -441,6 +441,25 @@
       "moveUp": "Liiguta peatus üles",
       "moveDown": "Liiguta peatus alla",
       "removeStop": "Eemalda peatus"
+    },
+    "instantBook": {
+      "badge": "Kiirbroneerimine",
+      "filterToggle": "Ainult kiirbroneeritavad",
+      "filterChip": "Kiirbroneerimine",
+      "sectionTitle": "Kiirbroneerimine",
+      "toggleLabel": "Luba kiirbroneerimine (automaatne kinnitus)",
+      "toggleHint": "Sobivad reisijad kinnitatakse vabade kohtade olemasolul automaatselt ilma käsitsi kinnitamiseta.",
+      "verifiedOnlyLabel": "Nõua kinnitatud e-posti",
+      "minRatingLabel": "Reisija minimaalne hinne",
+      "anyRating": "Kõik hinded",
+      "ratingOption": "{{rating}}+ tähte",
+      "summaryEnabled": "Lubatud",
+      "summaryDisabled": "Keelatud (käsitsi kinnitus)",
+      "guardrailsSummary": "Nõuded: {{rules}}",
+      "guardrailNoRequirements": "Avatud kõigile reisijatele",
+      "detailDescription": "Sinu koht kinnitatakse kohe ilma juhi kinnitust ootamata.",
+      "detailGuardrails": "Juhi nõuded kiirkinnituseks: {{rules}}",
+      "minRatingShort": "Min hinne {{rating}}★"
     }
   },
   "matching": {
@@ -498,7 +517,14 @@
     "signInToRequest": "Logi sisse, et kohta küsida",
     "signInToOffer": "Logi sisse, et pakkumine teha",
     "signInToRequestHint": "Logi sisse, et kohta küsida ja pärast kinnitamist juhi kontaktandmeid näha.",
-    "signInToOfferHint": "Logi sisse, et sõitu pakkuda ja pärast kinnitamist reisija kontaktandmeid näha."
+    "signInToOfferHint": "Logi sisse, et sõitu pakkuda ja pärast kinnitamist reisija kontaktandmeid näha.",
+    "instantBookButton": "Kiirbroneeri",
+    "instantBookSend": "Broneeri kohe",
+    "instantBookedSuccess": "Koht on kohe kinnitatud! Kontaktandmed ja vestlus on nüüd avatud.",
+    "instantBookFallbackEmailNotVerified": "Sinu taotlus saadeti juhile käsitsi kinnitamiseks, kuna kiirbroneerimine eeldab kinnitatud e-posti aadressi.",
+    "instantBookFallbackMinRatingNotMet": "Sinu taotlus saadeti juhile käsitsi kinnitamiseks, kuna kiirbroneerimine eeldab reisija keskmist hinnet vähemalt {{rating}}★.",
+    "instantBookFallbackBoth": "Sinu taotlus saadeti juhile käsitsi kinnitamiseks, kuna kiirbroneerimine eeldab kinnitatud e-posti aadressi ja hinnet vähemalt {{rating}}★.",
+    "instantBookFallbackGeneric": "Sinu taotlus ei vastanud juhi kiirbroneerimise tingimustele ja saadeti käsitsi kinnitamiseks."
   },
   "schedule": {
     "title": "Minu plaan",

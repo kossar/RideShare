@@ -90,6 +90,7 @@ const submittedMatch: TransportMatchModel = {
   canComplete: false,
   canReportNoShow: false,
   unreadMessageCount: 0,
+  instantBookFallback: false,
 };
 
 describe("RideMatchingSection", () => {

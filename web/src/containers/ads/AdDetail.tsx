@@ -302,6 +302,13 @@ const AdDetail = ({ type }: AdDetailProps) => {
           petsAllowed: values.petsAllowed ?? null,
           smokingAllowed: values.smokingAllowed ?? null,
           flexiblePickup: values.flexiblePickup ?? null,
+          instantBookEnabled: Boolean(values.instantBookEnabled),
+          instantBookVerifiedOnly: Boolean(
+            values.instantBookEnabled && values.instantBookVerifiedOnly
+          ),
+          instantBookMinRating: values.instantBookEnabled
+            ? (values.instantBookMinRating ?? null)
+            : null,
         } satisfies UpdateTransportOfferRequest);
 
     if (affectedUpcomingMatchCount > 0 && hasMaterialChanges(ad, values, isNeed)) {

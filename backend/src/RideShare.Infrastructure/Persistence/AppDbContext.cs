@@ -181,7 +181,9 @@ public class AppDbContext : IdentityDbContext<
 
         builder.Entity<TransportOffer>().Property(o => o.Price).HasPrecision(9, 2);
         builder.Entity<TransportOffer>().Property(o => o.Description).HasMaxLength(512);
+        builder.Entity<TransportOffer>().Property(o => o.InstantBookMinRating).HasPrecision(3, 2);
         builder.Entity<TransportOffer>().HasIndex(o => new { o.IsDeleted, o.IsAd, o.StartAt, o.CreatedAt });
+        builder.Entity<TransportOffer>().HasIndex(o => new { o.IsDeleted, o.IsAd, o.InstantBookEnabled, o.StartAt, o.CreatedAt });
         builder.Entity<TransportOffer>().HasIndex(o => new
         {
             o.IsDeleted,

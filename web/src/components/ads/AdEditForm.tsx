@@ -5,6 +5,7 @@ import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import type { TransportNeedModel, TransportOfferModel } from "../../api/types";
 import { createEditAdSchema, type EditAdFormValues } from "../../validation/schemas";
+import InstantBookFields from "./InstantBookFields";
 import RidePreferencesFields from "./RidePreferencesFields";
 import StopLocationsEditor, { type StopRowError } from "./StopLocationsEditor";
 
@@ -56,6 +57,9 @@ function buildEditDefaults(
     vehicleMake: offerData?.vehicle?.make ?? "",
     vehicleModel: offerData?.vehicle?.model ?? "",
     vehicleNumber: offerData?.vehicle?.number ?? "",
+    instantBookEnabled: Boolean(offerData?.instantBookEnabled),
+    instantBookVerifiedOnly: Boolean(offerData?.instantBookVerifiedOnly),
+    instantBookMinRating: offerData?.instantBookMinRating ?? null,
   };
 }
 
@@ -87,6 +91,9 @@ const AdEditForm = ({ ad, isNeed, onSave, onCancel }: AdEditFormProps) => {
   const petsAllowed = watch("petsAllowed");
   const smokingAllowed = watch("smokingAllowed");
   const flexiblePickup = watch("flexiblePickup");
+  const instantBookEnabled = watch("instantBookEnabled") ?? false;
+  const instantBookVerifiedOnly = watch("instantBookVerifiedOnly") ?? false;
+  const instantBookMinRating = watch("instantBookMinRating") ?? null;
   const stopLocations = watch("stopLocations") ?? [];
 
   const stopRowErrors: StopRowError[] = Array.isArray(errors.stopLocations)
@@ -286,6 +293,24 @@ const AdEditForm = ({ ad, isNeed, onSave, onCancel }: AdEditFormProps) => {
 
         {!isNeed ? (
           <>
+            <Grid item xs={12}>
+              <InstantBookFields
+                value={{
+                  instantBookEnabled,
+                  instantBookVerifiedOnly,
+                  instantBookMinRating,
+                }}
+                onChange={(next) => {
+                  setValue("instantBookEnabled", next.instantBookEnabled, { shouldDirty: true });
+                  setValue("instantBookVerifiedOnly", next.instantBookVerifiedOnly, {
+                    shouldDirty: true,
+                  });
+                  setValue("instantBookMinRating", next.instantBookMinRating, {
+                    shouldDirty: true,
+                  });
+                }}
+              />
+            </Grid>
             <Grid item xs={12}>
               <StopLocationsEditor
                 stops={stopLocations}

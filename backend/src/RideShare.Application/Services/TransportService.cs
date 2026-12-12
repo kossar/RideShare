@@ -43,7 +43,12 @@ public class TransportService : ITransportService
         Guid TransportNeedId,
         Guid TransportOfferId,
         Guid NeedOwnerUserId,
-        Guid OfferOwnerUserId);
+        Guid OfferOwnerUserId,
+        ETransportStatus ResultingStatus = ETransportStatus.Submitted,
+        Guid? SecondaryNotifyRecipientId = null,
+        NotificationTemplate? SecondaryTemplate = null,
+        bool InstantBookFallback = false,
+        string? InstantBookFallbackReason = null);
 
     public async Task<ServiceResult<TransportMatchModel>> OfferForNeedAsync(
         Guid needId,
@@ -285,6 +290,16 @@ public class TransportService : ITransportService
                         CommitInfo: (SubmissionCommitInfo?)null);
                 }
 
+                var status = ETransportStatus.Submitted;
+                var instantBookFallback = false;
+                string? instantBookFallbackReason = null;
+
+                if (offer.InstantBookEnabled)
+                {
+                    (status, instantBookFallback, instantBookFallbackReason) =
+                        await EvaluateInstantBookEligibilityAsync(offer, passengerUserId, ct);
+                }
+
                 var counterNeed = new TransportNeed
                 {
                     UserId = passengerUserId,
@@ -302,24 +317,34 @@ public class TransportService : ITransportService
                     UserId = passengerUserId,
                     TransportOfferId = offer.Id,
                     TransportNeed = counterNeed,
-                    Status = ETransportStatus.Submitted
+                    Status = status
                 };
 
                 _unitOfWork.Transports.Add(transport);
                 await _unitOfWork.SaveChangesAsync(ct);
 
+                var isAccepted = status == ETransportStatus.Accepted;
                 return (
                     Failure: (ServiceResult<TransportMatchModel>?)null,
                     CommitInfo: new SubmissionCommitInfo(
-                        offer.UserId,
-                        ENotificationType.RequestReceived,
-                        new NotificationTemplate(NotificationContentKey.RequestReceived, new Dictionary<string, string>()),
+                        isAccepted ? passengerUserId : offer.UserId,
+                        isAccepted ? ENotificationType.MatchAccepted : ENotificationType.RequestReceived,
+                        new NotificationTemplate(
+                            isAccepted ? NotificationContentKey.MatchAccepted : NotificationContentKey.RequestReceived,
+                            new Dictionary<string, string>()),
                         $"/transportoffers/{offer.Id}",
                         transport.Id,
                         counterNeed.Id,
                         offer.Id,
                         passengerUserId,
-                        offer.UserId));
+                        offer.UserId,
+                        status,
+                        isAccepted ? offer.UserId : null,
+                        isAccepted
+                            ? new NotificationTemplate(NotificationContentKey.InstantBookDriverConfirmed, new Dictionary<string, string>())
+                            : null,
+                        instantBookFallback,
+                        instantBookFallbackReason));
             }, cancellationToken);
         }
         catch (UniqueConstraintViolationException)
@@ -335,6 +360,43 @@ public class TransportService : ITransportService
         return await CompleteSubmissionAsync(outcome.CommitInfo!, passengerUserId, cancellationToken);
     }
 
+    private async Task<(ETransportStatus Status, bool Fallback, string? FallbackReason)> EvaluateInstantBookEligibilityAsync(
+        TransportOffer offer,
+        Guid passengerUserId,
+        CancellationToken cancellationToken)
+    {
+        var emailVerifiedOk = true;
+        if (offer.InstantBookVerifiedOnly)
+        {
+            var passengerInfo = await _unitOfWork.Users.GetPublicProfileInfoAsync(passengerUserId, cancellationToken);
+            emailVerifiedOk = passengerInfo != null && passengerInfo.EmailConfirmed;
+        }
+
+        var minRatingOk = true;
+        if (offer.InstantBookMinRating.HasValue)
+        {
+            var (averageRating, reviewCount) = await _unitOfWork.Reviews.GetRatingStatsForUserAsync(passengerUserId, cancellationToken);
+            minRatingOk = reviewCount > 0
+                && averageRating.HasValue
+                && (decimal)averageRating.Value >= offer.InstantBookMinRating.Value;
+        }
+
+        if (emailVerifiedOk && minRatingOk)
+        {
+            return (ETransportStatus.Accepted, false, null);
+        }
+
+        var reason = (!emailVerifiedOk, !minRatingOk) switch
+        {
+            (true, true) => "EmailNotVerifiedAndMinRatingNotMet",
+            (true, false) => "EmailNotVerified",
+            (false, true) => "MinRatingNotMet",
+            _ => null
+        };
+
+        return (ETransportStatus.Submitted, true, reason);
+    }
+
     private async Task<ServiceResult<TransportMatchModel>> CompleteSubmissionAsync(
         SubmissionCommitInfo commitInfo,
         Guid actingUserId,
@@ -348,16 +410,33 @@ public class TransportService : ITransportService
             commitInfo.TransportId,
             CancellationToken.None);
 
+        if (commitInfo.SecondaryNotifyRecipientId.HasValue && commitInfo.SecondaryTemplate != null)
+        {
+            await NotifyTemplatedSafelyAsync(
+                commitInfo.SecondaryNotifyRecipientId.Value,
+                commitInfo.NotificationType,
+                commitInfo.SecondaryTemplate,
+                commitInfo.NotifyLink,
+                commitInfo.TransportId,
+                CancellationToken.None);
+        }
+
         await BroadcastMatchStatusChangedSafelyAsync(
             commitInfo.TransportId,
             commitInfo.TransportNeedId,
             commitInfo.TransportOfferId,
-            ETransportStatus.Submitted,
+            commitInfo.ResultingStatus,
             commitInfo.NeedOwnerUserId,
             commitInfo.OfferOwnerUserId,
             CancellationToken.None);
 
         var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(commitInfo.TransportId, actingUserId, CancellationToken.None);
+        if (dto != null)
+        {
+            dto.InstantBookFallback = commitInfo.InstantBookFallback;
+            dto.InstantBookFallbackReason = commitInfo.InstantBookFallbackReason;
+        }
+
         return ServiceResult.Ok(dto!);
     }
 

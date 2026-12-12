@@ -64,6 +64,11 @@ public abstract class TransportOfferRequestValidatorBase<T> : AbstractValidator<
             .Must(RidePreferenceHelper.IsValidLuggageSize)
             .WithMessage("LuggageSize must be one of: None, Small, Medium, Large.")
             .When(x => !string.IsNullOrWhiteSpace(x.LuggageSize));
+
+        RuleFor(x => x.InstantBookMinRating)
+            .InclusiveBetween(1.0m, 5.0m)
+            .WithMessage("InstantBookMinRating must be between 1.0 and 5.0.")
+            .When(x => x.InstantBookMinRating.HasValue);
     }
 }
 

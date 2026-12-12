@@ -139,7 +139,10 @@ public class TransportOfferService : ITransportOfferService
                     LuggageSize = RidePreferenceHelper.ParseNullableLuggageSize(model.LuggageSize),
                     PetsAllowed = model.PetsAllowed,
                     SmokingAllowed = model.SmokingAllowed,
-                    FlexiblePickup = model.FlexiblePickup
+                    FlexiblePickup = model.FlexiblePickup,
+                    InstantBookEnabled = model.InstantBookEnabled,
+                    InstantBookVerifiedOnly = model.InstantBookEnabled && model.InstantBookVerifiedOnly,
+                    InstantBookMinRating = model.InstantBookEnabled ? model.InstantBookMinRating : null
                 };
 
                 var added = _unitOfWork.TransportOffers.Add(entity);
@@ -315,6 +318,9 @@ public class TransportOfferService : ITransportOfferService
             existing.PetsAllowed = model.PetsAllowed;
             existing.SmokingAllowed = model.SmokingAllowed;
             existing.FlexiblePickup = model.FlexiblePickup;
+            existing.InstantBookEnabled = model.InstantBookEnabled;
+            existing.InstantBookVerifiedOnly = model.InstantBookEnabled && model.InstantBookVerifiedOnly;
+            existing.InstantBookMinRating = model.InstantBookEnabled ? model.InstantBookMinRating : null;
 
             if (startResult.Location != null)
             {

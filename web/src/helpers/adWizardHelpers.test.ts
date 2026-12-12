@@ -29,6 +29,8 @@ describe("adWizardHelpers", () => {
         userCanView: true,
         posterEmailConfirmed: true,
         posterReviewCount: 0,
+        instantBookEnabled: false,
+        instantBookVerifiedOnly: false,
       },
       {
         id: "2",
@@ -42,6 +44,8 @@ describe("adWizardHelpers", () => {
         userCanView: true,
         posterEmailConfirmed: true,
         posterReviewCount: 0,
+        instantBookEnabled: false,
+        instantBookVerifiedOnly: false,
       },
       {
         id: "3",
@@ -55,6 +59,8 @@ describe("adWizardHelpers", () => {
         userCanView: true,
         posterEmailConfirmed: true,
         posterReviewCount: 0,
+        instantBookEnabled: false,
+        instantBookVerifiedOnly: false,
       },
     ];
 

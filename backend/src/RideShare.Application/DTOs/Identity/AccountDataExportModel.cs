@@ -74,6 +74,9 @@ public class ExportedTransportOfferModel
     public bool? PetsAllowed { get; set; }
     public bool? SmokingAllowed { get; set; }
     public bool? FlexiblePickup { get; set; }
+    public bool InstantBookEnabled { get; set; }
+    public bool InstantBookVerifiedOnly { get; set; }
+    public decimal? InstantBookMinRating { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? ModifiedAt { get; set; }
 }

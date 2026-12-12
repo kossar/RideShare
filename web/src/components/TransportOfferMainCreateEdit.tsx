@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { normalizeLanguage } from "../i18n";
 import { ITransportOfferCreateEditProps } from "../types/ITransportOfferCreateEditProps";
 import DepartureTimePresets from "./ads/DepartureTimePresets";
+import InstantBookFields from "./ads/InstantBookFields";
 import RidePreferencesFields from "./ads/RidePreferencesFields";
 
 const TransportOfferMainCreateEdit = (props: ITransportOfferCreateEditProps) => {
@@ -113,6 +114,21 @@ const TransportOfferMainCreateEdit = (props: ITransportOfferCreateEditProps) => 
             petsAllowed: next.petsAllowed ?? null,
             smokingAllowed: next.smokingAllowed ?? null,
             flexiblePickup: next.flexiblePickup ?? null,
+          })
+        }
+      />
+      <InstantBookFields
+        value={{
+          instantBookEnabled: Boolean(props.transportOffer.instantBookEnabled),
+          instantBookVerifiedOnly: Boolean(props.transportOffer.instantBookVerifiedOnly),
+          instantBookMinRating: props.transportOffer.instantBookMinRating ?? null,
+        }}
+        onChange={(next) =>
+          props.setTransportOffer({
+            ...props.transportOffer,
+            instantBookEnabled: next.instantBookEnabled,
+            instantBookVerifiedOnly: next.instantBookVerifiedOnly,
+            instantBookMinRating: next.instantBookMinRating,
           })
         }
       />

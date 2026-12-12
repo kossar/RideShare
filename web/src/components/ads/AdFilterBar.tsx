@@ -1,4 +1,5 @@
 import AlertIcon from "@mui/icons-material/NotificationsActiveOutlined";
+import BoltRoundedIcon from "@mui/icons-material/BoltRounded";
 import SearchIcon from "@mui/icons-material/Search";
 import TuneIcon from "@mui/icons-material/Tune";
 import {
@@ -47,6 +48,7 @@ export interface AdFilterState {
   petsAllowed?: string;
   smokingAllowed?: string;
   flexiblePickup?: string;
+  instantBookOnly?: string;
   sortBy: AdSortOption;
   page: number;
 }
@@ -71,6 +73,7 @@ export const EMPTY_AD_FILTERS: AdFilterState = {
   petsAllowed: "",
   smokingAllowed: "",
   flexiblePickup: "",
+  instantBookOnly: "",
   sortBy: "newest",
   page: 1,
 };
@@ -106,6 +109,7 @@ export function hasActiveAdFilters(filters: AdFilterState): boolean {
     filters.originCity ||
     filters.destinationCity ||
     filters.fromDate ||
+    filters.instantBookOnly === "true" ||
     hasSecondaryAdFilters(filters)
   );
 }
@@ -147,6 +151,7 @@ export function parseAdFiltersFromSearchParams(params: URLSearchParams): AdFilte
     petsAllowed: parseBoolParam(params.get("petsAllowed")),
     smokingAllowed: parseBoolParam(params.get("smokingAllowed")),
     flexiblePickup: parseBoolParam(params.get("flexiblePickup")),
+    instantBookOnly: parseBoolParam(params.get("instantBookOnly")) === "true" ? "true" : "",
     sortBy,
     page,
   };
@@ -163,6 +168,7 @@ function appendCommonFilterParams(params: URLSearchParams, filters: AdFilterStat
   if (filters.petsAllowed?.trim()) params.set("petsAllowed", filters.petsAllowed.trim());
   if (filters.smokingAllowed?.trim()) params.set("smokingAllowed", filters.smokingAllowed.trim());
   if (filters.flexiblePickup?.trim()) params.set("flexiblePickup", filters.flexiblePickup.trim());
+  if (filters.instantBookOnly === "true") params.set("instantBookOnly", "true");
   if (hasCorridorFilters(filters)) {
     params.set("originLat", filters.originLat!.trim());
     params.set("originLng", filters.originLng!.trim());
@@ -479,6 +485,13 @@ const AdFilterBar = ({
             ? t("ads.preferences.flexiblePickup")
             : t("ads.preferences.fixedPickup"),
         onDelete: () => removePatch({ flexiblePickup: "" }),
+      });
+    }
+    if (filters.instantBookOnly === "true") {
+      chips.push({
+        key: "instantBookOnly",
+        label: t("ads.instantBook.filterChip"),
+        onDelete: () => removePatch({ instantBookOnly: "" }),
       });
     }
     if (hasCorridorFilters(filters)) {
@@ -830,7 +843,31 @@ const AdFilterBar = ({
             </Collapse>
 
             {adType ? (
-              <Box sx={{ mt: 1.5, display: "flex", justifyContent: "flex-start" }}>
+              <Box
+                sx={{
+                  mt: 1.5,
+                  display: "flex",
+                  justifyContent: "flex-start",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 1,
+                }}
+              >
+                {adType === "Offer" ? (
+                  <Chip
+                    clickable
+                    size="small"
+                    icon={<BoltRoundedIcon fontSize="small" />}
+                    label={t("ads.instantBook.filterToggle")}
+                    color={filters.instantBookOnly === "true" ? "success" : "default"}
+                    variant={filters.instantBookOnly === "true" ? "filled" : "outlined"}
+                    aria-pressed={filters.instantBookOnly === "true"}
+                    onClick={() => {
+                      const nextValue = filters.instantBookOnly === "true" ? "" : "true";
+                      onApply({ ...draft, instantBookOnly: nextValue, page: 1 });
+                    }}
+                  />
+                ) : null}
                 <Button
                   type="button"
                   size="small"

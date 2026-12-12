@@ -19,6 +19,9 @@ public interface ITransportOfferRequest
     string? Description { get; }
     DateTime StartAt { get; }
     string? LuggageSize { get; }
+    bool InstantBookEnabled { get; }
+    bool InstantBookVerifiedOnly { get; }
+    decimal? InstantBookMinRating { get; }
 }
 
 public class UpdateTransportOfferRequest : ITransportOfferRequest
@@ -41,4 +44,7 @@ public class UpdateTransportOfferRequest : ITransportOfferRequest
     public bool? PetsAllowed { get; set; }
     public bool? SmokingAllowed { get; set; }
     public bool? FlexiblePickup { get; set; }
+    public bool InstantBookEnabled { get; set; }
+    public bool InstantBookVerifiedOnly { get; set; }
+    public decimal? InstantBookMinRating { get; set; }
 }

@@ -8,6 +8,7 @@ import { createRequestFormSchema, type RequestFormValues } from "../../validatio
 export interface RequestForOfferFormProps {
   defaultCount: number;
   defaultPrice: number;
+  instantBookEnabled?: boolean;
   onSubmit: (values: RequestFormValues) => Promise<void>;
   onCancel: () => void;
 }
@@ -15,6 +16,7 @@ export interface RequestForOfferFormProps {
 const RequestForOfferForm = ({
   defaultCount,
   defaultPrice,
+  instantBookEnabled = false,
   onSubmit,
   onCancel,
 }: RequestForOfferFormProps) => {
@@ -110,7 +112,7 @@ const RequestForOfferForm = ({
           disabled={isSubmitting}
           startIcon={isSubmitting ? <CircularProgress size={16} color="inherit" /> : null}
         >
-          {t("matching.sendRequest")}
+          {instantBookEnabled ? t("matching.instantBookSend") : t("matching.sendRequest")}
         </Button>
         <Button variant="outlined" onClick={onCancel}>
           {t("common.cancel")}

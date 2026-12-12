@@ -31,6 +31,7 @@ public class AdFilterParams
     public bool? PetsAllowed { get; set; }
     public bool? SmokingAllowed { get; set; }
     public bool? FlexiblePickup { get; set; }
+    public bool? InstantBookOnly { get; set; }
 
     public static bool IsValidSortBy(string? value) =>
         !string.IsNullOrWhiteSpace(value)

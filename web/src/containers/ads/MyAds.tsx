@@ -38,6 +38,7 @@ import { AppContext } from "../../context/AppContext";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { BaseService } from "../../services/BaseService";
+import InstantBookBadge from "../../components/ads/InstantBookBadge";
 
 type StatusTab = "active" | "past";
 type TypeFilter = "all" | "needs" | "offers";
@@ -479,6 +480,9 @@ const MyAds = () => {
                             color="secondary"
                             variant="outlined"
                           />
+                        ) : null}
+                        {!ad.isTransportNeed && ad.instantBookEnabled ? (
+                          <InstantBookBadge size="small" />
                         ) : null}
                         {expired ? (
                           <Chip size="small" label={t("myAds.expired")} color="warning" />

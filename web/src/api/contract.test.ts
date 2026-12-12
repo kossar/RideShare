@@ -221,6 +221,7 @@ describe("OpenAPI generated contract types", () => {
       canComplete: false,
       canReportNoShow: false,
       unreadMessageCount: 0,
+      instantBookFallback: false,
       noShowReason: "Counterpart did not arrive",
     };
     const expiredScheduleItem: ScheduleItemModel = {
@@ -257,6 +258,9 @@ describe("OpenAPI generated contract types", () => {
       availableSeatCount: 3,
       price: 15,
       startAt: "2026-12-10T10:00:00Z",
+      instantBookEnabled: true,
+      instantBookVerifiedOnly: true,
+      instantBookMinRating: 4.5,
     };
     const updateVehicleReq: UpdateVehicleRequest = {
       number: "123ABC",

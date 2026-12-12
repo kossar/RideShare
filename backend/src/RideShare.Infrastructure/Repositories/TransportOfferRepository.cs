@@ -218,6 +218,11 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             }
 
             query = TransportAdQueryHelper.ApplyPreferenceFilters(query, filter);
+
+            if (filter.InstantBookOnly == true)
+            {
+                query = query.Where(to => to.InstantBookEnabled);
+            }
         }
 
         return (filter?.SortBy?.Trim().ToLowerInvariant()) switch
@@ -376,7 +381,10 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                             : nameof(ELuggageSize.Large),
             PetsAllowed = to.PetsAllowed,
             SmokingAllowed = to.SmokingAllowed,
-            FlexiblePickup = to.FlexiblePickup
+            FlexiblePickup = to.FlexiblePickup,
+            InstantBookEnabled = to.InstantBookEnabled,
+            InstantBookVerifiedOnly = to.InstantBookVerifiedOnly,
+            InstantBookMinRating = to.InstantBookMinRating
         };
 
     public async Task<TransportOfferModel?> GetDtoByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default)
@@ -476,6 +484,9 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                 PetsAllowed = to.PetsAllowed,
                 SmokingAllowed = to.SmokingAllowed,
                 FlexiblePickup = to.FlexiblePickup,
+                InstantBookEnabled = to.InstantBookEnabled,
+                InstantBookVerifiedOnly = to.InstantBookVerifiedOnly,
+                InstantBookMinRating = to.InstantBookMinRating,
                 StartLocation = to.StartLocation == null
                     ? null!
                     : new CreateUpdateLocationModel
