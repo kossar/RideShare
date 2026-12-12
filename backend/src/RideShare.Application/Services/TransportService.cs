@@ -784,8 +784,9 @@ public class TransportService : ITransportService
                         CommitInfo: null);
                 }
 
+                var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
                 var startAt = ResolveStartAt(transport);
-                if (startAt > _timeProvider.GetUtcNow().UtcDateTime)
+                if (startAt > utcNow)
                 {
                     return (
                         Failure: ServiceResult.Conflict<TransportMatchModel>(
@@ -793,11 +794,11 @@ public class TransportService : ITransportService
                         CommitInfo: null);
                 }
 
-                var transitioned = await _unitOfWork.Transports.TryTransitionDecisionStatusAsync(
+                var transitioned = await _unitOfWork.Transports.TryCompleteAndClaimReviewRemindersAsync(
                     transport,
-                    ETransportStatus.Accepted,
-                    ETransportStatus.Completed,
-                    cancellationToken: ct);
+                    utcNow,
+                    utcNow + ReviewReminderHelper.ClaimLeaseDuration,
+                    ct);
                 if (!transitioned)
                 {
                     return (
@@ -808,7 +809,7 @@ public class TransportService : ITransportService
 
                 await _unitOfWork.TripShares.ExpireActiveForTransportsAsync(
                     [transport.Id],
-                    _timeProvider.GetUtcNow().UtcDateTime + TripShareService.PostTerminalGracePeriod,
+                    utcNow + TripShareService.PostTerminalGracePeriod,
                     ct);
 
                 return (
@@ -823,7 +824,8 @@ public class TransportService : ITransportService
                         transport.TransportOfferId,
                         ETransportStatus.Completed,
                         transport.TransportNeed!.UserId,
-                        transport.TransportOffer!.UserId));
+                        transport.TransportOffer!.UserId,
+                        ReviewRemindersClaimed: true));
             },
             allowDeletedParentAds: true,
             cancellationToken);
@@ -843,39 +845,54 @@ public class TransportService : ITransportService
             commitInfo.OfferOwnerUserId,
             CancellationToken.None);
 
-        if (commitInfo.NeedOwnerUserId != commitInfo.OfferOwnerUserId)
+        if (commitInfo.ReviewRemindersClaimed)
         {
-            try
+            var processedAtUtc = _timeProvider.GetUtcNow().UtcDateTime;
+            if (commitInfo.NeedOwnerUserId != commitInfo.OfferOwnerUserId)
             {
-                var dueInfo = await _unitOfWork.Transports.GetDueCompletionInfoByIdAsync(
-                    commitInfo.TransportId,
-                    CancellationToken.None);
+                DueRideCompletionInfo? dueInfo = null;
+                try
+                {
+                    dueInfo = await _unitOfWork.Transports.GetDueCompletionInfoByIdAsync(
+                        commitInfo.TransportId,
+                        CancellationToken.None);
+                }
+                catch (Exception ex)
+                {
+                    _unitOfWork.ClearChangeTracker();
+                    _logger.LogWarning(
+                        ex,
+                        "Failed post-commit review reminder lookup for completed transport {TransportId}.",
+                        commitInfo.TransportId);
+                }
+
                 if (dueInfo != null)
                 {
-                    var remindersSent = await ReviewReminderHelper.SendReviewRemindersSafelyAsync(
+                    await ReviewReminderHelper.SendAndFinalizeClaimedReviewRemindersAsync(
                         _unitOfWork,
                         _notificationService,
                         _logger,
                         dueInfo,
+                        processedAtUtc,
                         CancellationToken.None);
-                    if (remindersSent)
-                    {
-                        await MarkReviewRemindersProcessedSafelyAsync(commitInfo.TransportId, CancellationToken.None);
-                    }
+                }
+                else
+                {
+                    await ReviewReminderHelper.ReleaseReviewRemindersClaimSafelyAsync(
+                        _unitOfWork,
+                        _logger,
+                        commitInfo.TransportId);
                 }
             }
-            catch (Exception ex)
+            else
             {
-                _unitOfWork.ClearChangeTracker();
-                _logger.LogWarning(
-                    ex,
-                    "Failed post-commit review reminder processing for completed transport {TransportId}.",
-                    commitInfo.TransportId);
+                await ReviewReminderHelper.MarkReviewRemindersProcessedSafelyAsync(
+                    _unitOfWork,
+                    _logger,
+                    commitInfo.TransportId,
+                    processedAtUtc,
+                    CancellationToken.None);
             }
-        }
-        else
-        {
-            await MarkReviewRemindersProcessedSafelyAsync(commitInfo.TransportId, CancellationToken.None);
         }
 
         var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(commitInfo.TransportId, actingUserId, CancellationToken.None);
@@ -1234,7 +1251,8 @@ public class TransportService : ITransportService
         ETransportStatus ResultingStatus,
         Guid NeedOwnerUserId,
         Guid OfferOwnerUserId,
-        NotificationTemplate? SecondaryTemplate = null);
+        NotificationTemplate? SecondaryTemplate = null,
+        bool ReviewRemindersClaimed = false);
 
     private async Task<ServiceResult<TransportMatchModel>> ExecuteDecisionAsync(
         Guid transportId,
@@ -1613,31 +1631,6 @@ public class TransportService : ITransportService
                 type,
                 transportId,
                 recipientUserId);
-        }
-    }
-
-    private async Task MarkReviewRemindersProcessedSafelyAsync(
-        Guid transportId,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            await _unitOfWork.Transports.MarkReviewRemindersProcessedAsync(
-                transportId,
-                _timeProvider.GetUtcNow().UtcDateTime,
-                cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _unitOfWork.ClearChangeTracker();
-            _logger.LogWarning(
-                ex,
-                "Failed to record review reminder completion state for transport {TransportId}.",
-                transportId);
         }
     }
 

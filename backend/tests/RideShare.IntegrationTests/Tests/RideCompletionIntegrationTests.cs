@@ -44,12 +44,33 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
 
     private sealed class RecordingEmailSender : IEmailSender
     {
+        private int _blockNextMatchEmail;
+        private TaskCompletionSource? _blockedEntered;
+        private TaskCompletionSource? _releaseBlocked;
+
         public ConcurrentQueue<EmailMessage> Sent { get; } = new();
 
-        public Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
+        public (Task Entered, TaskCompletionSource Release) ArmNextReviewReminderGate()
         {
+            _blockedEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _releaseBlocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Interlocked.Exchange(ref _blockNextMatchEmail, 1);
+            return (_blockedEntered.Task, _releaseBlocked);
+        }
+
+        public async Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
+        {
+            if (message.Subject.Contains("Rate your ride", StringComparison.Ordinal)
+                && Interlocked.CompareExchange(ref _blockNextMatchEmail, 0, 1) == 1)
+            {
+                _blockedEntered?.TrySetResult();
+                if (_releaseBlocked != null)
+                {
+                    await _releaseBlocked.Task;
+                }
+            }
+
             Sent.Enqueue(message);
-            return Task.CompletedTask;
         }
     }
 
@@ -642,8 +663,10 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
 
             entity1.Status.Should().Be(ETransportStatus.Completed);
             entity1.ReviewRemindersProcessedAt.Should().BeNull();
+            entity1.ReviewRemindersClaimedUntilUtc.Should().BeNull();
             entity2.Status.Should().Be(ETransportStatus.Completed);
             entity2.ReviewRemindersProcessedAt.Should().NotBeNull();
+            entity2.ReviewRemindersClaimedUntilUtc.Should().BeNull();
 
             var remindersAfterFirstSweep = await db.Notifications.AsNoTracking()
                 .Where(n => n.Type == ENotificationType.ReviewReminder)
@@ -665,6 +688,7 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
             var db = finalScope.ServiceProvider.GetRequiredService<AppDbContext>();
             var entity1 = await db.Transports.AsNoTracking().SingleAsync(t => t.Id == match1.Id);
             entity1.ReviewRemindersProcessedAt.Should().NotBeNull();
+            entity1.ReviewRemindersClaimedUntilUtc.Should().BeNull();
 
             var allReminders = await db.Notifications.AsNoTracking()
                 .Where(n => n.Type == ENotificationType.ReviewReminder)
@@ -677,6 +701,165 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
             .Should().Be(2);
         emailRecorder.Sent.Count(e => e.ToEmail == passengerEmail && e.Subject.Contains("Rate your ride", StringComparison.Ordinal))
             .Should().Be(2);
+    }
+
+    [Fact]
+    public async Task ParticipantCompleteEndpoint_AndConcurrentBackgroundRetrySweep_EmitAtMostOneReviewReminderAndEmailPerParticipant()
+    {
+        var (factory, emailRecorder) = CreateFactoryWithEmailRecorder();
+        using var _f = factory;
+        using var driver = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passenger = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var driverEmail = $"race-drv-{Guid.NewGuid():N}@rideshare.ee";
+        var passengerEmail = $"race-pas-{Guid.NewGuid():N}@rideshare.ee";
+
+        var driverToken = await RegisterAsync(factory, driver, driverEmail, "Marten", "Mägi");
+        var passengerToken = await RegisterAsync(factory, passenger, passengerEmail, "Liis", "Lepp");
+        driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+
+        var offer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "777RAC" },
+            AvailableSeatCount = 2,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddHours(2)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var match = await (await passenger.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer!.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 12m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        (await driver.PostAsync($"api/v1/Transports/{match!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await BackdateOfferAsync(factory, offer.Id, DateTime.UtcNow.AddMinutes(-10));
+
+        // Pause CompleteAsync mid-reminder delivery (after Status=Completed commit, before ReviewRemindersProcessedAt is set)
+        var (enteredEmailSend, releaseEmailSend) = emailRecorder.ArmNextReviewReminderGate();
+        var completeTask = passenger.PostAsync($"api/v1/Transports/{match.Id}/complete", null);
+        await enteredEmailSend;
+
+        // Overlap RetryPendingReviewRemindersAsync from a separate DI scope while CompleteAsync is in-flight
+        using (var sweepScope = factory.Services.CreateScope())
+        {
+            var completionService = sweepScope.ServiceProvider.GetRequiredService<Application.Services.IRideCompletionService>();
+            var swept = await completionService.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100);
+            swept.Should().Be(0);
+        }
+
+        releaseEmailSend.SetResult();
+        var completeResp = await completeTask;
+        completeResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using (var verifyScope = factory.Services.CreateScope())
+        {
+            var db = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var entity = await db.Transports.AsNoTracking().SingleAsync(t => t.Id == match.Id);
+            entity.Status.Should().Be(ETransportStatus.Completed);
+            entity.ReviewRemindersProcessedAt.Should().NotBeNull();
+            entity.ReviewRemindersClaimedUntilUtc.Should().BeNull();
+
+            var notifications = await db.Notifications.AsNoTracking()
+                .Where(n => n.Type == ENotificationType.ReviewReminder && n.RelatedTransportId == match.Id)
+                .ToListAsync();
+            notifications.Should().HaveCount(2);
+            notifications.Select(n => n.UserId).Should().OnlyHaveUniqueItems();
+        }
+
+        emailRecorder.Sent.Count(e => e.ToEmail == driverEmail && e.Subject.Contains("Rate your ride", StringComparison.Ordinal))
+            .Should().Be(1);
+        emailRecorder.Sent.Count(e => e.ToEmail == passengerEmail && e.Subject.Contains("Rate your ride", StringComparison.Ordinal))
+            .Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ConcurrentBackgroundSweeps_OnUnclaimedCompletedRide_EmitAtMostOneReviewReminderAndEmailPerParticipant()
+    {
+        var (factory, emailRecorder) = CreateFactoryWithEmailRecorder();
+        using var _f = factory;
+        using var driver = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passenger = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var driverEmail = $"swp-drv-{Guid.NewGuid():N}@rideshare.ee";
+        var passengerEmail = $"swp-pas-{Guid.NewGuid():N}@rideshare.ee";
+
+        var driverToken = await RegisterAsync(factory, driver, driverEmail, "Marten", "Mägi");
+        var passengerToken = await RegisterAsync(factory, passenger, passengerEmail, "Liis", "Lepp");
+        driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+
+        var offer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "888SWP" },
+            AvailableSeatCount = 2,
+            Price = 14m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddHours(2)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var match = await (await passenger.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer!.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 14m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        (await driver.PostAsync($"api/v1/Transports/{match!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await BackdateOfferAsync(factory, offer.Id, DateTime.UtcNow.AddMinutes(-10));
+
+        // Put the match into Completed with unclaimed pending reminders (simulating a post-failure retry state)
+        using (var setupScope = factory.Services.CreateScope())
+        {
+            var db = setupScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var entity = await db.Transports.SingleAsync(t => t.Id == match.Id);
+            entity.Status = ETransportStatus.Completed;
+            entity.ReviewRemindersProcessedAt = null;
+            entity.ReviewRemindersClaimedUntilUtc = null;
+            await db.SaveChangesAsync();
+        }
+
+        var (enteredEmailSend, releaseEmailSend) = emailRecorder.ArmNextReviewReminderGate();
+        var sweep1Task = Task.Run(async () =>
+        {
+            using var scope1 = factory.Services.CreateScope();
+            var service1 = scope1.ServiceProvider.GetRequiredService<Application.Services.IRideCompletionService>();
+            await service1.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100);
+        });
+
+        await enteredEmailSend;
+
+        // Run second concurrent sweep from a separate DI scope while Sweep 1 is mid-delivery
+        using (var scope2 = factory.Services.CreateScope())
+        {
+            var service2 = scope2.ServiceProvider.GetRequiredService<Application.Services.IRideCompletionService>();
+            await service2.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100);
+        }
+
+        releaseEmailSend.SetResult();
+        await sweep1Task;
+
+        using (var verifyScope = factory.Services.CreateScope())
+        {
+            var db = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var entity = await db.Transports.AsNoTracking().SingleAsync(t => t.Id == match.Id);
+            entity.ReviewRemindersProcessedAt.Should().NotBeNull();
+            entity.ReviewRemindersClaimedUntilUtc.Should().BeNull();
+
+            var notifications = await db.Notifications.AsNoTracking()
+                .Where(n => n.Type == ENotificationType.ReviewReminder && n.RelatedTransportId == match.Id)
+                .ToListAsync();
+            notifications.Should().HaveCount(2);
+            notifications.Select(n => n.UserId).Should().OnlyHaveUniqueItems();
+        }
+
+        emailRecorder.Sent.Count(e => e.ToEmail == driverEmail && e.Subject.Contains("Rate your ride", StringComparison.Ordinal))
+            .Should().Be(1);
+        emailRecorder.Sent.Count(e => e.ToEmail == passengerEmail && e.Subject.Contains("Rate your ride", StringComparison.Ordinal))
+            .Should().Be(1);
     }
 
     private sealed class AddSaveChangesInterceptorConfiguration(IInterceptor interceptor)

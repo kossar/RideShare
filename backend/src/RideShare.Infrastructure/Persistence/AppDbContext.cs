@@ -147,7 +147,9 @@ public class AppDbContext : IdentityDbContext<
             .HasFilter("\"IsDeleted\" = false AND \"Status\" = 60");
 
         builder.Entity<Transport>()
-            .HasIndex(t => new { t.IsDeleted, t.Status, t.ReviewRemindersProcessedAt }, "IX_Transports_PendingReviewReminders")
+            .HasIndex(
+                t => new { t.IsDeleted, t.Status, t.ReviewRemindersProcessedAt, t.ReviewRemindersClaimedUntilUtc },
+                "IX_Transports_PendingReviewReminders")
             .HasFilter("\"IsDeleted\" = false AND \"Status\" = 40 AND \"ReviewRemindersProcessedAt\" IS NULL");
 
         builder.Entity<Transport>()
@@ -318,6 +320,12 @@ public class AppDbContext : IdentityDbContext<
         builder.Entity<Notification>().Property(n => n.TemplateParamsJson).HasMaxLength(2048);
         builder.Entity<Notification>().Property(n => n.LinkUrl).HasMaxLength(256);
         builder.Entity<Notification>().HasIndex(n => new { n.UserId, n.IsDeleted, n.ReadAt, n.CreatedAt });
+        builder.Entity<Notification>()
+            .HasIndex(
+                n => new { n.UserId, n.RelatedTransportId, n.Type },
+                "IX_Notifications_Unique_ReviewReminder")
+            .IsUnique()
+            .HasFilter("\"IsDeleted\" = false AND \"RelatedTransportId\" IS NOT NULL AND \"Type\" = 7");
 
         // Review
         builder.Entity<Review>()

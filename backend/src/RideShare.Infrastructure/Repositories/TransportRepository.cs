@@ -16,12 +16,18 @@ namespace RideShare.Infrastructure.Repositories;
 
 public class TransportRepository : BaseRepository<Transport>, ITransportRepository
 {
+    private static readonly SemaphoreSlim[] NonRelationalReviewReminderStripes =
+        Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+
     private readonly IIdempotencyMutationState? _mutationState;
 
     public TransportRepository(AppDbContext dbContext, IIdempotencyMutationState? mutationState = null) : base(dbContext)
     {
         _mutationState = mutationState;
     }
+
+    private static SemaphoreSlim GetNonRelationalReviewReminderStripe(Guid transportId) =>
+        NonRelationalReviewReminderStripes[(transportId.GetHashCode() & int.MaxValue) % NonRelationalReviewReminderStripes.Length];
 
     public Task<PagedResult<TransportMatchModel>> GetMatchesForNeedAsync(
         Guid needId,
@@ -275,6 +281,62 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pgEx)
         {
             throw new UniqueConstraintViolationException(pgEx.ConstraintName, ex);
+        }
+    }
+
+    public async Task<bool> TryCompleteAndClaimReviewRemindersAsync(
+        Transport transport,
+        DateTime completedAtUtc,
+        DateTime reviewRemindersClaimedUntilUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (DbContext.Database.IsRelational())
+        {
+            try
+            {
+                var updated = await DbSet
+                    .Where(t => t.Id == transport.Id && !t.IsDeleted && t.Status == ETransportStatus.Accepted)
+                    .ExecuteUpdateAsync(
+                        setters => setters
+                            .SetProperty(t => t.Status, ETransportStatus.Completed)
+                            .SetProperty(t => t.ReviewRemindersClaimedUntilUtc, reviewRemindersClaimedUntilUtc)
+                            .SetProperty(t => t.ModifiedAt, completedAtUtc),
+                        cancellationToken);
+                if (updated == 1)
+                {
+                    _mutationState?.RecordWrite();
+                }
+
+                return updated == 1;
+            }
+            catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation)
+            {
+                throw new UniqueConstraintViolationException(ex.ConstraintName, ex);
+            }
+            catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pgEx)
+            {
+                throw new UniqueConstraintViolationException(pgEx.ConstraintName, ex);
+            }
+        }
+
+        var stripe = GetNonRelationalReviewReminderStripe(transport.Id);
+        await stripe.WaitAsync(cancellationToken);
+        try
+        {
+            await DbContext.Entry(transport).ReloadAsync(cancellationToken);
+            if (transport.IsDeleted || transport.Status != ETransportStatus.Accepted)
+            {
+                return false;
+            }
+
+            transport.Status = ETransportStatus.Completed;
+            transport.ReviewRemindersClaimedUntilUtc = reviewRemindersClaimedUntilUtc;
+            await DbContext.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        finally
+        {
+            stripe.Release();
         }
     }
 
@@ -1087,9 +1149,60 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             t.TransportOfferId));
     }
 
+    private async Task<bool> ExecuteNonRelationalReviewReminderMutationAsync(
+        Guid transportId,
+        Func<Task<Transport?>> findAsync,
+        Func<Transport, bool> isEligible,
+        Action<Transport> apply,
+        CancellationToken cancellationToken)
+    {
+        var stripe = GetNonRelationalReviewReminderStripe(transportId);
+        await stripe.WaitAsync(cancellationToken);
+        try
+        {
+            var entity = await findAsync();
+            if (entity == null)
+            {
+                return false;
+            }
+
+            if (DbContext.Entry(entity).State == EntityState.Unchanged)
+            {
+                await DbContext.Entry(entity).ReloadAsync(cancellationToken);
+                if (entity.IsDeleted || !isEligible(entity))
+                {
+                    return false;
+                }
+            }
+
+            apply(entity);
+            try
+            {
+                await DbContext.SaveChangesAsync(cancellationToken);
+                return true;
+            }
+            catch
+            {
+                DbContext.Entry(entity).State = EntityState.Detached;
+                throw;
+            }
+        }
+        finally
+        {
+            stripe.Release();
+        }
+    }
+
+    public Task<bool> TryMarkAsCompletedAsync(
+        Guid transportId,
+        DateTime completedAtUtc,
+        CancellationToken cancellationToken = default) =>
+        TryMarkAsCompletedAsync(transportId, completedAtUtc, reviewRemindersClaimedUntilUtc: null, cancellationToken);
+
     public async Task<bool> TryMarkAsCompletedAsync(
         Guid transportId,
         DateTime completedAtUtc,
+        DateTime? reviewRemindersClaimedUntilUtc,
         CancellationToken cancellationToken = default)
     {
         if (DbContext.Database.IsRelational())
@@ -1099,6 +1212,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 .ExecuteUpdateAsync(
                     setters => setters
                         .SetProperty(t => t.Status, ETransportStatus.Completed)
+                        .SetProperty(t => t.ReviewRemindersClaimedUntilUtc, reviewRemindersClaimedUntilUtc)
                         .SetProperty(t => t.ModifiedAt, completedAtUtc),
                     cancellationToken);
             if (updated == 1)
@@ -1109,25 +1223,32 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             return updated == 1;
         }
 
-        var entity = await Queryable
-            .FirstOrDefaultAsync(t => t.Id == transportId && t.Status == ETransportStatus.Accepted, cancellationToken);
-        if (entity == null)
-        {
-            return false;
-        }
-
-        entity.Status = ETransportStatus.Completed;
-        await DbContext.SaveChangesAsync(cancellationToken);
-        return true;
+        return await ExecuteNonRelationalReviewReminderMutationAsync(
+            transportId,
+            () => Queryable.FirstOrDefaultAsync(t => t.Id == transportId && t.Status == ETransportStatus.Accepted, cancellationToken),
+            entity => entity.Status == ETransportStatus.Accepted,
+            entity =>
+            {
+                entity.Status = ETransportStatus.Completed;
+                entity.ReviewRemindersClaimedUntilUtc = reviewRemindersClaimedUntilUtc;
+            },
+            cancellationToken);
     }
 
+    public Task<IReadOnlyList<DueRideCompletionInfo>> GetPendingReviewRemindersAsync(
+        int batchSize,
+        CancellationToken cancellationToken = default) =>
+        GetPendingReviewRemindersAsync(DateTime.UtcNow, batchSize, cancellationToken);
+
     public async Task<IReadOnlyList<DueRideCompletionInfo>> GetPendingReviewRemindersAsync(
+        DateTime utcNow,
         int batchSize,
         CancellationToken cancellationToken = default)
     {
         var query = ReadOnlyQueryable
             .Where(t => t.Status == ETransportStatus.Completed
                         && t.ReviewRemindersProcessedAt == null
+                        && (t.ReviewRemindersClaimedUntilUtc == null || t.ReviewRemindersClaimedUntilUtc <= utcNow)
                         && t.TransportNeed != null
                         && t.TransportOffer != null)
             .OrderBy(t => t.ModifiedAt ?? t.CreatedAt)
@@ -1135,6 +1256,65 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .Take(batchSize);
 
         return await ProjectDueCompletionInfo(query).ToListAsync(cancellationToken);
+    }
+
+    public async Task<bool> TryClaimReviewRemindersAsync(
+        Guid transportId,
+        DateTime utcNow,
+        DateTime leaseUntilUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (DbContext.Database.IsRelational())
+        {
+            var updated = await DbSet
+                .Where(t => t.Id == transportId
+                            && !t.IsDeleted
+                            && t.Status == ETransportStatus.Completed
+                            && t.ReviewRemindersProcessedAt == null
+                            && (t.ReviewRemindersClaimedUntilUtc == null || t.ReviewRemindersClaimedUntilUtc <= utcNow))
+                .ExecuteUpdateAsync(
+                    setters => setters.SetProperty(t => t.ReviewRemindersClaimedUntilUtc, leaseUntilUtc),
+                    cancellationToken);
+            return updated == 1;
+        }
+
+        return await ExecuteNonRelationalReviewReminderMutationAsync(
+            transportId,
+            () => Queryable.FirstOrDefaultAsync(
+                t => t.Id == transportId
+                     && t.Status == ETransportStatus.Completed
+                     && t.ReviewRemindersProcessedAt == null
+                     && (t.ReviewRemindersClaimedUntilUtc == null || t.ReviewRemindersClaimedUntilUtc <= utcNow),
+                cancellationToken),
+            entity => entity.Status == ETransportStatus.Completed
+                      && entity.ReviewRemindersProcessedAt == null
+                      && (entity.ReviewRemindersClaimedUntilUtc == null || entity.ReviewRemindersClaimedUntilUtc <= utcNow),
+            entity => entity.ReviewRemindersClaimedUntilUtc = leaseUntilUtc,
+            cancellationToken);
+    }
+
+    public async Task ReleaseReviewRemindersClaimAsync(
+        Guid transportId,
+        CancellationToken cancellationToken = default)
+    {
+        if (DbContext.Database.IsRelational())
+        {
+            await DbSet
+                .Where(t => t.Id == transportId && !t.IsDeleted && t.ReviewRemindersProcessedAt == null)
+                .ExecuteUpdateAsync(
+                    setters => setters.SetProperty(t => t.ReviewRemindersClaimedUntilUtc, (DateTime?)null),
+                    cancellationToken);
+            return;
+        }
+
+        await ExecuteNonRelationalReviewReminderMutationAsync(
+            transportId,
+            () => Queryable.FirstOrDefaultAsync(
+                t => t.Id == transportId && t.ReviewRemindersProcessedAt == null && t.ReviewRemindersClaimedUntilUtc != null,
+                cancellationToken),
+            entity => entity.ReviewRemindersProcessedAt == null && entity.ReviewRemindersClaimedUntilUtc != null,
+            entity => entity.ReviewRemindersClaimedUntilUtc = null,
+            cancellationToken);
     }
 
     public async Task MarkReviewRemindersProcessedAsync(
@@ -1147,20 +1327,23 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             await DbSet
                 .Where(t => t.Id == transportId && !t.IsDeleted && t.ReviewRemindersProcessedAt == null)
                 .ExecuteUpdateAsync(
-                    setters => setters.SetProperty(t => t.ReviewRemindersProcessedAt, processedAtUtc),
+                    setters => setters
+                        .SetProperty(t => t.ReviewRemindersProcessedAt, processedAtUtc)
+                        .SetProperty(t => t.ReviewRemindersClaimedUntilUtc, (DateTime?)null),
                     cancellationToken);
             return;
         }
 
-        var entity = await Queryable
-            .FirstOrDefaultAsync(t => t.Id == transportId && t.ReviewRemindersProcessedAt == null, cancellationToken);
-        if (entity == null)
-        {
-            return;
-        }
-
-        entity.ReviewRemindersProcessedAt = processedAtUtc;
-        await DbContext.SaveChangesAsync(cancellationToken);
+        await ExecuteNonRelationalReviewReminderMutationAsync(
+            transportId,
+            () => Queryable.FirstOrDefaultAsync(t => t.Id == transportId && t.ReviewRemindersProcessedAt == null, cancellationToken),
+            entity => entity.ReviewRemindersProcessedAt == null,
+            entity =>
+            {
+                entity.ReviewRemindersProcessedAt = processedAtUtc;
+                entity.ReviewRemindersClaimedUntilUtc = null;
+            },
+            cancellationToken);
     }
 
     public async Task<bool> TryReportNoShowAsync(

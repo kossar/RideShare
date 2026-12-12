@@ -296,6 +296,101 @@ public class RideCompletionServiceTests
         realtime.StatusEvents.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task CompleteDueRidesAsync_WhenConcurrentSweepOverlapsPendingRetry_EmitsAtMostOnce()
+    {
+        var transportId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+
+        var dueRide = new DueRideCompletionInfo(
+            transportId,
+            passengerId,
+            "passenger@rideshare.ee",
+            "Liis Lepp",
+            false,
+            driverId,
+            "driver@rideshare.ee",
+            "Marten Mägi",
+            false,
+            "Tallinn",
+            "Tartu",
+            FixedNow.AddHours(-7));
+
+        var uow = new StubUnitOfWork();
+        uow.TransportRepo.DueRides.Add(dueRide);
+        uow.TransportRepo.CompletedIds.Add(transportId);
+
+        var firstSendEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirstSend = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var notifier = new RecordingNotificationService
+        {
+            OnFirstNotifyManyAsync = async () =>
+            {
+                firstSendEntered.TrySetResult();
+                await releaseFirstSend.Task;
+            }
+        };
+
+        var service1 = new RideCompletionService(uow, notifier, NullLogger<RideCompletionService>.Instance);
+        var service2 = new RideCompletionService(uow, notifier, NullLogger<RideCompletionService>.Instance);
+
+        var sweep1Task = service1.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100, FixedNow);
+        await firstSendEntered.Task;
+
+        // Overlapping sweep while Sweep 1 is mid-delivery must not double-claim or emit duplicates
+        var sweep2Count = await service2.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100, FixedNow.AddSeconds(10));
+        sweep2Count.Should().Be(0);
+        notifier.Batches.Should().BeEmpty();
+
+        releaseFirstSend.SetResult();
+        var sweep1Count = await sweep1Task;
+        sweep1Count.Should().Be(0);
+
+        uow.TransportRepo.ProcessedReminderIds.Should().ContainSingle().Which.Should().Be(transportId);
+        notifier.Batches.Should().ContainSingle();
+        notifier.Batches[0].Recipients.Select(r => r.RecipientUserId).Should().BeEquivalentTo([passengerId, driverId]);
+    }
+
+    [Fact]
+    public async Task CompleteDueRidesAsync_WhenClaimLeaseExpires_ReclaimsAndRetriesPendingReminder()
+    {
+        var transportId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+
+        var uow = new StubUnitOfWork();
+        uow.TransportRepo.DueRides.Add(new DueRideCompletionInfo(
+            transportId,
+            passengerId,
+            "passenger@rideshare.ee",
+            "Liis Lepp",
+            false,
+            driverId,
+            "driver@rideshare.ee",
+            "Marten Mägi",
+            false,
+            "Tallinn",
+            "Tartu",
+            FixedNow.AddHours(-7)));
+        uow.TransportRepo.CompletedIds.Add(transportId);
+        uow.TransportRepo.ClaimedUntilByTransport[transportId] = FixedNow.AddMinutes(2);
+
+        var notifier = new RecordingNotificationService();
+        var service = new RideCompletionService(uow, notifier, NullLogger<RideCompletionService>.Instance);
+
+        // Active lease blocks immediate retry
+        await service.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100, FixedNow.AddMinutes(1));
+        notifier.Batches.Should().BeEmpty();
+        uow.TransportRepo.ProcessedReminderIds.Should().BeEmpty();
+
+        // Once lease expires, sweep reclaims and sends reminders
+        await service.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100, FixedNow.AddMinutes(2));
+        notifier.Batches.Should().ContainSingle();
+        uow.TransportRepo.ProcessedReminderIds.Should().ContainSingle().Which.Should().Be(transportId);
+        uow.TransportRepo.ClaimedUntilByTransport.Should().NotContainKey(transportId);
+    }
+
     private sealed class RecordingRealtimeNotifier : IRealtimeNotifier
     {
         public List<(IReadOnlyCollection<Guid> Participants, MatchStatusChangedEvent Event)> StatusEvents { get; } = [];
@@ -316,6 +411,7 @@ public class RideCompletionServiceTests
     private sealed class RecordingNotificationService : INotificationService
     {
         public bool FailFirstCall { get; set; }
+        public Func<Task>? OnFirstNotifyManyAsync { get; set; }
         private int _calls;
         public List<(ENotificationType Type, IReadOnlyList<NotificationRecipientPayload> Recipients)> Batches { get; } = [];
         public List<(Guid RecipientUserId, ENotificationType Type, string Title, string Body, string? LinkUrl, Guid? RelatedTransportId)> Singles { get; } = [];
@@ -341,16 +437,23 @@ public class RideCompletionServiceTests
             return Task.CompletedTask;
         }
 
-        public Task NotifyManyAsync(ENotificationType type, IReadOnlyList<NotificationRecipientPayload> recipients, CancellationToken cancellationToken = default)
+        public async Task NotifyManyAsync(ENotificationType type, IReadOnlyList<NotificationRecipientPayload> recipients, CancellationToken cancellationToken = default)
         {
-            _calls++;
-            if (FailFirstCall && _calls == 1)
+            var callNumber = Interlocked.Increment(ref _calls);
+            if (callNumber == 1 && OnFirstNotifyManyAsync != null)
+            {
+                await OnFirstNotifyManyAsync();
+            }
+
+            if (FailFirstCall && callNumber == 1)
             {
                 throw new InvalidOperationException("Simulated transient failure.");
             }
 
-            Batches.Add((type, recipients));
-            return Task.CompletedTask;
+            lock (Batches)
+            {
+                Batches.Add((type, recipients));
+            }
         }
     }
 
@@ -410,36 +513,95 @@ public class RideCompletionServiceTests
         public Task<bool> TryMarkAsCompletedAsync(
             Guid transportId,
             DateTime completedAtUtc,
+            CancellationToken cancellationToken = default) =>
+            TryMarkAsCompletedAsync(transportId, completedAtUtc, reviewRemindersClaimedUntilUtc: null, cancellationToken);
+
+        public Task<bool> TryMarkAsCompletedAsync(
+            Guid transportId,
+            DateTime completedAtUtc,
+            DateTime? reviewRemindersClaimedUntilUtc,
             CancellationToken cancellationToken = default)
         {
-            if (RejectTransitionIds.Contains(transportId) || CompletedIds.Contains(transportId))
+            lock (_reminderSync)
             {
-                return Task.FromResult(false);
-            }
+                if (RejectTransitionIds.Contains(transportId) || CompletedIds.Contains(transportId))
+                {
+                    return Task.FromResult(false);
+                }
 
-            CompletedIds.Add(transportId);
-            return Task.FromResult(true);
+                CompletedIds.Add(transportId);
+                if (reviewRemindersClaimedUntilUtc.HasValue)
+                {
+                    ClaimedUntilByTransport[transportId] = reviewRemindersClaimedUntilUtc.Value;
+                }
+
+                return Task.FromResult(true);
+            }
         }
 
         public List<OverdueSubmittedMatchInfo> OverdueSubmitted { get; } = [];
         public List<Guid> ExpiredIds { get; } = [];
         public HashSet<Guid> ProcessedReminderIds { get; } = [];
+        public Dictionary<Guid, DateTime> ClaimedUntilByTransport { get; } = [];
+        private readonly object _reminderSync = new();
 
         public Task<DueRideCompletionInfo?> GetDueCompletionInfoByIdAsync(Guid transportId, CancellationToken cancellationToken = default) =>
             Task.FromResult<DueRideCompletionInfo?>(DueRides.FirstOrDefault(r => r.TransportId == transportId));
 
-        public Task<IReadOnlyList<DueRideCompletionInfo>> GetPendingReviewRemindersAsync(int batchSize, CancellationToken cancellationToken = default)
+        public Task<IReadOnlyList<DueRideCompletionInfo>> GetPendingReviewRemindersAsync(int batchSize, CancellationToken cancellationToken = default) =>
+            GetPendingReviewRemindersAsync(DateTime.UtcNow, batchSize, cancellationToken);
+
+        public Task<IReadOnlyList<DueRideCompletionInfo>> GetPendingReviewRemindersAsync(DateTime utcNow, int batchSize, CancellationToken cancellationToken = default)
         {
-            IReadOnlyList<DueRideCompletionInfo> result = DueRides
-                .Where(r => CompletedIds.Contains(r.TransportId) && !ProcessedReminderIds.Contains(r.TransportId))
-                .Take(batchSize)
-                .ToList();
-            return Task.FromResult(result);
+            lock (_reminderSync)
+            {
+                IReadOnlyList<DueRideCompletionInfo> result = DueRides
+                    .Where(r => CompletedIds.Contains(r.TransportId)
+                                && !ProcessedReminderIds.Contains(r.TransportId)
+                                && (!ClaimedUntilByTransport.TryGetValue(r.TransportId, out var claimedUntil) || claimedUntil <= utcNow))
+                    .Take(batchSize)
+                    .ToList();
+                return Task.FromResult(result);
+            }
+        }
+
+        public Task<bool> TryClaimReviewRemindersAsync(Guid transportId, DateTime utcNow, DateTime leaseUntilUtc, CancellationToken cancellationToken = default)
+        {
+            lock (_reminderSync)
+            {
+                if (!CompletedIds.Contains(transportId)
+                    || ProcessedReminderIds.Contains(transportId)
+                    || (ClaimedUntilByTransport.TryGetValue(transportId, out var claimedUntil) && claimedUntil > utcNow))
+                {
+                    return Task.FromResult(false);
+                }
+
+                ClaimedUntilByTransport[transportId] = leaseUntilUtc;
+                return Task.FromResult(true);
+            }
+        }
+
+        public Task ReleaseReviewRemindersClaimAsync(Guid transportId, CancellationToken cancellationToken = default)
+        {
+            lock (_reminderSync)
+            {
+                if (!ProcessedReminderIds.Contains(transportId))
+                {
+                    ClaimedUntilByTransport.Remove(transportId);
+                }
+            }
+
+            return Task.CompletedTask;
         }
 
         public Task MarkReviewRemindersProcessedAsync(Guid transportId, DateTime processedAtUtc, CancellationToken cancellationToken = default)
         {
-            ProcessedReminderIds.Add(transportId);
+            lock (_reminderSync)
+            {
+                ProcessedReminderIds.Add(transportId);
+                ClaimedUntilByTransport.Remove(transportId);
+            }
+
             return Task.CompletedTask;
         }
 

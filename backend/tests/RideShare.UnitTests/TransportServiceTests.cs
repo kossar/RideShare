@@ -194,6 +194,82 @@ public class TransportServiceTests
     }
 
     [Fact]
+    public async Task CompleteAsync_WhenReminderSendFails_ReleasesClaimAndClearsChangeTracker_AllowingRetrySweep()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
+        var timeProvider = new MutableTimeProvider(fixedNow);
+        var harness = CreateMatchHarness(
+            ETransportStatus.Accepted,
+            startAt: fixedNow.UtcDateTime.AddHours(-1),
+            isNeedAd: false,
+            timeProvider: timeProvider);
+        harness.Notifications.ThrowOnNotifyManyOnce = true;
+
+        var result = await harness.Service.CompleteAsync(harness.Transport.Id, harness.PassengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        result.Data!.Status.Should().Be("Completed");
+        harness.UnitOfWork.ClearChangeTrackerCalls.Should().Be(1);
+        harness.Transport.ReviewRemindersProcessedAt.Should().BeNull();
+        harness.Transport.ReviewRemindersClaimedUntilUtc.Should().BeNull();
+        harness.Notifications.ManyBatches.Should().BeEmpty();
+
+        var retryService = new RideCompletionService(
+            harness.UnitOfWork,
+            harness.Notifications,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<RideCompletionService>.Instance);
+
+        await retryService.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100, fixedNow.UtcDateTime.AddSeconds(5));
+
+        harness.Transport.ReviewRemindersProcessedAt.Should().NotBeNull();
+        harness.Transport.ReviewRemindersClaimedUntilUtc.Should().BeNull();
+        harness.Notifications.ManyBatches.Should().ContainSingle(b => b.Type == ENotificationType.ReviewReminder);
+        harness.Notifications.ManyBatches[0].Recipients.Select(r => r.RecipientUserId)
+            .Should().BeEquivalentTo([harness.PassengerId, harness.DriverId]);
+    }
+
+    [Fact]
+    public async Task CompleteAsync_AndConcurrentRetryPendingReviewReminders_EmitAtMostOneReminderPerParticipant()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
+        var timeProvider = new MutableTimeProvider(fixedNow);
+        var harness = CreateMatchHarness(
+            ETransportStatus.Accepted,
+            startAt: fixedNow.UtcDateTime.AddHours(-1),
+            isNeedAd: false,
+            timeProvider: timeProvider);
+
+        var sendEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSend = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Notifications.OnNotifyManyAsync = async () =>
+        {
+            sendEntered.TrySetResult();
+            await releaseSend.Task;
+        };
+
+        var retryService = new RideCompletionService(
+            harness.UnitOfWork,
+            harness.Notifications,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<RideCompletionService>.Instance);
+
+        var completeTask = harness.Service.CompleteAsync(harness.Transport.Id, harness.PassengerId);
+        await sendEntered.Task;
+
+        // Overlap RetryPendingReviewRemindersAsync while CompleteAsync is mid-reminder delivery
+        await retryService.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100, fixedNow.UtcDateTime.AddSeconds(1));
+
+        releaseSend.SetResult();
+        var completeResult = await completeTask;
+
+        completeResult.Outcome.Should().Be(ServiceOutcome.Success);
+        harness.Transport.ReviewRemindersProcessedAt.Should().NotBeNull();
+        harness.Transport.ReviewRemindersClaimedUntilUtc.Should().BeNull();
+        harness.Notifications.ManyBatches.Should().ContainSingle(b => b.Type == ENotificationType.ReviewReminder);
+        harness.Notifications.ManyBatches[0].Recipients.Select(r => r.RecipientUserId)
+            .Should().BeEquivalentTo([harness.PassengerId, harness.DriverId]);
+    }
+
+    [Fact]
     public async Task ReportNoShowAsync_WithinWindow_TransitionsCreatesReportAndNotifiesCounterpart()
     {
         var harness = CreateOfferMatchHarness(ETransportStatus.Accepted, DateTime.UtcNow.AddHours(-3));
@@ -805,6 +881,7 @@ public class TransportServiceTests
 
     private sealed class StubTransportRepository(Transport transport) : ITransportRepository
     {
+        private readonly object _reminderSync = new();
         public int LockCalls { get; private set; }
         public int TransitionCalls { get; private set; }
         public bool RejectTransition { get; set; }
@@ -858,6 +935,26 @@ public class TransportServiceTests
             }
 
             return Task.FromResult(true);
+        }
+
+        public Task<bool> TryCompleteAndClaimReviewRemindersAsync(
+            Transport target,
+            DateTime completedAtUtc,
+            DateTime reviewRemindersClaimedUntilUtc,
+            CancellationToken cancellationToken = default)
+        {
+            lock (_reminderSync)
+            {
+                TransitionCalls++;
+                if (RejectTransition || target.IsDeleted || target.Status != ETransportStatus.Accepted)
+                {
+                    return Task.FromResult(false);
+                }
+
+                target.Status = ETransportStatus.Completed;
+                target.ReviewRemindersClaimedUntilUtc = reviewRemindersClaimedUntilUtc;
+                return Task.FromResult(true);
+            }
         }
 
         public Task<TransportMatchModel?> GetMatchDtoByIdAsync(Guid id, Guid viewerUserId, CancellationToken cancellationToken = default)
@@ -915,7 +1012,8 @@ public class TransportServiceTests
         public Task<ConversationsResponse> GetConversationsPagedAsync(Guid userId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<OfferBroadcastInfo?> GetOfferBroadcastInfoAsync(Guid offerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<OfferAcceptedMatchBroadcastTarget>> GetAcceptedMatchesForOfferBroadcastAsync(Guid offerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<DueRideCompletionInfo>> GetDueForCompletionAsync(DateTime cutoffUtc, int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<DueRideCompletionInfo>> GetDueForCompletionAsync(DateTime cutoffUtc, int batchSize, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<DueRideCompletionInfo>>([]);
         public Task<bool> TryMarkAsCompletedAsync(Guid transportId, DateTime completedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<DueRideCompletionInfo?> GetDueCompletionInfoByIdAsync(Guid transportId, CancellationToken cancellationToken = default)
         {
@@ -941,8 +1039,88 @@ public class TransportServiceTests
                 transport.TransportOfferId));
         }
 
-        public Task<IReadOnlyList<DueRideCompletionInfo>> GetPendingReviewRemindersAsync(int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task MarkReviewRemindersProcessedAsync(Guid transportId, DateTime processedAtUtc, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<IReadOnlyList<DueRideCompletionInfo>> GetPendingReviewRemindersAsync(int batchSize, CancellationToken cancellationToken = default) =>
+            GetPendingReviewRemindersAsync(DateTime.UtcNow, batchSize, cancellationToken);
+
+        public Task<IReadOnlyList<DueRideCompletionInfo>> GetPendingReviewRemindersAsync(DateTime utcNow, int batchSize, CancellationToken cancellationToken = default)
+        {
+            lock (_reminderSync)
+            {
+                if (transport.IsDeleted
+                    || transport.Status != ETransportStatus.Completed
+                    || transport.ReviewRemindersProcessedAt != null
+                    || (transport.ReviewRemindersClaimedUntilUtc != null && transport.ReviewRemindersClaimedUntilUtc > utcNow)
+                    || transport.TransportNeed == null
+                    || transport.TransportOffer == null)
+                {
+                    return Task.FromResult<IReadOnlyList<DueRideCompletionInfo>>([]);
+                }
+
+                return Task.FromResult<IReadOnlyList<DueRideCompletionInfo>>(
+                [
+                    new DueRideCompletionInfo(
+                        transport.Id,
+                        transport.TransportNeed.UserId,
+                        "p@rideshare.ee",
+                        "Passenger",
+                        false,
+                        transport.TransportOffer.UserId,
+                        "d@rideshare.ee",
+                        "Driver",
+                        false,
+                        "Tallinn",
+                        "Tartu",
+                        transport.TransportOffer.StartAt,
+                        transport.TransportNeedId,
+                        transport.TransportOfferId)
+                ]);
+            }
+        }
+
+        public Task<bool> TryClaimReviewRemindersAsync(Guid transportId, DateTime utcNow, DateTime leaseUntilUtc, CancellationToken cancellationToken = default)
+        {
+            lock (_reminderSync)
+            {
+                if (transportId != transport.Id
+                    || transport.IsDeleted
+                    || transport.Status != ETransportStatus.Completed
+                    || transport.ReviewRemindersProcessedAt != null
+                    || (transport.ReviewRemindersClaimedUntilUtc != null && transport.ReviewRemindersClaimedUntilUtc > utcNow))
+                {
+                    return Task.FromResult(false);
+                }
+
+                transport.ReviewRemindersClaimedUntilUtc = leaseUntilUtc;
+                return Task.FromResult(true);
+            }
+        }
+
+        public Task ReleaseReviewRemindersClaimAsync(Guid transportId, CancellationToken cancellationToken = default)
+        {
+            lock (_reminderSync)
+            {
+                if (transportId == transport.Id && transport.ReviewRemindersProcessedAt == null)
+                {
+                    transport.ReviewRemindersClaimedUntilUtc = null;
+                }
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public Task MarkReviewRemindersProcessedAsync(Guid transportId, DateTime processedAtUtc, CancellationToken cancellationToken = default)
+        {
+            lock (_reminderSync)
+            {
+                if (transportId == transport.Id && transport.ReviewRemindersProcessedAt == null)
+                {
+                    transport.ReviewRemindersProcessedAt = processedAtUtc;
+                    transport.ReviewRemindersClaimedUntilUtc = null;
+                }
+            }
+
+            return Task.CompletedTask;
+        }
         public Task<bool> TryReportNoShowAsync(Transport target, ETransportStatus expectedStatus, Guid reportedByUserId, DateTime reportedAtUtc, string? reason, CancellationToken cancellationToken = default)
         {
             TransitionCalls++;
@@ -957,7 +1135,8 @@ public class TransportServiceTests
             target.NoShowReason = reason;
             return Task.FromResult(true);
         }
-        public Task<IReadOnlyList<OverdueSubmittedMatchInfo>> GetOverdueSubmittedAsync(DateTime utcNow, int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<OverdueSubmittedMatchInfo>> GetOverdueSubmittedAsync(DateTime utcNow, int batchSize, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<OverdueSubmittedMatchInfo>>([]);
         public Task<bool> TryMarkAsExpiredAsync(Guid transportId, DateTime expiredAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> GetCompletedRidesCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> GetNoShowCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -1085,6 +1264,8 @@ public class TransportServiceTests
     private sealed class StubNotificationService : INotificationService
     {
         public bool ThrowOnNotify { get; set; }
+        public bool ThrowOnNotifyManyOnce { get; set; }
+        public Func<Task>? OnNotifyManyAsync { get; set; }
         public int SentCalls { get; private set; }
         public Guid? LastRecipientId { get; private set; }
         public List<(ENotificationType Type, IReadOnlyList<NotificationRecipientPayload> Recipients)> ManyBatches { get; } = [];
@@ -1108,10 +1289,23 @@ public class TransportServiceTests
             return Task.CompletedTask;
         }
 
-        public Task NotifyManyAsync(ENotificationType type, IReadOnlyList<NotificationRecipientPayload> recipients, CancellationToken cancellationToken = default)
+        public async Task NotifyManyAsync(ENotificationType type, IReadOnlyList<NotificationRecipientPayload> recipients, CancellationToken cancellationToken = default)
         {
-            ManyBatches.Add((type, recipients));
-            return Task.CompletedTask;
+            if (OnNotifyManyAsync != null)
+            {
+                await OnNotifyManyAsync();
+            }
+
+            if (ThrowOnNotifyManyOnce)
+            {
+                ThrowOnNotifyManyOnce = false;
+                throw new InvalidOperationException("Simulated reminder notification failure.");
+            }
+
+            lock (ManyBatches)
+            {
+                ManyBatches.Add((type, recipients));
+            }
         }
 
         public Task<RideShare.Application.DTOs.Notification.NotificationsResponse> GetForUserAsync(Guid userId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, bool unreadOnly = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
