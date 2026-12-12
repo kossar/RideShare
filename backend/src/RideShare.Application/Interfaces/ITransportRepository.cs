@@ -125,6 +125,8 @@ public interface ITransportRepository
     Task<int> GetAcceptedSeatCountForOfferAsync(Guid offerId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<BookedSegmentInfo>> GetAcceptedBookedSegmentsForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<BookedSegmentInfo>>([]);
+    Task<IReadOnlyList<BookedSegmentInfo>> GetActiveBookedSegmentsForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<BookedSegmentInfo>>([]);
     Task UpdateOfferActiveEstimatedPickupsAsync(
         Guid offerId,
         DateTime offerStartAtUtc,

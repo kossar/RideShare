@@ -371,6 +371,22 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<BookedSegmentInfo>> GetActiveBookedSegmentsForOfferAsync(
+        Guid offerId,
+        CancellationToken cancellationToken = default)
+    {
+        return await ReadOnlyQueryable
+            .Where(t => t.TransportOfferId == offerId
+                        && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted)
+                        && t.TransportNeed != null
+                        && !t.TransportNeed.IsDeleted)
+            .Select(t => new BookedSegmentInfo(
+                t.PickupStopId,
+                t.DropoffStopId,
+                t.TransportNeed!.PersonCount))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task UpdateOfferActiveEstimatedPickupsAsync(
         Guid offerId,
         DateTime offerStartAtUtc,

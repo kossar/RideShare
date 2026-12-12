@@ -139,6 +139,143 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
     });
   });
 
+  it("enforces live segmentMaxSeats in resolver and shows offer availableSeatCount as total", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <RequestForOfferForm
+        defaultCount={3}
+        totalSeats={4}
+        defaultPrice={20}
+        startCity="Tallinn"
+        destinationCity="Tartu"
+        startLat={59.437}
+        startLng={24.7536}
+        destLat={58.378}
+        destLng={26.729}
+        startAt="2026-12-20T10:00:00Z"
+        stopLocations={sampleStops}
+        legRemainingSeatCounts={[1, 3, 2]}
+        onSubmit={onSubmit}
+        onCancel={vi.fn()}
+      />
+    );
+
+    // Initially Origin -> Destination: min(1, 3, 2) = 1 seat remaining out of 4 total capacity
+    expect(screen.getByText(/Sel lõigul on 1 \/ 4 kohta vaba/i)).toBeInTheDocument();
+
+    // Entering 2 seats (> segmentMaxSeats=1, even though <= defaultCount=3) must fail live Zod validation
+    const seatInput = screen.getByLabelText(/Inimeste arv/i);
+    await user.clear(seatInput);
+    await user.type(seatInput, "2");
+    await user.click(screen.getByRole("button", { name: /Saada soov/i }));
+
+    expect(await screen.findByText(/Maksimaalselt 1 kohta/i)).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    // Switching pickup stop to Paide frees 2 seats (min(3, 2) = 2), clearing error and enabling submit
+    await user.click(screen.getByLabelText(/Pealetuleku peatus/i));
+    await user.click(await screen.findByRole("option", { name: /Paide/i }));
+
+    expect(screen.getByText(/Sel lõigul on 2 \/ 4 kohta vaba/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByText(/Maksimaalselt 1 kohta/i)).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: /Saada soov/i }));
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          personCount: 2,
+          pickupStopId: "stop-paide",
+        })
+      );
+    });
+  });
+
+  it("wires offer availableSeatCount as totalSeats through RideMatchingSection into RequestForOfferForm", async () => {
+    const user = userEvent.setup();
+    const offer: TransportOfferModel = {
+      id: "offer-cap-1",
+      userId: "driver-1",
+      createdAt: "2026-12-01T10:00:00Z",
+      isOwner: false,
+      contactUnlocked: true,
+      remainingSeatCount: 1,
+      legRemainingSeatCounts: [1, 3, 2],
+      activeMatchCount: 0,
+      availableSeatCount: 4,
+      price: 20,
+      isAd: true,
+      startAt: "2026-12-20T10:00:00Z",
+      instantBookEnabled: false,
+      instantBookVerifiedOnly: false,
+      startLocation: {
+        country: "Estonia",
+        city: "Tallinn",
+        address: "Viru 1",
+        latitude: 59.437,
+        longitude: 24.7536,
+      },
+      destinationLocation: {
+        country: "Estonia",
+        city: "Tartu",
+        address: "Raekoja 1",
+        latitude: 58.378,
+        longitude: 26.729,
+      },
+      stopLocations: sampleStops,
+      vehicle: { make: "Skoda", model: "Octavia", number: "111AAA" },
+      poster: {
+        firstName: "Jaan",
+        lastName: "Tamm",
+        contactUnlocked: true,
+        emailConfirmed: true,
+        reviewCount: 0,
+        driverCompletedRidesCount: 0,
+        passengerCompletedRidesCount: 0,
+        acceptedCancellationCount: 0,
+        lateCancellationCount: 0,
+      },
+    };
+
+    vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+    });
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0, hasMore: false },
+    });
+
+    render(
+      <MemoryRouter>
+        <AdDetailView
+          ad={offer}
+          type="offer"
+          count={4}
+          isExpired={false}
+          jwt="jwt-passenger"
+          deleting={false}
+          reportSuccess={false}
+          blockSuccess={false}
+          onStartEdit={vi.fn()}
+          onRequestDelete={vi.fn()}
+          onOpenReport={vi.fn()}
+          onOpenBlock={vi.fn()}
+          onDismissReportSuccess={vi.fn()}
+          onDismissBlockSuccess={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole("button", { name: /^Esita soov$/i }));
+    expect(screen.getByText(/Sel lõigul on 1 \/ 4 kohta vaba/i)).toBeInTheDocument();
+  });
+
   it("renders interactive timeline for passengers and stop-by-stop manifest for drivers on AdDetailView", async () => {
     const user = userEvent.setup();
     const offer: TransportOfferModel = {

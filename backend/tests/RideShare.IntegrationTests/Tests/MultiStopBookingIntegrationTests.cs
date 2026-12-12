@@ -286,4 +286,228 @@ public class MultiStopBookingIntegrationTests : IClassFixture<RideShareWebApplic
         detail!.LegRemainingSeatCounts.Should().Equal([0, 0]);
         detail.RemainingSeatCount.Should().Be(0);
     }
+
+    [Fact]
+    public async Task UpdatingOfferStops_PreservesStopIds_UpdatesEstimatedPickupAt_AndRejectsDeletingBookedStop()
+    {
+        var driverClient = CreateClient();
+        var driverJwt = await RegisterAsync(driverClient, "Driver", $"ms-edit-drv-{Guid.NewGuid():N}@test.ee");
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverJwt);
+
+        var passAClient = CreateClient();
+        var passAJwt = await RegisterAsync(passAClient, "Alice", $"ms-edit-a-{Guid.NewGuid():N}@test.ee");
+        passAClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passAJwt);
+
+        var passBClient = CreateClient();
+        var passBJwt = await RegisterAsync(passBClient, "Bob", $"ms-edit-b-{Guid.NewGuid():N}@test.ee");
+        passBClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passBJwt);
+
+        var departure = DateTime.UtcNow.AddDays(22);
+
+        // 1-seat Instant Book offer: Tallinn -> Paide (+50m, 6€) -> Põltsamaa (+80m, 10€) -> Tartu (16€)
+        var createResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Viru 10",
+                Latitude = 59.4370,
+                Longitude = 24.7536
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tartu",
+                Address = "Raekoja plats 10",
+                Latitude = 58.3780,
+                Longitude = 26.7290
+            },
+            StopLocations =
+            [
+                new StopLocationModel
+                {
+                    OrderIndex = 0,
+                    City = "Paide",
+                    Address = "Keskväljak 12",
+                    Latitude = 58.8856,
+                    Longitude = 25.5572,
+                    EstimatedOffsetMinutes = 50,
+                    PriceFromStart = 6m
+                },
+                new StopLocationModel
+                {
+                    OrderIndex = 1,
+                    City = "Põltsamaa",
+                    Address = "Kesk 2",
+                    Latitude = 58.6525,
+                    Longitude = 25.9706,
+                    EstimatedOffsetMinutes = 80,
+                    PriceFromStart = 10m
+                }
+            ],
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "321XYZ" },
+            AvailableSeatCount = 1,
+            Price = 16m,
+            IsAd = true,
+            InstantBookEnabled = true,
+            StartAt = departure
+        });
+        createResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = await createResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+        var paideId = offer!.StopLocations![0].Id!.Value;
+
+        // Alice books Tallinn -> Paide, Bob books Paide -> Tartu (Põltsamaa is unbooked)
+        var aliceResp = await passAClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            DropoffStopId = paideId
+        });
+        aliceResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var bobResp = await passBClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            PickupStopId = paideId
+        });
+        bobResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Driver updates Paide offset (50 -> 75) & fare (6 -> 8) while removing unbooked Põltsamaa
+        var updateResp = await driverClient.PutAsJsonAsync($"api/v1/TransportOffers/{offer.Id}", new UpdateTransportOfferRequest
+        {
+            Id = offer.Id,
+            StartLocationId = offer.StartLocationId,
+            DestinationLocationId = offer.DestinationLocationId,
+            VehicleId = offer.VehicleId,
+            StopLocations =
+            [
+                new StopLocationModel
+                {
+                    Id = paideId,
+                    OrderIndex = 0,
+                    City = "Paide",
+                    Address = "Keskväljak 12",
+                    Latitude = 58.8856,
+                    Longitude = 25.5572,
+                    EstimatedOffsetMinutes = 75,
+                    PriceFromStart = 8m
+                }
+            ],
+            AvailableSeatCount = 1,
+            Price = 16m,
+            StartAt = departure,
+            InstantBookEnabled = true
+        });
+        updateResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // Stop ID is preserved and LegRemainingSeatCounts still evaluates [0, 0] properly
+        var updatedOffer = await driverClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        updatedOffer!.StopLocations.Should().ContainSingle(s => s.Id == paideId && s.EstimatedOffsetMinutes == 75);
+        updatedOffer.LegRemainingSeatCounts.Should().Equal([0, 0]);
+
+        // Bob's EstimatedPickupAt is updated to departure + 75m even though StartAt did not change
+        var bobSchedule = await passBClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>("api/v1/Transports/schedule");
+        var bobItem = bobSchedule!.Items.Should().ContainSingle().Subject;
+        bobItem.EstimatedPickupAt.Should().BeCloseTo(departure.AddMinutes(75), TimeSpan.FromSeconds(2));
+        bobItem.MatchedPickupStop!.StopId.Should().Be(paideId);
+        bobItem.MatchedPickupStop.City.Should().Be("Paide");
+
+        // Deleting a stop referenced by active bookings must be rejected with 409 Conflict
+        var removeBookedResp = await driverClient.PutAsJsonAsync($"api/v1/TransportOffers/{offer.Id}", new UpdateTransportOfferRequest
+        {
+            Id = offer.Id,
+            StartLocationId = offer.StartLocationId,
+            DestinationLocationId = offer.DestinationLocationId,
+            VehicleId = offer.VehicleId,
+            StopLocations = [],
+            AvailableSeatCount = 1,
+            Price = 16m,
+            StartAt = departure,
+            InstantBookEnabled = true
+        });
+        removeBookedResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task NonCorridorSearch_WithMultiStopAcceptedBookings_PagesAccuratelyWithSqlAndLegRescue()
+    {
+        var driverClient = CreateClient();
+        var driverJwt = await RegisterAsync(driverClient, "Driver", $"ms-page-drv-{Guid.NewGuid():N}@test.ee");
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverJwt);
+
+        var passClient = CreateClient();
+        var passJwt = await RegisterAsync(passClient, "Passenger", $"ms-page-p-{Guid.NewGuid():N}@test.ee");
+        passClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passJwt);
+
+        var departure = DateTime.UtcNow.AddDays(25);
+        var uniqueOriginCity = $"PaidePage{Guid.NewGuid():N}"[..16];
+        var uniqueDestCity = $"TartuPage{Guid.NewGuid():N}"[..16];
+
+        // Multi-stop offer: Origin -> uniqueOriginCity -> uniqueDestCity with 1 seat booked on first leg only
+        var msResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = uniqueDestCity, Address = "Raekoja 1" },
+            StopLocations =
+            [
+                new StopLocationModel
+                {
+                    OrderIndex = 0,
+                    City = uniqueOriginCity,
+                    Address = "Keskväljak 1",
+                    EstimatedOffsetMinutes = 50,
+                    PriceFromStart = 6m
+                }
+            ],
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Fabia", Number = "111PAG" },
+            AvailableSeatCount = 1,
+            Price = 15m,
+            IsAd = true,
+            InstantBookEnabled = true,
+            StartAt = departure
+        });
+        msResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var msOffer = await msResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+        var stopId = msOffer!.StopLocations![0].Id!.Value;
+
+        var bookFirstLegResp = await passClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{msOffer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            DropoffStopId = stopId
+        });
+        bookFirstLegResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // 3 standard direct offers: uniqueOriginCity -> uniqueDestCity
+        var expectedIds = new List<Guid> { msOffer.Id };
+        for (var i = 0; i < 3; i++)
+        {
+            var directResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+            {
+                StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = uniqueOriginCity, Address = $"Start {i}" },
+                DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = uniqueDestCity, Address = $"Dest {i}" },
+                Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = $"20{i}PAG" },
+                AvailableSeatCount = 2,
+                Price = 12m,
+                IsAd = true,
+                StartAt = departure.AddHours(i + 1)
+            });
+            directResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            var directOffer = await directResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+            expectedIds.Add(directOffer!.Id);
+        }
+
+        // Page 1 & Page 2 of non-corridor search should paginate across all 4 matching offers without gaps
+        var page1 = await passClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>(
+            $"api/v1/TransportOffers?originCity={uniqueOriginCity}&destinationCity={uniqueDestCity}&page=1&pageSize=2&sortBy=StartAtAsc");
+        var page2 = await passClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>(
+            $"api/v1/TransportOffers?originCity={uniqueOriginCity}&destinationCity={uniqueDestCity}&page=2&pageSize=2&sortBy=StartAtAsc");
+
+        page1!.TotalCount.Should().Be(4);
+        page1.Items.Should().HaveCount(2);
+        page2!.TotalCount.Should().Be(4);
+        page2.Items.Should().HaveCount(2);
+
+        var combinedIds = page1.Items.Concat(page2.Items).Select(i => i.Id).ToList();
+        combinedIds.Should().BeEquivalentTo(expectedIds);
+    }
 }

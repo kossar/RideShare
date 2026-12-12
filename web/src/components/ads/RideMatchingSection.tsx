@@ -898,6 +898,7 @@ const RideMatchingSection = ({
                 ) : (
                   <RequestForOfferForm
                     defaultCount={maxRequestSeats}
+                    totalSeats={defaultCount}
                     defaultPrice={defaultPrice}
                     instantBookEnabled={instantBookEnabled}
                     startCity={startLocation?.city}
@@ -950,6 +951,7 @@ const RideMatchingSection = ({
       ) : (
         <RequestForOfferForm
           defaultCount={maxRequestSeats}
+          totalSeats={defaultCount}
           defaultPrice={defaultPrice}
           instantBookEnabled={instantBookEnabled}
           startCity={startLocation?.city}

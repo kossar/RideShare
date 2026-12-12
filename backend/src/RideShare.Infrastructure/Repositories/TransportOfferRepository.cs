@@ -42,30 +42,21 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         var nowOffset = DateTimeOffset.UtcNow;
 
         var effectiveMinSeats = filter?.MinSeats ?? (filter?.IncludeFull == true ? (int?)null : 1);
-        var hasMultiStopWithAccepted = effectiveMinSeats.HasValue
-            && await ReadOnlyQueryable.AnyAsync(
-                to => to.StartAt > now
-                      && to.IsAd
-                      && to.StopLocations != null
-                      && to.StopLocations.Any(s => !s.IsDeleted)
-                      && to.Transports != null
-                      && to.Transports.Any(t => !t.IsDeleted && t.Status == ETransportStatus.Accepted),
-                cancellationToken);
-
-        var ordered = BuildActiveAdsOrderedQuery(
-            filterUserId,
-            filter,
-            now,
-            nowOffset,
-            viewerUserId,
-            excludeUserId,
-            skipAcceptedSeatSumCheck: hasMultiStopWithAccepted);
 
         if (filter?.HasCorridorSearch() == true)
         {
+            var corridorOrdered = BuildActiveAdsOrderedQuery(
+                filterUserId,
+                filter,
+                now,
+                nowOffset,
+                viewerUserId,
+                excludeUserId,
+                allowMultiStopLegCheck: true);
+
             var (minLat, maxLat, minLon, maxLon) = TransportAdQueryHelper.GetSearchBoundingBox(filter);
 
-            var candidates = await ordered
+            var candidates = await corridorOrdered
                 .Where(to =>
                     to.StartLocation != null
                     && to.DestinationLocation != null
@@ -156,101 +147,29 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         var (normPage, normPageSize) = PaginationParams.Normalize(page, pageSize);
         var skip = PaginationParams.CalculateSkip(normPage, normPageSize);
 
-        if (hasMultiStopWithAccepted && effectiveMinSeats.HasValue)
+        List<Guid>? rescuedIds = null;
+        if (effectiveMinSeats.HasValue)
         {
-            var seatCandidates = await ordered
-                .Select(to => new
-                {
-                    to.Id,
-                    to.AvailableSeatCount,
-                    StartCity = to.StartLocation != null ? to.StartLocation.City : string.Empty,
-                    StartLat = to.StartLocation != null ? to.StartLocation.Latitude : null,
-                    StartLng = to.StartLocation != null ? to.StartLocation.Longitude : null,
-                    DestCity = to.DestinationLocation != null ? to.DestinationLocation.City : string.Empty,
-                    DestLat = to.DestinationLocation != null ? to.DestinationLocation.Latitude : null,
-                    DestLng = to.DestinationLocation != null ? to.DestinationLocation.Longitude : null,
-                    Stops = to.StopLocations != null
-                        ? to.StopLocations
-                            .Where(s => !s.IsDeleted)
-                            .OrderBy(s => s.OrderIndex)
-                            .Select(s => new RouteStopInfo(
-                                s.Id,
-                                s.OrderIndex,
-                                s.City,
-                                null,
-                                s.Latitude,
-                                s.Longitude,
-                                s.EstimatedOffsetMinutes,
-                                s.PriceFromStart))
-                            .ToList()
-                        : new List<RouteStopInfo>(),
-                    AcceptedSegments = to.Transports != null
-                        ? to.Transports
-                            .Where(t => !t.IsDeleted
-                                        && t.Status == ETransportStatus.Accepted
-                                        && t.TransportNeed != null
-                                        && !t.TransportNeed.IsDeleted)
-                            .Select(t => new BookedSegmentInfo(
-                                t.PickupStopId,
-                                t.DropoffStopId,
-                                t.TransportNeed!.PersonCount))
-                            .ToList()
-                        : new List<BookedSegmentInfo>()
-                })
-                .ToListAsync(cancellationToken);
-
-            var matchingIds = new List<Guid>(seatCandidates.Count);
-            foreach (var c in seatCandidates)
-            {
-                var legRemaining = MultiStopRouteHelper.ComputeLegRemainingSeats(
-                    c.AvailableSeatCount,
-                    c.Stops,
-                    c.AcceptedSegments);
-                var bounds = filter == null
-                    ? null
-                    : MultiStopRouteHelper.FindMatchedSegmentIndices(
-                        new RouteEndpointInfo(c.StartCity, null, c.StartLat, c.StartLng),
-                        c.Stops,
-                        new RouteEndpointInfo(c.DestCity, null, c.DestLat, c.DestLng),
-                        filter.OriginCity,
-                        filter.DestinationCity,
-                        filter.OriginLat,
-                        filter.OriginLng,
-                        filter.DestLat,
-                        filter.DestLng,
-                        filter.GetEffectiveMaxDetourKm());
-
-                var availableForQuery = bounds.HasValue
-                    ? MultiStopRouteHelper.GetSegmentRemainingSeats(legRemaining, bounds.Value.BoardIndex, bounds.Value.AlightIndex)
-                    : (legRemaining.Length > 0 ? legRemaining.Max() : c.AvailableSeatCount);
-
-                if (availableForQuery >= effectiveMinSeats.Value)
-                {
-                    matchingIds.Add(c.Id);
-                }
-            }
-
-            if (matchingIds.Count == 0 || skip >= matchingIds.Count)
-            {
-                return PaginationParams.EmptyResult<TransportAdListModel>(normPage, normPageSize, matchingIds.Count);
-            }
-
-            var pageIds = matchingIds.Skip(skip).Take(normPageSize).ToList();
-            var hydratedPage = await ReadOnlyQueryable
-                .Where(to => pageIds.Contains(to.Id))
-                .Select(ToListModel(canView))
-                .ToListAsync(cancellationToken);
-
-            await PopulateListSegmentMetadataAsync(hydratedPage, filter, cancellationToken);
-            await UserReliabilityQueryHelper.PopulateAdListReliabilityAsync(
-                DbContext,
-                ReadOnlyQueryable,
-                hydratedPage,
+            rescuedIds = await FindRescuedMultiStopOfferIdsAsync(
+                filterUserId,
+                filter,
                 now,
+                nowOffset,
+                viewerUserId,
+                excludeUserId,
+                effectiveMinSeats.Value,
                 cancellationToken);
-
-            return TransportAdQueryHelper.BuildOrderedCorridorPage(hydratedPage, pageIds, normPage, normPageSize, matchingIds.Count);
         }
+
+        var ordered = BuildActiveAdsOrderedQuery(
+            filterUserId,
+            filter,
+            now,
+            nowOffset,
+            viewerUserId,
+            excludeUserId,
+            allowMultiStopLegCheck: false,
+            rescuedMultiStopOfferIds: rescuedIds);
 
         var totalCount = await ordered.CountAsync(cancellationToken);
         if (totalCount == 0 || skip >= totalCount)
@@ -281,6 +200,119 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         };
     }
 
+    private async Task<List<Guid>?> FindRescuedMultiStopOfferIdsAsync(
+        Guid? filterUserId,
+        AdFilterParams? filter,
+        DateTime now,
+        DateTimeOffset nowOffset,
+        Guid? viewerUserId,
+        Guid? excludeUserId,
+        int minSeats,
+        CancellationToken cancellationToken)
+    {
+        // Only multi-stop offers with accepted bookings whose global seat sum falls below minSeats
+        // can pass per-leg availability while failing the SQL global seat sum check.
+        var baseFiltered = ApplyNonSeatActiveFilters(
+            filterUserId,
+            filter,
+            now,
+            nowOffset,
+            viewerUserId,
+            excludeUserId);
+
+        var borderlineQuery = baseFiltered.Where(to =>
+            to.AvailableSeatCount >= minSeats
+            && to.StopLocations != null
+            && to.StopLocations.Any(s => !s.IsDeleted)
+            && to.Transports != null
+            && to.Transports.Any(t => !t.IsDeleted
+                                     && t.Status == ETransportStatus.Accepted
+                                     && t.TransportNeed != null
+                                     && !t.TransportNeed.IsDeleted)
+            && to.AvailableSeatCount - to.Transports
+                .Where(t => !t.IsDeleted
+                            && t.Status == ETransportStatus.Accepted
+                            && t.TransportNeed != null
+                            && !t.TransportNeed.IsDeleted)
+                .Sum(t => t.TransportNeed!.PersonCount) < minSeats);
+
+        var candidates = await ApplyActiveAdsOrdering(borderlineQuery, filter)
+            .Take(TransportAdQueryHelper.MaxCorridorCandidates)
+            .Select(to => new
+            {
+                to.Id,
+                to.AvailableSeatCount,
+                StartCity = to.StartLocation != null ? to.StartLocation.City : string.Empty,
+                StartLat = to.StartLocation != null ? to.StartLocation.Latitude : null,
+                StartLng = to.StartLocation != null ? to.StartLocation.Longitude : null,
+                DestCity = to.DestinationLocation != null ? to.DestinationLocation.City : string.Empty,
+                DestLat = to.DestinationLocation != null ? to.DestinationLocation.Latitude : null,
+                DestLng = to.DestinationLocation != null ? to.DestinationLocation.Longitude : null,
+                Stops = to.StopLocations!
+                    .Where(s => !s.IsDeleted)
+                    .OrderBy(s => s.OrderIndex)
+                    .Select(s => new RouteStopInfo(
+                        s.Id,
+                        s.OrderIndex,
+                        s.City,
+                        null,
+                        s.Latitude,
+                        s.Longitude,
+                        s.EstimatedOffsetMinutes,
+                        s.PriceFromStart))
+                    .ToList(),
+                AcceptedSegments = to.Transports!
+                    .Where(t => !t.IsDeleted
+                                && t.Status == ETransportStatus.Accepted
+                                && t.TransportNeed != null
+                                && !t.TransportNeed.IsDeleted)
+                    .Select(t => new BookedSegmentInfo(
+                        t.PickupStopId,
+                        t.DropoffStopId,
+                        t.TransportNeed!.PersonCount))
+                    .ToList()
+            })
+            .ToListAsync(cancellationToken);
+
+        if (candidates.Count == 0)
+        {
+            return null;
+        }
+
+        var rescued = new List<Guid>(candidates.Count);
+        foreach (var c in candidates)
+        {
+            var legRemaining = MultiStopRouteHelper.ComputeLegRemainingSeats(
+                c.AvailableSeatCount,
+                c.Stops,
+                c.AcceptedSegments);
+            var bounds = filter == null
+                ? null
+                : MultiStopRouteHelper.FindMatchedSegmentIndices(
+                    new RouteEndpointInfo(c.StartCity, null, c.StartLat, c.StartLng),
+                    c.Stops,
+                    new RouteEndpointInfo(c.DestCity, null, c.DestLat, c.DestLng),
+                    filter.OriginCity,
+                    filter.DestinationCity,
+                    filter.OriginLat,
+                    filter.OriginLng,
+                    filter.DestLat,
+                    filter.DestLng,
+                    filter.GetEffectiveMaxDetourKm());
+
+            var availableForQuery = bounds.HasValue
+                ? MultiStopRouteHelper.GetSegmentRemainingSeats(legRemaining, bounds.Value.BoardIndex, bounds.Value.AlightIndex)
+                : (legRemaining.Length > 0 ? legRemaining.Max() : c.AvailableSeatCount);
+
+            if (availableForQuery >= minSeats)
+            {
+                rescued.Add(c.Id);
+            }
+        }
+
+        return rescued.Count > 0 ? rescued : null;
+    }
+
     public Task<int> CountActiveAdsAsync(
         Guid? filterUserId,
         Guid? viewerUserId,
@@ -301,7 +333,72 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         DateTimeOffset nowOffset,
         Guid? viewerUserId = null,
         Guid? excludeUserId = null,
-        bool skipAcceptedSeatSumCheck = false)
+        bool allowMultiStopLegCheck = false,
+        IReadOnlyCollection<Guid>? rescuedMultiStopOfferIds = null)
+    {
+        var query = ApplyNonSeatActiveFilters(
+            filterUserId,
+            filter,
+            now,
+            nowOffset,
+            viewerUserId,
+            excludeUserId);
+
+        var effectiveMinSeats = filter?.MinSeats ?? (filter?.IncludeFull == true ? (int?)null : 1);
+        if (effectiveMinSeats.HasValue)
+        {
+            var minSeats = effectiveMinSeats.Value;
+            if (allowMultiStopLegCheck)
+            {
+                query = query.Where(to =>
+                    to.AvailableSeatCount >= minSeats
+                    && ((to.StopLocations != null && to.StopLocations.Any(s => !s.IsDeleted))
+                        || to.AvailableSeatCount - (to.Transports != null
+                            ? to.Transports
+                                .Where(t => !t.IsDeleted
+                                            && t.Status == ETransportStatus.Accepted
+                                            && t.TransportNeed != null
+                                            && !t.TransportNeed.IsDeleted)
+                                .Sum(t => t.TransportNeed!.PersonCount)
+                            : 0) >= minSeats));
+            }
+            else if (rescuedMultiStopOfferIds is { Count: > 0 })
+            {
+                query = query.Where(to =>
+                    rescuedMultiStopOfferIds.Contains(to.Id)
+                    || to.AvailableSeatCount - (to.Transports != null
+                        ? to.Transports
+                            .Where(t => !t.IsDeleted
+                                        && t.Status == ETransportStatus.Accepted
+                                        && t.TransportNeed != null
+                                        && !t.TransportNeed.IsDeleted)
+                            .Sum(t => t.TransportNeed!.PersonCount)
+                        : 0) >= minSeats);
+            }
+            else
+            {
+                query = query.Where(to =>
+                    to.AvailableSeatCount - (to.Transports != null
+                        ? to.Transports
+                            .Where(t => !t.IsDeleted
+                                        && t.Status == ETransportStatus.Accepted
+                                        && t.TransportNeed != null
+                                        && !t.TransportNeed.IsDeleted)
+                            .Sum(t => t.TransportNeed!.PersonCount)
+                        : 0) >= minSeats);
+            }
+        }
+
+        return ApplyActiveAdsOrdering(query, filter);
+    }
+
+    private IQueryable<TransportOffer> ApplyNonSeatActiveFilters(
+        Guid? filterUserId,
+        AdFilterParams? filter,
+        DateTime now,
+        DateTimeOffset nowOffset,
+        Guid? viewerUserId,
+        Guid? excludeUserId)
     {
         var query = ReadOnlyQueryable
             .Where(to => to.StartAt > now
@@ -448,23 +545,13 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             }
         }
 
-        var effectiveMinSeats = filter?.MinSeats ?? (filter?.IncludeFull == true ? (int?)null : 1);
-        if (effectiveMinSeats.HasValue)
-        {
-            var minSeats = effectiveMinSeats.Value;
-            query = skipAcceptedSeatSumCheck
-                ? query.Where(to => to.AvailableSeatCount >= minSeats)
-                : query.Where(to =>
-                    to.AvailableSeatCount - (to.Transports != null
-                        ? to.Transports
-                            .Where(t => !t.IsDeleted
-                                        && t.Status == ETransportStatus.Accepted
-                                        && t.TransportNeed != null
-                                        && !t.TransportNeed.IsDeleted)
-                            .Sum(t => t.TransportNeed!.PersonCount)
-                        : 0) >= minSeats);
-        }
+        return query;
+    }
 
+    private static IQueryable<TransportOffer> ApplyActiveAdsOrdering(
+        IQueryable<TransportOffer> query,
+        AdFilterParams? filter)
+    {
         return (filter?.SortBy?.Trim().ToLowerInvariant()) switch
         {
             "startatasc" => query.OrderBy(to => to.StartAt).ThenByDescending(to => to.CreatedAt),

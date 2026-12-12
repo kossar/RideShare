@@ -241,6 +241,8 @@ public class TransportOfferService : ITransportOfferService
                     s.PriceFromStart))
                 .ToList();
             var acceptedSegments = await _unitOfWork.Transports.GetAcceptedBookedSegmentsForOfferAsync(existing.Id, ct);
+            var activeSegments = await _unitOfWork.Transports.GetActiveBookedSegmentsForOfferAsync(existing.Id, ct);
+            var protectedSegments = activeSegments.Count > 0 ? activeSegments : acceptedSegments;
             var legRemainingAtCurrentCapacity = MultiStopRouteHelper.ComputeLegRemainingSeats(
                 existing.AvailableSeatCount,
                 activeStopInfos,
@@ -253,6 +255,19 @@ public class TransportOfferService : ITransportOfferService
                 return UpdateFailure(
                     ServiceResult.Conflict<bool>(
                         $"Available seat count cannot be reduced below currently accepted seats ({maxOccupiedSeats})."));
+            }
+
+            var stopLocationsChanged = HasStopLocationsChanged(activeExistingStops, model.StopLocations);
+            if (stopLocationsChanged)
+            {
+                var stopValidationError = ValidateStopUpdatesAgainstBookings(
+                    activeExistingStops,
+                    model.StopLocations,
+                    protectedSegments);
+                if (stopValidationError != null)
+                {
+                    return UpdateFailure(stopValidationError);
+                }
             }
 
             var normalizedStartAt = AdFilterParams.ToUtc(model.StartAt);
@@ -327,7 +342,6 @@ public class TransportOfferService : ITransportOfferService
                 changedFields.Add("vehicle");
             }
 
-            var stopLocationsChanged = HasStopLocationsChanged(activeExistingStops, model.StopLocations);
             if (stopLocationsChanged)
             {
                 changedFields.Add("intermediateStops");
@@ -365,27 +379,31 @@ public class TransportOfferService : ITransportOfferService
 
             if (stopLocationsChanged)
             {
-                if (activeExistingStops.Count > 0)
-                {
-                    _unitOfWork.TransportOffers.RemoveStopLocations(activeExistingStops);
-                }
-
-                existing.StopLocations ??= new List<TransportOfferStop>();
-                foreach (var newStop in DomainMappings.BuildStopEntities(model.StopLocations))
-                {
-                    newStop.TransportOfferId = existing.Id;
-                    existing.StopLocations.Add(newStop);
-                }
+                ApplyStopUpdatesInPlace(existing, activeExistingStops, model.StopLocations);
             }
 
             await _unitOfWork.SaveChangesAsync(ct);
 
-            if (startTimeChanged && !stopLocationsChanged)
+            if (startTimeChanged || stopLocationsChanged)
             {
+                var updatedActiveStopInfos = existing.StopLocations?
+                    .Where(s => !s.IsDeleted)
+                    .OrderBy(s => s.OrderIndex)
+                    .Select(s => new RouteStopInfo(
+                        s.Id,
+                        s.OrderIndex,
+                        s.City,
+                        s.Address,
+                        s.Latitude,
+                        s.Longitude,
+                        s.EstimatedOffsetMinutes,
+                        s.PriceFromStart))
+                    .ToList() ?? activeStopInfos;
+
                 await _unitOfWork.Transports.UpdateOfferActiveEstimatedPickupsAsync(
                     existing.Id,
                     normalizedStartAt,
-                    activeStopInfos,
+                    updatedActiveStopInfos,
                     ct);
             }
 
@@ -454,7 +472,8 @@ public class TransportOfferService : ITransportOfferService
             var incCity = inc.City.Trim();
             var incAddress = string.IsNullOrWhiteSpace(inc.Address) ? null : inc.Address.Trim();
 
-            if (!string.Equals(e.City, incCity, StringComparison.Ordinal)
+            if ((inc.Id.HasValue && inc.Id.Value != Guid.Empty && e.Id != inc.Id.Value)
+                || !string.Equals(e.City, incCity, StringComparison.Ordinal)
                 || !string.Equals(e.Address, incAddress, StringComparison.Ordinal)
                 || e.Latitude != inc.Latitude
                 || e.Longitude != inc.Longitude
@@ -466,6 +485,128 @@ public class TransportOfferService : ITransportOfferService
         }
 
         return false;
+    }
+
+    private static ServiceResult<bool>? ValidateStopUpdatesAgainstBookings(
+        List<TransportOfferStop> activeExistingStops,
+        IReadOnlyList<StopLocationModel>? incoming,
+        IReadOnlyList<BookedSegmentInfo> protectedSegments)
+    {
+        var orderedIncoming = incoming?
+            .OrderBy(s => s.OrderIndex)
+            .ToList() ?? new List<StopLocationModel>();
+        var existingById = activeExistingStops.ToDictionary(s => s.Id);
+        var seenIds = new HashSet<Guid>();
+
+        foreach (var inc in orderedIncoming)
+        {
+            if (inc.Id.HasValue && inc.Id.Value != Guid.Empty)
+            {
+                if (!seenIds.Add(inc.Id.Value))
+                {
+                    return ServiceResult.BadRequest<bool>("Duplicate stop identifiers are not allowed.");
+                }
+
+                if (!existingById.ContainsKey(inc.Id.Value))
+                {
+                    return ServiceResult.BadRequest<bool>("Referenced stop location was not found on this offer.");
+                }
+            }
+        }
+
+        if (protectedSegments.Count == 0)
+        {
+            return null;
+        }
+
+        var nextRouteInfos = new List<RouteStopInfo>(orderedIncoming.Count);
+        for (var i = 0; i < orderedIncoming.Count; i++)
+        {
+            var inc = orderedIncoming[i];
+            nextRouteInfos.Add(new RouteStopInfo(
+                inc.Id ?? Guid.Empty,
+                i,
+                inc.City.Trim(),
+                string.IsNullOrWhiteSpace(inc.Address) ? null : inc.Address.Trim(),
+                inc.Latitude,
+                inc.Longitude,
+                inc.EstimatedOffsetMinutes,
+                inc.PriceFromStart));
+        }
+
+        foreach (var segment in protectedSegments)
+        {
+            if (segment.PickupStopId.HasValue && !seenIds.Contains(segment.PickupStopId.Value))
+            {
+                return ServiceResult.Conflict<bool>(
+                    "Cannot remove intermediate stops that are referenced by active bookings.");
+            }
+
+            if (segment.DropoffStopId.HasValue && !seenIds.Contains(segment.DropoffStopId.Value))
+            {
+                return ServiceResult.Conflict<bool>(
+                    "Cannot remove intermediate stops that are referenced by active bookings.");
+            }
+
+            var (_, _, resolutionError) = MultiStopRouteHelper.ResolveSegmentBounds(
+                nextRouteInfos,
+                segment.PickupStopId,
+                segment.DropoffStopId);
+            if (resolutionError != SegmentResolutionError.None)
+            {
+                return ServiceResult.Conflict<bool>(
+                    "Cannot reorder intermediate stops in a way that invalidates active bookings.");
+            }
+        }
+
+        return null;
+    }
+
+    private void ApplyStopUpdatesInPlace(
+        TransportOffer existing,
+        List<TransportOfferStop> activeExistingStops,
+        IReadOnlyList<StopLocationModel>? incoming)
+    {
+        var orderedIncoming = incoming?
+            .OrderBy(s => s.OrderIndex)
+            .ToList() ?? new List<StopLocationModel>();
+        var existingById = activeExistingStops.ToDictionary(s => s.Id);
+        var keptIds = new HashSet<Guid>();
+
+        existing.StopLocations ??= new List<TransportOfferStop>();
+
+        for (var i = 0; i < orderedIncoming.Count; i++)
+        {
+            var inc = orderedIncoming[i];
+            var city = inc.City.Trim();
+            var address = string.IsNullOrWhiteSpace(inc.Address) ? null : inc.Address.Trim();
+
+            if (inc.Id.HasValue && existingById.TryGetValue(inc.Id.Value, out var tracked))
+            {
+                keptIds.Add(tracked.Id);
+                tracked.OrderIndex = i;
+                tracked.City = city;
+                tracked.Address = address;
+                tracked.Latitude = inc.Latitude;
+                tracked.Longitude = inc.Longitude;
+                tracked.EstimatedOffsetMinutes = inc.EstimatedOffsetMinutes;
+                tracked.PriceFromStart = inc.PriceFromStart;
+            }
+            else
+            {
+                var added = inc.ToEntity(i);
+                added.TransportOfferId = existing.Id;
+                existing.StopLocations.Add(added);
+            }
+        }
+
+        var removedStops = activeExistingStops
+            .Where(s => !keptIds.Contains(s.Id))
+            .ToList();
+        if (removedStops.Count > 0)
+        {
+            _unitOfWork.TransportOffers.RemoveStopLocations(removedStops);
+        }
     }
 
     public async Task<ServiceResult<bool>> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)

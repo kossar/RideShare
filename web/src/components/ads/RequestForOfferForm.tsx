@@ -41,6 +41,7 @@ export interface RequestForOfferFormProps {
   startAt?: string | null;
   stopLocations?: StopLocationModel[];
   legRemainingSeatCounts?: number[] | null;
+  totalSeats?: number;
   initialPickupStopId?: string | null;
   initialDropoffStopId?: string | null;
   onSubmit: (values: RequestFormValues) => Promise<void>;
@@ -60,6 +61,7 @@ const RequestForOfferForm = ({
   startAt,
   stopLocations,
   legRemainingSeatCounts,
+  totalSeats,
   initialPickupStopId,
   initialDropoffStopId,
   onSubmit,
@@ -68,6 +70,10 @@ const RequestForOfferForm = ({
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
   const priceEditedManuallyRef = useRef(false);
+  const totalSeatCapacity = totalSeats ?? defaultCount;
+  const schemaRef = useRef<ReturnType<typeof createRequestFormSchema>>(
+    createRequestFormSchema(Math.max(1, defaultCount), t)
+  );
 
   const orderedStops = useMemo(
     () =>
@@ -87,7 +93,8 @@ const RequestForOfferForm = ({
     watch,
     formState: { errors, isSubmitting },
   } = useForm<RequestFormValues>({
-    resolver: zodResolver(createRequestFormSchema(Math.max(1, defaultCount), t)),
+    resolver: (values, context, options) =>
+      zodResolver(schemaRef.current)(values, context, options),
     defaultValues: {
       personCount: 1,
       price: defaultPrice,
@@ -160,10 +167,17 @@ const RequestForOfferForm = ({
     [boardIndex, hasStops, orderedStops, startAt]
   );
 
-  const schema = useMemo(
-    () => createRequestFormSchema(Math.max(1, segmentMaxSeats), t),
-    [segmentMaxSeats, t]
-  );
+  const schema = useMemo(() => {
+    const base = createRequestFormSchema(Math.max(1, segmentMaxSeats), t);
+    if (!hasStops || segmentMaxSeats > 0) {
+      return base;
+    }
+    return base.refine(() => false, {
+      message: t("matching.segmentNoSeats"),
+      path: ["personCount"],
+    }) as unknown as ReturnType<typeof createRequestFormSchema>;
+  }, [hasStops, segmentMaxSeats, t]);
+  schemaRef.current = schema;
 
   const displaySeatCount =
     Number.isInteger(watchedPersonCount) && watchedPersonCount >= 1 ? watchedPersonCount : 1;
@@ -176,6 +190,18 @@ const RequestForOfferForm = ({
       void trigger(fields);
     }
   }, [i18n.language, trigger]);
+
+  useEffect(() => {
+    if (
+      errorsRef.current.personCount ||
+      (hasStops &&
+        segmentMaxSeats > 0 &&
+        Number.isFinite(watchedPersonCount) &&
+        watchedPersonCount > segmentMaxSeats)
+    ) {
+      void trigger("personCount");
+    }
+  }, [hasStops, segmentMaxSeats, trigger, watchedPersonCount]);
 
   useEffect(() => {
     priceEditedManuallyRef.current = false;
@@ -314,7 +340,7 @@ const RequestForOfferForm = ({
                   <Typography variant="body2" color="text.secondary">
                     {t("matching.segmentPreviewSeats", {
                       remaining: segmentMaxSeats,
-                      total: defaultCount,
+                      total: totalSeatCapacity,
                     })}
                   </Typography>
                 </Stack>
