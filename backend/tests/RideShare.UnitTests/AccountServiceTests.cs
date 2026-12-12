@@ -1572,6 +1572,8 @@ public class AccountServiceTests
         public IChatMessageRepository ChatMessages => throw new NotSupportedException();
         public INotificationRepository Notifications => throw new NotSupportedException();
         public INotificationPreferenceRepository NotificationPreferences => NotificationPreferenceRepo;
+        public IDepartureReminderLogRepository DepartureReminderLogs => throw new NotSupportedException();
+        public ITripShareRepository TripShares => new StubTripShareRepository();
         public IUserDeviceRepository UserDevices => UserDeviceRepo;
         public IReviewRepository Reviews => throw new NotSupportedException();
         public IReportRepository Reports => throw new NotSupportedException();
@@ -1801,6 +1803,18 @@ public class AccountServiceTests
         public Task<NotificationChannelPreference> GetEffectivePreferenceAsync(Guid userId, ENotificationType type, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyDictionary<Guid, NotificationChannelPreference>> GetEffectivePreferencesAsync(IReadOnlyCollection<Guid> userIds, ENotificationType type, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public UserNotificationPreference Add(UserNotificationPreference preference) => throw new NotSupportedException();
+        public Task<string?> GetDepartureReminderMinutesRawAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
+        public Task UpdateDepartureReminderMinutesRawAsync(Guid userId, string serializedMinutes, DateTime modifiedAtUtc, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    private sealed class StubTripShareRepository : ITripShareRepository
+    {
+        public Task<TripShare?> GetActiveByTransportAndUserAsync(Guid transportId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult<TripShare?>(null);
+        public Task<RideShare.Application.DTOs.Transport.PublicTripShareModel?> GetPublicByTokenAsync(string token, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult<RideShare.Application.DTOs.Transport.PublicTripShareModel?>(null);
+        public Task<int> RevokeActiveForTransportAndUserAsync(Guid transportId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<int> RevokeAllForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<int> ExpireActiveForTransportsAsync(IReadOnlyCollection<Guid> transportIds, DateTime maxExpiresAtUtc, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public TripShare Add(TripShare share) => share;
     }
 
     private sealed class StubUserDeviceRepository : IUserDeviceRepository

@@ -27,6 +27,8 @@ public class TransportsController : ControllerBase
     private readonly ITransportAdService _transportAdService;
     private readonly ITransportService _transportService;
     private readonly IChatService _chatService;
+    private readonly ITripShareService _tripShareService;
+    private readonly IConfiguration _configuration;
 
     /// <summary>
     /// Initializes a new instance of <see cref="TransportsController"/>.
@@ -34,11 +36,15 @@ public class TransportsController : ControllerBase
     public TransportsController(
         ITransportAdService transportAdService,
         ITransportService transportService,
-        IChatService chatService)
+        IChatService chatService,
+        ITripShareService tripShareService,
+        IConfiguration configuration)
     {
         _transportAdService = transportAdService;
         _transportService = transportService;
         _chatService = chatService;
+        _tripShareService = tripShareService;
+        _configuration = configuration;
     }
 
     /// <summary>
@@ -532,6 +538,92 @@ public class TransportsController : ControllerBase
     {
         var result = await _chatService.SendMessageAsync(id, request, User.GetUserId()!.Value, cancellationToken);
         return ToCreatedOrError(result);
+    }
+
+    /// <summary>
+    /// Exports an accepted ride match as an RFC 5545 iCalendar (.ics) file for the authenticated participant.
+    /// </summary>
+    [HttpGet("{id:guid}/calendar.ics")]
+    [Produces("text/calendar")]
+    [ProducesResponseType(typeof(string), StatusCodes.Status200OK, "text/calendar")]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ExportCalendar(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _tripShareService.GetCalendarExportAsync(
+            id,
+            User.GetUserId()!.Value,
+            ResolveFrontendBaseUrl(),
+            cancellationToken);
+        if (result.Outcome != ServiceOutcome.Success)
+        {
+            return this.ToProblemActionResult(result);
+        }
+
+        return File(result.Data!.Content, "text/calendar; charset=utf-8", result.Data.FileName);
+    }
+
+    /// <summary>
+    /// Creates or returns an active revocable trip safety share link for a participant of an accepted ride match.
+    /// </summary>
+    [HttpPost("{id:guid}/share-link")]
+    [EnableRateLimiting("write")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(TripShareLinkModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<TripShareLinkModel>> CreateShareLink(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _tripShareService.CreateOrGetShareLinkAsync(
+            id,
+            User.GetUserId()!.Value,
+            ResolveFrontendBaseUrl(),
+            cancellationToken);
+        return ToOkOrError(result);
+    }
+
+    /// <summary>
+    /// Immediately revokes the authenticated participant's active trip safety share link for a ride match.
+    /// </summary>
+    [HttpDelete("{id:guid}/share-link")]
+    [Produces("application/json")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> RevokeShareLink(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _tripShareService.RevokeShareLinkAsync(
+            id,
+            User.GetUserId()!.Value,
+            cancellationToken);
+        return result.Outcome == ServiceOutcome.Success
+            ? NoContent()
+            : this.ToProblemActionResult(result);
+    }
+
+    private string ResolveFrontendBaseUrl()
+    {
+        var configuredBaseUrl = _configuration["Frontend:BaseUrl"];
+        if (string.IsNullOrWhiteSpace(configuredBaseUrl))
+        {
+            configuredBaseUrl = _configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()?.FirstOrDefault();
+        }
+
+        return Uri.TryCreate(configuredBaseUrl, UriKind.Absolute, out var parsedUri)
+            && (parsedUri.Scheme == Uri.UriSchemeHttp || parsedUri.Scheme == Uri.UriSchemeHttps)
+            ? configuredBaseUrl.TrimEnd('/')
+            : "https://rideshare.ee";
     }
 
     private static bool TryParseOptionalStatus(string? status, out ETransportStatus? parsed) =>

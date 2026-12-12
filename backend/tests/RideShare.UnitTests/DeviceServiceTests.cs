@@ -105,6 +105,8 @@ public class DeviceServiceTests
         public IChatMessageRepository ChatMessages => throw new NotSupportedException();
         public INotificationRepository Notifications => throw new NotSupportedException();
         public INotificationPreferenceRepository NotificationPreferences => throw new NotSupportedException();
+        public IDepartureReminderLogRepository DepartureReminderLogs => throw new NotSupportedException();
+        public ITripShareRepository TripShares => throw new NotSupportedException();
         public IUserDeviceRepository UserDevices => deviceRepo;
         public IReviewRepository Reviews => throw new NotSupportedException();
         public IReportRepository Reports => throw new NotSupportedException();
@@ -156,6 +158,8 @@ public class DeviceServiceTests
         public IChatMessageRepository ChatMessages => throw new NotSupportedException();
         public INotificationRepository Notifications => throw new NotSupportedException();
         public INotificationPreferenceRepository NotificationPreferences => throw new NotSupportedException();
+        public IDepartureReminderLogRepository DepartureReminderLogs => throw new NotSupportedException();
+        public ITripShareRepository TripShares => throw new NotSupportedException();
         public IUserDeviceRepository UserDevices => DeviceRepo;
         public IReviewRepository Reviews => throw new NotSupportedException();
         public IReportRepository Reports => throw new NotSupportedException();

@@ -695,6 +695,11 @@ public class TransportService : ITransportService
                     return ServiceResult.Conflict<TransportMatchModel>("Transport match status changed concurrently. Please refresh and try again.");
                 }
 
+                await _unitOfWork.TripShares.ExpireActiveForTransportsAsync(
+                    [transport.Id],
+                    _timeProvider.GetUtcNow().UtcDateTime + TripShareService.PostTerminalGracePeriod,
+                    ct);
+
                 return null;
             },
             buildCommitInfo: (transport, deciderUserId) => new DecisionCommitInfo(
@@ -761,6 +766,11 @@ public class TransportService : ITransportService
                             "Transport match status changed concurrently. Please refresh and try again."),
                         CommitInfo: null);
                 }
+
+                await _unitOfWork.TripShares.ExpireActiveForTransportsAsync(
+                    [transport.Id],
+                    _timeProvider.GetUtcNow().UtcDateTime + TripShareService.PostTerminalGracePeriod,
+                    ct);
 
                 return (
                     Failure: null,
@@ -903,6 +913,11 @@ public class TransportService : ITransportService
                             "Transport match status changed concurrently. Please refresh and try again."),
                         CommitInfo: null);
                 }
+
+                await _unitOfWork.TripShares.ExpireActiveForTransportsAsync(
+                    [transport.Id],
+                    utcNow + TripShareService.PostTerminalGracePeriod,
+                    ct);
 
                 var needUserId = transport.TransportNeed!.UserId;
                 var offerUserId = transport.TransportOffer!.UserId;

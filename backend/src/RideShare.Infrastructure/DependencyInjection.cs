@@ -40,6 +40,8 @@ public static class DependencyInjection
         services.AddHostedService<EmailBackgroundService>();
         services.Configure<RideCompletionOptions>(configuration.GetSection(RideCompletionOptions.SectionName));
         services.AddHostedService<RideCompletionBackgroundService>();
+        services.Configure<DepartureReminderOptions>(configuration.GetSection(DepartureReminderOptions.SectionName));
+        services.AddHostedService<DepartureReminderBackgroundService>();
         services.Configure<IdempotencyCleanupOptions>(configuration.GetSection(IdempotencyCleanupOptions.SectionName));
         services.AddHostedService<IdempotencyCleanupBackgroundService>();
         services.AddHostedService<FaqSeedingHostedService>();

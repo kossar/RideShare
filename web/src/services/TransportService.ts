@@ -13,6 +13,7 @@ import type {
   SendChatMessageRequest,
   TransportAdListModel,
   TransportMatchModel,
+  TripShareLinkModel,
 } from "../api/types";
 import { CTransportOffers, CTransports } from "../configuration";
 import { notifyUnreadMessagesChanged } from "../helpers/chatEvents";
@@ -307,5 +308,28 @@ export abstract class TransportService {
       jwt,
       signal
     );
+  }
+
+  static async downloadCalendarIcs(
+    transportId: string,
+    jwt: string,
+    signal?: AbortSignal
+  ): Promise<IFetchResponse<string>> {
+    return BaseService.getText(`${CTransports}/${transportId}/calendar.ics`, jwt, signal);
+  }
+
+  static async createOrGetShareLink(
+    transportId: string,
+    jwt: string
+  ): Promise<IFetchResponse<TripShareLinkModel>> {
+    return BaseService.post<TripShareLinkModel>(
+      {},
+      `${CTransports}/${transportId}/share-link`,
+      jwt
+    );
+  }
+
+  static async revokeShareLink(transportId: string, jwt: string): Promise<IFetchResponse<void>> {
+    return BaseService.deleteResource<void>(`${CTransports}/${transportId}/share-link`, jwt);
   }
 }

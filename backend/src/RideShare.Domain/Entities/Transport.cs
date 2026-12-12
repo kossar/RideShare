@@ -31,4 +31,6 @@ public class Transport : DomainEntity
 
     public ICollection<ChatMessage>? ChatMessages { get; set; }
     public ICollection<Review>? Reviews { get; set; }
+    public ICollection<DepartureReminderLog>? DepartureReminderLogs { get; set; }
+    public ICollection<TripShare>? TripShares { get; set; }
 }

@@ -79,6 +79,8 @@ public class UserProfileServiceTests
         public IChatMessageRepository ChatMessages => throw new NotSupportedException();
         public INotificationRepository Notifications => throw new NotSupportedException();
         public INotificationPreferenceRepository NotificationPreferences => throw new NotSupportedException();
+        public IDepartureReminderLogRepository DepartureReminderLogs => throw new NotSupportedException();
+        public ITripShareRepository TripShares => throw new NotSupportedException();
         public IUserDeviceRepository UserDevices => throw new NotSupportedException();
         public IReportRepository Reports => throw new NotSupportedException();
         public IFaqRepository Faqs => throw new NotSupportedException();
@@ -149,6 +151,9 @@ public class UserProfileServiceTests
         public Task<IReadOnlyList<OfferAcceptedMatchBroadcastTarget>> GetAcceptedMatchesForOfferBroadcastAsync(Guid offerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<DueRideCompletionInfo>> GetDueForCompletionAsync(DateTime cutoffUtc, int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> TryMarkAsCompletedAsync(Guid transportId, DateTime completedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportCalendarExportInfo?> GetCalendarExportInfoAsync(Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportShareAccessInfo?> GetShareAccessInfoAsync(Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<DueDepartureReminderCandidate>> GetAcceptedRidesForDepartureRemindersAsync(DateTime minStartAtUtc, DateTime maxStartAtUtc, int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Transport Add(Transport transport) => throw new NotSupportedException();
 
         public Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(Guid userId, int page, int pageSize, bool includePast = false, ScheduleTimeframeFilter? timeframe = null, ScheduleStatusFilter? status = null, bool needsReview = false, CancellationToken cancellationToken = default)

@@ -304,6 +304,8 @@ public class NotificationServiceTests
         public IChatMessageRepository ChatMessages => throw new NotSupportedException();
         public INotificationRepository Notifications => NotificationRepo;
         public INotificationPreferenceRepository NotificationPreferences => PreferenceRepo;
+        public IDepartureReminderLogRepository DepartureReminderLogs => throw new NotSupportedException();
+        public ITripShareRepository TripShares => throw new NotSupportedException();
         public IUserDeviceRepository UserDevices => DeviceRepo;
         public IReviewRepository Reviews => throw new NotSupportedException();
         public IReportRepository Reports => throw new NotSupportedException();
@@ -456,6 +458,8 @@ public class NotificationServiceTests
         }
 
         public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<string?> GetDepartureReminderMinutesRawAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
+        public Task UpdateDepartureReminderMinutesRawAsync(Guid userId, string serializedMinutes, DateTime modifiedAtUtc, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     private sealed class StubUserDeviceRepository : IUserDeviceRepository

@@ -26,7 +26,7 @@ import {
   computeEstimatedPickupIso,
   computeStopCumulativePrices,
 } from "../../helpers/multiStopHelpers";
-import { hasValidRouteCoordinates } from "../../helpers/routeMetrics";
+import { estimateRouteMetrics, hasValidRouteCoordinates } from "../../helpers/routeMetrics";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import RatingBadge from "../reviews/RatingBadge";
@@ -106,16 +106,16 @@ const AdDetailView = ({
     ? formatInstantBookGuardrailsSummary(instantBookVerifiedOnly, instantBookMinRating, t)
     : "";
   const hasRemaining = !isNeed && typeof remainingSeatCount === "number";
+  const posterName = ad.poster
+    ? [ad.poster.firstName, ad.poster.lastName].filter(Boolean).join(" ")
+    : "";
+  const isContactUnlocked = Boolean(ad.isOwner || ad.contactUnlocked || ad.poster?.contactUnlocked);
   const hasRouteCoords = hasValidRouteCoordinates(
     ad.startLocation?.latitude,
     ad.startLocation?.longitude,
     ad.destinationLocation?.latitude,
     ad.destinationLocation?.longitude
   );
-  const posterName = ad.poster
-    ? [ad.poster.firstName, ad.poster.lastName].filter(Boolean).join(" ")
-    : "";
-  const isContactUnlocked = Boolean(ad.isOwner || ad.contactUnlocked || ad.poster?.contactUnlocked);
   const legRemainingSeatCounts = offerModel?.legRemainingSeatCounts ?? null;
   const maxRemainingSeats =
     legRemainingSeatCounts && legRemainingSeatCounts.length > 0
@@ -174,6 +174,35 @@ const AdDetailView = ({
       }
     }
     setTimelineTrigger((n) => n + 1);
+  };
+
+  const estimatedMinutes =
+    hasRouteCoords &&
+    typeof ad.startLocation?.latitude === "number" &&
+    typeof ad.startLocation?.longitude === "number" &&
+    typeof ad.destinationLocation?.latitude === "number" &&
+    typeof ad.destinationLocation?.longitude === "number"
+      ? estimateRouteMetrics(
+          ad.startLocation.latitude,
+          ad.startLocation.longitude,
+          ad.destinationLocation.latitude,
+          ad.destinationLocation.longitude,
+          offerStops
+            .filter(
+              (s): s is typeof s & { latitude: number; longitude: number } =>
+                typeof s.latitude === "number" && typeof s.longitude === "number"
+            )
+            .map((s) => ({ latitude: s.latitude, longitude: s.longitude }))
+        ).estimatedMinutes
+      : undefined;
+  const matchRouteInfo = {
+    originCity: ad.startLocation?.city ?? "",
+    originAddress: isContactUnlocked ? ad.startLocation?.address : null,
+    destinationCity: ad.destinationLocation?.city ?? "",
+    destinationAddress: isContactUnlocked ? ad.destinationLocation?.address : null,
+    startAt: ad.startAt,
+    estimatedMinutes,
+    deepLinkPath: `/${isNeed ? "transportneeds" : "transportoffers"}/${ad.id}`,
   };
 
   return (
@@ -614,6 +643,7 @@ const AdDetailView = ({
             remainingSeats={remainingSeatCount}
             defaultPrice={ad.price ?? 0}
             startAt={ad.startAt}
+            routeInfo={matchRouteInfo}
             instantBookEnabled={instantBookEnabled}
             instantBookMinRating={instantBookMinRating}
             startLocation={ad.startLocation}

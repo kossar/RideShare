@@ -78,6 +78,54 @@ public sealed record OfferAcceptedMatchBroadcastTarget(
     Guid TargetAdId,
     bool IsNeedAd);
 
+public sealed record TransportCalendarExportInfo(
+    Guid TransportId,
+    ETransportStatus Status,
+    Guid NeedUserId,
+    Guid OfferUserId,
+    Guid TargetAdId,
+    bool IsNeedAd,
+    string OriginCity,
+    string? OriginAddress,
+    double? OriginLatitude,
+    double? OriginLongitude,
+    string DestinationCity,
+    string? DestinationAddress,
+    double? DestinationLatitude,
+    double? DestinationLongitude,
+    DateTime StartAtUtc,
+    string PassengerFullName,
+    string DriverFullName,
+    string? VehicleSummary,
+    IReadOnlyList<(double Latitude, double Longitude)> StopWaypoints);
+
+public sealed record TransportShareAccessInfo(
+    Guid TransportId,
+    ETransportStatus Status,
+    Guid NeedUserId,
+    Guid OfferUserId,
+    DateTime StartAtUtc);
+
+public sealed record DueDepartureReminderCandidate(
+    Guid TransportId,
+    Guid TargetAdId,
+    bool IsNeedAd,
+    DateTime StartAtUtc,
+    string OriginCity,
+    string DestinationCity,
+    Guid PassengerUserId,
+    string? PassengerEmail,
+    string PassengerFullName,
+    string? PassengerPreferredLocale,
+    string? PassengerDepartureReminderMinutes,
+    bool PassengerIsActive,
+    Guid DriverUserId,
+    string? DriverEmail,
+    string DriverFullName,
+    string? DriverPreferredLocale,
+    string? DriverDepartureReminderMinutes,
+    bool DriverIsActive);
+
 public interface ITransportRepository
 {
     Task<PagedResult<TransportMatchModel>> GetMatchesForNeedAsync(
@@ -302,6 +350,20 @@ public interface ITransportRepository
         Guid userAId,
         Guid userBId,
         DateTime utcNow,
+        CancellationToken cancellationToken = default);
+
+    Task<TransportCalendarExportInfo?> GetCalendarExportInfoAsync(
+        Guid transportId,
+        CancellationToken cancellationToken = default);
+
+    Task<TransportShareAccessInfo?> GetShareAccessInfoAsync(
+        Guid transportId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<DueDepartureReminderCandidate>> GetAcceptedRidesForDepartureRemindersAsync(
+        DateTime minStartAtUtc,
+        DateTime maxStartAtUtc,
+        int batchSize,
         CancellationToken cancellationToken = default);
 
     Transport Add(Transport transport);

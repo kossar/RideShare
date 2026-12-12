@@ -326,6 +326,20 @@ export abstract class BaseService {
     );
   }
 
+  static async getText(
+    apiEndPoint: string,
+    jwt?: string | null,
+    signal?: AbortSignal
+  ): Promise<IFetchResponse<string>> {
+    const config = BaseService.getAxiosConfiguration(jwt, signal) ?? {};
+    config.responseType = "text";
+    return this.executeRequest(
+      () => this.axios.get<string>(apiEndPoint, config),
+      "errors.requestFailed",
+      signal
+    );
+  }
+
   static async putResource<TEntity>(
     apiEndPoint: string,
     entity: unknown,

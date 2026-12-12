@@ -133,6 +133,25 @@ async function mockApiAndTiles(page: Page) {
       });
       return;
     }
+    if (url.includes("/TripShares/demo-safety-token")) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          originCity: "Tallinn",
+          destinationCity: "Tartu",
+          stopCities: ["Mäo"],
+          startAt: "2027-05-11T10:30:00Z",
+          status: "Accepted",
+          driverFirstName: "Jaan",
+          vehicleMake: "Skoda",
+          vehicleModel: "Octavia",
+          vehiclePlate: "777XYZ",
+          expiresAtUtc: "2027-05-12T10:30:00Z",
+        }),
+      });
+      return;
+    }
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -253,6 +272,15 @@ test.describe("RideShare browser click-through smoke suite", () => {
     await expect(page.getByRole("heading", { name: "Terms of Use" })).toBeVisible();
     await page.locator("footer").getByRole("link", { name: "Privacy Policy" }).click();
     await expect(page.getByRole("heading", { name: "Privacy Policy" })).toBeVisible();
+    await page.getByRole("button", { name: "Switch to Estonian" }).click();
+
+    // Public trip safety card route (/trip/:token) in ET and EN
+    await page.goto("/trip/demo-safety-token");
+    await expect(page.getByRole("heading", { name: "Sõidu turvakaart" })).toBeVisible();
+    await expect(page.getByText("Tallinn → Tartu")).toBeVisible();
+    await expect(page.getByText("Skoda Octavia (777XYZ)")).toBeVisible();
+    await page.getByRole("button", { name: "Lülitu inglise keelele" }).click();
+    await expect(page.getByRole("heading", { name: "Trip Safety Card" })).toBeVisible();
     await page.getByRole("button", { name: "Switch to Estonian" }).click();
 
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);

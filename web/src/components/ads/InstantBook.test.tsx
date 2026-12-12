@@ -183,13 +183,13 @@ describe("Instant Booking UI flows", () => {
     expect(screen.getByText(/Require verified email/i)).toBeInTheDocument();
     expect(screen.getByText(/Min rating 4\.5★/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Instant Book" }));
+    await user.click(await screen.findByRole("button", { name: "Instant Book" }));
     await user.click(screen.getByRole("button", { name: "Book instantly" }));
 
     await waitFor(() => expect(reqSpy).toHaveBeenCalledTimes(1));
     expect(await screen.findByText(/requires a verified email address/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Instant Book" }));
+    await user.click(await screen.findByRole("button", { name: "Instant Book" }));
     await user.click(screen.getByRole("button", { name: "Book instantly" }));
 
     await waitFor(() => expect(reqSpy).toHaveBeenCalledTimes(2));
