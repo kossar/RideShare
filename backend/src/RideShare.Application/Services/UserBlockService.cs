@@ -96,12 +96,17 @@ public class UserBlockService : IUserBlockService
                     blockerId,
                     request.BlockedUserId,
                     ct);
+                IReadOnlyList<ActiveMatchCascadeInfo> cancelledMatches = Array.Empty<ActiveMatchCascadeInfo>();
                 if (submittedMatches.Count > 0)
                 {
-                    await _unitOfWork.Transports.CancelMatchesAsync(
+                    var cancelledIds = await _unitOfWork.Transports.CancelMatchesAsync(
                         submittedMatches.Select(m => m.TransportId).ToArray(),
+                        [ETransportStatus.Submitted],
                         BlockCancellationReason,
                         ct);
+                    cancelledMatches = submittedMatches
+                        .Where(m => cancelledIds.Contains(m.TransportId))
+                        .ToList();
                 }
 
                 var hasUpcomingAcceptedRide = await _unitOfWork.Transports.HasUpcomingAcceptedMatchBetweenUsersAsync(
@@ -115,7 +120,7 @@ public class UserBlockService : IUserBlockService
                 return (
                     Failure: (ServiceResult<BlockedUserModel>?)null,
                     BlockId: entity.Id,
-                    CancelledMatches: submittedMatches,
+                    CancelledMatches: cancelledMatches,
                     HasUpcomingAcceptedRide: hasUpcomingAcceptedRide);
             }, cancellationToken);
         }

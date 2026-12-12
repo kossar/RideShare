@@ -16,6 +16,7 @@ using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
+using RideShare.Application.Interfaces;
 using RideShare.Application.Services;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
@@ -2194,5 +2195,350 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             .SingleAsync(n => n.Id == createdNeed!.Id);
         needAfter.StartLocation!.City.Should().Be("Tallinn");
         needAfter.DestinationLocation!.City.Should().Be("Tartu");
+    }
+
+    [Fact]
+    public async Task BlockUserAsync_ConcurrentWithAcceptAsync_NeverOverwritesAcceptedMatch()
+    {
+        var driverEmail = $"conc_blk_drv_{Guid.NewGuid():N}@test.com";
+        var passengerEmail = $"conc_blk_pas_{Guid.NewGuid():N}@test.com";
+        var driver = await CreateAuthenticatedClientAsync(driverEmail);
+        var passenger = await CreateAuthenticatedClientAsync(passengerEmail);
+        var driverId = await GetUserIdByEmailAsync(driverEmail);
+        var passengerId = await GetUserIdByEmailAsync(passengerEmail);
+
+        var offer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V70", Number = "100BLK" },
+            AvailableSeatCount = 2,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var match = await (await passenger.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer!.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            Price = 15m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        match.Should().NotBeNull();
+
+        if (IsPostgres())
+        {
+            // Scope 1 holds FOR UPDATE on the Transports row (simulating in-flight AcceptAsync).
+            // Scope 2 runs BlockUserAsync, reads Submitted before lock, then blocks inside CancelMatchesAsync.
+            // Scope 1 commits Accepted; Scope 2 must NOT overwrite Accepted -> Cancelled.
+            using (var scope1 = _factory.Services.CreateScope())
+            using (var scope2 = _factory.Services.CreateScope())
+            {
+                var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+                var blockService2 = scope2.ServiceProvider.GetRequiredService<IUserBlockService>();
+
+                await using var tx1 = await db1.Database.BeginTransactionAsync();
+                await db1.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"Transports\" WHERE \"Id\" = {match!.Id} FOR UPDATE");
+
+                var blockTask = Task.Run(() => blockService2.BlockUserAsync(
+                    driverId,
+                    new CreateUserBlockRequest { BlockedUserId = passengerId }));
+                await WaitForPostgresLockWaiterAsync(db1, blockTask);
+
+                var tr1 = await db1.Transports.SingleAsync(t => t.Id == match.Id);
+                tr1.Status = ETransportStatus.Accepted;
+                tr1.WasAccepted = true;
+                tr1.RespondedAt = DateTime.UtcNow;
+                await db1.SaveChangesAsync();
+                await tx1.CommitAsync();
+
+                var blockResult = await blockTask;
+                blockResult.Outcome.Should().Be(ServiceOutcome.Success);
+                blockResult.Data!.HasUpcomingAcceptedRide.Should().BeTrue();
+            }
+
+            using (var verifyScope = _factory.Services.CreateScope())
+            {
+                var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var trAfter = await verifyDb.Transports.AsNoTracking().SingleAsync(t => t.Id == match!.Id);
+                trAfter.Status.Should().Be(ETransportStatus.Accepted);
+                trAfter.CancellationReason.Should().BeNull();
+            }
+        }
+        else
+        {
+            (await driver.PostAsync($"api/v1/Transports/{match!.Id}/accept", null))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+            var blockResp = await driver.PostAsJsonAsync(
+                "api/v1/Account/Blocks",
+                new CreateUserBlockRequest { BlockedUserId = passengerId });
+            blockResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            (await blockResp.Content.ReadFromJsonAsync<BlockedUserModel>())!.HasUpcomingAcceptedRide.Should().BeTrue();
+
+            using var verifyScope = _factory.Services.CreateScope();
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var trAfter = await verifyDb.Transports.AsNoTracking().SingleAsync(t => t.Id == match.Id);
+            trAfter.Status.Should().Be(ETransportStatus.Accepted);
+        }
+    }
+
+    [Fact]
+    public async Task CascadeCancellation_ConcurrentWithReportNoShowAsync_NeverOverwritesNoShow()
+    {
+        var driverEmail = $"conc_cas_ns_drv_{Guid.NewGuid():N}@test.com";
+        var passengerEmail = $"conc_cas_ns_pas_{Guid.NewGuid():N}@test.com";
+        var driver = await CreateAuthenticatedClientAsync(driverEmail);
+        var passenger = await CreateAuthenticatedClientAsync(passengerEmail);
+        var driverId = await GetUserIdByEmailAsync(driverEmail);
+        var passengerId = await GetUserIdByEmailAsync(passengerEmail);
+
+        var offer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 2" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 2" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = "200NOS" },
+            AvailableSeatCount = 2,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(2)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var match = await (await passenger.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer!.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            Price = 12m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await driver.PostAsync($"api/v1/Transports/{match!.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Move StartAt into the recent past so ReportNoShowAsync is eligible, and capture a cascade cutoff just before StartAt.
+        var departedAt = DateTime.UtcNow.AddMinutes(-10);
+        using (var prepScope = _factory.Services.CreateScope())
+        {
+            var prepDb = prepScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var offerEntity = await prepDb.TransportOffer.SingleAsync(o => o.Id == offer.Id);
+            offerEntity.StartAt = departedAt;
+            await prepDb.SaveChangesAsync();
+        }
+
+        if (IsPostgres())
+        {
+            // Scope 1 holds FOR UPDATE on the Accepted Transports row (simulating in-flight ReportNoShowAsync).
+            // Scope 2 runs CancelActiveMatchesAndFutureAdsForUserAsync, reads Accepted, then blocks on CancelMatchesAsync.
+            // Scope 1 commits NoShow; Scope 2 must NOT overwrite NoShow -> Cancelled.
+            using (var scope1 = _factory.Services.CreateScope())
+            using (var scope2 = _factory.Services.CreateScope())
+            {
+                var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+                var uow2 = scope2.ServiceProvider.GetRequiredService<IUnitOfWork>();
+                var lifecycle2 = scope2.ServiceProvider.GetRequiredService<IMatchLifecycleService>();
+
+                await using var tx1 = await db1.Database.BeginTransactionAsync();
+                await db1.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"Transports\" WHERE \"Id\" = {match.Id} FOR UPDATE");
+
+                var cascadeTask = Task.Run(() => uow2.ExecuteInTransactionAsync(async ct =>
+                {
+                    var res = await lifecycle2.CancelActiveMatchesAndFutureAdsForUserAsync(
+                        driverId,
+                        departedAt.AddMinutes(-5),
+                        "Participant account was deleted.",
+                        "the other participant deleted their account.",
+                        ct);
+                    await uow2.SaveChangesAsync(ct);
+                    return res;
+                }));
+                await WaitForPostgresLockWaiterAsync(db1, cascadeTask);
+
+                var tr1 = await db1.Transports.SingleAsync(t => t.Id == match.Id);
+                tr1.Status = ETransportStatus.NoShow;
+                tr1.NoShowReportedByUserId = passengerId;
+                tr1.NoShowReportedAt = DateTime.UtcNow;
+                await db1.SaveChangesAsync();
+                await tx1.CommitAsync();
+
+                var cascadeResult = await cascadeTask;
+                cascadeResult.Notifications.Should().NotContain(n => n.RelatedTransportId == match.Id);
+                cascadeResult.RealtimeEvents.Should().NotContain(e => e.Event.TransportId == match.Id);
+            }
+        }
+        else
+        {
+            (await passenger.PostAsJsonAsync(
+                $"api/v1/Transports/{match.Id}/no-show",
+                new ReportNoShowRequest { Reason = "Driver did not arrive" }))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+
+            using var scope2 = _factory.Services.CreateScope();
+            var uow2 = scope2.ServiceProvider.GetRequiredService<IUnitOfWork>();
+            var lifecycle2 = scope2.ServiceProvider.GetRequiredService<IMatchLifecycleService>();
+            var cascadeResult = await uow2.ExecuteInTransactionAsync(async ct =>
+            {
+                var res = await lifecycle2.CancelActiveMatchesAndFutureAdsForUserAsync(
+                    driverId,
+                    departedAt.AddMinutes(-5),
+                    "Participant account was deleted.",
+                    "the other participant deleted their account.",
+                    ct);
+                await uow2.SaveChangesAsync(ct);
+                return res;
+            });
+            cascadeResult.Notifications.Should().NotContain(n => n.RelatedTransportId == match.Id);
+        }
+
+        using (var verifyScope = _factory.Services.CreateScope())
+        {
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var trAfter = await verifyDb.Transports.AsNoTracking().SingleAsync(t => t.Id == match.Id);
+            trAfter.Status.Should().Be(ETransportStatus.NoShow);
+            trAfter.NoShowReportedByUserId.Should().Be(passengerId);
+        }
+    }
+
+    [Fact]
+    public async Task CascadeCancellation_ConcurrentWithAcceptAsync_NeverResurrectsCancelledMatch()
+    {
+        var driverEmail = $"conc_cas_acc_drv_{Guid.NewGuid():N}@test.com";
+        var passengerEmail = $"conc_cas_acc_pas_{Guid.NewGuid():N}@test.com";
+        var driver = await CreateAuthenticatedClientAsync(driverEmail);
+        var passenger = await CreateAuthenticatedClientAsync(passengerEmail);
+        var driverId = await GetUserIdByEmailAsync(driverEmail);
+        var passengerId = await GetUserIdByEmailAsync(passengerEmail);
+
+        var offer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 3" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 3" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Honda", Model = "Civic", Number = "300CAS" },
+            AvailableSeatCount = 2,
+            Price = 14m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var match = await (await passenger.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer!.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            Price = 14m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        match.Should().NotBeNull();
+
+        if (IsPostgres())
+        {
+            // Scope 1 locks the Transports row; Scope 2 runs AcceptAsync and blocks on the row lock.
+            // Scope 1 runs cascade cancellation (cancelling match to Cancelled), commits.
+            // Scope 2 wakes up and must reject AcceptAsync without resurrecting the match or sending MatchAccepted.
+            using (var scope1 = _factory.Services.CreateScope())
+            using (var scope2 = _factory.Services.CreateScope())
+            {
+                var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+                var lifecycle1 = scope1.ServiceProvider.GetRequiredService<IMatchLifecycleService>();
+                var transportService2 = scope2.ServiceProvider.GetRequiredService<ITransportService>();
+
+                await using var tx1 = await db1.Database.BeginTransactionAsync();
+                await db1.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"Transports\" WHERE \"Id\" = {match!.Id} FOR UPDATE");
+
+                var acceptTask = Task.Run(() => transportService2.AcceptAsync(match.Id, driverId));
+                await WaitForPostgresLockWaiterAsync(db1, acceptTask);
+
+                await lifecycle1.CancelActiveMatchesAndFutureAdsForUserAsync(
+                    passengerId,
+                    DateTime.UtcNow,
+                    "Participant account was deleted.",
+                    "the other participant deleted their account.");
+                await db1.SaveChangesAsync();
+                await tx1.CommitAsync();
+
+                var acceptResult = await acceptTask;
+                acceptResult.Outcome.Should().Be(ServiceOutcome.Conflict);
+            }
+        }
+        else
+        {
+            (await passenger.DeleteAsync("api/v1/Account/Profile")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+            (await driver.PostAsync($"api/v1/Transports/{match!.Id}/accept", null))
+                .StatusCode.Should().Be(HttpStatusCode.Conflict);
+        }
+
+        using (var verifyScope = _factory.Services.CreateScope())
+        {
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var trAfter = await verifyDb.Transports.AsNoTracking().SingleAsync(t => t.Id == match!.Id);
+            trAfter.Status.Should().Be(ETransportStatus.Cancelled);
+
+            var acceptedNotifExists = await verifyDb.Notifications.AsNoTracking()
+                .AnyAsync(n => n.RelatedTransportId == match.Id && n.Type == ENotificationType.MatchAccepted);
+            acceptedNotifExists.Should().BeFalse();
+        }
+    }
+
+    [Fact]
+    public async Task AcceptAsync_WhenSubmitterIsDeletedOrLocked_ReturnsConflictWithoutAccepting()
+    {
+        var driverEmail = $"acc_inact_drv_{Guid.NewGuid():N}@test.com";
+        var lockedSubmitterEmail = $"acc_inact_lock_{Guid.NewGuid():N}@test.com";
+        var deletedSubmitterEmail = $"acc_inact_del_{Guid.NewGuid():N}@test.com";
+
+        var driver = await CreateAuthenticatedClientAsync(driverEmail);
+        var lockedSubmitter = await CreateAuthenticatedClientAsync(lockedSubmitterEmail);
+        var deletedSubmitter = await CreateAuthenticatedClientAsync(deletedSubmitterEmail);
+        var lockedSubmitterId = await GetUserIdByEmailAsync(lockedSubmitterEmail);
+        var deletedSubmitterId = await GetUserIdByEmailAsync(deletedSubmitterEmail);
+
+        var offer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 4" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 4" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "400INA" },
+            AvailableSeatCount = 3,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var lockedMatch = await (await lockedSubmitter.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer!.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            Price = 10m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        var deletedMatch = await (await deletedSubmitter.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            Price = 10m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var lockedUser = await db.Users.SingleAsync(u => u.Id == lockedSubmitterId);
+            lockedUser.LockoutEnabled = true;
+            lockedUser.LockoutEnd = DateTimeOffset.UtcNow.AddDays(7);
+
+            var deletedUser = await db.Users.SingleAsync(u => u.Id == deletedSubmitterId);
+            deletedUser.IsDeleted = true;
+            deletedUser.DeletedAt = DateTime.UtcNow;
+
+            await db.SaveChangesAsync();
+        }
+
+        (await driver.PostAsync($"api/v1/Transports/{lockedMatch!.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await driver.PostAsync($"api/v1/Transports/{deletedMatch!.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        using (var verifyScope = _factory.Services.CreateScope())
+        {
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var lockedTr = await verifyDb.Transports.AsNoTracking().SingleAsync(t => t.Id == lockedMatch.Id);
+            var deletedTr = await verifyDb.Transports.AsNoTracking().SingleAsync(t => t.Id == deletedMatch.Id);
+            lockedTr.Status.Should().Be(ETransportStatus.Submitted);
+            deletedTr.Status.Should().Be(ETransportStatus.Submitted);
+
+            var acceptedNotifs = await verifyDb.Notifications.AsNoTracking()
+                .AnyAsync(n => (n.RelatedTransportId == lockedMatch.Id || n.RelatedTransportId == deletedMatch.Id)
+                               && n.Type == ENotificationType.MatchAccepted);
+            acceptedNotifs.Should().BeFalse();
+        }
     }
 }

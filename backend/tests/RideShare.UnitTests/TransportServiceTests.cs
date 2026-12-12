@@ -634,6 +634,24 @@ public class TransportServiceTests
         harness.UnitOfWork.TransportRepo.TransitionCalls.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AcceptAsync_WhenSubmitterIsInactive_ReturnsConflictWithoutTransitionOrNotification(bool isNeedAd)
+    {
+        var harness = CreateMatchHarness(ETransportStatus.Submitted, startAt: null, isNeedAd: isNeedAd, timeProvider: null);
+        var deciderId = isNeedAd ? harness.PassengerId : harness.DriverId;
+        var submitterId = isNeedAd ? harness.DriverId : harness.PassengerId;
+        harness.UnitOfWork.UserRepo.InactiveUserIds.Add(submitterId);
+
+        var result = await harness.Service.AcceptAsync(harness.Transport.Id, deciderId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        harness.UnitOfWork.TransportRepo.TransitionCalls.Should().Be(0);
+        harness.Notifications.SentCalls.Should().Be(0);
+        harness.Realtime.StatusEvents.Should().BeEmpty();
+    }
+
     private static TestHarness CreateOfferMatchHarness(ETransportStatus initialStatus, DateTime? startAt = null) =>
         CreateMatchHarness(initialStatus, startAt, isNeedAd: false, timeProvider: null);
 
@@ -1151,7 +1169,7 @@ public class TransportServiceTests
         public Task<bool> HasHistoricalOrPastAcceptedMatchForNeedAsync(Guid needId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetCancellableMatchInfosForOfferAsync(Guid offerId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetCancellableMatchInfosForNeedAsync(Guid needId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task CancelMatchesAsync(IReadOnlyCollection<Guid> transportIds, string cancellationReason, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlySet<Guid>> CancelMatchesAsync(IReadOnlyCollection<Guid> transportIds, IReadOnlyCollection<ETransportStatus> allowedStatuses, string cancellationReason, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetSubmittedMatchInfosBetweenUsersAsync(Guid userAId, Guid userBId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> HasUpcomingAcceptedMatchBetweenUsersAsync(Guid userAId, Guid userBId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<TransportCalendarExportInfo?> GetCalendarExportInfoAsync(Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -1236,11 +1254,13 @@ public class TransportServiceTests
 
     private sealed class StubUserRepository : IUserRepository
     {
+        public HashSet<Guid> InactiveUserIds { get; } = [];
+
         public Task<PublicUserBasicInfo?> GetPublicProfileInfoAsync(Guid userId, CancellationToken cancellationToken = default) =>
             Task.FromResult<PublicUserBasicInfo?>(null);
 
         public Task<bool> IsActiveAsync(Guid userId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(true);
+            Task.FromResult(!InactiveUserIds.Contains(userId));
     }
 
     private sealed class RecordingRealtimeNotifier : IRealtimeNotifier

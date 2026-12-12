@@ -572,6 +572,107 @@ public class ConcurrencyLockingUnitTests
     }
 
     [Fact]
+    public async Task MatchLifecycleService_CancelActiveMatchesAndFutureAdsForUserAsync_PassesSubmittedAndAcceptedStatuses_AndSkipsUncancelledMatches()
+    {
+        var userId = Guid.NewGuid();
+        var otherAcceptedUserId = Guid.NewGuid();
+        var otherNoShowUserId = Guid.NewGuid();
+        var utcNow = DateTime.UtcNow;
+
+        var stillActiveMatch = new ActiveMatchCascadeInfo(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            IsNeedAd: false,
+            "Tallinn",
+            "Tartu",
+            new ActiveMatchParticipantInfo(otherAcceptedUserId, "a@test.com", "Alice", false),
+            new ActiveMatchParticipantInfo(userId, "u@test.com", "User", false));
+        var concurrentlyNoShowMatch = new ActiveMatchCascadeInfo(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            IsNeedAd: false,
+            "Tallinn",
+            "Pärnu",
+            new ActiveMatchParticipantInfo(otherNoShowUserId, "b@test.com", "Bob", false),
+            new ActiveMatchParticipantInfo(userId, "u@test.com", "User", false));
+
+        var uow = new LockingTestUnitOfWork
+        {
+            TransportRepo =
+            {
+                UpcomingActiveMatches = [stillActiveMatch, concurrentlyNoShowMatch],
+                CancelMatchesHandler = (ids, _, _) =>
+                    Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid> { stillActiveMatch.TransportId })
+            }
+        };
+
+        var service = new MatchLifecycleService(uow, new NoOpNotificationService());
+        var cascade = await service.CancelActiveMatchesAndFutureAdsForUserAsync(
+            userId,
+            utcNow,
+            "Participant account was deleted.",
+            "the other participant deleted their account.");
+
+        uow.TransportRepo.CancelCalls.Should().ContainSingle();
+        uow.TransportRepo.CancelCalls[0].AllowedStatuses.Should()
+            .BeEquivalentTo([ETransportStatus.Submitted, ETransportStatus.Accepted]);
+        cascade.Notifications.Should().ContainSingle(n => n.RelatedTransportId == stillActiveMatch.TransportId);
+        cascade.RealtimeEvents.Should().ContainSingle(e => e.Event.TransportId == stillActiveMatch.TransportId);
+        uow.TripShareRepo.ExpiredTransportIds.Should().Equal(stillActiveMatch.TransportId);
+    }
+
+    [Fact]
+    public async Task UserBlockService_BlockUserAsync_PassesSubmittedOnlyStatusPredicate_AndBroadcastsOnlyCancelledIds()
+    {
+        var blockerId = Guid.NewGuid();
+        var blockedUserId = Guid.NewGuid();
+        var stillSubmittedMatch = new ActiveMatchCascadeInfo(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            IsNeedAd: false,
+            "Tallinn",
+            "Tartu",
+            new ActiveMatchParticipantInfo(blockedUserId, "b@test.com", "Bob", false),
+            new ActiveMatchParticipantInfo(blockerId, "a@test.com", "Alice", false));
+        var concurrentlyAcceptedMatch = new ActiveMatchCascadeInfo(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            IsNeedAd: false,
+            "Tallinn",
+            "Narva",
+            new ActiveMatchParticipantInfo(blockedUserId, "b@test.com", "Bob", false),
+            new ActiveMatchParticipantInfo(blockerId, "a@test.com", "Alice", false));
+
+        var uow = new LockingTestUnitOfWork
+        {
+            UserBlockRepo = { ActiveUserExists = true },
+            TransportRepo =
+            {
+                SubmittedMatchesBetweenUsers = [stillSubmittedMatch, concurrentlyAcceptedMatch],
+                HasUpcomingAcceptedRideBetweenUsers = true,
+                CancelMatchesHandler = (_, _, _) =>
+                    Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid> { stillSubmittedMatch.TransportId })
+            }
+        };
+        var realtime = new RecordingRealtimeNotifier();
+        var service = new UserBlockService(uow, realtime);
+
+        var result = await service.BlockUserAsync(
+            blockerId,
+            new RideShare.Application.DTOs.Identity.CreateUserBlockRequest { BlockedUserId = blockedUserId });
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        result.Data!.HasUpcomingAcceptedRide.Should().BeTrue();
+        uow.TransportRepo.CancelCalls.Should().ContainSingle();
+        uow.TransportRepo.CancelCalls[0].AllowedStatuses.Should().Equal(ETransportStatus.Submitted);
+        realtime.BroadcastedEvents.Should().ContainSingle(e => e.TransportId == stillSubmittedMatch.TransportId);
+    }
+
+    [Fact]
     public async Task TransportNeedService_UpdateAsync_LocksNeedRow_AndRejectsPersonCountExceedingAcceptedOfferSeats()
     {
         var userId = Guid.NewGuid();
@@ -955,6 +1056,7 @@ public class ConcurrencyLockingUnitTests
         public StubUserRepository UserRepo { get; } = new();
         public StubReviewRepository ReviewRepo { get; } = new();
         public StubUserBlockRepository UserBlockRepo { get; } = new();
+        public NoOpTripShareRepository TripShareRepo { get; } = new();
 
         public ILocationRepository Locations => LocationRepo;
         public IVehicleRepository Vehicles => VehicleRepo;
@@ -965,7 +1067,7 @@ public class ConcurrencyLockingUnitTests
         public INotificationRepository Notifications => throw new NotSupportedException();
         public INotificationPreferenceRepository NotificationPreferences => throw new NotSupportedException();
         public IDepartureReminderLogRepository DepartureReminderLogs => throw new NotSupportedException();
-        public ITripShareRepository TripShares => new NoOpTripShareRepository();
+        public ITripShareRepository TripShares => TripShareRepo;
         public IUserDeviceRepository UserDevices => throw new NotSupportedException();
         public IReviewRepository Reviews => ReviewRepo;
         public IReportRepository Reports => throw new NotSupportedException();
@@ -1170,6 +1272,11 @@ public class ConcurrencyLockingUnitTests
         public Action? OnQueryUserMatches { get; set; }
         public Action<IReadOnlyCollection<Guid>>? OnQueryOfferMatches { get; set; }
         public Action<IReadOnlyCollection<Guid>>? OnQueryNeedMatches { get; set; }
+        public List<ActiveMatchCascadeInfo> UpcomingActiveMatches { get; set; } = [];
+        public List<ActiveMatchCascadeInfo> SubmittedMatchesBetweenUsers { get; set; } = [];
+        public bool HasUpcomingAcceptedRideBetweenUsers { get; set; }
+        public List<(IReadOnlyCollection<Guid> Ids, IReadOnlyCollection<ETransportStatus> AllowedStatuses)> CancelCalls { get; } = [];
+        public Func<IReadOnlyCollection<Guid>, IReadOnlyCollection<ETransportStatus>, string, Task<IReadOnlySet<Guid>>>? CancelMatchesHandler { get; set; }
 
         public Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(false);
         public Task<bool> HasActiveSubmissionForOfferAsync(Guid offerId, Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(false);
@@ -1184,7 +1291,7 @@ public class ConcurrencyLockingUnitTests
         public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetUpcomingActiveMatchInfosForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default)
         {
             OnQueryUserMatches?.Invoke();
-            return Task.FromResult<IReadOnlyList<ActiveMatchCascadeInfo>>([]);
+            return Task.FromResult<IReadOnlyList<ActiveMatchCascadeInfo>>(UpcomingActiveMatches);
         }
 
         public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForOffersAsync(IReadOnlyCollection<Guid> offerIds, CancellationToken cancellationToken = default)
@@ -1252,9 +1359,18 @@ public class ConcurrencyLockingUnitTests
         public Task<bool> HasHistoricalOrPastAcceptedMatchForNeedAsync(Guid needId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult(HasHistoricalMatchForNeed);
         public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetCancellableMatchInfosForOfferAsync(Guid offerId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetCancellableMatchInfosForNeedAsync(Guid needId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task CancelMatchesAsync(IReadOnlyCollection<Guid> transportIds, string cancellationReason, CancellationToken cancellationToken = default) => Task.CompletedTask;
-        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetSubmittedMatchInfosBetweenUsersAsync(Guid userAId, Guid userBId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<bool> HasUpcomingAcceptedMatchBetweenUsersAsync(Guid userAId, Guid userBId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlySet<Guid>> CancelMatchesAsync(IReadOnlyCollection<Guid> transportIds, IReadOnlyCollection<ETransportStatus> allowedStatuses, string cancellationReason, CancellationToken cancellationToken = default)
+        {
+            CancelCalls.Add((transportIds.ToArray(), allowedStatuses.ToArray()));
+            if (CancelMatchesHandler != null)
+            {
+                return CancelMatchesHandler(transportIds, allowedStatuses, cancellationReason);
+            }
+
+            return Task.FromResult<IReadOnlySet<Guid>>(transportIds.ToHashSet());
+        }
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetSubmittedMatchInfosBetweenUsersAsync(Guid userAId, Guid userBId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ActiveMatchCascadeInfo>>(SubmittedMatchesBetweenUsers);
+        public Task<bool> HasUpcomingAcceptedMatchBetweenUsersAsync(Guid userAId, Guid userBId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult(HasUpcomingAcceptedRideBetweenUsers);
         public Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(Guid userId, int page, int pageSize, bool includePast = false, ScheduleTimeframeFilter? timeframe = null, ScheduleStatusFilter? status = null, bool needsReview = false, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
         public Task<TransportCalendarExportInfo?> GetCalendarExportInfoAsync(Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -1264,11 +1380,16 @@ public class ConcurrencyLockingUnitTests
 
     private sealed class NoOpTripShareRepository : ITripShareRepository
     {
+        public List<Guid> ExpiredTransportIds { get; } = [];
         public Task<TripShare?> GetActiveByTransportAndUserAsync(Guid transportId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult<TripShare?>(null);
         public Task<PublicTripShareModel?> GetPublicByTokenAsync(string token, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult<PublicTripShareModel?>(null);
         public Task<int> RevokeActiveForTransportAndUserAsync(Guid transportId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult(0);
         public Task<int> RevokeAllForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult(0);
-        public Task<int> ExpireActiveForTransportsAsync(IReadOnlyCollection<Guid> transportIds, DateTime maxExpiresAtUtc, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<int> ExpireActiveForTransportsAsync(IReadOnlyCollection<Guid> transportIds, DateTime maxExpiresAtUtc, CancellationToken cancellationToken = default)
+        {
+            ExpiredTransportIds.AddRange(transportIds);
+            return Task.FromResult(transportIds.Count);
+        }
         public TripShare Add(TripShare share) => share;
     }
 
@@ -1318,14 +1439,37 @@ public class ConcurrencyLockingUnitTests
 
     private sealed class StubUserBlockRepository : IUserBlockRepository
     {
+        public bool ActiveUserExists { get; set; }
+        public List<UserBlock> AddedBlocks { get; } = [];
         public Task<bool> IsBlockedAsync(Guid blockerId, Guid blockedUserId, CancellationToken cancellationToken = default) => Task.FromResult(false);
         public Task<PagedResult<BlockedUserModel>> GetPagedByBlockerAsync(Guid blockerId, int page, int pageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<BlockedUserModel?> GetDtoByIdAsync(Guid id, Guid blockerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<BlockedUserModel?> GetDtoByIdAsync(Guid id, Guid blockerId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<BlockedUserModel?>(AddedBlocks.Where(b => b.Id == id).Select(b => new BlockedUserModel { Id = b.Id, BlockedUserId = b.BlockedUserId, CreatedAt = DateTime.UtcNow }).FirstOrDefault());
         public Task<UserBlock?> GetActiveBlockAsync(Guid blockerId, Guid targetId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<bool> ActiveUserExistsAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> ActiveUserExistsAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(ActiveUserExists);
         public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public UserBlock Add(UserBlock userBlock) => throw new NotSupportedException();
+        public UserBlock Add(UserBlock userBlock)
+        {
+            if (userBlock.Id == Guid.Empty)
+            {
+                userBlock.Id = Guid.NewGuid();
+            }
+            AddedBlocks.Add(userBlock);
+            return userBlock;
+        }
         public void Remove(UserBlock userBlock) => throw new NotSupportedException();
+    }
+
+    private sealed class RecordingRealtimeNotifier : IRealtimeNotifier
+    {
+        public List<MatchStatusChangedEvent> BroadcastedEvents { get; } = [];
+        public Task NotifyChatMessageReceivedAsync(Guid transportId, ChatMessageModel message, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task NotifyNotificationCreatedAsync(Guid recipientUserId, NotificationModel notification, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task NotifyMatchStatusChangedAsync(IReadOnlyCollection<Guid> participantUserIds, MatchStatusChangedEvent matchStatusChanged, CancellationToken cancellationToken = default)
+        {
+            BroadcastedEvents.Add(matchStatusChanged);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class NoOpNotificationService : INotificationService

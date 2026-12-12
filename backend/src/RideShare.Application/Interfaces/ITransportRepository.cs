@@ -383,8 +383,9 @@ public interface ITransportRepository
         DateTime utcNow,
         CancellationToken cancellationToken = default);
 
-    Task CancelMatchesAsync(
+    Task<IReadOnlySet<Guid>> CancelMatchesAsync(
         IReadOnlyCollection<Guid> transportIds,
+        IReadOnlyCollection<ETransportStatus> allowedStatuses,
         string cancellationReason,
         CancellationToken cancellationToken = default);
 

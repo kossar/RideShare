@@ -34,58 +34,13 @@ public class MatchLifecycleService : IMatchLifecycleService
         string notificationBodyReason,
         CancellationToken cancellationToken = default)
     {
-        if (activeMatches.Count == 0)
-        {
-            return MatchCascadeResult.Empty;
-        }
-
-        var safeReason = Truncate(cancellationReason.Trim(), MaxCancellationReasonLength);
-        var uniqueIds = new List<Guid>(activeMatches.Count);
-        var notifications = new List<NotificationRecipientPayload>(activeMatches.Count);
-        var realtimeEvents = new List<(Guid, Guid, MatchStatusChangedEvent)>(activeMatches.Count);
-        var seenIds = new HashSet<Guid>();
-        var now = DateTime.UtcNow;
-
-        foreach (var match in activeMatches)
-        {
-            if (!seenIds.Add(match.TransportId))
-            {
-                continue;
-            }
-
-            uniqueIds.Add(match.TransportId);
-            var counterpart = match.Passenger.UserId == ownerUserId
-                ? match.Driver
-                : match.Passenger;
-
-            if (!counterpart.IsDeleted)
-            {
-                notifications.Add(BuildCascadeCancelledPayload(
-                    counterpart,
-                    match.OriginCity,
-                    match.DestinationCity,
-                    notificationBodyReason,
-                    "/my-schedule",
-                    match.TransportId));
-            }
-
-            realtimeEvents.Add((
-                match.Passenger.UserId,
-                match.Driver.UserId,
-                new MatchStatusChangedEvent(
-                    match.TransportId,
-                    match.TransportNeedId,
-                    match.TransportOfferId,
-                    nameof(ETransportStatus.Cancelled),
-                    now)));
-        }
-
-        await _unitOfWork.Transports.CancelMatchesAsync(uniqueIds, safeReason, cancellationToken);
-        await _unitOfWork.TripShares.ExpireActiveForTransportsAsync(
-            uniqueIds,
-            now + TripShareService.PostTerminalGracePeriod,
+        return await CancelMatchesCoreAsync(
+            activeMatches,
+            ownerUserId,
+            cancellationReason,
+            notificationBodyReason,
+            _ => "/my-schedule",
             cancellationToken);
-        return new MatchCascadeResult(notifications, realtimeEvents);
     }
 
     public async Task<MatchCascadeResult> CancelActiveMatchesAndFutureAdsForUserAsync(
@@ -142,47 +97,86 @@ public class MatchLifecycleService : IMatchLifecycleService
             .Concat(matchesOnFutureNeeds)
             .ToList();
 
-        if (allMatches.Count == 0)
+        return await CancelMatchesCoreAsync(
+            allMatches,
+            userId,
+            cancellationReason,
+            notificationBodyReason,
+            match =>
+            {
+                var targetAdDeleted =
+                    (!match.IsNeedAd && deletedOfferIds.Contains(match.TransportOfferId))
+                    || (match.IsNeedAd && deletedNeedIds.Contains(match.TransportNeedId));
+                return targetAdDeleted
+                    ? "/my-schedule"
+                    : match.IsNeedAd
+                        ? $"/transportneeds/{match.TransportNeedId}"
+                        : $"/transportoffers/{match.TransportOfferId}";
+            },
+            cancellationToken);
+    }
+
+    private async Task<MatchCascadeResult> CancelMatchesCoreAsync(
+        IReadOnlyCollection<ActiveMatchCascadeInfo> activeMatches,
+        Guid actingUserId,
+        string cancellationReason,
+        string notificationBodyReason,
+        Func<ActiveMatchCascadeInfo, string> resolveLinkUrl,
+        CancellationToken cancellationToken)
+    {
+        if (activeMatches.Count == 0)
         {
             return MatchCascadeResult.Empty;
         }
 
         var safeReason = Truncate(cancellationReason.Trim(), MaxCancellationReasonLength);
-        var uniqueIds = new List<Guid>(allMatches.Count);
-        var notifications = new List<NotificationRecipientPayload>(allMatches.Count);
-        var realtimeEvents = new List<(Guid, Guid, MatchStatusChangedEvent)>(allMatches.Count);
+        var uniqueMatches = new List<ActiveMatchCascadeInfo>(activeMatches.Count);
+        var uniqueIds = new List<Guid>(activeMatches.Count);
         var seenIds = new HashSet<Guid>();
+
+        foreach (var match in activeMatches)
+        {
+            if (seenIds.Add(match.TransportId))
+            {
+                uniqueMatches.Add(match);
+                uniqueIds.Add(match.TransportId);
+            }
+        }
+
+        var cancelledIds = await _unitOfWork.Transports.CancelMatchesAsync(
+            uniqueIds,
+            [ETransportStatus.Submitted, ETransportStatus.Accepted],
+            safeReason,
+            cancellationToken);
+        if (cancelledIds.Count == 0)
+        {
+            return MatchCascadeResult.Empty;
+        }
+
+        var cancelledIdList = uniqueIds.Where(cancelledIds.Contains).ToArray();
+        var notifications = new List<NotificationRecipientPayload>(cancelledIdList.Length);
+        var realtimeEvents = new List<(Guid, Guid, MatchStatusChangedEvent)>(cancelledIdList.Length);
         var now = DateTime.UtcNow;
 
-        foreach (var match in allMatches)
+        foreach (var match in uniqueMatches)
         {
-            if (!seenIds.Add(match.TransportId))
+            if (!cancelledIds.Contains(match.TransportId))
             {
                 continue;
             }
 
-            uniqueIds.Add(match.TransportId);
-            var counterpart = match.Passenger.UserId == userId
+            var counterpart = match.Passenger.UserId == actingUserId
                 ? match.Driver
                 : match.Passenger;
 
             if (!counterpart.IsDeleted)
             {
-                var targetAdDeleted =
-                    (!match.IsNeedAd && deletedOfferIds.Contains(match.TransportOfferId))
-                    || (match.IsNeedAd && deletedNeedIds.Contains(match.TransportNeedId));
-                var linkUrl = targetAdDeleted
-                    ? "/my-schedule"
-                    : match.IsNeedAd
-                        ? $"/transportneeds/{match.TransportNeedId}"
-                        : $"/transportoffers/{match.TransportOfferId}";
-
                 notifications.Add(BuildCascadeCancelledPayload(
                     counterpart,
                     match.OriginCity,
                     match.DestinationCity,
                     notificationBodyReason,
-                    linkUrl,
+                    resolveLinkUrl(match),
                     match.TransportId));
             }
 
@@ -197,9 +191,8 @@ public class MatchLifecycleService : IMatchLifecycleService
                     now)));
         }
 
-        await _unitOfWork.Transports.CancelMatchesAsync(uniqueIds, safeReason, cancellationToken);
         await _unitOfWork.TripShares.ExpireActiveForTransportsAsync(
-            uniqueIds,
+            cancelledIdList,
             now + TripShareService.PostTerminalGracePeriod,
             cancellationToken);
         return new MatchCascadeResult(notifications, realtimeEvents);
