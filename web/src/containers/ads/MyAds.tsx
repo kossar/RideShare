@@ -1,8 +1,10 @@
 import AddIcon from "@mui/icons-material/Add";
 import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
+import ChatIcon from "@mui/icons-material/ChatBubbleOutline";
 import DeleteSweepIcon from "@mui/icons-material/DeleteSweep";
 import DirectionsCarIcon from "@mui/icons-material/DirectionsCar";
 import EditCalendarIcon from "@mui/icons-material/EditCalendar";
+import MoreVertIcon from "@mui/icons-material/MoreVert";
 import PersonIcon from "@mui/icons-material/Person";
 import RepeatIcon from "@mui/icons-material/Repeat";
 import {
@@ -21,6 +23,11 @@ import {
   DialogContentText,
   DialogTitle,
   Grid,
+  IconButton,
+  ListItemIcon,
+  ListItemText,
+  Menu,
+  MenuItem,
   Skeleton,
   Stack,
   Tab,
@@ -104,6 +111,10 @@ const MyAds = () => {
   const [deletingSeries, setDeletingSeries] = useState(false);
   const [deleteSeriesSuccess, setDeleteSeriesSuccess] = useState(false);
   const [deleteSeriesError, setDeleteSeriesError] = useState<string | null>(null);
+  const [cardMenuState, setCardMenuState] = useState<{
+    anchorEl: HTMLElement;
+    ad: TransportAdListModel;
+  } | null>(null);
   const loadMoreControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -490,6 +501,32 @@ const MyAds = () => {
                         {isFull ? (
                           <Chip size="small" label={t("ads.card.full")} color="error" />
                         ) : null}
+                        {(ad.pendingRequestCount ?? 0) > 0 ? (
+                          <Chip
+                            size="small"
+                            color="warning"
+                            component={RouterLink}
+                            to={getAdDetailPath(ad, false)}
+                            clickable
+                            label={t("myAds.pendingRequestsBadge", {
+                              count: ad.pendingRequestCount,
+                            })}
+                          />
+                        ) : null}
+                        {(ad.unreadMessageCount ?? 0) > 0 ? (
+                          <Chip
+                            size="small"
+                            color="error"
+                            variant="outlined"
+                            icon={<ChatIcon fontSize="small" />}
+                            component={RouterLink}
+                            to={getAdDetailPath(ad, false)}
+                            clickable
+                            label={t("myAds.unreadMessagesBadge", {
+                              count: ad.unreadMessageCount,
+                            })}
+                          />
+                        ) : null}
                       </Stack>
                       <Typography
                         variant="h6"
@@ -533,26 +570,6 @@ const MyAds = () => {
                       flexWrap: "wrap",
                     }}
                   >
-                    {ad.scheduleId && !expired ? (
-                      <Button
-                        type="button"
-                        size="small"
-                        color="error"
-                        variant="text"
-                        startIcon={<DeleteSweepIcon fontSize="small" />}
-                        onClick={() => {
-                          setDeleteSeriesError(null);
-                          setDeleteSeriesSuccess(false);
-                          setDeleteSeriesTarget({
-                            scheduleId: ad.scheduleId!,
-                            scheduleName: getSeriesLabel(ad),
-                            isTransportNeed: Boolean(ad.isTransportNeed),
-                          });
-                        }}
-                      >
-                        {t("myAds.deleteSeries")}
-                      </Button>
-                    ) : null}
                     <Button
                       component={RouterLink}
                       to={getAdDetailPath(ad, false)}
@@ -571,6 +588,15 @@ const MyAds = () => {
                     >
                       {expired ? t("myAds.reschedule") : t("common.edit")}
                     </Button>
+                    {ad.scheduleId && !expired ? (
+                      <IconButton
+                        size="small"
+                        aria-label={t("myAds.moreActions")}
+                        onClick={(event) => setCardMenuState({ anchorEl: event.currentTarget, ad })}
+                      >
+                        <MoreVertIcon fontSize="small" />
+                      </IconButton>
+                    ) : null}
                   </CardActions>
                 </Card>
               </Grid>
@@ -639,6 +665,33 @@ const MyAds = () => {
           </Button>
         </DialogActions>
       </Dialog>
+
+      <Menu
+        anchorEl={cardMenuState?.anchorEl ?? null}
+        open={Boolean(cardMenuState)}
+        onClose={() => setCardMenuState(null)}
+      >
+        {cardMenuState?.ad.scheduleId ? (
+          <MenuItem
+            onClick={() => {
+              const targetAd = cardMenuState.ad;
+              setCardMenuState(null);
+              setDeleteSeriesError(null);
+              setDeleteSeriesSuccess(false);
+              setDeleteSeriesTarget({
+                scheduleId: targetAd.scheduleId!,
+                scheduleName: getSeriesLabel(targetAd),
+                isTransportNeed: Boolean(targetAd.isTransportNeed),
+              });
+            }}
+          >
+            <ListItemIcon>
+              <DeleteSweepIcon fontSize="small" color="error" />
+            </ListItemIcon>
+            <ListItemText sx={{ color: "error.main" }}>{t("myAds.deleteSeries")}</ListItemText>
+          </MenuItem>
+        ) : null}
+      </Menu>
     </Container>
   );
 };

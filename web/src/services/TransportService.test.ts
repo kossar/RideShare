@@ -99,22 +99,24 @@ describe("TransportService & ModerationService contract calls", () => {
 
     await TransportService.getSchedule("jwt-1", 1, 20, false, undefined, {
       timeframe: "all",
+      role: "Driver",
       status: "CancelledOrDenied",
     });
     await TransportService.getSchedulePaged("jwt-2", 2, 25, true, undefined, {
       timeframe: "past",
+      role: "Passenger",
       needsReview: true,
     });
 
     expect(getPagedSpy).toHaveBeenNthCalledWith(
       1,
-      `${CTransports}/schedule?page=1&pageSize=20&includePast=false&timeframe=all&status=CancelledOrDenied`,
+      `${CTransports}/schedule?page=1&pageSize=20&includePast=false&timeframe=all&role=Driver&status=CancelledOrDenied`,
       "jwt-1",
       undefined
     );
     expect(getPagedSpy).toHaveBeenNthCalledWith(
       2,
-      `${CTransports}/schedule/paged?page=2&pageSize=25&includePast=true&timeframe=past&needsReview=true`,
+      `${CTransports}/schedule/paged?page=2&pageSize=25&includePast=true&timeframe=past&role=Passenger&needsReview=true`,
       "jwt-2",
       undefined
     );

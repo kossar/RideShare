@@ -492,6 +492,8 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
       lateCancellationCount: 0,
       instantBookEnabled: false,
       instantBookVerifiedOnly: false,
+      pendingRequestCount: 0,
+      unreadMessageCount: 0,
     };
 
     const matchItem: TransportMatchModel = {
@@ -541,6 +543,7 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
       originCity: "Tallinn",
       originAddress: "Viru 1",
       destinationCity: "Tartu",
+      destinationAddress: "Raekoja 1",
       startAt: "2026-12-20T10:00:00Z",
       estimatedPickupAt: "2026-12-20T11:00:00Z",
       matchedPickupStop: {
@@ -563,6 +566,7 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
       seatCount: 1,
       counterpartName: "Jaan Tamm",
       unreadMessageCount: 0,
+      canDecide: false,
       canReview: false,
       hasReviewed: false,
       canComplete: false,

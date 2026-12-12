@@ -73,7 +73,12 @@
     "noActiveAds": "There are currently no active listings.",
     "searchTypeAria": "Search ride type",
     "searchDate": "Date",
-    "nextUpcomingRide": "Next upcoming ride"
+    "nextUpcomingRide": "Next upcoming ride",
+    "pendingActionsStrip_one": "{{count}} pending request awaiting your decision",
+    "pendingActionsStrip_other": "{{count}} pending requests awaiting your decision",
+    "unreadMessagesStrip_one": "{{count}} unread message",
+    "unreadMessagesStrip_other": "{{count}} unread messages",
+    "reviewPendingActions": "Review"
   },
   "auth": {
     "loginTitle": "Log in",
@@ -605,7 +610,13 @@
     "segmentNoSeats": "No seats left on the selected segment. Choose another stop combination.",
     "segmentLabel": "Segment:",
     "estimatedPickupLabel": "Est. pickup:",
-    "legSeatsLeftLabel": "Leg seats left:"
+    "legSeatsLeftLabel": "Leg seats left:",
+    "groupPendingRequests": "Pending Requests",
+    "groupPendingOffers": "Pending Offers",
+    "groupConfirmedPassengers": "Confirmed Passengers",
+    "groupConfirmedOffers": "Confirmed Offer",
+    "groupHistory": "History",
+    "confirmedSeatsSummary": "{{confirmed}} / {{total}} seats confirmed"
   },
   "schedule": {
     "title": "My schedule",
@@ -613,6 +624,8 @@
     "ridesLoadFailed": "Failed to load rides.",
     "rolePassenger": "Passenger",
     "roleDriver": "Driver",
+    "roleFilterLabel": "Filter by role",
+    "roleAll": "All",
     "emptyState": "You currently have no upcoming rides.",
     "browseOffers": "Browse offers",
     "browseNeeds": "Browse requests",
@@ -631,15 +644,20 @@
     "paginationAria": "Schedule pagination",
     "tabsLabel": "Schedule filter",
     "tabUpcoming": "Upcoming",
+    "tabNeedsAction": "Needs Action",
     "tabPast": "Past",
     "tabCancelledDeclined": "Cancelled / Declined",
     "tabNeedsReview": "Needs review",
     "colSeatsPrice": "Seats / Price",
     "emptyPast": "You do not have any past rides yet.",
+    "emptyNeedsAction": "You have no pending requests awaiting your decision.",
     "emptyCancelledDeclined": "You have no cancelled or declined ride requests.",
     "emptyNeedsReview": "You have no rides waiting for your review.",
     "bookedSegment": "Your stops: {{from}} → {{to}}",
-    "estimatedPickup": "Est. pickup: {{time}}"
+    "estimatedPickup": "Est. pickup: {{time}}",
+    "moreActions": "More actions",
+    "phoneLabel": "Phone",
+    "vehicleLabel": "Vehicle"
   },
   "myAds": {
     "title": "My listings",
@@ -665,7 +683,12 @@
     "deleteSeriesDialogTitle": "Delete entire recurring series?",
     "deleteSeriesDialogDescription": "This will delete all upcoming listings in the series \"{{name}}\". Past listings will remain in your history. This action cannot be undone.",
     "deleteSeriesSuccess": "All upcoming occurrences in the series have been deleted.",
-    "deleteSeriesFailed": "Failed to delete the recurring series."
+    "deleteSeriesFailed": "Failed to delete the recurring series.",
+    "pendingRequestsBadge_one": "{{count}} pending request",
+    "pendingRequestsBadge_other": "{{count}} pending requests",
+    "unreadMessagesBadge_one": "{{count}} unread message",
+    "unreadMessagesBadge_other": "{{count}} unread messages",
+    "moreActions": "More actions"
   },
   "wizard": {
     "steps": {

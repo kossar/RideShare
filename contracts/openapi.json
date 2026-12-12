@@ -5822,7 +5822,7 @@
         "tags": [
           "Transports"
         ],
-        "summary": "Gets a paginated view of the authenticated user's schedule (own open listings and matched rides; supports optional timeframe, status, and needsReview filters).",
+        "summary": "Gets a paginated view of the authenticated user's schedule (own open listings and matched rides; supports optional timeframe, role, status, and needsReview filters).",
         "operationId": "Transports_GetSchedule",
         "parameters": [
           {
@@ -5859,6 +5859,17 @@
                 "upcoming",
                 "past",
                 "all"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "role",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "Passenger",
+                "Driver"
               ],
               "type": "string"
             }
@@ -5934,7 +5945,7 @@
         "tags": [
           "Transports"
         ],
-        "summary": "Gets a paginated view of the authenticated user's schedule (supports optional timeframe, status, and needsReview filters).",
+        "summary": "Gets a paginated view of the authenticated user's schedule (supports optional timeframe, role, status, and needsReview filters).",
         "operationId": "Transports_GetSchedulePaged",
         "parameters": [
           {
@@ -5971,6 +5982,17 @@
                 "upcoming",
                 "past",
                 "all"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "role",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "Passenger",
+                "Driver"
               ],
               "type": "string"
             }
@@ -7068,12 +7090,14 @@
           "isTransportNeed",
           "lateCancellationCount",
           "passengerCompletedRidesCount",
+          "pendingRequestCount",
           "personSeatCount",
           "posterEmailConfirmed",
           "posterReviewCount",
           "price",
           "startAt",
           "startLocationCity",
+          "unreadMessageCount",
           "userCanView"
         ],
         "type": "object",
@@ -7264,6 +7288,14 @@
             "type": "number",
             "format": "double",
             "nullable": true
+          },
+          "pendingRequestCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unreadMessageCount": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "additionalProperties": false
@@ -10210,8 +10242,10 @@
       "RideShare.Application.DTOs.Transport.ScheduleItemModel": {
         "required": [
           "canComplete",
+          "canDecide",
           "canReportNoShow",
           "canReview",
+          "destinationAddress",
           "destinationCity",
           "hasReviewed",
           "id",
@@ -10272,6 +10306,9 @@
           "destinationCity": {
             "type": "string"
           },
+          "destinationAddress": {
+            "type": "string"
+          },
           "startAt": {
             "type": "string",
             "format": "date-time"
@@ -10324,6 +10361,18 @@
             "type": "string",
             "nullable": true
           },
+          "counterpartPhoneNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "vehicle": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+              }
+            ],
+            "nullable": true
+          },
           "cancellationReason": {
             "type": "string",
             "nullable": true
@@ -10331,6 +10380,9 @@
           "unreadMessageCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "canDecide": {
+            "type": "boolean"
           },
           "canReview": {
             "type": "boolean"

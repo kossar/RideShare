@@ -1,5 +1,6 @@
 using RideShare.Application.Common;
 using RideShare.Application.DTOs.Ad;
+using RideShare.Application.DTOs.Vehicle;
 
 namespace RideShare.Application.DTOs.Transport;
 
@@ -19,6 +20,7 @@ public class ScheduleItemModel
     public string OriginCity { get; set; } = default!;
     public string OriginAddress { get; set; } = default!;
     public string DestinationCity { get; set; } = default!;
+    public string DestinationAddress { get; set; } = default!;
     public DateTime StartAt { get; set; }
     public MatchedStopModel? MatchedPickupStop { get; set; }
     public MatchedStopModel? MatchedDropoffStop { get; set; }
@@ -29,8 +31,11 @@ public class ScheduleItemModel
     public int SeatCount { get; set; }
     public Guid? CounterpartUserId { get; set; }
     public string? CounterpartName { get; set; }
+    public string? CounterpartPhoneNumber { get; set; }
+    public CreateUpdateVehicleModel? Vehicle { get; set; }
     public string? CancellationReason { get; set; }
     public int UnreadMessageCount { get; set; }
+    public bool CanDecide { get; set; }
     public bool CanReview { get; set; }
     public bool HasReviewed { get; set; }
     public bool CanComplete { get; set; }

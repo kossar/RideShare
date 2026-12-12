@@ -70,6 +70,8 @@ const RECENT_ADS: TransportAdListModel[] = [
     lateCancellationCount: 0,
     instantBookEnabled: false,
     instantBookVerifiedOnly: false,
+    pendingRequestCount: 0,
+    unreadMessageCount: 0,
   },
   {
     id: "ad-2",
@@ -89,6 +91,8 @@ const RECENT_ADS: TransportAdListModel[] = [
     lateCancellationCount: 0,
     instantBookEnabled: false,
     instantBookVerifiedOnly: false,
+    pendingRequestCount: 0,
+    unreadMessageCount: 0,
   },
   {
     id: "ad-3",
@@ -108,6 +112,8 @@ const RECENT_ADS: TransportAdListModel[] = [
     lateCancellationCount: 0,
     instantBookEnabled: false,
     instantBookVerifiedOnly: false,
+    pendingRequestCount: 0,
+    unreadMessageCount: 0,
   },
 ];
 
@@ -652,6 +658,8 @@ describe("Faster ad posting wizard UX", () => {
             lateCancellationCount: 0,
             instantBookEnabled: false,
             instantBookVerifiedOnly: false,
+            pendingRequestCount: 0,
+            unreadMessageCount: 0,
           },
         ],
         page: 1,

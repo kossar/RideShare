@@ -51,11 +51,13 @@ describe("HomeIndex responsive sidebar & request cancellation", () => {
             originCity: "Tallinn",
             originAddress: "",
             destinationCity: "Pärnu",
+            destinationAddress: "",
             startAt: "2027-05-01T10:00:00Z",
             status: "Accepted",
             price: 12,
             seatCount: 1,
             unreadMessageCount: 0,
+            canDecide: false,
             canReview: false,
             hasReviewed: false,
             canComplete: false,
@@ -86,7 +88,68 @@ describe("HomeIndex responsive sidebar & request cancellation", () => {
     expect(screen.queryByText(/Järgmised sõidud/i)).not.toBeInTheDocument();
     expect(await screen.findByText(/Järgmine tulevane sõit/i)).toBeInTheDocument();
     expect(screen.getByText(/Tallinn → Pärnu/i)).toBeInTheDocument();
-    expect(scheduleSpy).toHaveBeenCalledWith("jwt-123", 1, 1, false, expect.any(AbortSignal));
+    expect(scheduleSpy).toHaveBeenCalledWith("jwt-123", 1, 5, false, expect.any(AbortSignal));
+  });
+
+  it("shows pending actions and unread message strip in MobileNextRideCard on < lg viewports", async () => {
+    mockMatchMedia(false);
+    vi.spyOn(BaseService, "getAll").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [],
+    });
+    vi.spyOn(TransportService, "getSchedule").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [
+          {
+            id: "match-pending-1",
+            targetAdId: "offer-99",
+            targetAdType: "Offer",
+            role: "Driver",
+            originCity: "Tallinn",
+            originAddress: "Viru 1",
+            destinationCity: "Tartu",
+            destinationAddress: "Raekoja 1",
+            startAt: "2027-05-01T10:00:00Z",
+            status: "Submitted",
+            price: 15,
+            seatCount: 2,
+            unreadMessageCount: 3,
+            canDecide: true,
+            canReview: false,
+            hasReviewed: false,
+            canComplete: false,
+            canReportNoShow: false,
+          },
+        ],
+        page: 1,
+        pageSize: 5,
+        totalCount: 1,
+        totalPages: 1,
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <HomeIndex />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/1 kinnitamist ootav taotlus/i)).toBeInTheDocument();
+    expect(screen.getByText(/3 lugemata sõnumit/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Vaata üle/i })).toHaveAttribute(
+      "href",
+      "/my-schedule?tab=needsAction"
+    );
   });
 
   it("navigates from Home search bar with Offers/Requests toggle, route, and date params", async () => {
@@ -227,6 +290,8 @@ describe("CardContainer remaining seats & Full badge", () => {
     lateCancellationCount: 0,
     instantBookEnabled: false,
     instantBookVerifiedOnly: false,
+    pendingRequestCount: 0,
+    unreadMessageCount: 0,
   };
 
   afterEach(async () => {

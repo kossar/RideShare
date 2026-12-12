@@ -1,4 +1,7 @@
 import ChatIcon from "@mui/icons-material/ChatBubbleOutline";
+import DirectionsCarIcon from "@mui/icons-material/DirectionsCarOutlined";
+import MoreVertIcon from "@mui/icons-material/MoreVert";
+import PhoneIcon from "@mui/icons-material/PhoneOutlined";
 import StarIcon from "@mui/icons-material/StarRounded";
 import {
   Alert,
@@ -9,7 +12,11 @@ import {
   CardContent,
   Chip,
   Container,
+  IconButton,
   Link,
+  ListItemText,
+  Menu,
+  MenuItem,
   Pagination,
   Paper,
   Skeleton,
@@ -22,6 +29,8 @@ import {
   TableHead,
   TableRow,
   Tabs,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from "@mui/material";
 import { alpha } from "@mui/material/styles";
@@ -42,12 +51,31 @@ import { TransportService } from "../../services/TransportService";
 
 const PAGE_SIZE = 50;
 
-type ScheduleTab = "upcoming" | "past" | "cancelledDeclined" | "needsReview";
+type ScheduleTab = "upcoming" | "needsAction" | "past" | "cancelledDeclined" | "needsReview";
+type RoleFilter = "all" | "Driver" | "Passenger";
 
 function getDetailPath(item: ScheduleItemModel): string {
   return item.targetAdType === "Need"
     ? `/transportneeds/${item.targetAdId}`
     : `/transportoffers/${item.targetAdId}`;
+}
+
+function formatScheduleAddresses(item: ScheduleItemModel): string | null {
+  const origin = item.originAddress?.trim();
+  const dest = item.destinationAddress?.trim();
+  if (origin && dest) {
+    return `${origin} → ${dest}`;
+  }
+  return origin || dest || null;
+}
+
+function formatScheduleVehicle(item: ScheduleItemModel): string | null {
+  if (!item.vehicle) return null;
+  const makeModel = [item.vehicle.make, item.vehicle.model].filter(Boolean).join(" ").trim();
+  const plate = item.vehicle.number?.trim();
+  if (!makeModel && !plate) return null;
+  if (makeModel && plate) return `${makeModel} (${plate})`;
+  return makeModel || plate || null;
 }
 
 const MySchedule = () => {
@@ -62,8 +90,10 @@ const MySchedule = () => {
   const rawPage = Number.parseInt(searchParams.get("page") ?? "1", 10);
   const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
   const tabParam = searchParams.get("tab");
+  const roleParam = searchParams.get("role");
   const reviewTransportId = searchParams.get("reviewTransportId");
   const activeTab: ScheduleTab =
+    tabParam === "needsAction" ||
     tabParam === "past" ||
     tabParam === "cancelledDeclined" ||
     tabParam === "needsReview" ||
@@ -72,8 +102,11 @@ const MySchedule = () => {
       : reviewTransportId
         ? "needsReview"
         : "upcoming";
+  const roleFilter: RoleFilter =
+    roleParam === "Driver" || roleParam === "Passenger" ? roleParam : "all";
 
   const [items, setItems] = useState<ScheduleItemModel[]>([]);
+  const [needsActionCount, setNeedsActionCount] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -100,10 +133,15 @@ const MySchedule = () => {
   const [cancelSuccess, setCancelSuccess] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [completingId, setCompletingId] = useState<string | null>(null);
+  const [decidingId, setDecidingId] = useState<string | null>(null);
   const [noShowTargetId, setNoShowTargetId] = useState<string | null>(null);
   const [reportingNoShow, setReportingNoShow] = useState(false);
   const [lifecycleSuccess, setLifecycleSuccess] = useState<string | null>(null);
   const [lifecycleError, setLifecycleError] = useState<string | null>(null);
+  const [moreMenuState, setMoreMenuState] = useState<{
+    anchorEl: HTMLElement;
+    item: ScheduleItemModel;
+  } | null>(null);
 
   const handleChatRead = useCallback((transportId: string) => {
     setItems((prev) =>
@@ -174,6 +212,27 @@ const MySchedule = () => {
     }
   };
 
+  const handleDecision = async (transportId: string, action: "accept" | "decline") => {
+    if (!auth.token) return;
+    setDecidingId(transportId);
+    setLifecycleSuccess(null);
+    setLifecycleError(null);
+    const res =
+      action === "accept"
+        ? await TransportService.accept(transportId, auth.token)
+        : await TransportService.decline(transportId, auth.token);
+    setDecidingId(null);
+
+    if (res.ok) {
+      setLifecycleSuccess(
+        action === "accept" ? t("matching.bookingAccepted") : t("matching.bookingDeclined")
+      );
+      await loadSchedule();
+    } else {
+      setLifecycleError(res.messages?.filter(Boolean).join(" ") || t("matching.actionFailed"));
+    }
+  };
+
   const handleConfirmNoShow = async (reason?: string) => {
     if (!noShowTargetId || !auth.token) return;
     setReportingNoShow(true);
@@ -206,20 +265,30 @@ const MySchedule = () => {
 
     setLoading(true);
     setLoadError(null);
+    const roleOpt = roleFilter !== "all" ? { role: roleFilter } : {};
     const queryConfig =
       activeTab === "past"
-        ? { includePast: true, options: { timeframe: "past" as const } }
-        : activeTab === "cancelledDeclined"
+        ? { includePast: true, options: { timeframe: "past" as const, ...roleOpt } }
+        : activeTab === "needsAction"
           ? {
-              includePast: true,
-              options: { timeframe: "all" as const, status: "CancelledOrDenied" as const },
+              includePast: false,
+              options: { timeframe: "upcoming" as const, status: "Submitted" as const, ...roleOpt },
             }
-          : activeTab === "needsReview"
+          : activeTab === "cancelledDeclined"
             ? {
                 includePast: true,
-                options: { timeframe: "past" as const, needsReview: true },
+                options: {
+                  timeframe: "all" as const,
+                  status: "CancelledOrDenied" as const,
+                  ...roleOpt,
+                },
               }
-            : { includePast: false, options: { timeframe: "upcoming" as const } };
+            : activeTab === "needsReview"
+              ? {
+                  includePast: true,
+                  options: { timeframe: "past" as const, needsReview: true, ...roleOpt },
+                }
+              : { includePast: false, options: { timeframe: "upcoming" as const, ...roleOpt } };
 
     const result = await TransportService.getSchedulePaged(
       auth.token,
@@ -244,14 +313,18 @@ const MySchedule = () => {
         setSearchParamsRef.current(nextParams, { replace: true });
         return;
       }
-      setItems(result.data.items);
+      const nextItems = result.data.items;
+      setItems(nextItems);
+      if (activeTab === "upcoming" || activeTab === "needsAction") {
+        setNeedsActionCount(nextItems.filter((item) => item.canDecide).length);
+      }
       setTotalPages(nextTotalPages);
       setTotalCount(result.data.totalCount);
     } else {
       setLoadError(result.messages?.filter(Boolean).join(" ") || "");
     }
     setLoading(false);
-  }, [activeTab, auth.token, page]);
+  }, [activeTab, auth.token, page, roleFilter]);
 
   useEffect(() => {
     void loadSchedule();
@@ -282,9 +355,14 @@ const MySchedule = () => {
     setSearchParams(nextParams, { replace: true });
   }, [activeTab, items, loading, reviewTransportId, searchParams, setSearchParams]);
 
+  const visibleItems = useMemo(
+    () => (activeTab === "needsAction" ? items.filter((item) => item.canDecide) : items),
+    [activeTab, items]
+  );
+
   const pendingReviews = useMemo(
-    () => items.filter((item) => item.canReview && Boolean(item.id)),
-    [items]
+    () => visibleItems.filter((item) => item.canReview && Boolean(item.id)),
+    [visibleItems]
   );
 
   const handlePageChange = (_event: React.ChangeEvent<unknown>, nextPage: number) => {
@@ -308,14 +386,142 @@ const MySchedule = () => {
     setSearchParams(nextParams);
   };
 
+  const handleRoleChange = (_event: React.MouseEvent<HTMLElement>, nextRole: RoleFilter | null) => {
+    if (!nextRole) return;
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextRole === "all") {
+      nextParams.delete("role");
+    } else {
+      nextParams.set("role", nextRole);
+    }
+    nextParams.delete("page");
+    setSearchParams(nextParams);
+  };
+
   const emptyStateMessage =
     activeTab === "past"
       ? t("schedule.emptyPast")
-      : activeTab === "cancelledDeclined"
-        ? t("schedule.emptyCancelledDeclined")
-        : activeTab === "needsReview"
-          ? t("schedule.emptyNeedsReview")
-          : t("schedule.emptyState");
+      : activeTab === "needsAction"
+        ? t("schedule.emptyNeedsAction")
+        : activeTab === "cancelledDeclined"
+          ? t("schedule.emptyCancelledDeclined")
+          : activeTab === "needsReview"
+            ? t("schedule.emptyNeedsReview")
+            : t("schedule.emptyState");
+
+  const renderScheduleActions = (item: ScheduleItemModel, isMobile: boolean) => {
+    const hasSecondaryActions =
+      canCancelScheduleItem(item) || (item.canReportNoShow && Boolean(item.id));
+    const isBusy =
+      decidingId === item.id || completingId === item.id || reportingNoShow || cancelling;
+
+    return (
+      <Stack
+        direction="row"
+        spacing={1}
+        justifyContent={isMobile ? "flex-start" : "flex-end"}
+        alignItems="center"
+        flexWrap="wrap"
+        useFlexGap
+        sx={isMobile ? { mt: 1.5 } : undefined}
+      >
+        {item.canDecide && item.id ? (
+          <>
+            <Button
+              variant="contained"
+              color="success"
+              size="small"
+              disabled={isBusy}
+              onClick={() => void handleDecision(item.id!, "accept")}
+            >
+              {t("matching.accept")}
+            </Button>
+            <Button
+              variant="outlined"
+              color="error"
+              size="small"
+              disabled={isBusy}
+              onClick={() => void handleDecision(item.id!, "decline")}
+            >
+              {t("matching.decline")}
+            </Button>
+          </>
+        ) : null}
+        {item.canReview && item.id ? (
+          <Button
+            variant="contained"
+            color="warning"
+            size="small"
+            startIcon={<StarIcon fontSize="small" />}
+            onClick={() =>
+              setReviewTarget({
+                transportId: item.id!,
+                counterpartName: item.counterpartName,
+                routeLabel: `${item.originCity} → ${item.destinationCity}`,
+              })
+            }
+          >
+            {t("reviews.rateRide")}
+          </Button>
+        ) : item.hasReviewed ? (
+          <Chip size="small" color="success" variant="outlined" label={t("reviews.reviewed")} />
+        ) : null}
+        {item.canComplete && item.id ? (
+          <Button
+            variant="contained"
+            color="success"
+            size="small"
+            disabled={isBusy}
+            onClick={() => void handleConfirmComplete(item.id!)}
+          >
+            {t("matching.confirmComplete")}
+          </Button>
+        ) : null}
+        {item.status !== "Open" && item.id ? (
+          <Badge badgeContent={item.unreadMessageCount ?? 0} color="error" max={99}>
+            <Button
+              variant="outlined"
+              size="small"
+              startIcon={<ChatIcon fontSize="small" />}
+              aria-label={
+                (item.unreadMessageCount ?? 0) > 0
+                  ? `${t("chat.openChat")} (${t("chat.unreadAria", { count: item.unreadMessageCount })})`
+                  : undefined
+              }
+              onClick={() =>
+                setChatTarget({
+                  transportId: item.id!,
+                  counterpartUserId: item.counterpartUserId,
+                  counterpartName: item.counterpartName,
+                  subtitle: `${item.originCity} → ${item.destinationCity}`,
+                  readOnly: isMatchChatReadOnly(item.status),
+                })
+              }
+            >
+              {t("chat.openChat")}
+            </Button>
+          </Badge>
+        ) : null}
+        <Button
+          component={RouterLink}
+          to={getDetailPath(item)}
+          variant={item.canDecide || item.canComplete || item.canReview ? "outlined" : "contained"}
+          size="small"
+        >
+          {t("common.view")}
+        </Button>
+        {hasSecondaryActions ? (
+          <IconButton
+            size="small"
+            aria-label={t("schedule.moreActions")}
+            onClick={(event) => setMoreMenuState({ anchorEl: event.currentTarget, item })}
+          >
+            <MoreVertIcon fontSize="small" />
+          </IconButton>
+        ) : null}
+      </Stack>
+    );
+  };
 
   return (
     <Container maxWidth="lg" sx={{ my: 4 }}>
@@ -329,18 +535,17 @@ const MySchedule = () => {
         <Typography variant="h4" component="h1">
           {t("schedule.title")}
         </Typography>
-        <Stack direction="row" spacing={1}>
-          <Chip
-            label={t("schedule.rolePassenger")}
-            size="small"
-            sx={{ bgcolor: "primary.main", color: "primary.contrastText" }}
-          />
-          <Chip
-            label={t("schedule.roleDriver")}
-            size="small"
-            sx={{ bgcolor: "info.main", color: "info.contrastText" }}
-          />
-        </Stack>
+        <ToggleButtonGroup
+          value={roleFilter}
+          exclusive
+          onChange={handleRoleChange}
+          size="small"
+          aria-label={t("schedule.roleFilterLabel")}
+        >
+          <ToggleButton value="all">{t("schedule.roleAll")}</ToggleButton>
+          <ToggleButton value="Driver">{t("schedule.roleDriver")}</ToggleButton>
+          <ToggleButton value="Passenger">{t("schedule.rolePassenger")}</ToggleButton>
+        </ToggleButtonGroup>
       </Stack>
 
       <Box sx={{ borderBottom: 1, borderColor: "divider", mb: 3 }}>
@@ -352,6 +557,17 @@ const MySchedule = () => {
           scrollButtons="auto"
         >
           <Tab value="upcoming" label={t("schedule.tabUpcoming")} />
+          <Tab
+            value="needsAction"
+            label={
+              <Stack direction="row" spacing={0.75} alignItems="center">
+                <span>{t("schedule.tabNeedsAction")}</span>
+                {needsActionCount > 0 ? (
+                  <Chip size="small" color="warning" label={needsActionCount} />
+                ) : null}
+              </Stack>
+            }
+          />
           <Tab value="past" label={t("schedule.tabPast")} />
           <Tab value="cancelledDeclined" label={t("schedule.tabCancelledDeclined")} />
           <Tab value="needsReview" label={t("schedule.tabNeedsReview")} />
@@ -444,7 +660,7 @@ const MySchedule = () => {
             {loadError || t("schedule.loadFailed")}
           </Alert>
         )
-      ) : items.length === 0 ? (
+      ) : visibleItems.length === 0 ? (
         <Card variant="outlined">
           <CardContent>
             <Typography variant="body1" color="text.secondary" gutterBottom>
@@ -477,9 +693,11 @@ const MySchedule = () => {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {items.map((item) => {
+                {visibleItems.map((item) => {
                   const isPassenger = item.role === "Passenger";
                   const badge = scheduleStatusInfo(item.status);
+                  const addressesText = formatScheduleAddresses(item);
+                  const vehicleText = formatScheduleVehicle(item);
                   return (
                     <TableRow
                       key={`${item.id}-${item.targetAdType}`}
@@ -522,10 +740,23 @@ const MySchedule = () => {
                             })}
                           </Typography>
                         ) : null}
-                        {item.originAddress ? (
-                          <Typography variant="caption" color="text.secondary">
-                            {item.originAddress}
+                        {addressesText ? (
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            {addressesText}
                           </Typography>
+                        ) : null}
+                        {vehicleText ? (
+                          <Stack
+                            direction="row"
+                            spacing={0.5}
+                            alignItems="center"
+                            sx={{ mt: 0.25 }}
+                          >
+                            <DirectionsCarIcon fontSize="inherit" color="action" />
+                            <Typography variant="caption" color="text.secondary">
+                              {vehicleText}
+                            </Typography>
+                          </Stack>
                         ) : null}
                       </TableCell>
                       <TableCell>
@@ -554,6 +785,23 @@ const MySchedule = () => {
                         ) : (
                           t("schedule.waitingForCounterpart")
                         )}
+                        {item.counterpartPhoneNumber ? (
+                          <Stack
+                            direction="row"
+                            spacing={0.5}
+                            alignItems="center"
+                            sx={{ mt: 0.25 }}
+                          >
+                            <PhoneIcon fontSize="inherit" color="action" />
+                            <Link
+                              href={`tel:${item.counterpartPhoneNumber}`}
+                              variant="caption"
+                              underline="hover"
+                            >
+                              {item.counterpartPhoneNumber}
+                            </Link>
+                          </Stack>
+                        ) : null}
                       </TableCell>
                       <TableCell>
                         <Typography variant="body2" noWrap>
@@ -592,122 +840,7 @@ const MySchedule = () => {
                           </Typography>
                         ) : null}
                       </TableCell>
-                      <TableCell align="right">
-                        <Stack
-                          direction="row"
-                          spacing={1}
-                          justifyContent="flex-end"
-                          flexWrap="wrap"
-                          useFlexGap
-                        >
-                          {item.canReview && item.id ? (
-                            <Button
-                              variant="contained"
-                              color="warning"
-                              size="small"
-                              startIcon={<StarIcon fontSize="small" />}
-                              onClick={() =>
-                                setReviewTarget({
-                                  transportId: item.id!,
-                                  counterpartName: item.counterpartName,
-                                  routeLabel: `${item.originCity} → ${item.destinationCity}`,
-                                })
-                              }
-                            >
-                              {t("reviews.rateRide")}
-                            </Button>
-                          ) : item.hasReviewed ? (
-                            <Chip
-                              size="small"
-                              color="success"
-                              variant="outlined"
-                              label={t("reviews.reviewed")}
-                            />
-                          ) : null}
-                          {item.status !== "Open" && item.id ? (
-                            <Badge
-                              badgeContent={item.unreadMessageCount ?? 0}
-                              color="error"
-                              max={99}
-                            >
-                              <Button
-                                variant="outlined"
-                                size="small"
-                                startIcon={<ChatIcon fontSize="small" />}
-                                aria-label={
-                                  (item.unreadMessageCount ?? 0) > 0
-                                    ? `${t("chat.openChat")} (${t("chat.unreadAria", { count: item.unreadMessageCount })})`
-                                    : undefined
-                                }
-                                onClick={() =>
-                                  setChatTarget({
-                                    transportId: item.id!,
-                                    counterpartUserId: item.counterpartUserId,
-                                    counterpartName: item.counterpartName,
-                                    subtitle: `${item.originCity} → ${item.destinationCity}`,
-                                    readOnly: isMatchChatReadOnly(item.status),
-                                  })
-                                }
-                              >
-                                {t("chat.openChat")}
-                              </Button>
-                            </Badge>
-                          ) : null}
-                          {item.canComplete && item.id ? (
-                            <Button
-                              variant="contained"
-                              color="success"
-                              size="small"
-                              disabled={completingId === item.id || reportingNoShow}
-                              onClick={() => void handleConfirmComplete(item.id!)}
-                            >
-                              {t("matching.confirmComplete")}
-                            </Button>
-                          ) : null}
-                          {item.canReportNoShow && item.id ? (
-                            <Button
-                              variant="outlined"
-                              color="error"
-                              size="small"
-                              disabled={reportingNoShow || completingId === item.id}
-                              onClick={() => {
-                                setLifecycleSuccess(null);
-                                setLifecycleError(null);
-                                setNoShowTargetId(item.id!);
-                              }}
-                            >
-                              {t("matching.reportNoShow")}
-                            </Button>
-                          ) : null}
-                          {canCancelScheduleItem(item) ? (
-                            <Button
-                              variant="outlined"
-                              color="error"
-                              size="small"
-                              disabled={cancelling}
-                              onClick={() => {
-                                setCancelSuccess(false);
-                                setCancelError(null);
-                                setCancelTarget({
-                                  id: item.id!,
-                                  status: item.status,
-                                  startAt: item.startAt,
-                                });
-                              }}
-                            >
-                              {t("common.cancel")}
-                            </Button>
-                          ) : null}
-                          <Button
-                            component={RouterLink}
-                            to={getDetailPath(item)}
-                            variant="contained"
-                            size="small"
-                          >
-                            {t("common.view")}
-                          </Button>
-                        </Stack>
-                      </TableCell>
+                      <TableCell align="right">{renderScheduleActions(item, false)}</TableCell>
                     </TableRow>
                   );
                 })}
@@ -717,9 +850,11 @@ const MySchedule = () => {
 
           {/* Mobile stacked cards view */}
           <Stack spacing={2} sx={{ display: { xs: "flex", md: "none" } }}>
-            {items.map((item) => {
+            {visibleItems.map((item) => {
               const isPassenger = item.role === "Passenger";
               const badge = scheduleStatusInfo(item.status);
+              const addressesText = formatScheduleAddresses(item);
+              const vehicleText = formatScheduleVehicle(item);
               return (
                 <Card
                   key={`${item.id}-${item.targetAdType}-mobile`}
@@ -776,9 +911,9 @@ const MySchedule = () => {
                         })}
                       </Typography>
                     ) : null}
-                    {item.originAddress ? (
+                    {addressesText ? (
                       <Typography variant="body2" color="text.secondary">
-                        {item.originAddress}
+                        {addressesText}
                       </Typography>
                     ) : null}
                     <Typography variant="body2" sx={{ mt: 1 }}>
@@ -810,6 +945,19 @@ const MySchedule = () => {
                         t("schedule.waitingForCounterpart")
                       )}
                     </Typography>
+                    {item.counterpartPhoneNumber ? (
+                      <Typography variant="body2">
+                        <strong>{t("schedule.phoneLabel")}:</strong>{" "}
+                        <Link href={`tel:${item.counterpartPhoneNumber}`} underline="hover">
+                          {item.counterpartPhoneNumber}
+                        </Link>
+                      </Typography>
+                    ) : null}
+                    {vehicleText ? (
+                      <Typography variant="body2">
+                        <strong>{t("schedule.vehicleLabel")}:</strong> {vehicleText}
+                      </Typography>
+                    ) : null}
                     <Typography variant="body2">
                       <strong>{t("schedule.colSeatsPrice")}:</strong> {item.seatCount}{" "}
                       {t("common.seat", { count: item.seatCount })} &bull; {item.price ?? 0} €
@@ -820,111 +968,7 @@ const MySchedule = () => {
                         {item.cancellationReason}
                       </Typography>
                     ) : null}
-                    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1.5 }}>
-                      {item.canReview && item.id ? (
-                        <Button
-                          variant="contained"
-                          color="warning"
-                          size="small"
-                          startIcon={<StarIcon fontSize="small" />}
-                          onClick={() =>
-                            setReviewTarget({
-                              transportId: item.id!,
-                              counterpartName: item.counterpartName,
-                              routeLabel: `${item.originCity} → ${item.destinationCity}`,
-                            })
-                          }
-                        >
-                          {t("reviews.rateRide")}
-                        </Button>
-                      ) : item.hasReviewed ? (
-                        <Chip
-                          size="small"
-                          color="success"
-                          variant="outlined"
-                          label={t("reviews.reviewed")}
-                        />
-                      ) : null}
-                      {item.status !== "Open" && item.id ? (
-                        <Badge badgeContent={item.unreadMessageCount ?? 0} color="error" max={99}>
-                          <Button
-                            variant="outlined"
-                            size="small"
-                            startIcon={<ChatIcon fontSize="small" />}
-                            aria-label={
-                              (item.unreadMessageCount ?? 0) > 0
-                                ? `${t("chat.openChat")} (${t("chat.unreadAria", { count: item.unreadMessageCount })})`
-                                : undefined
-                            }
-                            onClick={() =>
-                              setChatTarget({
-                                transportId: item.id!,
-                                counterpartUserId: item.counterpartUserId,
-                                counterpartName: item.counterpartName,
-                                subtitle: `${item.originCity} → ${item.destinationCity}`,
-                                readOnly: isMatchChatReadOnly(item.status),
-                              })
-                            }
-                          >
-                            {t("chat.openChat")}
-                          </Button>
-                        </Badge>
-                      ) : null}
-                      {item.canComplete && item.id ? (
-                        <Button
-                          variant="contained"
-                          color="success"
-                          size="small"
-                          disabled={completingId === item.id || reportingNoShow}
-                          onClick={() => void handleConfirmComplete(item.id!)}
-                        >
-                          {t("matching.confirmComplete")}
-                        </Button>
-                      ) : null}
-                      {item.canReportNoShow && item.id ? (
-                        <Button
-                          variant="outlined"
-                          color="error"
-                          size="small"
-                          disabled={reportingNoShow || completingId === item.id}
-                          onClick={() => {
-                            setLifecycleSuccess(null);
-                            setLifecycleError(null);
-                            setNoShowTargetId(item.id!);
-                          }}
-                        >
-                          {t("matching.reportNoShow")}
-                        </Button>
-                      ) : null}
-                      {canCancelScheduleItem(item) ? (
-                        <Button
-                          variant="outlined"
-                          color="error"
-                          size="small"
-                          disabled={cancelling}
-                          onClick={() => {
-                            setCancelSuccess(false);
-                            setCancelError(null);
-                            setCancelTarget({
-                              id: item.id!,
-                              status: item.status,
-                              startAt: item.startAt,
-                            });
-                          }}
-                        >
-                          {t("common.cancel")}
-                        </Button>
-                      ) : null}
-                      <Button
-                        component={RouterLink}
-                        to={getDetailPath(item)}
-                        variant="contained"
-                        size="small"
-                        fullWidth
-                      >
-                        {t("common.view")}
-                      </Button>
-                    </Stack>
+                    {renderScheduleActions(item, true)}
                   </CardContent>
                 </Card>
               );
@@ -935,7 +979,7 @@ const MySchedule = () => {
             <Stack alignItems="center" spacing={1} sx={{ mt: 3 }}>
               <Typography variant="body2" color="text.secondary">
                 {t("common.showingOf", {
-                  shown: items.length,
+                  shown: visibleItems.length,
                   total: totalCount,
                 })}
               </Typography>
@@ -987,6 +1031,46 @@ const MySchedule = () => {
             onClose={() => setNoShowTargetId(null)}
             onConfirm={handleConfirmNoShow}
           />
+          <Menu
+            anchorEl={moreMenuState?.anchorEl ?? null}
+            open={Boolean(moreMenuState)}
+            onClose={() => setMoreMenuState(null)}
+          >
+            {moreMenuState?.item.canReportNoShow && moreMenuState.item.id ? (
+              <MenuItem
+                disabled={reportingNoShow || completingId === moreMenuState.item.id}
+                onClick={() => {
+                  const targetId = moreMenuState.item.id!;
+                  setMoreMenuState(null);
+                  setLifecycleSuccess(null);
+                  setLifecycleError(null);
+                  setNoShowTargetId(targetId);
+                }}
+              >
+                <ListItemText sx={{ color: "error.main" }}>
+                  {t("matching.reportNoShow")}
+                </ListItemText>
+              </MenuItem>
+            ) : null}
+            {moreMenuState && canCancelScheduleItem(moreMenuState.item) ? (
+              <MenuItem
+                disabled={cancelling}
+                onClick={() => {
+                  const target = moreMenuState.item;
+                  setMoreMenuState(null);
+                  setCancelSuccess(false);
+                  setCancelError(null);
+                  setCancelTarget({
+                    id: target.id!,
+                    status: target.status,
+                    startAt: target.startAt,
+                  });
+                }}
+              >
+                <ListItemText sx={{ color: "error.main" }}>{t("common.cancel")}</ListItemText>
+              </MenuItem>
+            ) : null}
+          </Menu>
         </>
       ) : null}
     </Container>

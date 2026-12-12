@@ -243,6 +243,8 @@ describe("Saved Route Alerts management in Profile", () => {
             lateCancellationCount: 0,
             instantBookEnabled: false,
             instantBookVerifiedOnly: false,
+            pendingRequestCount: 0,
+            unreadMessageCount: 0,
           },
         ],
         page: 1,

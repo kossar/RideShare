@@ -333,6 +333,46 @@ const RideMatchingSection = ({
     [matches]
   );
 
+  const pendingMatches = useMemo(() => matches.filter((m) => m.status === "Submitted"), [matches]);
+
+  const confirmedMatches = useMemo(() => matches.filter((m) => m.status === "Accepted"), [matches]);
+
+  const historyMatches = useMemo(
+    () => matches.filter((m) => m.status !== "Submitted" && m.status !== "Accepted"),
+    [matches]
+  );
+
+  const confirmedSeatsCount = useMemo(
+    () => confirmedMatches.reduce((sum, m) => sum + (m.personCount ?? 1), 0),
+    [confirmedMatches]
+  );
+
+  const renderOwnerMatchCard = (match: TransportMatchModel) => (
+    <MatchCard
+      key={match.id}
+      match={match}
+      isNeed={isNeed}
+      isBusy={busyId === match.id}
+      onOpenChat={setChatTarget}
+      onDecision={(matchId, action) => void handleDecision(matchId, action)}
+      onRequestCancel={setCancelTargetId}
+      onComplete={(matchId) => void handleComplete(matchId)}
+      onReportNoShow={setNoShowTargetId}
+      onReview={(m) => {
+        const submitterName = m.submitter
+          ? [m.submitter.firstName, m.submitter.lastName].filter(Boolean).join(" ") || null
+          : null;
+        setReviewSuccess(false);
+        setReviewTarget({
+          transportId: m.id!,
+          counterpartName: submitterName,
+          routeLabel: routeLabel ?? null,
+        });
+      }}
+      onReportUser={setReportTarget}
+    />
+  );
+
   const stopManifestRows = useMemo(() => {
     if (!isOwner || isNeed || orderedStops.length === 0) {
       return [];
@@ -807,32 +847,59 @@ const RideMatchingSection = ({
                 )}
               </Paper>
             ) : null}
-            {matches.map((match) => (
-              <MatchCard
-                key={match.id}
-                match={match}
-                isNeed={isNeed}
-                isBusy={busyId === match.id}
-                onOpenChat={setChatTarget}
-                onDecision={(matchId, action) => void handleDecision(matchId, action)}
-                onRequestCancel={setCancelTargetId}
-                onComplete={(matchId) => void handleComplete(matchId)}
-                onReportNoShow={setNoShowTargetId}
-                onReview={(m) => {
-                  const submitterName = m.submitter
-                    ? [m.submitter.firstName, m.submitter.lastName].filter(Boolean).join(" ") ||
-                      null
-                    : null;
-                  setReviewSuccess(false);
-                  setReviewTarget({
-                    transportId: m.id!,
-                    counterpartName: submitterName,
-                    routeLabel: routeLabel ?? null,
-                  });
-                }}
-                onReportUser={setReportTarget}
-              />
-            ))}
+            {pendingMatches.length > 0 ? (
+              <Box>
+                <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+                  <Typography variant="subtitle1" fontWeight={600}>
+                    {isNeed ? t("matching.groupPendingOffers") : t("matching.groupPendingRequests")}
+                  </Typography>
+                  <Chip size="small" color="warning" label={pendingMatches.length} />
+                </Stack>
+                <Stack spacing={1.5}>{pendingMatches.map(renderOwnerMatchCard)}</Stack>
+              </Box>
+            ) : null}
+            {confirmedMatches.length > 0 ? (
+              <Box>
+                <Stack
+                  direction="row"
+                  spacing={1}
+                  alignItems="center"
+                  flexWrap="wrap"
+                  useFlexGap
+                  sx={{ mb: 1 }}
+                >
+                  <Typography variant="subtitle1" fontWeight={600}>
+                    {isNeed
+                      ? t("matching.groupConfirmedOffers")
+                      : t("matching.groupConfirmedPassengers")}
+                  </Typography>
+                  <Chip size="small" color="success" label={confirmedMatches.length} />
+                  {!isNeed ? (
+                    <Chip
+                      size="small"
+                      variant="outlined"
+                      color="success"
+                      label={t("matching.confirmedSeatsSummary", {
+                        confirmed: confirmedSeatsCount,
+                        total: defaultCount,
+                      })}
+                    />
+                  ) : null}
+                </Stack>
+                <Stack spacing={1.5}>{confirmedMatches.map(renderOwnerMatchCard)}</Stack>
+              </Box>
+            ) : null}
+            {historyMatches.length > 0 ? (
+              <Box>
+                <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+                  <Typography variant="subtitle1" fontWeight={600} color="text.secondary">
+                    {t("matching.groupHistory")}
+                  </Typography>
+                  <Chip size="small" variant="outlined" label={historyMatches.length} />
+                </Stack>
+                <Stack spacing={1.5}>{historyMatches.map(renderOwnerMatchCard)}</Stack>
+              </Box>
+            ) : null}
             {totalPages > 1 ? (
               <Box sx={{ display: "flex", justifyContent: "center", pt: 1 }}>
                 <Pagination

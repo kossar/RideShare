@@ -7,6 +7,12 @@ public enum ScheduleTimeframeFilter
     All = 2
 }
 
+public enum ScheduleRoleFilter
+{
+    Passenger = 0,
+    Driver = 1
+}
+
 public enum ScheduleStatusFilter
 {
     Open = 0,

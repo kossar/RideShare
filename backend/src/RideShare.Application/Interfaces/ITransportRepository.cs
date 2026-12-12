@@ -144,6 +144,18 @@ public interface ITransportRepository
         bool needsReview = false,
         CancellationToken cancellationToken = default);
 
+    Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(
+        Guid userId,
+        int page,
+        int pageSize,
+        bool includePast,
+        ScheduleTimeframeFilter? timeframe,
+        ScheduleStatusFilter? status,
+        bool needsReview,
+        ScheduleRoleFilter? role,
+        CancellationToken cancellationToken = default) =>
+        GetSchedulePagedAsync(userId, page, pageSize, includePast, timeframe, status, needsReview, cancellationToken);
+
     Task<ConversationsResponse> GetConversationsPagedAsync(
         Guid userId,
         int page = PaginationParams.DefaultPage,

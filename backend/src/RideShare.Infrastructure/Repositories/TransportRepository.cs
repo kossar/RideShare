@@ -78,13 +78,15 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         }
 
         var pagedQuery = query
-            .OrderByDescending(t => t.CreatedAt)
+            .OrderBy(t => t.Status == ETransportStatus.Submitted ? 0 : t.Status == ETransportStatus.Accepted ? 1 : 2)
+            .ThenByDescending(t => t.CreatedAt)
             .ThenByDescending(t => t.Id)
             .Skip(skip)
             .Take(normalizedPageSize);
 
         var items = await ProjectMatches(pagedQuery, viewerUserId)
-            .OrderByDescending(m => m.CreatedAt)
+            .OrderBy(m => m.Status == "Submitted" ? 0 : m.Status == "Accepted" ? 1 : 2)
+            .ThenByDescending(m => m.CreatedAt)
             .ThenByDescending(m => m.Id)
             .ToListAsync(cancellationToken);
 
@@ -421,7 +423,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         await DbContext.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(
+    public Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(
         Guid userId,
         int page,
         int pageSize,
@@ -429,6 +431,27 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         ScheduleTimeframeFilter? timeframe = null,
         ScheduleStatusFilter? status = null,
         bool needsReview = false,
+        CancellationToken cancellationToken = default) =>
+        GetSchedulePagedAsync(
+            userId,
+            page,
+            pageSize,
+            includePast,
+            timeframe,
+            status,
+            needsReview,
+            role: null,
+            cancellationToken);
+
+    public async Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(
+        Guid userId,
+        int page,
+        int pageSize,
+        bool includePast,
+        ScheduleTimeframeFilter? timeframe,
+        ScheduleStatusFilter? status,
+        bool needsReview,
+        ScheduleRoleFilter? role,
         CancellationToken cancellationToken = default)
     {
         var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
@@ -449,7 +472,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 return PaginationParams.EmptyResult<ScheduleItemModel>(normalizedPage, normalizedPageSize, 0);
             }
 
-            var reviewQuery = BuildFilteredMatchedScheduleQuery(userId, now, effectiveTimeframe, status, needsReview: true);
+            var reviewQuery = BuildFilteredMatchedScheduleQuery(userId, now, effectiveTimeframe, status, needsReview: true, role);
             return await GetPagedMatchedScheduleAsync(
                 reviewQuery, userId, now, normalizedPage, normalizedPageSize, skip, includeReviewFlags: true, cancellationToken);
         }
@@ -463,10 +486,10 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                     return PaginationParams.EmptyResult<ScheduleItemModel>(normalizedPage, normalizedPageSize, 0);
                 }
 
-                return await GetPagedOpenScheduleAsync(userId, now, normalizedPage, normalizedPageSize, skip, cancellationToken);
+                return await GetPagedOpenScheduleAsync(userId, now, normalizedPage, normalizedPageSize, skip, role, cancellationToken);
             }
 
-            var filteredQuery = BuildFilteredMatchedScheduleQuery(userId, now, effectiveTimeframe, status, needsReview: false);
+            var filteredQuery = BuildFilteredMatchedScheduleQuery(userId, now, effectiveTimeframe, status, needsReview: false, role);
             return await GetPagedMatchedScheduleAsync(
                 filteredQuery,
                 userId,
@@ -480,22 +503,24 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
 
         if (effectiveTimeframe == ScheduleTimeframeFilter.Past)
         {
-            var pastOnlyQuery = BuildPastMatchedScheduleQuery(userId, now);
+            var pastOnlyQuery = BuildPastMatchedScheduleQuery(userId, now, role);
             return await GetPagedMatchedScheduleAsync(
                 pastOnlyQuery, userId, now, normalizedPage, normalizedPageSize, skip, includeReviewFlags: true, cancellationToken);
         }
 
-        var upcomingMatchedQuery = BuildUpcomingMatchedScheduleQuery(userId, now);
-        var openNeedsQuery = BuildOpenNeedsScheduleQuery(userId, now);
-        var openOffersQuery = BuildOpenOffersScheduleQuery(userId, now);
+        var upcomingMatchedQuery = BuildUpcomingMatchedScheduleQuery(userId, now, role);
+        var includeOpenNeeds = role != ScheduleRoleFilter.Driver;
+        var includeOpenOffers = role != ScheduleRoleFilter.Passenger;
+        var openNeedsQuery = includeOpenNeeds ? BuildOpenNeedsScheduleQuery(userId, now) : null;
+        var openOffersQuery = includeOpenOffers ? BuildOpenOffersScheduleQuery(userId, now) : null;
 
         var upcomingMatchedCount = await upcomingMatchedQuery.CountAsync(cancellationToken);
-        var openNeedsCount = await openNeedsQuery.CountAsync(cancellationToken);
-        var openOffersCount = await openOffersQuery.CountAsync(cancellationToken);
+        var openNeedsCount = openNeedsQuery != null ? await openNeedsQuery.CountAsync(cancellationToken) : 0;
+        var openOffersCount = openOffersQuery != null ? await openOffersQuery.CountAsync(cancellationToken) : 0;
         var upcomingTotal = upcomingMatchedCount + openNeedsCount + openOffersCount;
 
         var pastMatchedQuery = effectiveTimeframe == ScheduleTimeframeFilter.All
-            ? BuildPastMatchedScheduleQuery(userId, now)
+            ? BuildPastMatchedScheduleQuery(userId, now, role)
             : null;
         var pastTotal = pastMatchedQuery != null
             ? await pastMatchedQuery.CountAsync(cancellationToken)
@@ -521,11 +546,11 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         now)
                     .ToListAsync(cancellationToken)
                 : [];
-            var openNeeds = openNeedsCount > 0
+            var openNeeds = openNeedsQuery != null && openNeedsCount > 0
                 ? await ProjectOpenNeedScheduleItems(openNeedsQuery.Take(upcomingTakeLimit))
                     .ToListAsync(cancellationToken)
                 : [];
-            var openOffers = openOffersCount > 0
+            var openOffers = openOffersQuery != null && openOffersCount > 0
                 ? await ProjectOpenOfferScheduleItems(openOffersQuery.Take(upcomingTakeLimit))
                     .ToListAsync(cancellationToken)
                 : [];
@@ -574,13 +599,14 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         int normalizedPage,
         int normalizedPageSize,
         int skip,
+        ScheduleRoleFilter? role,
         CancellationToken cancellationToken)
     {
-        var openNeedsQuery = BuildOpenNeedsScheduleQuery(userId, now);
-        var openOffersQuery = BuildOpenOffersScheduleQuery(userId, now);
+        var openNeedsQuery = role != ScheduleRoleFilter.Driver ? BuildOpenNeedsScheduleQuery(userId, now) : null;
+        var openOffersQuery = role != ScheduleRoleFilter.Passenger ? BuildOpenOffersScheduleQuery(userId, now) : null;
 
-        var openNeedsCount = await openNeedsQuery.CountAsync(cancellationToken);
-        var openOffersCount = await openOffersQuery.CountAsync(cancellationToken);
+        var openNeedsCount = openNeedsQuery != null ? await openNeedsQuery.CountAsync(cancellationToken) : 0;
+        var openOffersCount = openOffersQuery != null ? await openOffersQuery.CountAsync(cancellationToken) : 0;
         var totalCount = openNeedsCount + openOffersCount;
 
         if (totalCount == 0 || skip >= totalCount)
@@ -589,10 +615,10 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         }
 
         var takeLimit = (int)Math.Min((long)totalCount, (long)skip + normalizedPageSize);
-        var openNeeds = openNeedsCount > 0
+        var openNeeds = openNeedsQuery != null && openNeedsCount > 0
             ? await ProjectOpenNeedScheduleItems(openNeedsQuery.Take(takeLimit)).ToListAsync(cancellationToken)
             : [];
-        var openOffers = openOffersCount > 0
+        var openOffers = openOffersQuery != null && openOffersCount > 0
             ? await ProjectOpenOfferScheduleItems(openOffersQuery.Take(takeLimit)).ToListAsync(cancellationToken)
             : [];
 
@@ -652,12 +678,15 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         DateTime now,
         ScheduleTimeframeFilter timeframe,
         ScheduleStatusFilter? status,
-        bool needsReview)
+        bool needsReview,
+        ScheduleRoleFilter? role)
     {
         var query = ReadOnlyQueryable
             .Where(t => t.TransportNeed != null
                         && t.TransportOffer != null
                         && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId));
+
+        query = ApplyScheduleRoleFilter(query, userId, role);
 
         if (needsReview)
         {
@@ -720,14 +749,16 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             _ => throw new ArgumentOutOfRangeException(nameof(status), status, null)
         };
 
-    private IQueryable<Transport> BuildUpcomingMatchedScheduleQuery(Guid userId, DateTime now)
+    private IQueryable<Transport> BuildUpcomingMatchedScheduleQuery(Guid userId, DateTime now, ScheduleRoleFilter? role)
     {
-        return ReadOnlyQueryable
+        var query = ReadOnlyQueryable
             .Where(t => (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted)
                         && t.TransportNeed != null && !t.TransportNeed.IsDeleted
                         && t.TransportOffer != null && !t.TransportOffer.IsDeleted
                         && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
-                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > now)
+                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > now);
+
+        return ApplyScheduleRoleFilter(query, userId, role)
             .OrderBy(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
             .ThenBy(t => t.Id);
     }
@@ -756,9 +787,9 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .ThenBy(to => to.Id);
     }
 
-    private IQueryable<Transport> BuildPastMatchedScheduleQuery(Guid userId, DateTime now)
+    private IQueryable<Transport> BuildPastMatchedScheduleQuery(Guid userId, DateTime now, ScheduleRoleFilter? role)
     {
-        return ReadOnlyQueryable
+        var query = ReadOnlyQueryable
             .Where(t => (t.Status == ETransportStatus.Accepted
                          || t.Status == ETransportStatus.Completed
                          || t.Status == ETransportStatus.NoShow
@@ -766,10 +797,23 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         && t.TransportNeed != null
                         && t.TransportOffer != null
                         && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
-                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= now)
+                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= now);
+
+        return ApplyScheduleRoleFilter(query, userId, role)
             .OrderByDescending(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
             .ThenBy(t => t.Id);
     }
+
+    private static IQueryable<Transport> ApplyScheduleRoleFilter(
+        IQueryable<Transport> query,
+        Guid userId,
+        ScheduleRoleFilter? role) =>
+        role switch
+        {
+            ScheduleRoleFilter.Passenger => query.Where(t => t.TransportNeed!.UserId == userId),
+            ScheduleRoleFilter.Driver => query.Where(t => t.TransportOffer!.UserId == userId),
+            _ => query
+        };
 
     private static IQueryable<ScheduleItemModel> ProjectMatchedScheduleItems(
         IQueryable<Transport> query,
@@ -799,6 +843,14 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             DestinationCity = t.TransportNeed.IsAd
                 ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.City : string.Empty)
                 : (t.TransportOffer!.DestinationLocation != null ? t.TransportOffer.DestinationLocation.City : string.Empty),
+            DestinationAddress = (t.Status == ETransportStatus.Accepted
+                                  || t.Status == ETransportStatus.Completed
+                                  || t.Status == ETransportStatus.NoShow
+                                  || (t.TransportNeed.IsAd ? t.TransportNeed.UserId == userId : t.TransportOffer!.UserId == userId))
+                ? (t.TransportNeed.IsAd
+                    ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.Address : string.Empty)
+                    : (t.TransportOffer!.DestinationLocation != null ? t.TransportOffer.DestinationLocation.Address : string.Empty))
+                : string.Empty,
             StartAt = t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt,
             Price = t.TransportNeed.IsAd ? t.TransportOffer!.Price : t.TransportNeed.Price,
             SeatCount = t.TransportNeed.PersonCount,
@@ -808,10 +860,32 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             CounterpartName = t.TransportNeed.UserId == userId
                 ? (t.TransportOffer!.User != null ? t.TransportOffer.User.FirstName + " " + t.TransportOffer.User.LastName : null)
                 : (t.TransportNeed.User != null ? t.TransportNeed.User.FirstName + " " + t.TransportNeed.User.LastName : null),
+            CounterpartPhoneNumber = (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)
+                ? (t.TransportNeed.UserId == userId
+                    ? (t.TransportOffer!.User != null ? t.TransportOffer.User.PhoneNumber : null)
+                    : (t.TransportNeed.User != null ? t.TransportNeed.User.PhoneNumber : null))
+                : null,
+            Vehicle = (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)
+                      && t.TransportOffer != null
+                      && t.TransportOffer.Vehicle != null
+                ? new CreateUpdateVehicleModel
+                {
+                    Id = t.TransportOffer.Vehicle.Id,
+                    Make = t.TransportOffer.Vehicle.Make,
+                    Model = t.TransportOffer.Vehicle.Model,
+                    Number = t.TransportOffer.Vehicle.Number
+                }
+                : null,
             CancellationReason = t.Status == ETransportStatus.Cancelled ? t.CancellationReason : null,
             UnreadMessageCount = t.ChatMessages != null
                 ? t.ChatMessages.Count(m => !m.IsDeleted && m.SenderId != userId && m.ReadAt == null)
                 : 0,
+            CanDecide = t.Status == ETransportStatus.Submitted
+                        && t.UserId != userId
+                        && !t.TransportNeed.IsDeleted
+                        && !t.TransportOffer!.IsDeleted
+                        && (t.TransportNeed.IsAd ? t.TransportNeed.UserId == userId : t.TransportOffer.UserId == userId)
+                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > utcNow,
             HasReviewed = includeReviewFlags && t.Reviews != null && t.Reviews.Any(r => !r.IsDeleted && r.ReviewerId == userId),
             CanReview = includeReviewFlags
                         && (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)
@@ -837,11 +911,15 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             OriginCity = tn.StartLocation != null ? tn.StartLocation.City : string.Empty,
             OriginAddress = tn.StartLocation != null ? tn.StartLocation.Address : string.Empty,
             DestinationCity = tn.DestinationLocation != null ? tn.DestinationLocation.City : string.Empty,
+            DestinationAddress = tn.DestinationLocation != null ? tn.DestinationLocation.Address : string.Empty,
             StartAt = tn.StartAt,
             Price = tn.Price,
             SeatCount = tn.PersonCount,
             CounterpartUserId = null,
-            CounterpartName = null
+            CounterpartName = null,
+            CounterpartPhoneNumber = null,
+            Vehicle = null,
+            CanDecide = false
         });
     }
 
@@ -857,11 +935,15 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             OriginCity = to.StartLocation != null ? to.StartLocation.City : string.Empty,
             OriginAddress = to.StartLocation != null ? to.StartLocation.Address : string.Empty,
             DestinationCity = to.DestinationLocation != null ? to.DestinationLocation.City : string.Empty,
+            DestinationAddress = to.DestinationLocation != null ? to.DestinationLocation.Address : string.Empty,
             StartAt = to.StartAt,
             Price = to.Price,
             SeatCount = to.AvailableSeatCount,
             CounterpartUserId = null,
-            CounterpartName = null
+            CounterpartName = null,
+            CounterpartPhoneNumber = null,
+            Vehicle = null,
+            CanDecide = false
         });
     }
 

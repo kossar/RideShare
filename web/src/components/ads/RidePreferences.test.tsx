@@ -127,6 +127,8 @@ describe("RidePreferencesFields, RidePreferenceChips, and CardContainer", () => 
       lateCancellationCount: 0,
       instantBookEnabled: false,
       instantBookVerifiedOnly: false,
+      pendingRequestCount: 0,
+      unreadMessageCount: 0,
     };
 
     const { rerender } = render(

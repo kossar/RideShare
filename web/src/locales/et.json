@@ -73,7 +73,12 @@
     "noActiveAds": "Hetkel aktiivseid kuulutusi ei ole.",
     "searchTypeAria": "Otsitava kuulutuse tüüp",
     "searchDate": "Kuupäev",
-    "nextUpcomingRide": "Järgmine tulevane sõit"
+    "nextUpcomingRide": "Järgmine tulevane sõit",
+    "pendingActionsStrip_one": "{{count}} kinnitamist ootav taotlus",
+    "pendingActionsStrip_other": "{{count}} kinnitamist ootavat taotlust",
+    "unreadMessagesStrip_one": "{{count}} lugemata sõnum",
+    "unreadMessagesStrip_other": "{{count}} lugemata sõnumit",
+    "reviewPendingActions": "Vaata üle"
   },
   "auth": {
     "loginTitle": "Logi sisse",
@@ -605,7 +610,13 @@
     "segmentNoSeats": "Valitud lõigul pole vabu kohti. Vali muu peatuste kombinatsioon.",
     "segmentLabel": "Lõik:",
     "estimatedPickupLabel": "Hinnanguline pealevõtmine:",
-    "legSeatsLeftLabel": "Kohti sel lõigul:"
+    "legSeatsLeftLabel": "Kohti sel lõigul:",
+    "groupPendingRequests": "Ootel taotlused",
+    "groupPendingOffers": "Ootel pakkumised",
+    "groupConfirmedPassengers": "Kinnitatud reisijad",
+    "groupConfirmedOffers": "Kinnitatud pakkumine",
+    "groupHistory": "Ajalugu",
+    "confirmedSeatsSummary": "{{confirmed}} / {{total}} kohta kinnitatud"
   },
   "schedule": {
     "title": "Minu plaan",
@@ -613,6 +624,8 @@
     "ridesLoadFailed": "Sõitude laadimine ebaõnnestus.",
     "rolePassenger": "Olen reisija",
     "roleDriver": "Olen juht",
+    "roleFilterLabel": "Filtreeri rolli järgi",
+    "roleAll": "Kõik",
     "emptyState": "Sul ei ole hetkel ühtegi eelseisvat sõitu.",
     "browseOffers": "Sirvi pakkumisi",
     "browseNeeds": "Sirvi soove",
@@ -631,15 +644,20 @@
     "paginationAria": "Plaani leheküljed",
     "tabsLabel": "Plaani filter",
     "tabUpcoming": "Eelseisvad",
+    "tabNeedsAction": "Vajab tegevust",
     "tabPast": "Möödunud",
     "tabCancelledDeclined": "Tühistatud / Keeldutud",
     "tabNeedsReview": "Ootab hinnangut",
     "colSeatsPrice": "Kohad / Hind",
     "emptyPast": "Sul ei ole veel ühtegi möödunud sõitu.",
+    "emptyNeedsAction": "Sul ei ole ühtegi kinnitamist ootavat taotlust.",
     "emptyCancelledDeclined": "Sul ei ole ühtegi tühistatud ega tagasilükatud sõidutaotlust.",
     "emptyNeedsReview": "Sul ei ole ühtegi hindamist ootavat sõitu.",
     "bookedSegment": "Sinu lõik: {{from}} → {{to}}",
-    "estimatedPickup": "Hinnanguline pealevõtmine: {{time}}"
+    "estimatedPickup": "Hinnanguline pealevõtmine: {{time}}",
+    "moreActions": "Rohkem tegevusi",
+    "phoneLabel": "Telefon",
+    "vehicleLabel": "Sõiduk"
   },
   "myAds": {
     "title": "Minu kuulutused",
@@ -665,7 +683,12 @@
     "deleteSeriesDialogTitle": "Kustutada kogu korduv sari?",
     "deleteSeriesDialogDescription": "See kustutab kõik sarja \"{{name}}\" tulevased kuulutused. Varasemad kuulutused jäävad ajalukku. Seda toimingut ei saa tagasi võtta.",
     "deleteSeriesSuccess": "Kõik sarja tulevased kuulutused on kustutatud.",
-    "deleteSeriesFailed": "Korduva sarja kustutamine ebaõnnestus."
+    "deleteSeriesFailed": "Korduva sarja kustutamine ebaõnnestus.",
+    "pendingRequestsBadge_one": "{{count}} ootel taotlus",
+    "pendingRequestsBadge_other": "{{count}} ootel taotlust",
+    "unreadMessagesBadge_one": "{{count}} lugemata sõnum",
+    "unreadMessagesBadge_other": "{{count}} lugemata sõnumit",
+    "moreActions": "Rohkem tegevusi"
   },
   "wizard": {
     "steps": {

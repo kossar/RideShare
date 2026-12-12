@@ -20,6 +20,7 @@ import { BaseService, type IPagedResult } from "./BaseService";
 
 export interface ScheduleQueryOptions {
   timeframe?: "upcoming" | "past" | "all";
+  role?: "Passenger" | "Driver";
   status?:
     | "Open"
     | "Submitted"
@@ -31,6 +32,32 @@ export interface ScheduleQueryOptions {
     | "Expired"
     | "CancelledOrDenied";
   needsReview?: boolean;
+}
+
+function buildScheduleParams(
+  page: number,
+  pageSize: number,
+  includePast: boolean,
+  options?: ScheduleQueryOptions
+): URLSearchParams {
+  const params = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+    includePast: includePast ? "true" : "false",
+  });
+  if (options?.timeframe) {
+    params.set("timeframe", options.timeframe);
+  }
+  if (options?.role) {
+    params.set("role", options.role);
+  }
+  if (options?.status) {
+    params.set("status", options.status);
+  }
+  if (options?.needsReview) {
+    params.set("needsReview", "true");
+  }
+  return params;
 }
 
 export abstract class TransportService {
@@ -140,20 +167,7 @@ export abstract class TransportService {
     signal?: AbortSignal,
     options?: ScheduleQueryOptions
   ): Promise<IFetchResponse<IPagedResult<ScheduleItemModel>>> {
-    const params = new URLSearchParams({
-      page: String(page),
-      pageSize: String(pageSize),
-      includePast: includePast ? "true" : "false",
-    });
-    if (options?.timeframe) {
-      params.set("timeframe", options.timeframe);
-    }
-    if (options?.status) {
-      params.set("status", options.status);
-    }
-    if (options?.needsReview) {
-      params.set("needsReview", "true");
-    }
+    const params = buildScheduleParams(page, pageSize, includePast, options);
     return BaseService.getPaged<ScheduleItemModel>(
       `${CTransports}/schedule?${params.toString()}`,
       jwt,
@@ -169,20 +183,7 @@ export abstract class TransportService {
     signal?: AbortSignal,
     options?: ScheduleQueryOptions
   ): Promise<IFetchResponse<IPagedResult<ScheduleItemModel>>> {
-    const params = new URLSearchParams({
-      page: String(page),
-      pageSize: String(pageSize),
-      includePast: includePast ? "true" : "false",
-    });
-    if (options?.timeframe) {
-      params.set("timeframe", options.timeframe);
-    }
-    if (options?.status) {
-      params.set("status", options.status);
-    }
-    if (options?.needsReview) {
-      params.set("needsReview", "true");
-    }
+    const params = buildScheduleParams(page, pageSize, includePast, options);
     return BaseService.getPaged<ScheduleItemModel>(
       `${CTransports}/schedule/paged?${params.toString()}`,
       jwt,

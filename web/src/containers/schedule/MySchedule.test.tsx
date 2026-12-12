@@ -19,12 +19,16 @@ const sampleSchedule: ScheduleItemModel[] = [
     originCity: "Tallinn",
     originAddress: "Viru 1",
     destinationCity: "Tartu",
+    destinationAddress: "Raekoja 1",
     startAt: "2026-12-20T10:00:00Z",
     price: 15,
     seatCount: 2,
     counterpartUserId: "user-kati",
     counterpartName: "Kati Kask",
+    counterpartPhoneNumber: "+372 5111 2222",
+    vehicle: { make: "Skoda", model: "Octavia", number: "123ABC" },
     unreadMessageCount: 0,
+    canDecide: false,
     canReview: false,
     hasReviewed: false,
     canComplete: false,
@@ -39,11 +43,13 @@ const sampleSchedule: ScheduleItemModel[] = [
     originCity: "Pärnu",
     originAddress: "Rüütli 5",
     destinationCity: "Tallinn",
+    destinationAddress: "Viru 2",
     startAt: "2026-12-22T09:00:00Z",
     price: 10,
     seatCount: 1,
     counterpartName: null,
     unreadMessageCount: 0,
+    canDecide: false,
     canReview: false,
     hasReviewed: false,
     canComplete: false,
@@ -210,11 +216,13 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       originCity: "Tallinn",
       originAddress: "Viru 1",
       destinationCity: "Pärnu",
+      destinationAddress: "Rüütli 1",
       startAt: "2026-12-01T10:00:00Z",
       price: 12,
       seatCount: 1,
       counterpartName: "Mari Mets",
       unreadMessageCount: 0,
+      canDecide: false,
       canReview: true,
       hasReviewed: false,
       canComplete: false,
@@ -323,11 +331,13 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       originCity: `City${index}`,
       originAddress: `Street ${index}`,
       destinationCity: "Tartu",
+      destinationAddress: "Raekoja 2",
       startAt: "2026-12-20T10:00:00Z",
       price: 12,
       seatCount: 2,
       counterpartName: null,
       unreadMessageCount: 0,
+      canDecide: false,
       canReview: false,
       hasReviewed: false,
       canComplete: false,
@@ -404,12 +414,14 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       originCity: "Tallinn",
       originAddress: "Viru 1",
       destinationCity: "Tartu",
+      destinationAddress: "Raekoja 1",
       startAt: soonStartAt,
       price: 15,
       seatCount: 1,
       counterpartUserId: "user-drv",
       counterpartName: "Jaan Tamm",
       unreadMessageCount: 0,
+      canDecide: false,
       canReview: false,
       hasReviewed: false,
       canComplete: false,
@@ -480,8 +492,9 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       </MemoryRouter>
     );
 
-    const cancelButtons = await screen.findAllByRole("button", { name: /^Tühista$/i });
-    await user.click(cancelButtons[0]);
+    const moreButtons = await screen.findAllByRole("button", { name: /Rohkem tegevusi/i });
+    await user.click(moreButtons[0]);
+    await user.click(await screen.findByRole("menuitem", { name: /^Tühista$/i }));
 
     const dialog = await screen.findByRole("dialog");
     expect(
@@ -509,12 +522,14 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       originCity: "Tallinn",
       originAddress: "Viru 1",
       destinationCity: "Tartu",
+      destinationAddress: "Raekoja 1",
       startAt: "2026-12-01T09:00:00Z",
       price: 12,
       seatCount: 1,
       counterpartUserId: "user-drv",
       counterpartName: "Jaan Tamm",
       unreadMessageCount: 0,
+      canDecide: false,
       canReview: false,
       hasReviewed: false,
       canComplete: true,
@@ -529,12 +544,14 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       originCity: "Pärnu",
       originAddress: "",
       destinationCity: "Tallinn",
+      destinationAddress: "",
       startAt: "2026-12-01T08:00:00Z",
       price: 10,
       seatCount: 1,
       counterpartUserId: "user-drv2",
       counterpartName: "Mari Mets",
       unreadMessageCount: 0,
+      canDecide: false,
       canReview: false,
       hasReviewed: false,
       canComplete: false,
@@ -549,12 +566,14 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       originCity: "Tartu",
       originAddress: "Raekoja 1",
       destinationCity: "Narva",
+      destinationAddress: "Kesk 1",
       startAt: "2026-12-01T07:00:00Z",
       price: 15,
       seatCount: 1,
       counterpartUserId: "user-pas",
       counterpartName: "Kati Kask",
       unreadMessageCount: 0,
+      canDecide: false,
       canReview: false,
       hasReviewed: false,
       canComplete: false,
@@ -693,8 +712,9 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       await screen.findByText(/Sõit on märgitud lõpetatuks\. Saad nüüd kaaslasele hinnangu anda\./i)
     ).toBeInTheDocument();
 
-    const noShowButtons = screen.getAllByRole("button", { name: /^Teata mitteilmumisest$/i });
-    await user.click(noShowButtons[0]);
+    const moreButtons = screen.getAllByRole("button", { name: /Rohkem tegevusi/i });
+    await user.click(moreButtons[0]);
+    await user.click(await screen.findByRole("menuitem", { name: /^Teata mitteilmumisest$/i }));
 
     const dialog = await screen.findByRole("dialog");
     await user.type(
@@ -721,6 +741,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       originCity: "Pärnu",
       originAddress: "",
       destinationCity: "Tallinn",
+      destinationAddress: "",
       startAt: "2026-12-22T10:00:00Z",
       price: 18,
       seatCount: 2,
@@ -728,6 +749,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       counterpartName: "Jaan Tamm",
       cancellationReason: "Sõiduk läks katki",
       unreadMessageCount: 0,
+      canDecide: false,
       canReview: false,
       hasReviewed: false,
       canComplete: false,
@@ -742,6 +764,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       originCity: "Narva",
       originAddress: "",
       destinationCity: "Tartu",
+      destinationAddress: "",
       startAt: "2026-12-23T11:00:00Z",
       price: 22,
       seatCount: 1,
@@ -749,6 +772,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       counterpartName: "Mari Mets",
       cancellationReason: null,
       unreadMessageCount: 0,
+      canDecide: false,
       canReview: false,
       hasReviewed: false,
       canComplete: false,
@@ -763,12 +787,14 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       originCity: "Tartu",
       originAddress: "",
       destinationCity: "Tallinn",
+      destinationAddress: "",
       startAt: "2026-12-01T11:00:00Z",
       price: 15,
       seatCount: 1,
       counterpartUserId: "user-drv3",
       counterpartName: "Peeter Paat",
       unreadMessageCount: 0,
+      canDecide: false,
       canReview: true,
       hasReviewed: false,
       canComplete: false,
@@ -860,5 +886,159 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       });
     });
     expect(await screen.findByText(/Sul ei ole veel ühtegi möödunud sõitu\./i)).toBeInTheDocument();
+  });
+
+  it("supports Role filter buttons, Needs Action tab with badge, ride-day details (addresses, vehicle, tel:), and inline Accept/Decline", async () => {
+    const user = userEvent.setup();
+    const pendingDriverItem: ScheduleItemModel = {
+      id: "match-pending-1",
+      targetAdId: "offer-pending-1",
+      targetAdType: "Offer",
+      role: "Driver",
+      status: "Submitted",
+      originCity: "Tallinn",
+      originAddress: "Viru 1",
+      destinationCity: "Tartu",
+      destinationAddress: "Raekoja 1",
+      startAt: "2026-12-25T10:00:00Z",
+      price: 14,
+      seatCount: 2,
+      counterpartUserId: "user-pas",
+      counterpartName: "Mari Mets",
+      counterpartPhoneNumber: null,
+      vehicle: null,
+      unreadMessageCount: 1,
+      canDecide: true,
+      canReview: false,
+      hasReviewed: false,
+      canComplete: false,
+      canReportNoShow: false,
+    };
+    const outgoingPassengerItem: ScheduleItemModel = {
+      ...pendingDriverItem,
+      id: "match-outgoing-1",
+      role: "Passenger",
+      canDecide: false,
+      originCity: "Pärnu",
+      destinationCity: "Tallinn",
+    };
+
+    const pagedSpy = vi
+      .spyOn(TransportService, "getSchedulePaged")
+      .mockImplementation(async (_jwt, _page, _pageSize, _includePast, _signal, options) => {
+        if (options?.status === "Submitted") {
+          return {
+            ok: true,
+            statusCode: 200,
+            data: {
+              items: [pendingDriverItem, outgoingPassengerItem],
+              page: 1,
+              pageSize: 50,
+              totalCount: 2,
+              totalPages: 1,
+            },
+          };
+        }
+        if (options?.role === "Driver") {
+          return {
+            ok: true,
+            statusCode: 200,
+            data: {
+              items: [sampleSchedule[0], pendingDriverItem],
+              page: 1,
+              pageSize: 50,
+              totalCount: 2,
+              totalPages: 1,
+            },
+          };
+        }
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: [sampleSchedule[0], pendingDriverItem],
+            page: 1,
+            pageSize: 50,
+            totalCount: 2,
+            totalPages: 1,
+          },
+        };
+      });
+
+    const acceptSpy = vi.spyOn(TransportService, "accept").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        id: "match-pending-1",
+        transportNeedId: "need-p",
+        transportOfferId: "offer-pending-1",
+        submitterUserId: "user-pas",
+        status: "Accepted",
+        createdAt: "2026-12-01T00:00:00Z",
+        personCount: 2,
+        availableSeatCount: 3,
+        price: 14,
+        contactUnlocked: true,
+        canDecide: false,
+        canCancel: true,
+        canComplete: false,
+        canReportNoShow: false,
+        canReview: false,
+        hasReviewed: false,
+        unreadMessageCount: 1,
+        instantBookFallback: false,
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/my-schedule"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <MySchedule />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    // Accepted item shows destination address, vehicle, and tel: link
+    expect(await screen.findAllByText(/Viru 1 → Raekoja 1/i)).not.toHaveLength(0);
+    expect(screen.getAllByText(/Skoda Octavia \(123ABC\)/i)).not.toHaveLength(0);
+    const phoneLinks = screen.getAllByRole("link", { name: "+372 5111 2222" });
+    expect(phoneLinks[0]).toHaveAttribute("href", "tel:+372 5111 2222");
+
+    // Needs Action tab displays badge count 1
+    const needsActionTab = screen.getByRole("tab", { name: /Vajab tegevust/i });
+    expect(within(needsActionTab).getByText("1")).toBeInTheDocument();
+
+    // Clicking Driver role filter passes role: "Driver"
+    await user.click(screen.getByRole("button", { name: /^Olen juht$/i }));
+    await waitFor(() => {
+      expect(pagedSpy).toHaveBeenCalledWith("jwt-123", 1, 50, false, expect.any(AbortSignal), {
+        timeframe: "upcoming",
+        role: "Driver",
+      });
+    });
+
+    // Switch to Needs Action tab: shows only canDecide item (filters out outgoingPassengerItem)
+    await user.click(needsActionTab);
+    await waitFor(() => {
+      expect(pagedSpy).toHaveBeenCalledWith("jwt-123", 1, 50, false, expect.any(AbortSignal), {
+        timeframe: "upcoming",
+        status: "Submitted",
+        role: "Driver",
+      });
+    });
+    expect(screen.queryByText(/Pärnu → Tallinn/i)).not.toBeInTheDocument();
+
+    // Inline Accept triggers TransportService.accept
+    const acceptButtons = await screen.findAllByRole("button", { name: /^Kinnita$/i });
+    await user.click(acceptButtons[0]);
+    await waitFor(() => {
+      expect(acceptSpy).toHaveBeenCalledWith("match-pending-1", "jwt-123");
+    });
+    expect(await screen.findByText(/Broneering on kinnitatud/i)).toBeInTheDocument();
   });
 });

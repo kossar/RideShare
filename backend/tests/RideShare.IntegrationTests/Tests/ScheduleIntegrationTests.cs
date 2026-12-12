@@ -457,5 +457,173 @@ public class ScheduleIntegrationTests : IClassFixture<RideShareWebApplicationFac
         // Invalid timeframe or status -> 400 ValidationProblemDetails
         (await passengerClient.GetAsync("api/v1/Transports/schedule?timeframe=invalid")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await passengerClient.GetAsync("api/v1/Transports/schedule/paged?status=InvalidStatus")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await passengerClient.GetAsync("api/v1/Transports/schedule?role=InvalidRole")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Schedule_RoleFilter_AndRideDayDtoFields_EnforceStrictPiiGating()
+    {
+        using var driverClient = CreateClient();
+        using var passengerClient = CreateClient();
+        using var declinedClient = CreateClient();
+
+        var driverEmail = $"sched-pii-drv-{Guid.NewGuid():N}@rideshare.ee";
+        var passengerEmail = $"sched-pii-pas-{Guid.NewGuid():N}@rideshare.ee";
+        var declinedEmail = $"sched-pii-dec-{Guid.NewGuid():N}@rideshare.ee";
+
+        foreach (var (client, email, phone, first, last) in new[]
+        {
+            (driverClient, driverEmail, "+372 5111 0001", "Jaan", "Tamm"),
+            (passengerClient, passengerEmail, "+372 5222 0002", "Kati", "Kask"),
+            (declinedClient, declinedEmail, "+372 5333 0003", "Mati", "Mets")
+        })
+        {
+            var resp = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
+            {
+                Email = email,
+                Password = "Password1!",
+                PasswordConfirmation = "Password1!",
+                FirstName = first,
+                LastName = last,
+                PhoneNumber = phone
+            });
+            resp.StatusCode.Should().Be(HttpStatusCode.OK);
+            var token = (await resp.Content.ReadFromJsonAsync<JwtResponse>())!.Token;
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        }
+
+        // Driver posts an offer and also posts an open need (so driver has both Driver and Passenger roles)
+        var offer = await (await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 10" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 5" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "888XYZ" },
+            AvailableSeatCount = 3,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var driverNeed = await (await driverClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 2" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Estonia 3" },
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(4)
+        })).Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        // Open offer in schedule hides Vehicle & CounterpartPhoneNumber, exposes own DestinationAddress, CanDecide=false
+        var driverOpenSchedule = await driverClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+            "api/v1/Transports/schedule?role=Driver");
+        driverOpenSchedule!.Items.Should().ContainSingle(i => i.TargetAdId == offer!.Id && i.Status == "Open");
+        var openOfferItem = driverOpenSchedule.Items.Single(i => i.TargetAdId == offer!.Id);
+        openOfferItem.DestinationAddress.Should().Be("Raekoja 5");
+        openOfferItem.Vehicle.Should().BeNull();
+        openOfferItem.CounterpartPhoneNumber.Should().BeNull();
+        openOfferItem.CanDecide.Should().BeFalse();
+
+        // role=Passenger returns only driver's open need
+        var driverPassengerRole = await driverClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+            "api/v1/Transports/schedule/paged?role=Passenger");
+        driverPassengerRole!.Items.Should().ContainSingle(i => i.TargetAdId == driverNeed!.Id && i.Role == "Passenger");
+
+        // Passenger & Declined passenger submit requests on offer (Status = Submitted)
+        var acceptedMatch = await (await passengerClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer!.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        var declinedMatch = await (await declinedClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        // While Submitted:
+        // - Driver sees CanDecide = true, PII (phone/vehicle) still hidden
+        // - Passenger sees CanDecide = false, OriginAddress/DestinationAddress/phone/vehicle all hidden
+        var driverSubmitted = await driverClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+            "api/v1/Transports/schedule?role=Driver&status=Submitted");
+        driverSubmitted!.Items.Should().HaveCount(2);
+        driverSubmitted.Items.Should().AllSatisfy(i =>
+        {
+            i.CanDecide.Should().BeTrue();
+            i.CounterpartPhoneNumber.Should().BeNull();
+            i.Vehicle.Should().BeNull();
+        });
+
+        var passengerSubmitted = await passengerClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+            "api/v1/Transports/schedule?role=Passenger");
+        var pasSubItem = passengerSubmitted!.Items.Single(i => i.Id == acceptedMatch!.Id);
+        pasSubItem.CanDecide.Should().BeFalse();
+        pasSubItem.OriginAddress.Should().BeEmpty();
+        pasSubItem.DestinationAddress.Should().BeEmpty();
+        pasSubItem.CounterpartPhoneNumber.Should().BeNull();
+        pasSubItem.Vehicle.Should().BeNull();
+
+        // Decline one request -> PII remains hidden
+        (await driverClient.PostAsync($"api/v1/Transports/{declinedMatch!.Id}/decline", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var declinedSchedule = await declinedClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+            "api/v1/Transports/schedule?status=Denied");
+        var decItem = declinedSchedule!.Items.Single(i => i.Id == declinedMatch.Id);
+        decItem.OriginAddress.Should().BeEmpty();
+        decItem.DestinationAddress.Should().BeEmpty();
+        decItem.CounterpartPhoneNumber.Should().BeNull();
+        decItem.Vehicle.Should().BeNull();
+        decItem.CanDecide.Should().BeFalse();
+
+        // Accept the other request -> DestinationAddress, CounterpartPhoneNumber, and Vehicle unlock for both
+        (await driverClient.PostAsync($"api/v1/Transports/{acceptedMatch!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var passengerAccepted = await passengerClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+            "api/v1/Transports/schedule?role=Passenger");
+        var pasAccItem = passengerAccepted!.Items.Single(i => i.Id == acceptedMatch.Id);
+        pasAccItem.CanDecide.Should().BeFalse();
+        pasAccItem.OriginAddress.Should().Be("Viru 10");
+        pasAccItem.DestinationAddress.Should().Be("Raekoja 5");
+        pasAccItem.CounterpartPhoneNumber.Should().Be("+372 5111 0001");
+        pasAccItem.Vehicle.Should().NotBeNull();
+        pasAccItem.Vehicle!.Make.Should().Be("Skoda");
+        pasAccItem.Vehicle.Model.Should().Be("Octavia");
+        pasAccItem.Vehicle.Number.Should().Be("888XYZ");
+
+        var driverAccepted = await driverClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+            "api/v1/Transports/schedule?role=Driver&status=Accepted");
+        var drvAccItem = driverAccepted!.Items.Single(i => i.Id == acceptedMatch.Id);
+        drvAccItem.CounterpartPhoneNumber.Should().Be("+372 5222 0002");
+        drvAccItem.Vehicle.Should().NotBeNull();
+        drvAccItem.Vehicle!.Number.Should().Be("888XYZ");
+
+        // Verify for-offer match ordering pins Submitted? Accepted? Denied? Let's test pinning on a fresh offer with 1 Denied, 1 Accepted, 1 Submitted
+        var pinOffer = await (await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "888XYZ" },
+            AvailableSeatCount = 3,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(6)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var mDenied = await (await declinedClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{pinOffer!.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await driverClient.PostAsync($"api/v1/Transports/{mDenied!.Id}/decline", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var mAccepted = await (await passengerClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{pinOffer.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await driverClient.PostAsync($"api/v1/Transports/{mAccepted!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Third user submits request (created last, or even if accepted was created later)
+        using var thirdClient = CreateClient();
+        var thirdToken = await RegisterAsync(thirdClient, $"sched-pin-3-{Guid.NewGuid():N}@rideshare.ee", "Liis", "Lepp");
+        thirdClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", thirdToken);
+        var mSubmitted = await (await thirdClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{pinOffer.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        var ownerMatches = await driverClient.GetFromJsonAsync<PagedResult<TransportMatchModel>>(
+            $"api/v1/Transports/for-offer/{pinOffer.Id}");
+        ownerMatches!.Items.Select(m => m.Id).Should().ContainInOrder(mSubmitted!.Id, mAccepted!.Id, mDenied.Id);
     }
 }

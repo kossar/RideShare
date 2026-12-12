@@ -36,6 +36,8 @@ const ride1: TransportAdListModel = {
   lateCancellationCount: 0,
   instantBookEnabled: false,
   instantBookVerifiedOnly: false,
+  pendingRequestCount: 0,
+  unreadMessageCount: 0,
 };
 
 const ride2: TransportAdListModel = {
@@ -60,6 +62,8 @@ const ride2: TransportAdListModel = {
   lateCancellationCount: 0,
   instantBookEnabled: false,
   instantBookVerifiedOnly: false,
+  pendingRequestCount: 0,
+  unreadMessageCount: 0,
 };
 
 describe("RideMapView and corridor filter URL sync", () => {

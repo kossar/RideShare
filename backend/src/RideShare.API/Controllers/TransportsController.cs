@@ -299,7 +299,7 @@ public class TransportsController : ControllerBase
     }
 
     /// <summary>
-    /// Gets a paginated view of the authenticated user's schedule (own open listings and matched rides; supports optional timeframe, status, and needsReview filters).
+    /// Gets a paginated view of the authenticated user's schedule (own open listings and matched rides; supports optional timeframe, role, status, and needsReview filters).
     /// </summary>
     [HttpGet("schedule")]
     [Produces("application/json")]
@@ -311,15 +311,16 @@ public class TransportsController : ControllerBase
         [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
         [FromQuery] bool includePast = false,
         [FromQuery][OpenApiStringEnum("upcoming", "past", "all")] string? timeframe = null,
+        [FromQuery][OpenApiStringEnum("Passenger", "Driver")] string? role = null,
         [FromQuery][OpenApiStringEnum("Open", "Submitted", "Accepted", "Denied", "Completed", "Cancelled", "NoShow", "Expired", "CancelledOrDenied")] string? status = null,
         [FromQuery] bool needsReview = false,
         CancellationToken cancellationToken = default)
     {
-        return await ExecuteScheduleQueryAsync(page, pageSize, includePast, timeframe, status, needsReview, cancellationToken);
+        return await ExecuteScheduleQueryAsync(page, pageSize, includePast, timeframe, role, status, needsReview, cancellationToken);
     }
 
     /// <summary>
-    /// Gets a paginated view of the authenticated user's schedule (supports optional timeframe, status, and needsReview filters).
+    /// Gets a paginated view of the authenticated user's schedule (supports optional timeframe, role, status, and needsReview filters).
     /// </summary>
     [HttpGet("schedule/paged")]
     [Produces("application/json")]
@@ -331,11 +332,12 @@ public class TransportsController : ControllerBase
         [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
         [FromQuery] bool includePast = false,
         [FromQuery][OpenApiStringEnum("upcoming", "past", "all")] string? timeframe = null,
+        [FromQuery][OpenApiStringEnum("Passenger", "Driver")] string? role = null,
         [FromQuery][OpenApiStringEnum("Open", "Submitted", "Accepted", "Denied", "Completed", "Cancelled", "NoShow", "Expired", "CancelledOrDenied")] string? status = null,
         [FromQuery] bool needsReview = false,
         CancellationToken cancellationToken = default)
     {
-        return await ExecuteScheduleQueryAsync(page, pageSize, includePast, timeframe, status, needsReview, cancellationToken);
+        return await ExecuteScheduleQueryAsync(page, pageSize, includePast, timeframe, role, status, needsReview, cancellationToken);
     }
 
     private async Task<ActionResult<PagedResult<ScheduleItemModel>>> ExecuteScheduleQueryAsync(
@@ -343,6 +345,7 @@ public class TransportsController : ControllerBase
         int pageSize,
         bool includePast,
         string? timeframe,
+        string? role,
         string? status,
         bool needsReview,
         CancellationToken cancellationToken)
@@ -352,6 +355,14 @@ public class TransportsController : ControllerBase
             return this.ValidationProblemResponse(
                 "Timeframe must be one of: upcoming, past, all.",
                 field: "timeframe",
+                errorCode: ApiErrorCodes.ValidationFailed);
+        }
+
+        if (!TryParseOptionalNamed<ScheduleRoleFilter>(role, out var parsedRole))
+        {
+            return this.ValidationProblemResponse(
+                "Role must be one of: Passenger, Driver.",
+                field: "role",
                 errorCode: ApiErrorCodes.ValidationFailed);
         }
 
@@ -371,6 +382,7 @@ public class TransportsController : ControllerBase
             parsedTimeframe,
             parsedStatus,
             needsReview,
+            parsedRole,
             cancellationToken);
         return Ok(items);
     }

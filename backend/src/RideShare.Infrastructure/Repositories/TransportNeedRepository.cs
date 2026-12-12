@@ -279,6 +279,13 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
             now,
             cancellationToken);
 
+        await TransportAdQueryHelper.PopulateOwnerAdActionCountsAsync(
+            DbContext,
+            items,
+            userId,
+            isNeed: true,
+            cancellationToken);
+
         return new PagedResult<TransportAdListModel>
         {
             Items = items,

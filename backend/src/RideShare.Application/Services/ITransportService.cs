@@ -82,5 +82,6 @@ public interface ITransportService
         ScheduleTimeframeFilter? timeframe = null,
         ScheduleStatusFilter? status = null,
         bool needsReview = false,
+        ScheduleRoleFilter? role = null,
         CancellationToken cancellationToken = default);
 }

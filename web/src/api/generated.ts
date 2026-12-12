@@ -1038,7 +1038,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets a paginated view of the authenticated user's schedule (own open listings and matched rides; supports optional timeframe, status, and needsReview filters). */
+        /** Gets a paginated view of the authenticated user's schedule (own open listings and matched rides; supports optional timeframe, role, status, and needsReview filters). */
         get: operations["Transports_GetSchedule"];
         put?: never;
         post?: never;
@@ -1055,7 +1055,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets a paginated view of the authenticated user's schedule (supports optional timeframe, status, and needsReview filters). */
+        /** Gets a paginated view of the authenticated user's schedule (supports optional timeframe, role, status, and needsReview filters). */
         get: operations["Transports_GetSchedulePaged"];
         put?: never;
         post?: never;
@@ -1321,6 +1321,10 @@ export interface components {
             instantBookVerifiedOnly: boolean;
             /** Format: double */
             instantBookMinRating?: number | null;
+            /** Format: int32 */
+            pendingRequestCount: number;
+            /** Format: int32 */
+            unreadMessageCount: number;
         };
         "RideShare.Application.DTOs.Alert.CreateSavedAlertRequest": {
             /** @enum {string} */
@@ -2182,6 +2186,7 @@ export interface components {
             originCity: string;
             originAddress: string;
             destinationCity: string;
+            destinationAddress: string;
             /** Format: date-time */
             startAt: string;
             matchedPickupStop?: components["schemas"]["RideShare.Application.DTOs.Ad.MatchedStopModel"] | null;
@@ -2199,9 +2204,12 @@ export interface components {
             /** Format: uuid */
             counterpartUserId?: string | null;
             counterpartName?: string | null;
+            counterpartPhoneNumber?: string | null;
+            vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"] | null;
             cancellationReason?: string | null;
             /** Format: int32 */
             unreadMessageCount: number;
+            canDecide: boolean;
             canReview: boolean;
             hasReviewed: boolean;
             canComplete: boolean;
@@ -6376,6 +6384,7 @@ export interface operations {
                 pageSize?: number;
                 includePast?: boolean;
                 timeframe?: "upcoming" | "past" | "all";
+                role?: "Passenger" | "Driver";
                 status?: "Open" | "Submitted" | "Accepted" | "Denied" | "Completed" | "Cancelled" | "NoShow" | "Expired" | "CancelledOrDenied";
                 needsReview?: boolean;
             };
@@ -6421,6 +6430,7 @@ export interface operations {
                 pageSize?: number;
                 includePast?: boolean;
                 timeframe?: "upcoming" | "past" | "all";
+                role?: "Passenger" | "Driver";
                 status?: "Open" | "Submitted" | "Accepted" | "Denied" | "Completed" | "Cancelled" | "NoShow" | "Expired" | "CancelledOrDenied";
                 needsReview?: boolean;
             };
