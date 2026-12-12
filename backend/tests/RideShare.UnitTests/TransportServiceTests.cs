@@ -1,7 +1,10 @@
 using FluentAssertions;
 using RideShare.Application.Common;
+using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Transport;
+using RideShare.Application.DTOs.TransportOffer;
+using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Application.Services;
 using RideShare.Domain.Entities;
@@ -675,6 +678,7 @@ public class TransportServiceTests
         public int TransactionCount { get; private set; }
         public int ClearChangeTrackerCalls { get; private set; }
         public StubTransportRepository TransportRepo { get; } = new(transport);
+        public StubTransportOfferRepository TransportOfferRepo { get; } = new();
         public StubNotificationRepository NotificationRepo { get; } = new();
         public StubReviewRepository ReviewRepo { get; } = new();
         public StubReportRepository ReportRepo { get; } = new();
@@ -683,7 +687,7 @@ public class TransportServiceTests
         public ILocationRepository Locations => throw new NotSupportedException();
         public IVehicleRepository Vehicles => throw new NotSupportedException();
         public ITransportNeedRepository TransportNeeds => throw new NotSupportedException();
-        public ITransportOfferRepository TransportOffers => throw new NotSupportedException();
+        public ITransportOfferRepository TransportOffers => TransportOfferRepo;
         public ITransportRepository Transports => TransportRepo;
         public IChatMessageRepository ChatMessages => throw new NotSupportedException();
         public INotificationRepository Notifications => NotificationRepo;
@@ -709,6 +713,30 @@ public class TransportServiceTests
             TransactionCount++;
             return action(cancellationToken);
         }
+    }
+
+    private sealed class StubTransportOfferRepository : ITransportOfferRepository
+    {
+        public Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, int page, int pageSize, AdFilterParams? filter = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, int page, int pageSize, AdFilterParams? filter, Guid? excludeUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> CountActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, AdFilterParams? filter = null, Guid? excludeUserId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<TransportAdListModel>> GetPagedUserAdsAsync(Guid userId, int page, int pageSize, string? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TransportAdListModel>> GetLatestActiveAdsAsync(int count, Guid? viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportOfferModel?> GetDtoByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportOffer?> GetActiveEntityByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportOffer?> GetActiveEntityForUpdateAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportOffer?> GetActiveEntityForDeleteAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportOffer?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task LockForUpdateAsync(TransportOffer offer, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportOffer?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TransportOffer>> GetFutureByScheduleForDeleteAsync(Guid scheduleId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TransportOffer>> GetFutureOpenAdsForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public TransportOffer Add(TransportOffer transportOffer) => throw new NotSupportedException();
+        public void Update(TransportOffer transportOffer) => throw new NotSupportedException();
+        public void Remove(TransportOffer transportOffer) => throw new NotSupportedException();
+        public void RemoveRange(IEnumerable<TransportOffer> transportOffers) => throw new NotSupportedException();
+        public void RemoveStopLocations(IEnumerable<TransportOfferStop> stopLocations) => throw new NotSupportedException();
     }
 
     private sealed class StubTransportRepository(Transport transport) : ITransportRepository
@@ -789,6 +817,9 @@ public class TransportServiceTests
 
         public Task<int> GetAcceptedSeatCountForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) =>
             Task.FromResult(0);
+
+        public Task<IReadOnlyList<BookedSegmentInfo>> GetAcceptedBookedSegmentsForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<BookedSegmentInfo>>([]);
 
         public Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);

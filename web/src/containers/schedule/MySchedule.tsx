@@ -35,6 +35,7 @@ import ReportNoShowDialog from "../../components/ads/ReportNoShowDialog";
 import RideChatDrawer from "../../components/chat/RideChatDrawer";
 import ReviewDialog from "../../components/reviews/ReviewDialog";
 import { AppContext } from "../../context/AppContext";
+import { formatMatchedStopLabel } from "../../helpers/multiStopHelpers";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { TransportService } from "../../services/TransportService";
@@ -510,6 +511,17 @@ const MySchedule = () => {
                         <Typography variant="body2" fontWeight={600}>
                           {item.originCity} &rarr; {item.destinationCity}
                         </Typography>
+                        {item.matchedPickupStop || item.matchedDropoffStop ? (
+                          <Typography variant="caption" color="info.main" display="block">
+                            {t("schedule.bookedSegment", {
+                              from:
+                                formatMatchedStopLabel(item.matchedPickupStop) || item.originCity,
+                              to:
+                                formatMatchedStopLabel(item.matchedDropoffStop) ||
+                                item.destinationCity,
+                            })}
+                          </Typography>
+                        ) : null}
                         {item.originAddress ? (
                           <Typography variant="caption" color="text.secondary">
                             {item.originAddress}
@@ -518,6 +530,13 @@ const MySchedule = () => {
                       </TableCell>
                       <TableCell>
                         {item.startAt ? ToTextHelper.dateToText(item.startAt, lang) : "-"}
+                        {item.estimatedPickupAt ? (
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            {t("schedule.estimatedPickup", {
+                              time: ToTextHelper.dateToText(item.estimatedPickupAt, lang),
+                            })}
+                          </Typography>
+                        ) : null}
                       </TableCell>
                       <TableCell>
                         {item.counterpartName ? (
@@ -748,6 +767,15 @@ const MySchedule = () => {
                     <Typography variant="subtitle1" fontWeight={600}>
                       {item.originCity} &rarr; {item.destinationCity}
                     </Typography>
+                    {item.matchedPickupStop || item.matchedDropoffStop ? (
+                      <Typography variant="body2" color="info.main">
+                        {t("schedule.bookedSegment", {
+                          from: formatMatchedStopLabel(item.matchedPickupStop) || item.originCity,
+                          to:
+                            formatMatchedStopLabel(item.matchedDropoffStop) || item.destinationCity,
+                        })}
+                      </Typography>
+                    ) : null}
                     {item.originAddress ? (
                       <Typography variant="body2" color="text.secondary">
                         {item.originAddress}
@@ -757,6 +785,13 @@ const MySchedule = () => {
                       <strong>{t("schedule.colStartAt")}:</strong>{" "}
                       {item.startAt ? ToTextHelper.dateToText(item.startAt, lang) : "-"}
                     </Typography>
+                    {item.estimatedPickupAt ? (
+                      <Typography variant="body2" color="text.secondary">
+                        {t("schedule.estimatedPickup", {
+                          time: ToTextHelper.dateToText(item.estimatedPickupAt, lang),
+                        })}
+                      </Typography>
+                    ) : null}
                     <Typography variant="body2">
                       <strong>{t("schedule.colCounterpart")}:</strong>{" "}
                       {item.counterpartName ? (

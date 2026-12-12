@@ -44,8 +44,13 @@ public class AdFilterParams
         !string.IsNullOrWhiteSpace(value)
         && AllowedMyAdStatusValues.Contains(value.Trim(), StringComparer.OrdinalIgnoreCase);
 
-    public bool HasCorridorSearch() =>
-        OriginLat.HasValue && OriginLng.HasValue && DestLat.HasValue && DestLng.HasValue;
+    public bool HasOriginCorridor() => OriginLat.HasValue && OriginLng.HasValue;
+
+    public bool HasDestCorridor() => DestLat.HasValue && DestLng.HasValue;
+
+    public bool HasFullCorridorSearch() => HasOriginCorridor() && HasDestCorridor();
+
+    public bool HasCorridorSearch() => HasOriginCorridor() || HasDestCorridor();
 
     public double GetEffectiveMaxDetourKm() => MaxDetourKm ?? DefaultMaxDetourKm;
 

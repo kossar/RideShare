@@ -45,12 +45,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
 
         if (filter?.HasCorridorSearch() == true)
         {
-            var (minLat, maxLat, minLon, maxLon) = GeoCorridorMath.GetBoundingBox(
-                filter.OriginLat!.Value,
-                filter.OriginLng!.Value,
-                filter.DestLat!.Value,
-                filter.DestLng!.Value,
-                filter.GetEffectiveMaxDetourKm());
+            var (minLat, maxLat, minLon, maxLon) = TransportAdQueryHelper.GetSearchBoundingBox(filter);
 
             var candidates = await ordered
                 .Where(tn =>

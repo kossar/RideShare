@@ -262,13 +262,22 @@ export function createStopLocationItemSchema(t: TFunction = defaultT) {
       .max(10080, t("validation.stopOffsetRange"))
       .nullable()
       .optional(),
+    priceFromStart: z
+      .number()
+      .min(0, t("validation.priceNonNegative"))
+      .max(9999999.99)
+      .nullable()
+      .optional(),
   });
 }
 
 export function validateStopLocations(
   stops: StopLocationDraft[],
   t: TFunction = defaultT
-): { valid: boolean; rowErrors: Array<{ cityError?: string; offsetError?: string }> } {
+): {
+  valid: boolean;
+  rowErrors: Array<{ cityError?: string; offsetError?: string; priceError?: string }>;
+} {
   const itemSchema = createStopLocationItemSchema(t);
   let valid = true;
   const rowErrors = stops.map((stop) => {
@@ -279,6 +288,7 @@ export function validateStopLocations(
       latitude: stop.latitude ?? null,
       longitude: stop.longitude ?? null,
       estimatedOffsetMinutes: stop.estimatedOffsetMinutes ?? null,
+      priceFromStart: stop.priceFromStart ?? null,
     });
     if (parsed.success) {
       return {};
@@ -288,6 +298,7 @@ export function validateStopLocations(
     return {
       cityError: fields.city?.[0],
       offsetError: fields.estimatedOffsetMinutes?.[0],
+      priceError: fields.priceFromStart?.[0],
     };
   });
   return { valid, rowErrors };
@@ -355,6 +366,8 @@ export function createOfferFormSchema(
       .number({ message: t("validation.priceNumber") })
       .min(0, t("validation.priceNonNegative")),
     description: z.string().trim().max(512).optional(),
+    pickupStopId: z.string().optional(),
+    dropoffStopId: z.string().optional(),
   });
 }
 
@@ -372,6 +385,8 @@ export function createRequestFormSchema(maxSeats: number, t: TFunction = default
       .number({ message: t("validation.priceNumber") })
       .min(0, t("validation.priceNonNegative")),
     description: z.string().trim().max(512).optional(),
+    pickupStopId: z.string().optional(),
+    dropoffStopId: z.string().optional(),
   });
 }
 

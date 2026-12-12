@@ -260,15 +260,20 @@ export function toStopLocationPayloads(stops: StopLocationDraft[]): StopLocation
         typeof s.estimatedOffsetMinutes === "number" && Number.isFinite(s.estimatedOffsetMinutes)
           ? s.estimatedOffsetMinutes
           : null,
+      priceFromStart:
+        typeof s.priceFromStart === "number" && Number.isFinite(s.priceFromStart)
+          ? s.priceFromStart
+          : null,
     }));
 }
 
 /**
- * Reverses intermediate stops for a return trip, clearing departure time offsets.
+ * Reverses intermediate stops for a return trip, clearing departure time offsets and cumulative fares.
  */
 export function reverseStopLocations(stops: StopLocationDraft[]): StopLocationDraft[] {
   return [...stops].reverse().map((s) => ({
     ...s,
     estimatedOffsetMinutes: null,
+    priceFromStart: null,
   }));
 }

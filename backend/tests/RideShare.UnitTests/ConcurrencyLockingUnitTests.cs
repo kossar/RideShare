@@ -11,6 +11,7 @@ using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
+using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Application.Services;
 using RideShare.Domain.Entities;
@@ -1027,6 +1028,33 @@ public class ConcurrencyLockingUnitTests
         public int LockCalls { get; private set; }
         public Action<TransportOffer>? OnLock { get; set; }
 
+        public Task<OfferRouteData?> GetRouteDataForBookingAsync(Guid offerId, CancellationToken cancellationToken = default)
+        {
+            if (Offer == null || Offer.Id != offerId || Offer.IsDeleted)
+            {
+                return Task.FromResult<OfferRouteData?>(null);
+            }
+
+            var stops = Offer.StopLocations?
+                .Where(s => !s.IsDeleted)
+                .OrderBy(s => s.OrderIndex)
+                .Select(s => new RouteStopInfo(
+                    s.Id,
+                    s.OrderIndex,
+                    s.City,
+                    s.Address,
+                    s.Latitude,
+                    s.Longitude,
+                    s.EstimatedOffsetMinutes,
+                    s.PriceFromStart))
+                .ToList() ?? [];
+
+            return Task.FromResult<OfferRouteData?>(new OfferRouteData(
+                new RouteEndpointInfo(Offer.StartLocation?.City ?? string.Empty, Offer.StartLocation?.Address, Offer.StartLocation?.Latitude, Offer.StartLocation?.Longitude),
+                new RouteEndpointInfo(Offer.DestinationLocation?.City ?? string.Empty, Offer.DestinationLocation?.Address, Offer.DestinationLocation?.Latitude, Offer.DestinationLocation?.Longitude),
+                stops));
+        }
+
         public Task<TransportOffer?> GetActiveEntityForUpdateAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult(Offer != null && Offer.Id == id && !Offer.IsDeleted ? Offer : null);
 
@@ -1078,6 +1106,10 @@ public class ConcurrencyLockingUnitTests
         public Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default) => Task.FromResult(false);
         public Task<int?> GetAcceptedOfferSeatCountForNeedAsync(Guid needId, CancellationToken cancellationToken = default) => Task.FromResult(AcceptedOfferSeatCountForNeed);
         public Task<int> GetAcceptedSeatCountForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) => Task.FromResult(AcceptedSeatsForOffer);
+        public Task<IReadOnlyList<BookedSegmentInfo>> GetAcceptedBookedSegmentsForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<BookedSegmentInfo>>(AcceptedSeatsForOffer > 0
+                ? [new BookedSegmentInfo(null, null, AcceptedSeatsForOffer)]
+                : []);
 
         public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetUpcomingActiveMatchInfosForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default)
         {

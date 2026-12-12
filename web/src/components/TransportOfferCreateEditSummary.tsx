@@ -40,9 +40,14 @@ const TransportOfferCreateEditSummary = (props: {
           mainText={props.transportOffer.stopLocations
             .map((s) => {
               const label = [s.city, s.address].filter(Boolean).join(", ");
-              return typeof s.estimatedOffsetMinutes === "number"
-                ? `${label} (${t("ads.stops.offsetShort", { minutes: s.estimatedOffsetMinutes })})`
-                : label;
+              const extras: string[] = [];
+              if (typeof s.estimatedOffsetMinutes === "number") {
+                extras.push(t("ads.stops.offsetShort", { minutes: s.estimatedOffsetMinutes }));
+              }
+              if (typeof s.priceFromStart === "number") {
+                extras.push(t("ads.stops.priceFromStartValue", { price: s.priceFromStart }));
+              }
+              return extras.length > 0 ? `${label} (${extras.join(", ")})` : label;
             })
             .join(" → ")}
         />

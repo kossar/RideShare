@@ -86,6 +86,36 @@ public static class GeoCorridorMath
             maxDetourKm);
     }
 
+    public static bool IsRideOriginInCorridor(
+        double? rideStartLat,
+        double? rideStartLon,
+        double searchOriginLat,
+        double searchOriginLon,
+        double maxDetourKm)
+    {
+        if (!rideStartLat.HasValue || !rideStartLon.HasValue)
+        {
+            return false;
+        }
+
+        return HaversineKm(rideStartLat.Value, rideStartLon.Value, searchOriginLat, searchOriginLon) <= maxDetourKm;
+    }
+
+    public static bool IsRideDestInCorridor(
+        double? rideDestLat,
+        double? rideDestLon,
+        double searchDestLat,
+        double searchDestLon,
+        double maxDetourKm)
+    {
+        if (!rideDestLat.HasValue || !rideDestLon.HasValue)
+        {
+            return false;
+        }
+
+        return HaversineKm(rideDestLat.Value, rideDestLon.Value, searchDestLat, searchDestLon) <= maxDetourKm;
+    }
+
     /// <summary>
     /// Evaluates whether a driver's route [rideStart, ...stopPoints, rideDest] passes within maxDetourKm
     /// of the searcher's origin and destination in forward progress order (used for TransportOffers).
@@ -102,9 +132,77 @@ public static class GeoCorridorMath
         double searchDestLon,
         double maxDetourKm)
     {
-        if (!rideStartLat.HasValue || !rideStartLon.HasValue || !rideDestLat.HasValue || !rideDestLon.HasValue)
+        var routePoints = BuildOfferRoutePoints(rideStartLat, rideStartLon, rideDestLat, rideDestLon, stopPoints);
+        if (routePoints == null)
         {
             return false;
+        }
+
+        return DoesRouteCoverSegment(
+            routePoints,
+            searchOriginLat,
+            searchOriginLon,
+            searchDestLat,
+            searchDestLon,
+            maxDetourKm);
+    }
+
+    /// <summary>
+    /// Evaluates whether a driver's route [rideStart, ...stopPoints, rideDest] passes within maxDetourKm
+    /// of the searcher's origin before reaching the final destination (single-sided origin search).
+    /// </summary>
+    public static bool IsOfferOriginInCorridor(
+        double? rideStartLat,
+        double? rideStartLon,
+        double? rideDestLat,
+        double? rideDestLon,
+        IReadOnlyList<(double Lat, double Lon)>? stopPoints,
+        double searchOriginLat,
+        double searchOriginLon,
+        double maxDetourKm)
+    {
+        var routePoints = BuildOfferRoutePoints(rideStartLat, rideStartLon, rideDestLat, rideDestLon, stopPoints);
+        if (routePoints == null)
+        {
+            return false;
+        }
+
+        return DoesRouteCoverOriginPoint(routePoints, searchOriginLat, searchOriginLon, maxDetourKm);
+    }
+
+    /// <summary>
+    /// Evaluates whether a driver's route [rideStart, ...stopPoints, rideDest] passes within maxDetourKm
+    /// of the searcher's destination after departing the start location (single-sided destination search).
+    /// </summary>
+    public static bool IsOfferDestInCorridor(
+        double? rideStartLat,
+        double? rideStartLon,
+        double? rideDestLat,
+        double? rideDestLon,
+        IReadOnlyList<(double Lat, double Lon)>? stopPoints,
+        double searchDestLat,
+        double searchDestLon,
+        double maxDetourKm)
+    {
+        var routePoints = BuildOfferRoutePoints(rideStartLat, rideStartLon, rideDestLat, rideDestLon, stopPoints);
+        if (routePoints == null)
+        {
+            return false;
+        }
+
+        return DoesRouteCoverDestPoint(routePoints, searchDestLat, searchDestLon, maxDetourKm);
+    }
+
+    private static List<(double Lat, double Lon)>? BuildOfferRoutePoints(
+        double? rideStartLat,
+        double? rideStartLon,
+        double? rideDestLat,
+        double? rideDestLon,
+        IReadOnlyList<(double Lat, double Lon)>? stopPoints)
+    {
+        if (!rideStartLat.HasValue || !rideStartLon.HasValue || !rideDestLat.HasValue || !rideDestLon.HasValue)
+        {
+            return null;
         }
 
         var routePoints = new List<(double Lat, double Lon)>(2 + (stopPoints?.Count ?? 0))
@@ -116,14 +214,96 @@ public static class GeoCorridorMath
             routePoints.AddRange(stopPoints);
         }
         routePoints.Add((rideDestLat.Value, rideDestLon.Value));
+        return routePoints;
+    }
 
-        return DoesRouteCoverSegment(
-            routePoints,
-            searchOriginLat,
-            searchOriginLon,
-            searchDestLat,
-            searchDestLon,
-            maxDetourKm);
+    private static bool DoesRouteCoverOriginPoint(
+        List<(double Lat, double Lon)> routePoints,
+        double originLat,
+        double originLon,
+        double maxDetourKm)
+    {
+        if (routePoints.Count == 0) return false;
+        if (routePoints.Count == 1)
+        {
+            return HaversineKm(originLat, originLon, routePoints[0].Lat, routePoints[0].Lon) <= maxDetourKm;
+        }
+
+        var totalKm = ComputeTotalRouteKm(routePoints);
+        var minRemainingThresholdKm = totalKm < 0.5 ? 0.0 : Math.Min(1.0, totalKm * 0.05);
+        var cumulativeKm = 0.0;
+
+        for (var i = 0; i < routePoints.Count - 1; i++)
+        {
+            var a = routePoints[i];
+            var b = routePoints[i + 1];
+            var segLenKm = HaversineKm(a.Lat, a.Lon, b.Lat, b.Lon);
+            var (dist, t) = ProjectPointOntoSegment(originLat, originLon, a.Lat, a.Lon, b.Lat, b.Lon);
+            if (dist <= maxDetourKm)
+            {
+                var traveledKm = cumulativeKm + (t * segLenKm);
+                var remainingKm = totalKm - traveledKm;
+                if (totalKm < 0.5 || remainingKm > minRemainingThresholdKm)
+                {
+                    return true;
+                }
+            }
+
+            cumulativeKm += segLenKm;
+        }
+
+        return false;
+    }
+
+    private static bool DoesRouteCoverDestPoint(
+        List<(double Lat, double Lon)> routePoints,
+        double destLat,
+        double destLon,
+        double maxDetourKm)
+    {
+        if (routePoints.Count == 0) return false;
+        if (routePoints.Count == 1)
+        {
+            return HaversineKm(destLat, destLon, routePoints[0].Lat, routePoints[0].Lon) <= maxDetourKm;
+        }
+
+        var totalKm = ComputeTotalRouteKm(routePoints);
+        var minTraveledThresholdKm = totalKm < 0.5 ? 0.0 : Math.Min(1.0, totalKm * 0.05);
+        var cumulativeKm = 0.0;
+
+        for (var i = 0; i < routePoints.Count - 1; i++)
+        {
+            var a = routePoints[i];
+            var b = routePoints[i + 1];
+            var segLenKm = HaversineKm(a.Lat, a.Lon, b.Lat, b.Lon);
+            var (dist, t) = ProjectPointOntoSegment(destLat, destLon, a.Lat, a.Lon, b.Lat, b.Lon);
+            if (dist <= maxDetourKm)
+            {
+                var traveledKm = cumulativeKm + (t * segLenKm);
+                if (totalKm < 0.5 || traveledKm > minTraveledThresholdKm)
+                {
+                    return true;
+                }
+            }
+
+            cumulativeKm += segLenKm;
+        }
+
+        return false;
+    }
+
+    private static double ComputeTotalRouteKm(List<(double Lat, double Lon)> routePoints)
+    {
+        var total = 0.0;
+        for (var i = 0; i < routePoints.Count - 1; i++)
+        {
+            total += HaversineKm(
+                routePoints[i].Lat,
+                routePoints[i].Lon,
+                routePoints[i + 1].Lat,
+                routePoints[i + 1].Lon);
+        }
+        return total;
     }
 
     /// <summary>

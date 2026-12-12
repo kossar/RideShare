@@ -17,6 +17,9 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
 import type { TransportMatchModel } from "../../api/types";
+import { formatMatchedStopLabel } from "../../helpers/multiStopHelpers";
+import { ToTextHelper } from "../../helpers/ToTextHelper";
+import { normalizeLanguage } from "../../i18n";
 import RatingBadge from "../reviews/RatingBadge";
 import ReliabilityBadges from "../reviews/ReliabilityBadges";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
@@ -95,8 +98,12 @@ export const MatchCard = ({
   onReview,
   onReportUser,
 }: MatchCardProps) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = normalizeLanguage(i18n.language);
   const badge = getMatchStatusBadge(match.status, t);
+  const pickupLabel = formatMatchedStopLabel(match.matchedPickupStop);
+  const dropoffLabel = formatMatchedStopLabel(match.matchedDropoffStop);
+  const hasSegmentDetails = !isNeed && Boolean(pickupLabel || dropoffLabel);
   const submitterName = match.submitter
     ? [match.submitter.firstName, match.submitter.lastName].filter(Boolean).join(" ") || null
     : null;
@@ -182,6 +189,31 @@ export const MatchCard = ({
                 })}`
               : null}
           </Typography>
+          {hasSegmentDetails ? (
+            <Typography variant="body2">
+              <strong>{t("matching.segmentLabel")}</strong> {pickupLabel || "-"} &rarr;{" "}
+              {dropoffLabel || "-"}
+              {match.estimatedPickupAt ? (
+                <>
+                  {" "}
+                  &bull; <strong>{t("matching.estimatedPickupLabel")}</strong>{" "}
+                  {ToTextHelper.dateToText(match.estimatedPickupAt, lang)}
+                </>
+              ) : null}
+            </Typography>
+          ) : null}
+          {!isNeed && match.canDecide && typeof match.legRemainingSeatCount === "number" ? (
+            <Typography
+              variant="body2"
+              color={
+                match.legRemainingSeatCount < (match.personCount ?? 1)
+                  ? "error.main"
+                  : "text.secondary"
+              }
+            >
+              <strong>{t("matching.legSeatsLeftLabel")}</strong> {match.legRemainingSeatCount}
+            </Typography>
+          ) : null}
           {isNeed && match.vehicle ? (
             <Typography variant="body2">
               <strong>{t("ads.fields.vehicle")}:</strong>{" "}
@@ -364,8 +396,12 @@ export const ActiveUserMatchCard = ({
   onRequestAgain,
   onReportUser,
 }: ActiveUserMatchCardProps) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = normalizeLanguage(i18n.language);
   const badge = getMatchStatusBadge(match.status, t);
+  const pickupLabel = formatMatchedStopLabel(match.matchedPickupStop);
+  const dropoffLabel = formatMatchedStopLabel(match.matchedDropoffStop);
+  const hasSegmentDetails = !isNeed && Boolean(pickupLabel || dropoffLabel);
 
   return (
     <Card variant="outlined">
@@ -393,6 +429,19 @@ export const ActiveUserMatchCard = ({
               })}`
             : null}
         </Typography>
+        {hasSegmentDetails ? (
+          <Typography variant="body2" sx={{ mb: 1.5 }}>
+            <strong>{t("matching.segmentLabel")}</strong> {pickupLabel || "-"} &rarr;{" "}
+            {dropoffLabel || "-"}
+            {match.estimatedPickupAt ? (
+              <>
+                {" "}
+                &bull; <strong>{t("matching.estimatedPickupLabel")}</strong>{" "}
+                {ToTextHelper.dateToText(match.estimatedPickupAt, lang)}
+              </>
+            ) : null}
+          </Typography>
+        ) : null}
         {!match.contactUnlocked && match.status === "Submitted" ? (
           <Alert severity="info" sx={{ mb: 1.5 }}>
             {t("matching.contactPrivacyNotice")}

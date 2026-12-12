@@ -52,6 +52,7 @@ function buildEditDefaults(
             latitude: s.latitude ?? null,
             longitude: s.longitude ?? null,
             estimatedOffsetMinutes: s.estimatedOffsetMinutes ?? null,
+            priceFromStart: s.priceFromStart ?? null,
           }))
       : undefined,
     vehicleMake: offerData?.vehicle?.make ?? "",
@@ -100,6 +101,7 @@ const AdEditForm = ({ ad, isNeed, onSave, onCancel }: AdEditFormProps) => {
     ? errors.stopLocations.map((item) => ({
         cityError: item?.city?.message,
         offsetError: item?.estimatedOffsetMinutes?.message,
+        priceError: item?.priceFromStart?.message,
       }))
     : [];
 

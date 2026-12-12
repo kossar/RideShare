@@ -1,4 +1,5 @@
 using RideShare.Application.Common;
+using RideShare.Application.DTOs.Ad;
 
 namespace RideShare.Application.DTOs.Transport;
 
@@ -19,6 +20,11 @@ public class ScheduleItemModel
     public string OriginAddress { get; set; } = default!;
     public string DestinationCity { get; set; } = default!;
     public DateTime StartAt { get; set; }
+    public MatchedStopModel? MatchedPickupStop { get; set; }
+    public MatchedStopModel? MatchedDropoffStop { get; set; }
+    public DateTime? EstimatedPickupAt { get; set; }
+    public decimal? SegmentPrice { get; set; }
+    public int? LegRemainingSeatCount { get; set; }
     public decimal Price { get; set; }
     public int SeatCount { get; set; }
     public Guid? CounterpartUserId { get; set; }

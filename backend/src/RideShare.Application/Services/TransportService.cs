@@ -283,8 +283,32 @@ public class TransportService : ITransportService
                         CommitInfo: (SubmissionCommitInfo?)null);
                 }
 
-                var acceptedSeats = await _unitOfWork.Transports.GetAcceptedSeatCountForOfferAsync(offerId, ct);
-                if (acceptedSeats + request.PersonCount > offer.AvailableSeatCount)
+                var routeData = await _unitOfWork.TransportOffers.GetRouteDataForBookingAsync(offerId, ct);
+                var stops = routeData?.Stops ?? [];
+                var (boardIndex, alightIndex, segmentError) = MultiStopRouteHelper.ResolveSegmentBounds(
+                    stops,
+                    request.PickupStopId,
+                    request.DropoffStopId);
+                if (segmentError != SegmentResolutionError.None)
+                {
+                    var message = segmentError switch
+                    {
+                        SegmentResolutionError.PickupStopNotFound => "Selected pickup stop was not found on this ride offer.",
+                        SegmentResolutionError.DropoffStopNotFound => "Selected drop-off stop was not found on this ride offer.",
+                        _ => "Drop-off stop must come after the pickup stop along the route."
+                    };
+                    return (
+                        Failure: ServiceResult.BadRequest<TransportMatchModel>(message),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
+                var acceptedSegments = await _unitOfWork.Transports.GetAcceptedBookedSegmentsForOfferAsync(offerId, ct);
+                var legRemaining = MultiStopRouteHelper.ComputeLegRemainingSeats(
+                    offer.AvailableSeatCount,
+                    stops,
+                    acceptedSegments);
+                var segmentRemaining = MultiStopRouteHelper.GetSegmentRemainingSeats(legRemaining, boardIndex, alightIndex);
+                if (request.PersonCount > segmentRemaining)
                 {
                     return (
                         Failure: ServiceResult.Conflict<TransportMatchModel>("Not enough available seats on this ride offer."),
@@ -301,13 +325,24 @@ public class TransportService : ITransportService
                         await EvaluateInstantBookEligibilityAsync(offer, passengerUserId, ct);
                 }
 
+                var startEndpoint = routeData?.StartLocation ?? new RouteEndpointInfo(string.Empty, null, null, null);
+                var destEndpoint = routeData?.DestinationLocation ?? new RouteEndpointInfo(string.Empty, null, null, null);
+                var segmentUnitPrice = MultiStopRouteHelper.ComputeSegmentPrice(
+                    offer.Price,
+                    startEndpoint,
+                    stops,
+                    destEndpoint,
+                    boardIndex,
+                    alightIndex);
+                var estimatedPickupAt = MultiStopRouteHelper.ComputeEstimatedPickupAt(offer.StartAt, stops, boardIndex);
+
                 var counterNeed = new TransportNeed
                 {
                     UserId = passengerUserId,
                     StartLocationId = offer.StartLocationId,
                     DestinationLocationId = offer.DestinationLocationId,
                     PersonCount = request.PersonCount,
-                    Price = request.Price ?? (offer.Price * request.PersonCount),
+                    Price = request.Price ?? (segmentUnitPrice * request.PersonCount),
                     IsAd = false,
                     Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
                     StartAt = offer.StartAt
@@ -318,6 +353,9 @@ public class TransportService : ITransportService
                     UserId = passengerUserId,
                     TransportOfferId = offer.Id,
                     TransportNeed = counterNeed,
+                    PickupStopId = request.PickupStopId,
+                    DropoffStopId = request.DropoffStopId,
+                    EstimatedPickupAt = estimatedPickupAt,
                     Status = status,
                     WasAccepted = status == ETransportStatus.Accepted
                 };
@@ -500,8 +538,19 @@ public class TransportService : ITransportService
                 }
                 else
                 {
-                    var acceptedSeats = await _unitOfWork.Transports.GetAcceptedSeatCountForOfferAsync(transport.TransportOfferId, ct);
-                    if (acceptedSeats + transport.TransportNeed!.PersonCount > transport.TransportOffer.AvailableSeatCount)
+                    var routeData = await _unitOfWork.TransportOffers.GetRouteDataForBookingAsync(transport.TransportOfferId, ct);
+                    var stops = routeData?.Stops ?? [];
+                    var acceptedSegments = await _unitOfWork.Transports.GetAcceptedBookedSegmentsForOfferAsync(transport.TransportOfferId, ct);
+                    var (boardIndex, alightIndex) = MultiStopRouteHelper.ResolvePersistedSegmentBounds(
+                        stops,
+                        transport.PickupStopId,
+                        transport.DropoffStopId);
+                    var legRemaining = MultiStopRouteHelper.ComputeLegRemainingSeats(
+                        transport.TransportOffer.AvailableSeatCount,
+                        stops,
+                        acceptedSegments);
+                    var segmentRemaining = MultiStopRouteHelper.GetSegmentRemainingSeats(legRemaining, boardIndex, alightIndex);
+                    if (transport.TransportNeed!.PersonCount > segmentRemaining)
                     {
                         return ServiceResult.Conflict<TransportMatchModel>("Not enough available seats to accept this request.");
                     }

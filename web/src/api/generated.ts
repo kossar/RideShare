@@ -1215,6 +1215,22 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        "RideShare.Application.DTOs.Ad.MatchedStopModel": {
+            /** Format: uuid */
+            stopId?: string | null;
+            /** Format: int32 */
+            orderIndex: number;
+            city: string;
+            address?: string | null;
+            /** Format: double */
+            latitude?: number | null;
+            /** Format: double */
+            longitude?: number | null;
+            /** Format: int32 */
+            estimatedOffsetMinutes?: number | null;
+            isRouteOrigin: boolean;
+            isRouteDestination: boolean;
+        };
         "RideShare.Application.DTOs.Ad.PosterContactModel": {
             firstName: string;
             lastName?: string | null;
@@ -1253,6 +1269,14 @@ export interface components {
             /** Format: double */
             destinationLongitude?: number | null;
             stopLocations?: components["schemas"]["RideShare.Application.DTOs.TransportOffer.StopLocationModel"][] | null;
+            matchedPickupStop?: components["schemas"]["RideShare.Application.DTOs.Ad.MatchedStopModel"] | null;
+            matchedDropoffStop?: components["schemas"]["RideShare.Application.DTOs.Ad.MatchedStopModel"] | null;
+            /** Format: date-time */
+            estimatedPickupAt?: string | null;
+            /** Format: double */
+            segmentPrice?: number | null;
+            /** Format: int32 */
+            legRemainingSeatCount?: number | null;
             /** Format: int32 */
             personSeatCount: number;
             /** Format: int32 */
@@ -2139,6 +2163,10 @@ export interface components {
             /** Format: double */
             price?: number | null;
             description?: string | null;
+            /** Format: uuid */
+            pickupStopId?: string | null;
+            /** Format: uuid */
+            dropoffStopId?: string | null;
         };
         "RideShare.Application.DTOs.Transport.ScheduleItemModel": {
             /** Format: uuid */
@@ -2156,6 +2184,14 @@ export interface components {
             destinationCity: string;
             /** Format: date-time */
             startAt: string;
+            matchedPickupStop?: components["schemas"]["RideShare.Application.DTOs.Ad.MatchedStopModel"] | null;
+            matchedDropoffStop?: components["schemas"]["RideShare.Application.DTOs.Ad.MatchedStopModel"] | null;
+            /** Format: date-time */
+            estimatedPickupAt?: string | null;
+            /** Format: double */
+            segmentPrice?: number | null;
+            /** Format: int32 */
+            legRemainingSeatCount?: number | null;
             /** Format: double */
             price: number;
             /** Format: int32 */
@@ -2193,6 +2229,14 @@ export interface components {
             availableSeatCount: number;
             /** Format: double */
             price: number;
+            matchedPickupStop?: components["schemas"]["RideShare.Application.DTOs.Ad.MatchedStopModel"] | null;
+            matchedDropoffStop?: components["schemas"]["RideShare.Application.DTOs.Ad.MatchedStopModel"] | null;
+            /** Format: date-time */
+            estimatedPickupAt?: string | null;
+            /** Format: double */
+            segmentPrice?: number | null;
+            /** Format: int32 */
+            legRemainingSeatCount?: number | null;
             description?: string | null;
             cancellationReason?: string | null;
             noShowReason?: string | null;
@@ -2336,6 +2380,8 @@ export interface components {
             longitude?: number | null;
             /** Format: int32 */
             estimatedOffsetMinutes?: number | null;
+            /** Format: double */
+            priceFromStart?: number | null;
         };
         "RideShare.Application.DTOs.TransportOffer.TransportOfferModel": {
             /** Format: uuid */
@@ -2379,6 +2425,7 @@ export interface components {
             contactUnlocked: boolean;
             /** Format: int32 */
             remainingSeatCount: number;
+            legRemainingSeatCounts?: number[] | null;
             /** Format: int32 */
             activeMatchCount: number;
             poster?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"] | null;

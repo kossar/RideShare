@@ -14,6 +14,11 @@ public class TransportAdListModel
     public double? DestinationLatitude { get; set; }
     public double? DestinationLongitude { get; set; }
     public List<StopLocationModel>? StopLocations { get; set; }
+    public MatchedStopModel? MatchedPickupStop { get; set; }
+    public MatchedStopModel? MatchedDropoffStop { get; set; }
+    public DateTime? EstimatedPickupAt { get; set; }
+    public decimal? SegmentPrice { get; set; }
+    public int? LegRemainingSeatCount { get; set; }
     public int PersonSeatCount { get; set; }
     public int? RemainingSeatCount { get; set; }
     public decimal Price { get; set; }

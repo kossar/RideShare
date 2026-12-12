@@ -9,11 +9,12 @@ import {
   Divider,
   Grid,
   Link,
+  Paper,
   Skeleton,
   Stack,
   Typography,
 } from "@mui/material";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink, useLocation } from "react-router-dom";
 import type {
@@ -21,6 +22,10 @@ import type {
   TransportNeedModel,
   TransportOfferModel,
 } from "../../api/types";
+import {
+  computeEstimatedPickupIso,
+  computeStopCumulativePrices,
+} from "../../helpers/multiStopHelpers";
 import { hasValidRouteCoordinates } from "../../helpers/routeMetrics";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
@@ -84,11 +89,14 @@ const AdDetailView = ({
   const lang = normalizeLanguage(i18n.language);
   const isNeed = type === "need";
   const offerVehicle = !isNeed ? (ad as TransportOfferModel).vehicle : null;
-  const offerStops = !isNeed
-    ? [...((ad as TransportOfferModel).stopLocations ?? [])].sort(
-        (a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0)
-      )
-    : [];
+  const rawOfferStops = !isNeed ? (ad as TransportOfferModel).stopLocations : undefined;
+  const offerStops = useMemo(
+    () =>
+      !isNeed
+        ? [...(rawOfferStops ?? [])].sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0))
+        : [],
+    [isNeed, rawOfferStops]
+  );
   const remainingSeatCount = !isNeed ? (ad as TransportOfferModel).remainingSeatCount : undefined;
   const offerModel = !isNeed ? (ad as TransportOfferModel) : null;
   const instantBookEnabled = Boolean(offerModel?.instantBookEnabled);
@@ -108,6 +116,65 @@ const AdDetailView = ({
     ? [ad.poster.firstName, ad.poster.lastName].filter(Boolean).join(" ")
     : "";
   const isContactUnlocked = Boolean(ad.isOwner || ad.contactUnlocked || ad.poster?.contactUnlocked);
+  const legRemainingSeatCounts = offerModel?.legRemainingSeatCounts ?? null;
+  const maxRemainingSeats =
+    legRemainingSeatCounts && legRemainingSeatCounts.length > 0
+      ? Math.max(...legRemainingSeatCounts)
+      : remainingSeatCount;
+  const isAllLegsFull = !isNeed && typeof maxRemainingSeats === "number" && maxRemainingSeats <= 0;
+
+  const [selectedPickupStopId, setSelectedPickupStopId] = useState<string | null>(null);
+  const [selectedDropoffStopId, setSelectedDropoffStopId] = useState<string | null>(null);
+  const [timelineTrigger, setTimelineTrigger] = useState(0);
+
+  useEffect(() => {
+    setSelectedPickupStopId(null);
+    setSelectedDropoffStopId(null);
+    setTimelineTrigger(0);
+  }, [ad.id]);
+
+  const cumulativePrices = useMemo(
+    () =>
+      offerStops.length > 0
+        ? computeStopCumulativePrices(
+            ad.price ?? 0,
+            ad.startLocation,
+            offerStops,
+            ad.destinationLocation
+          )
+        : [],
+    [ad.destinationLocation, ad.price, ad.startLocation, offerStops]
+  );
+
+  const canSelectStopsFromTimeline = Boolean(
+    !isNeed && !ad.isOwner && jwt && !isExpired && !isAllLegsFull
+  );
+
+  const handleSelectBoardPoint = (stopId: string | null) => {
+    setSelectedPickupStopId(stopId);
+    if (selectedDropoffStopId) {
+      const boardIdx = stopId ? 1 + offerStops.findIndex((s) => s.id === stopId) : 0;
+      const alightIdx = 1 + offerStops.findIndex((s) => s.id === selectedDropoffStopId);
+      if (alightIdx <= boardIdx) {
+        setSelectedDropoffStopId(null);
+      }
+    }
+    setTimelineTrigger((n) => n + 1);
+  };
+
+  const handleSelectDropoffPoint = (stopId: string | null) => {
+    setSelectedDropoffStopId(stopId);
+    if (selectedPickupStopId) {
+      const alightIdx = stopId
+        ? 1 + offerStops.findIndex((s) => s.id === stopId)
+        : offerStops.length + 1;
+      const boardIdx = 1 + offerStops.findIndex((s) => s.id === selectedPickupStopId);
+      if (boardIdx >= alightIdx) {
+        setSelectedPickupStopId(null);
+      }
+    }
+    setTimelineTrigger((n) => n + 1);
+  };
 
   return (
     <Stack spacing={3}>
@@ -143,36 +210,167 @@ const AdDetailView = ({
         {offerStops.length > 0 ? (
           <Grid item xs={12}>
             <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.75 }}>
-              {t("ads.stops.detailTitle")}
+              {t("ads.stops.timelineTitle")}
             </Typography>
-            <Stack spacing={0.75}>
-              {offerStops.map((stop, idx) => {
-                const stopLabel = [isContactUnlocked ? stop.address : null, stop.city]
-                  .filter(Boolean)
-                  .join(", ");
-                return (
-                  <Stack
-                    key={stop.id ?? `stop-${idx}`}
-                    direction="row"
-                    spacing={1}
-                    alignItems="center"
-                    flexWrap="wrap"
-                    useFlexGap
-                  >
-                    <Typography variant="body2">
-                      <strong>{idx + 1}.</strong> {stopLabel}
-                    </Typography>
-                    {typeof stop.estimatedOffsetMinutes === "number" ? (
-                      <Chip
-                        size="small"
-                        variant="outlined"
-                        label={t("ads.stops.offsetShort", { minutes: stop.estimatedOffsetMinutes })}
-                      />
-                    ) : null}
-                  </Stack>
-                );
-              })}
-            </Stack>
+            <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+              <Stack spacing={1.25}>
+                {[
+                  {
+                    key: "origin",
+                    pointIndex: 0,
+                    stopId: null as string | null,
+                    city: ad.startLocation?.city ?? "-",
+                    address: isContactUnlocked ? ad.startLocation?.address : null,
+                    offsetMinutes: 0 as number | null,
+                    isOrigin: true,
+                    isDestination: false,
+                  },
+                  ...offerStops.map((stop, idx) => ({
+                    key: stop.id ?? `stop-${idx}`,
+                    pointIndex: idx + 1,
+                    stopId: stop.id ?? null,
+                    city: stop.city,
+                    address: isContactUnlocked ? stop.address : null,
+                    offsetMinutes: stop.estimatedOffsetMinutes ?? null,
+                    isOrigin: false,
+                    isDestination: false,
+                  })),
+                  {
+                    key: "destination",
+                    pointIndex: offerStops.length + 1,
+                    stopId: null as string | null,
+                    city: ad.destinationLocation?.city ?? "-",
+                    address: isContactUnlocked ? ad.destinationLocation?.address : null,
+                    offsetMinutes: null as number | null,
+                    isOrigin: false,
+                    isDestination: true,
+                  },
+                ].map((node) => {
+                  const etaIso = node.isDestination
+                    ? null
+                    : computeEstimatedPickupIso(ad.startAt, offerStops, node.pointIndex);
+                  const fare = cumulativePrices[node.pointIndex] ?? ad.price ?? 0;
+                  const nextLegRemaining =
+                    !node.isDestination &&
+                    legRemainingSeatCounts &&
+                    node.pointIndex < legRemainingSeatCounts.length
+                      ? legRemainingSeatCounts[node.pointIndex]
+                      : null;
+                  const isBoardSelected =
+                    !node.isDestination &&
+                    ((node.isOrigin && selectedPickupStopId === null && timelineTrigger > 0) ||
+                      (!node.isOrigin &&
+                        node.stopId != null &&
+                        selectedPickupStopId === node.stopId));
+                  const isDropoffSelected =
+                    !node.isOrigin &&
+                    ((node.isDestination &&
+                      selectedDropoffStopId === null &&
+                      timelineTrigger > 0) ||
+                      (!node.isDestination &&
+                        node.stopId != null &&
+                        selectedDropoffStopId === node.stopId));
+                  const label = [node.address, node.city].filter(Boolean).join(", ");
+
+                  return (
+                    <Box key={node.key}>
+                      <Stack
+                        direction={{ xs: "column", sm: "row" }}
+                        justifyContent="space-between"
+                        alignItems={{ xs: "flex-start", sm: "center" }}
+                        spacing={1}
+                      >
+                        <Stack
+                          direction="row"
+                          spacing={1}
+                          alignItems="center"
+                          flexWrap="wrap"
+                          useFlexGap
+                        >
+                          <Typography variant="body2" fontWeight={600}>
+                            {node.isOrigin
+                              ? t("ads.stops.timelineOrigin")
+                              : node.isDestination
+                                ? t("ads.stops.timelineDestination")
+                                : `${node.pointIndex}.`}
+                            {": "}
+                            {label}
+                          </Typography>
+                          {etaIso && (
+                            <Chip
+                              size="small"
+                              variant="outlined"
+                              label={ToTextHelper.dateToText(etaIso, lang)}
+                            />
+                          )}
+                          {!node.isOrigin &&
+                            !node.isDestination &&
+                            typeof node.offsetMinutes === "number" && (
+                              <Chip
+                                size="small"
+                                variant="outlined"
+                                label={t("ads.stops.offsetShort", { minutes: node.offsetMinutes })}
+                              />
+                            )}
+                          <Chip
+                            size="small"
+                            color="primary"
+                            variant="outlined"
+                            label={`${fare} €`}
+                          />
+                        </Stack>
+
+                        {canSelectStopsFromTimeline ? (
+                          <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                            {!node.isDestination ? (
+                              <Button
+                                size="small"
+                                variant={isBoardSelected ? "contained" : "outlined"}
+                                onClick={() =>
+                                  handleSelectBoardPoint(node.isOrigin ? null : node.stopId)
+                                }
+                              >
+                                {isBoardSelected
+                                  ? t("ads.stops.timelineSelectedBoard")
+                                  : t("ads.stops.timelineSelectBoard")}
+                              </Button>
+                            ) : null}
+                            {!node.isOrigin ? (
+                              <Button
+                                size="small"
+                                color="info"
+                                variant={isDropoffSelected ? "contained" : "outlined"}
+                                onClick={() =>
+                                  handleSelectDropoffPoint(node.isDestination ? null : node.stopId)
+                                }
+                              >
+                                {isDropoffSelected
+                                  ? t("ads.stops.timelineSelectedDropoff")
+                                  : t("ads.stops.timelineSelectDropoff")}
+                              </Button>
+                            ) : null}
+                          </Stack>
+                        ) : null}
+                      </Stack>
+                      {nextLegRemaining !== null ? (
+                        <Typography
+                          variant="caption"
+                          color={nextLegRemaining > 0 ? "text.secondary" : "error.main"}
+                          display="block"
+                          sx={{ ml: 2, mt: 0.5 }}
+                        >
+                          ↓{" "}
+                          {t("ads.stops.timelineLegSeats", {
+                            remaining: nextLegRemaining,
+                            total: count,
+                          })}
+                        </Typography>
+                      ) : null}
+                    </Box>
+                  );
+                })}
+              </Stack>
+            </Paper>
           </Grid>
         ) : null}
 
@@ -418,6 +616,13 @@ const AdDetailView = ({
             startAt={ad.startAt}
             instantBookEnabled={instantBookEnabled}
             instantBookMinRating={instantBookMinRating}
+            startLocation={ad.startLocation}
+            destinationLocation={ad.destinationLocation}
+            stopLocations={offerStops}
+            legRemainingSeatCounts={legRemainingSeatCounts}
+            selectedPickupStopId={selectedPickupStopId}
+            selectedDropoffStopId={selectedDropoffStopId}
+            formOpenTrigger={timelineTrigger}
             jwt={jwt}
             onMatchesChanged={onMatchesChanged}
             onActiveMatchCountChange={onActiveMatchCountChange}

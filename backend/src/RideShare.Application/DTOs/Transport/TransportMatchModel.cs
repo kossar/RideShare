@@ -18,6 +18,11 @@ public class TransportMatchModel
     public int PersonCount { get; set; }
     public int AvailableSeatCount { get; set; }
     public decimal Price { get; set; }
+    public MatchedStopModel? MatchedPickupStop { get; set; }
+    public MatchedStopModel? MatchedDropoffStop { get; set; }
+    public DateTime? EstimatedPickupAt { get; set; }
+    public decimal? SegmentPrice { get; set; }
+    public int? LegRemainingSeatCount { get; set; }
     public string? Description { get; set; }
     public string? CancellationReason { get; set; }
     public string? NoShowReason { get; set; }

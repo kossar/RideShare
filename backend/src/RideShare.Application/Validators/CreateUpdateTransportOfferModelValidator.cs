@@ -36,6 +36,11 @@ public abstract class TransportOfferRequestValidatorBase<T> : AbstractValidator<
             .SetValidator(new StopLocationModelValidator())
             .When(x => x.StopLocations != null);
 
+        RuleFor(x => x)
+            .Must(x => HaveValidStopPrices(x.StopLocations, x.Price))
+            .WithMessage("Stop PriceFromStart values must not exceed the offer price and must be non-decreasing along the route.")
+            .When(x => x.StopLocations != null && x.StopLocations.Count > 0);
+
         RuleFor(x => x.Vehicle)
             .NotNull()
             .When(x => !x.VehicleId.HasValue);
@@ -69,6 +74,37 @@ public abstract class TransportOfferRequestValidatorBase<T> : AbstractValidator<
             .InclusiveBetween(1.0m, 5.0m)
             .WithMessage("InstantBookMinRating must be between 1.0 and 5.0.")
             .When(x => x.InstantBookMinRating.HasValue);
+    }
+
+    private static bool HaveValidStopPrices(List<StopLocationModel>? stops, decimal totalOfferPrice)
+    {
+        if (stops == null || stops.Count == 0)
+        {
+            return true;
+        }
+
+        decimal? prev = null;
+        foreach (var stop in stops.OrderBy(s => s.OrderIndex))
+        {
+            if (!stop.PriceFromStart.HasValue)
+            {
+                continue;
+            }
+
+            if (stop.PriceFromStart.Value < 0 || stop.PriceFromStart.Value > totalOfferPrice)
+            {
+                return false;
+            }
+
+            if (prev.HasValue && stop.PriceFromStart.Value < prev.Value)
+            {
+                return false;
+            }
+
+            prev = stop.PriceFromStart.Value;
+        }
+
+        return true;
     }
 }
 
@@ -130,5 +166,10 @@ public class StopLocationModelValidator : AbstractValidator<StopLocationModel>
         RuleFor(x => x)
             .Must(x => x.Latitude.HasValue == x.Longitude.HasValue)
             .WithMessage("Latitude and Longitude must both be provided or both be omitted.");
+
+        RuleFor(x => x.PriceFromStart)
+            .GreaterThanOrEqualTo(0)
+            .LessThanOrEqualTo(9_999_999.99m)
+            .When(x => x.PriceFromStart.HasValue);
     }
 }

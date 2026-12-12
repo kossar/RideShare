@@ -190,8 +190,15 @@ public class CorridorSearchIntegrationTests : IClassFixture<RideShareWebApplicat
         offersPoltsamaaToTartu.Should().NotBeNull();
         offersPoltsamaaToTartu!.Items.Select(i => i.Id).Should().Contain(paideOffer.Id);
 
-        // Partial corridor params rejected with 400
-        var partialResp = await client.GetAsync("api/v1/TransportNeeds?originLat=59.4370&originLng=24.7536");
+        // Single-sided origin-only corridor search is supported on Needs & Offers
+        var originOnlyResp = await client.GetAsync("api/v1/TransportNeeds?originLat=58.8856&originLng=25.5572&maxDetourKm=25");
+        originOnlyResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var originOnlyResult = await originOnlyResp.Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        originOnlyResult!.Items.Select(i => i.Id).Should().Contain(paideNeed!.Id);
+        originOnlyResult.Items.Select(i => i.Id).Should().NotContain(parnuNeed!.Id);
+
+        // Incomplete single coordinate pair rejected with 400
+        var partialResp = await client.GetAsync("api/v1/TransportNeeds?originLat=59.4370");
         partialResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 

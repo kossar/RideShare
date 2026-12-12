@@ -40,6 +40,7 @@ export interface StopLocationDraft {
   latitude?: number | null;
   longitude?: number | null;
   estimatedOffsetMinutes?: number | null;
+  priceFromStart?: number | null;
 }
 
 export interface TransportOfferDraft {

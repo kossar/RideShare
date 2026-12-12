@@ -23,10 +23,10 @@ import {
 } from "./leafletHelpers";
 
 export interface CorridorLine {
-  originLat: number;
-  originLng: number;
-  destLat: number;
-  destLng: number;
+  originLat?: number | null;
+  originLng?: number | null;
+  destLat?: number | null;
+  destLng?: number | null;
 }
 
 export interface RideMapViewProps {
@@ -186,17 +186,31 @@ const RideMapView = ({
     const canRenderVectors = canRenderLeafletVectors();
 
     if (corridor) {
-      const corridorPoints: [number, number][] = [
-        [corridor.originLat, corridor.originLng],
-        [corridor.destLat, corridor.destLng],
-      ];
+      const hasOriginPt =
+        typeof corridor.originLat === "number" && typeof corridor.originLng === "number";
+      const hasDestPt =
+        typeof corridor.destLat === "number" && typeof corridor.destLng === "number";
+      const corridorPoints: [number, number][] = [];
+      if (hasOriginPt) corridorPoints.push([corridor.originLat!, corridor.originLng!]);
+      if (hasDestPt) corridorPoints.push([corridor.destLat!, corridor.destLng!]);
+
       if (canRenderVectors) {
-        L.polyline(corridorPoints, {
-          color: theme.palette.warning.main,
-          weight: 4,
-          dashArray: "8 8",
-          opacity: 0.85,
-        }).addTo(group);
+        if (hasOriginPt && hasDestPt) {
+          L.polyline(corridorPoints, {
+            color: theme.palette.warning.main,
+            weight: 4,
+            dashArray: "8 8",
+            opacity: 0.85,
+          }).addTo(group);
+        } else if (corridorPoints.length === 1) {
+          L.circleMarker(corridorPoints[0], {
+            radius: 10,
+            color: theme.palette.warning.main,
+            fillColor: theme.palette.warning.main,
+            fillOpacity: 0.35,
+            weight: 3,
+          }).addTo(group);
+        }
       }
       boundsPoints.push(...corridorPoints);
     }

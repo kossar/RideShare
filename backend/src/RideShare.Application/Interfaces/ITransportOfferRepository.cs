@@ -1,9 +1,15 @@
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.TransportOffer;
+using RideShare.Application.Helpers;
 using RideShare.Domain.Entities;
 
 namespace RideShare.Application.Interfaces;
+
+public sealed record OfferRouteData(
+    RouteEndpointInfo StartLocation,
+    RouteEndpointInfo DestinationLocation,
+    IReadOnlyList<RouteStopInfo> Stops);
 
 public interface ITransportOfferRepository
 {
@@ -17,6 +23,7 @@ public interface ITransportOfferRepository
     Task<TransportOffer?> GetActiveEntityForUpdateAsync(Guid id, CancellationToken cancellationToken = default);
     Task<TransportOffer?> GetActiveEntityForDeleteAsync(Guid id, CancellationToken cancellationToken = default);
     Task<TransportOffer?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
+    Task<OfferRouteData?> GetRouteDataForBookingAsync(Guid offerId, CancellationToken cancellationToken = default) => Task.FromResult<OfferRouteData?>(null);
     Task LockForUpdateAsync(TransportOffer offer, CancellationToken cancellationToken = default);
     Task<TransportOffer?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<TransportOffer>> GetFutureByScheduleForDeleteAsync(Guid scheduleId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default);

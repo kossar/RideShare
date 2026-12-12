@@ -1,6 +1,7 @@
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Transport;
+using RideShare.Application.Helpers;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
 
@@ -122,6 +123,16 @@ public interface ITransportRepository
     Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default);
     Task<int?> GetAcceptedOfferSeatCountForNeedAsync(Guid needId, CancellationToken cancellationToken = default);
     Task<int> GetAcceptedSeatCountForOfferAsync(Guid offerId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<BookedSegmentInfo>> GetAcceptedBookedSegmentsForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<BookedSegmentInfo>>([]);
+    Task<IReadOnlyList<BookedSegmentInfo>> GetActiveBookedSegmentsForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<BookedSegmentInfo>>([]);
+    Task UpdateOfferActiveEstimatedPickupsAsync(
+        Guid offerId,
+        DateTime offerStartAtUtc,
+        IReadOnlyList<RouteStopInfo> activeStops,
+        CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
 
     Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(
         Guid userId,

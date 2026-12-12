@@ -12,6 +12,11 @@ public class Transport : DomainEntity
     public TransportNeed? TransportNeed { get; set; }
     public Guid TransportOfferId { get; set; }
     public TransportOffer? TransportOffer { get; set; }
+    public Guid? PickupStopId { get; set; }
+    public TransportOfferStop? PickupStop { get; set; }
+    public Guid? DropoffStopId { get; set; }
+    public TransportOfferStop? DropoffStop { get; set; }
+    public DateTime? EstimatedPickupAt { get; set; }
     public ETransportStatus Status { get; set; }
     public string? CancellationReason { get; set; }
     public Guid? CancelledByUserId { get; set; }

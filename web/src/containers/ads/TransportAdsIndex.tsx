@@ -30,6 +30,8 @@ import AdFilterBar, {
   buildAdListEndpoint,
   EMPTY_AD_FILTERS,
   hasCorridorFilters,
+  hasDestCorridor,
+  hasOriginCorridor,
   parseAdFiltersFromSearchParams,
   toAdSearchParams,
 } from "../../components/ads/AdFilterBar";
@@ -103,19 +105,26 @@ const TransportAdsIndex = ({ type }: TransportAdsIndexProps) => {
 
   const corridor = useMemo<CorridorLine | null>(() => {
     if (!hasCorridorFilters(filters)) return null;
-    const originLat = Number.parseFloat(filters.originLat!);
-    const originLng = Number.parseFloat(filters.originLng!);
-    const destLat = Number.parseFloat(filters.destLat!);
-    const destLng = Number.parseFloat(filters.destLng!);
-    if (
-      !Number.isFinite(originLat) ||
-      !Number.isFinite(originLng) ||
-      !Number.isFinite(destLat) ||
-      !Number.isFinite(destLng)
-    ) {
+    const originLat = hasOriginCorridor(filters) ? Number.parseFloat(filters.originLat!) : null;
+    const originLng = hasOriginCorridor(filters) ? Number.parseFloat(filters.originLng!) : null;
+    const destLat = hasDestCorridor(filters) ? Number.parseFloat(filters.destLat!) : null;
+    const destLng = hasDestCorridor(filters) ? Number.parseFloat(filters.destLng!) : null;
+    const validOrigin =
+      originLat !== null &&
+      originLng !== null &&
+      Number.isFinite(originLat) &&
+      Number.isFinite(originLng);
+    const validDest =
+      destLat !== null && destLng !== null && Number.isFinite(destLat) && Number.isFinite(destLng);
+    if (!validOrigin && !validDest) {
       return null;
     }
-    return { originLat, originLng, destLat, destLng };
+    return {
+      originLat: validOrigin ? originLat : null,
+      originLng: validOrigin ? originLng : null,
+      destLat: validDest ? destLat : null,
+      destLng: validDest ? destLng : null,
+    };
   }, [filters]);
 
   const updateFilters = useCallback(

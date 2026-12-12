@@ -1,0 +1,174 @@
+using FluentAssertions;
+using RideShare.Application.DTOs.Location;
+using RideShare.Application.DTOs.Transport;
+using RideShare.Application.DTOs.TransportOffer;
+using RideShare.Application.DTOs.Vehicle;
+using RideShare.Application.Helpers;
+using RideShare.Application.Validators;
+using Xunit;
+
+namespace RideShare.UnitTests;
+
+public class MultiStopRouteHelperTests
+{
+    private const double TallinnLat = 59.4370;
+    private const double TallinnLon = 24.7536;
+    private const double PaideLat = 58.8856;
+    private const double PaideLon = 25.5572;
+    private const double PoltsamaaLat = 58.6525;
+    private const double PoltsamaaLon = 25.9706;
+    private const double TartuLat = 58.3780;
+    private const double TartuLon = 26.7290;
+
+    [Fact]
+    public void ResolveSegmentBounds_ValidatesForwardOrderAndStopOwnership()
+    {
+        var stop1 = new RouteStopInfo(Guid.NewGuid(), 0, "Paide", "Kesk 1", PaideLat, PaideLon, 60, null);
+        var stop2 = new RouteStopInfo(Guid.NewGuid(), 1, "Põltsamaa", "Lossi 1", PoltsamaaLat, PoltsamaaLon, 90, null);
+        var stops = new List<RouteStopInfo> { stop1, stop2 };
+
+        MultiStopRouteHelper.ResolveSegmentBounds(stops, null, null)
+            .Should().Be((0, 3, SegmentResolutionError.None));
+
+        MultiStopRouteHelper.ResolveSegmentBounds(stops, stop1.Id, stop2.Id)
+            .Should().Be((1, 2, SegmentResolutionError.None));
+
+        MultiStopRouteHelper.ResolveSegmentBounds(stops, null, stop1.Id)
+            .Should().Be((0, 1, SegmentResolutionError.None));
+
+        MultiStopRouteHelper.ResolveSegmentBounds(stops, stop2.Id, null)
+            .Should().Be((2, 3, SegmentResolutionError.None));
+
+        MultiStopRouteHelper.ResolveSegmentBounds(stops, stop2.Id, stop1.Id)
+            .Error.Should().Be(SegmentResolutionError.InvalidStopOrder);
+
+        MultiStopRouteHelper.ResolveSegmentBounds(stops, stop1.Id, stop1.Id)
+            .Error.Should().Be(SegmentResolutionError.InvalidStopOrder);
+
+        MultiStopRouteHelper.ResolveSegmentBounds(stops, Guid.NewGuid(), null)
+            .Error.Should().Be(SegmentResolutionError.PickupStopNotFound);
+
+        MultiStopRouteHelper.ResolveSegmentBounds(stops, null, Guid.NewGuid())
+            .Error.Should().Be(SegmentResolutionError.DropoffStopNotFound);
+    }
+
+    [Fact]
+    public void ComputeLegRemainingSeats_FreesMidRouteSeatsForNonOverlappingSegments()
+    {
+        var paideId = Guid.NewGuid();
+        var poltsamaaId = Guid.NewGuid();
+        var stops = new List<RouteStopInfo>
+        {
+            new(paideId, 0, "Paide", null, PaideLat, PaideLon, 60, null),
+            new(poltsamaaId, 1, "Põltsamaa", null, PoltsamaaLat, PoltsamaaLon, 90, null)
+        };
+
+        // 2-seat offer: Passenger A takes 2 seats Tallinn -> Paide, Passenger B takes 1 seat Põltsamaa -> Tartu
+        var bookings = new List<BookedSegmentInfo>
+        {
+            new(null, paideId, 2),
+            new(poltsamaaId, null, 1)
+        };
+
+        var remaining = MultiStopRouteHelper.ComputeLegRemainingSeats(2, stops, bookings);
+        remaining.Should().Equal([0, 2, 1]);
+
+        // Leg Paide -> Põltsamaa has 2 seats; Paide -> Tartu has min(2, 1) = 1 seat; Tallinn -> Paide has 0
+        MultiStopRouteHelper.GetSegmentRemainingSeats(remaining, 1, 2).Should().Be(2);
+        MultiStopRouteHelper.GetSegmentRemainingSeats(remaining, 1, 3).Should().Be(1);
+        MultiStopRouteHelper.GetSegmentRemainingSeats(remaining, 0, 2).Should().Be(0);
+    }
+
+    [Fact]
+    public void ComputeSegmentPrice_ProratesViaHaversineKmWhenOmitted_AndHonorsExplicitStopPrice()
+    {
+        var start = new RouteEndpointInfo("Tallinn", null, TallinnLat, TallinnLon);
+        var dest = new RouteEndpointInfo("Tartu", null, TartuLat, TartuLon);
+        var paideStop = new RouteStopInfo(Guid.NewGuid(), 0, "Paide", null, PaideLat, PaideLon, 60, null);
+        var poltsamaaStop = new RouteStopInfo(Guid.NewGuid(), 1, "Põltsamaa", null, PoltsamaaLat, PoltsamaaLon, 90, null);
+
+        var stops = new List<RouteStopInfo> { paideStop, poltsamaaStop };
+        var cumPrices = MultiStopRouteHelper.ComputeCumulativePricesFromStart(20m, start, stops, dest);
+
+        cumPrices[0].Should().Be(0m);
+        cumPrices[3].Should().Be(20m);
+        // Paide is roughly halfway Tallinn -> Tartu (~80 km of ~165 km)
+        cumPrices[1].Should().BeInRange(8.5m, 11.5m);
+        cumPrices[2].Should().BeInRange(cumPrices[1], 19m);
+
+        var paideToTartu = MultiStopRouteHelper.ComputeSegmentPrice(20m, start, stops, dest, 1, 3);
+        var tallinnToPaide = MultiStopRouteHelper.ComputeSegmentPrice(20m, start, stops, dest, 0, 1);
+        (tallinnToPaide + paideToTartu).Should().Be(20m);
+
+        // Explicit PriceFromStart overrides proration
+        var explicitStops = new List<RouteStopInfo>
+        {
+            paideStop with { PriceFromStart = 7m },
+            poltsamaaStop with { PriceFromStart = 12m }
+        };
+        MultiStopRouteHelper.ComputeSegmentPrice(20m, start, explicitStops, dest, 0, 1).Should().Be(7m);
+        MultiStopRouteHelper.ComputeSegmentPrice(20m, start, explicitStops, dest, 1, 2).Should().Be(5m);
+        MultiStopRouteHelper.ComputeSegmentPrice(20m, start, explicitStops, dest, 1, 3).Should().Be(13m);
+    }
+
+    [Fact]
+    public void SingleSidedCorridor_ExcludesReverseEndpointMatches()
+    {
+        // Tallinn -> Tartu offer: origin-only search at Tartu must NOT match (ride ends in Tartu)
+        GeoCorridorMath.IsOfferOriginInCorridor(
+            TallinnLat, TallinnLon, TartuLat, TartuLon, null,
+            TartuLat, TartuLon, maxDetourKm: 25.0).Should().BeFalse();
+
+        // Tallinn -> Tartu offer: origin-only search at Paide MUST match
+        GeoCorridorMath.IsOfferOriginInCorridor(
+            TallinnLat, TallinnLon, TartuLat, TartuLon, null,
+            PaideLat, PaideLon, maxDetourKm: 25.0).Should().BeTrue();
+
+        // Tallinn -> Tartu offer: dest-only search at Tallinn must NOT match (ride starts in Tallinn)
+        GeoCorridorMath.IsOfferDestInCorridor(
+            TallinnLat, TallinnLon, TartuLat, TartuLon, null,
+            TallinnLat, TallinnLon, maxDetourKm: 25.0).Should().BeFalse();
+
+        // Tallinn -> Tartu offer: dest-only search at Tartu MUST match
+        GeoCorridorMath.IsOfferDestInCorridor(
+            TallinnLat, TallinnLon, TartuLat, TartuLon, null,
+            TartuLat, TartuLon, maxDetourKm: 25.0).Should().BeTrue();
+    }
+
+    [Fact]
+    public void Validators_EnforceStopPriceFromStartAndRequestStopIds()
+    {
+        var offerValidator = new CreateUpdateTransportOfferModelValidator();
+        var offer = new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "111AAA" },
+            AvailableSeatCount = 3,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(1),
+            StopLocations =
+            [
+                new StopLocationModel { OrderIndex = 0, City = "Paide", PriceFromStart = 8m },
+                new StopLocationModel { OrderIndex = 1, City = "Põltsamaa", PriceFromStart = 11m }
+            ]
+        };
+        offerValidator.Validate(offer).IsValid.Should().BeTrue();
+
+        // Decreasing stop price rejected
+        offer.StopLocations[1].PriceFromStart = 5m;
+        offerValidator.Validate(offer).IsValid.Should().BeFalse();
+
+        // Exceeding offer total price rejected
+        offer.StopLocations[1].PriceFromStart = 18m;
+        offerValidator.Validate(offer).IsValid.Should().BeFalse();
+
+        var requestValidator = new RequestForOfferRequestValidator();
+        var stopA = Guid.NewGuid();
+        var stopB = Guid.NewGuid();
+        requestValidator.Validate(new RequestForOfferRequest { PersonCount = 1, PickupStopId = stopA, DropoffStopId = stopB }).IsValid.Should().BeTrue();
+        requestValidator.Validate(new RequestForOfferRequest { PersonCount = 1, PickupStopId = stopA, DropoffStopId = stopA }).IsValid.Should().BeFalse();
+        requestValidator.Validate(new RequestForOfferRequest { PersonCount = 1, PickupStopId = Guid.Empty }).IsValid.Should().BeFalse();
+    }
+}
