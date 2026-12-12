@@ -878,11 +878,21 @@ internal sealed class AccountService : IAccountService
             return AccountResult.NotFound<bool>("User profile not found.");
         }
 
-        await _realtimeSessionRevoker.DisconnectUserAsync(userId, cancellationToken);
+        try
+        {
+            await _realtimeSessionRevoker.DisconnectUserAsync(userId, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Failed to disconnect realtime sessions after deleting account for user {UserId}.",
+                userId);
+        }
 
         if (_matchLifecycleService != null)
         {
-            await _matchLifecycleService.DispatchCancellationNotificationsAsync(outcome.Cascade, cancellationToken);
+            await _matchLifecycleService.DispatchCancellationNotificationsAsync(outcome.Cascade, CancellationToken.None);
         }
 
         _logger.LogInformation("User {UserId} soft-deleted and anonymized their account", userId);
