@@ -63,6 +63,8 @@ public class VehicleService : IVehicleService
                     UserId = existing.UserId,
                     Make = existing.Make,
                     Model = existing.Model,
+                    Color = existing.Color,
+                    DefaultSeatCount = existing.DefaultSeatCount,
                     Number = existing.Number,
                     IsSnapshot = true
                 };
@@ -115,6 +117,8 @@ public class VehicleService : IVehicleService
     {
         existing.Make = model.Make;
         existing.Model = model.Model;
+        existing.Color = string.IsNullOrWhiteSpace(model.Color) ? null : model.Color.Trim();
+        existing.DefaultSeatCount = model.DefaultSeatCount;
         existing.Number = model.Number;
     }
 }

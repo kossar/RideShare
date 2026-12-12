@@ -8,6 +8,7 @@ import { Box, Button, Card, CardContent, Chip, Divider, Stack, Typography } from
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
 import type { TransportAdListModel } from "../../api/types";
+import { formatVehicleTitle } from "../../helpers/adWizardHelpers";
 import {
   estimateRouteMetrics,
   formatDistanceKm,
@@ -104,10 +105,11 @@ const CardContainer = (props: ITransportAdCardProps) => {
 
   const posterFirstName = props.transportAd.posterFirstName?.trim() || null;
   const vehicleLabel = !isNeed
-    ? [props.transportAd.vehicleMake, props.transportAd.vehicleModel]
-        .map((v) => v?.trim())
-        .filter(Boolean)
-        .join(" ") || null
+    ? formatVehicleTitle({
+        color: props.transportAd.vehicleColor,
+        make: props.transportAd.vehicleMake,
+        model: props.transportAd.vehicleModel,
+      }) || null
     : null;
 
   return (

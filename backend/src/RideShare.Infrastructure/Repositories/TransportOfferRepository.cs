@@ -726,6 +726,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                 : null,
             VehicleMake = to.Vehicle != null ? to.Vehicle.Make : null,
             VehicleModel = to.Vehicle != null ? to.Vehicle.Model : null,
+            VehicleColor = to.Vehicle != null ? to.Vehicle.Color : null,
             LuggageSize = to.LuggageSize == null
                 ? null
                 : to.LuggageSize == ELuggageSize.None
@@ -893,6 +894,8 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                         Id = to.Vehicle.Id,
                         Make = to.Vehicle.Make,
                         Model = to.Vehicle.Model,
+                        Color = to.Vehicle.Color,
+                        DefaultSeatCount = to.Vehicle.DefaultSeatCount,
                         Number = contactUnlocked ? to.Vehicle.Number : null
                     }
             })

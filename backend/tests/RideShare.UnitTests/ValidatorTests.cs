@@ -480,4 +480,61 @@ public class ValidatorTests
         baseModel.InstantBookMinRating = 5.1m;
         validator.Validate(baseModel).IsValid.Should().BeFalse();
     }
+
+    [Fact]
+    public void VehicleValidators_EnforceColorMaxLengthAndDefaultSeatCountBounds()
+    {
+        var createValidator = new CreateUpdateVehicleModelValidator();
+        var updateValidator = new UpdateVehicleRequestValidator();
+
+        var validCreate = new CreateUpdateVehicleModel
+        {
+            Make = "Skoda",
+            Model = "Octavia",
+            Color = new string('B', 64),
+            DefaultSeatCount = 4,
+            Number = "123ABC"
+        };
+        createValidator.Validate(validCreate).IsValid.Should().BeTrue();
+
+        createValidator.Validate(new CreateUpdateVehicleModel
+        {
+            Number = "123ABC",
+            Color = null,
+            DefaultSeatCount = null
+        }).IsValid.Should().BeTrue();
+
+        createValidator.Validate(new CreateUpdateVehicleModel
+        {
+            Number = "123ABC",
+            Color = new string('B', 65)
+        }).IsValid.Should().BeFalse();
+
+        createValidator.Validate(new CreateUpdateVehicleModel
+        {
+            Number = "123ABC",
+            DefaultSeatCount = 0
+        }).IsValid.Should().BeFalse();
+
+        createValidator.Validate(new CreateUpdateVehicleModel
+        {
+            Number = "123ABC",
+            DefaultSeatCount = 51
+        }).IsValid.Should().BeFalse();
+
+        updateValidator.Validate(new UpdateVehicleRequest
+        {
+            Make = "Volvo",
+            Model = "V60",
+            Color = "Silver",
+            DefaultSeatCount = 50,
+            Number = "555VOL"
+        }).IsValid.Should().BeTrue();
+
+        updateValidator.Validate(new UpdateVehicleRequest
+        {
+            Number = "555VOL",
+            DefaultSeatCount = 0
+        }).IsValid.Should().BeFalse();
+    }
 }

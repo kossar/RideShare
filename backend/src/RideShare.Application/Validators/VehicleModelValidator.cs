@@ -15,6 +15,14 @@ public abstract class VehicleRequestValidatorBase<T> : AbstractValidator<T> wher
             .MaximumLength(128)
             .When(x => x.Model != null);
 
+        RuleFor(x => x.Color)
+            .MaximumLength(64)
+            .When(x => x.Color != null);
+
+        RuleFor(x => x.DefaultSeatCount)
+            .InclusiveBetween(1, 50)
+            .When(x => x.DefaultSeatCount.HasValue);
+
         RuleFor(x => x.Number)
             .NotEmpty()
             .MaximumLength(32);

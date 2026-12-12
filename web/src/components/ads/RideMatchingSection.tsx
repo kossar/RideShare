@@ -569,8 +569,10 @@ const RideMatchingSection = ({
               vehicle: {
                 make: values.vehicleMake?.trim() || null,
                 model: values.vehicleModel?.trim() || null,
+                color: values.vehicleColor?.trim() || null,
                 number: (values.vehicleNumber ?? "").trim(),
               },
+              saveVehicleToProfile: Boolean(values.saveVehicleToProfile),
             }),
         availableSeatCount: values.availableSeatCount,
         price: values.price,

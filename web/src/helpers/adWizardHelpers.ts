@@ -103,8 +103,25 @@ export function deduplicateSavedLocations(
 }
 
 /**
+ * Formats a concise vehicle title including optional color, make, and model (without plate).
+ */
+export function formatVehicleTitle(
+  vehicle?: {
+    color?: string | null;
+    make?: string | null;
+    model?: string | null;
+  } | null
+): string {
+  if (!vehicle) return "";
+  return [vehicle.color, vehicle.make, vehicle.model]
+    .map((part) => part?.trim())
+    .filter((part): part is string => Boolean(part))
+    .join(" ");
+}
+
+/**
  * Resolves location IDs for a return-trip payload by reusing either the user's
- * selected saved location IDs or the IDs created for the outbound listing.
+ * selected saved location IDs or (when saved to profile) the IDs created for the outbound listing.
  */
 export function resolveReturnLocationIds(
   selectedStartLocationId: string,
@@ -114,18 +131,29 @@ export function resolveReturnLocationIds(
     destinationLocationId?: string | null;
     startLocation?: { id?: string | null } | null;
     destinationLocation?: { id?: string | null } | null;
+  },
+  options?: {
+    startSavedToProfile?: boolean;
+    destSavedToProfile?: boolean;
   }
 ): { startLocationId: string | null; destinationLocationId: string | null } {
-  const outboundStartId =
-    selectedStartLocationId ||
-    createdOutbound.startLocationId ||
-    createdOutbound.startLocation?.id ||
-    null;
-  const outboundDestId =
-    selectedDestLocationId ||
-    createdOutbound.destinationLocationId ||
-    createdOutbound.destinationLocation?.id ||
-    null;
+  const canReuseOutboundStart =
+    Boolean(selectedStartLocationId) || (options ? Boolean(options.startSavedToProfile) : true);
+  const canReuseOutboundDest =
+    Boolean(selectedDestLocationId) || (options ? Boolean(options.destSavedToProfile) : true);
+
+  const outboundStartId = canReuseOutboundStart
+    ? selectedStartLocationId ||
+      createdOutbound.startLocationId ||
+      createdOutbound.startLocation?.id ||
+      null
+    : null;
+  const outboundDestId = canReuseOutboundDest
+    ? selectedDestLocationId ||
+      createdOutbound.destinationLocationId ||
+      createdOutbound.destinationLocation?.id ||
+      null
+    : null;
 
   return {
     startLocationId: outboundDestId,

@@ -144,7 +144,7 @@ public static class AdReferenceHelper
 
         if (requestedInlineLocation != null && EntityComparisonHelper.HasLocationChanged(existingLocation, requestedInlineLocation))
         {
-            var clonedEntity = requestedInlineLocation.ToEntity(userId);
+            var clonedEntity = requestedInlineLocation.ToEntity(userId, isSnapshot: true);
             clonedEntity.Id = Guid.Empty;
             var added = unitOfWork.Locations.Add(clonedEntity);
             return (true, true, added);
@@ -173,9 +173,9 @@ public static class AdReferenceHelper
             return (true, EntityComparisonHelper.HasVehicleChanged(existingVehicle, target), target);
         }
 
-        if (requestedInlineVehicle != null && EntityComparisonHelper.HasVehicleChanged(existingVehicle, requestedInlineVehicle))
+        if (requestedInlineVehicle != null && EntityComparisonHelper.HasVehicleChanged(existingVehicle, requestedInlineVehicle, compareDefaultSeatCount: false))
         {
-            var clonedEntity = requestedInlineVehicle.ToEntity(userId);
+            var clonedEntity = requestedInlineVehicle.ToEntity(userId, isSnapshot: true);
             clonedEntity.Id = Guid.Empty;
             var added = unitOfWork.Vehicles.Add(clonedEntity);
             return (true, true, added);

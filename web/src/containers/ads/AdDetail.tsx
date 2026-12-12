@@ -67,7 +67,9 @@ function hasMaterialChanges(
     trimOrEmpty(values.startProvince) !== trimOrEmpty(ad.startLocation?.province) ||
     trimOrEmpty(values.startCity) !== trimOrEmpty(ad.startLocation?.city) ||
     trimOrEmpty(values.startAddress) !== trimOrEmpty(ad.startLocation?.address) ||
-    trimOrEmpty(values.startDescription) !== trimOrEmpty(ad.startLocation?.description)
+    trimOrEmpty(values.startDescription) !== trimOrEmpty(ad.startLocation?.description) ||
+    (values.startLatitude ?? null) !== (ad.startLocation?.latitude ?? null) ||
+    (values.startLongitude ?? null) !== (ad.startLocation?.longitude ?? null)
   ) {
     return true;
   }
@@ -77,7 +79,9 @@ function hasMaterialChanges(
     trimOrEmpty(values.destProvince) !== trimOrEmpty(ad.destinationLocation?.province) ||
     trimOrEmpty(values.destCity) !== trimOrEmpty(ad.destinationLocation?.city) ||
     trimOrEmpty(values.destAddress) !== trimOrEmpty(ad.destinationLocation?.address) ||
-    trimOrEmpty(values.destDescription) !== trimOrEmpty(ad.destinationLocation?.description)
+    trimOrEmpty(values.destDescription) !== trimOrEmpty(ad.destinationLocation?.description) ||
+    (values.destLatitude ?? null) !== (ad.destinationLocation?.latitude ?? null) ||
+    (values.destLongitude ?? null) !== (ad.destinationLocation?.longitude ?? null)
   ) {
     return true;
   }
@@ -114,6 +118,7 @@ function hasMaterialChanges(
     Number(values.count) !== Number(offer.availableSeatCount ?? 0) ||
     trimOrEmpty(values.vehicleMake) !== trimOrEmpty(offer.vehicle?.make) ||
     trimOrEmpty(values.vehicleModel) !== trimOrEmpty(offer.vehicle?.model) ||
+    trimOrEmpty(values.vehicleColor) !== trimOrEmpty(offer.vehicle?.color) ||
     trimOrEmpty(values.vehicleNumber) !== trimOrEmpty(offer.vehicle?.number)
   );
 }
@@ -285,41 +290,41 @@ const AdDetail = ({ type }: AdDetailProps) => {
       return;
     }
 
-    const startAddressUnchanged =
-      values.startCountry.trim() === (ad.startLocation?.country ?? "") &&
-      values.startCity.trim() === (ad.startLocation?.city ?? "") &&
-      values.startAddress.trim() === (ad.startLocation?.address ?? "");
+    const selectedStartLocationId = values.startLocationId?.trim() || null;
+    const selectedDestLocationId = values.destLocationId?.trim() || null;
+    const selectedVehicleId = values.vehicleId?.trim() || null;
 
-    const startLocation: CreateUpdateLocationModel = {
-      id: ad.startLocation?.id,
-      country: values.startCountry.trim(),
-      province: values.startProvince?.trim() || null,
-      city: values.startCity.trim(),
-      address: values.startAddress.trim(),
-      description: values.startDescription?.trim() || null,
-      latitude: startAddressUnchanged ? (ad.startLocation?.latitude ?? null) : null,
-      longitude: startAddressUnchanged ? (ad.startLocation?.longitude ?? null) : null,
-    };
+    const startLocation: CreateUpdateLocationModel | undefined = selectedStartLocationId
+      ? undefined
+      : {
+          id: ad.startLocation?.id,
+          country: values.startCountry.trim(),
+          province: values.startProvince?.trim() || null,
+          city: values.startCity.trim(),
+          address: values.startAddress.trim(),
+          description: values.startDescription?.trim() || null,
+          latitude: values.startLatitude ?? null,
+          longitude: values.startLongitude ?? null,
+        };
 
-    const destAddressUnchanged =
-      values.destCountry.trim() === (ad.destinationLocation?.country ?? "") &&
-      values.destCity.trim() === (ad.destinationLocation?.city ?? "") &&
-      values.destAddress.trim() === (ad.destinationLocation?.address ?? "");
-
-    const destinationLocation: CreateUpdateLocationModel = {
-      id: ad.destinationLocation?.id,
-      country: values.destCountry.trim(),
-      province: values.destProvince?.trim() || null,
-      city: values.destCity.trim(),
-      address: values.destAddress.trim(),
-      description: values.destDescription?.trim() || null,
-      latitude: destAddressUnchanged ? (ad.destinationLocation?.latitude ?? null) : null,
-      longitude: destAddressUnchanged ? (ad.destinationLocation?.longitude ?? null) : null,
-    };
+    const destinationLocation: CreateUpdateLocationModel | undefined = selectedDestLocationId
+      ? undefined
+      : {
+          id: ad.destinationLocation?.id,
+          country: values.destCountry.trim(),
+          province: values.destProvince?.trim() || null,
+          city: values.destCity.trim(),
+          address: values.destAddress.trim(),
+          description: values.destDescription?.trim() || null,
+          latitude: values.destLatitude ?? null,
+          longitude: values.destLongitude ?? null,
+        };
 
     const payload: UpdateTransportNeedRequest | UpdateTransportOfferRequest = isNeed
       ? ({
           id: ad.id,
+          startLocationId: selectedStartLocationId,
+          destinationLocationId: selectedDestLocationId,
           startLocation,
           destinationLocation,
           personCount: values.count,
@@ -333,15 +338,22 @@ const AdDetail = ({ type }: AdDetailProps) => {
         } satisfies UpdateTransportNeedRequest)
       : ({
           id: ad.id,
+          startLocationId: selectedStartLocationId,
+          destinationLocationId: selectedDestLocationId,
+          vehicleId: selectedVehicleId,
           startLocation,
           destinationLocation,
           stopLocations: toStopLocationPayloads(values.stopLocations ?? []),
-          vehicle: {
-            id: (ad as TransportOfferModel).vehicle?.id,
-            make: values.vehicleMake?.trim() || null,
-            model: values.vehicleModel?.trim() || null,
-            number: values.vehicleNumber?.trim() ?? "",
-          },
+          vehicle: selectedVehicleId
+            ? undefined
+            : {
+                id: (ad as TransportOfferModel).vehicle?.id,
+                make: values.vehicleMake?.trim() || null,
+                model: values.vehicleModel?.trim() || null,
+                color: values.vehicleColor?.trim() || null,
+                defaultSeatCount: (ad as TransportOfferModel).vehicle?.defaultSeatCount ?? null,
+                number: values.vehicleNumber?.trim() ?? "",
+              },
           availableSeatCount: values.count,
           price: values.price,
           description: values.description?.trim() || null,

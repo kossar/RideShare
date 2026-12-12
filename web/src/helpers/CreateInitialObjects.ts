@@ -59,6 +59,8 @@ export class CreateInitialObjects {
     return {
       make: undefined,
       model: undefined,
+      color: undefined,
+      defaultSeatCount: null,
       number: "",
     };
   }

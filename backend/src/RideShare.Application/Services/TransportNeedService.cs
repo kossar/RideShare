@@ -119,8 +119,12 @@ public class TransportNeedService : ITransportNeedService
                 schedule = _unitOfWork.AddSchedule(new Schedule { Name = scheduleName });
             }
 
-            var sharedStartLocation = model.StartLocationId.HasValue ? null : model.StartLocation?.ToEntity(userId);
-            var sharedDestLocation = model.DestinationLocationId.HasValue ? null : model.DestinationLocation?.ToEntity(userId);
+            var sharedStartLocation = model.StartLocationId.HasValue
+                ? null
+                : model.StartLocation?.ToEntity(userId, isSnapshot: model.SaveStartLocationToProfile != true);
+            var sharedDestLocation = model.DestinationLocationId.HasValue
+                ? null
+                : model.DestinationLocation?.ToEntity(userId, isSnapshot: model.SaveDestinationLocationToProfile != true);
 
             TransportNeed? primary = null;
             var createdEntities = new List<TransportNeed>(occurrences.Count);

@@ -198,7 +198,9 @@
       "savedSuccess": "Sõiduk on salvestatud.",
       "deletedSuccess": "Sõiduk on kustutatud.",
       "deleteDialogTitle": "Kustuta sõiduk",
-      "deleteDialogDescription": "Kas oled kindel, et soovid selle sõiduki kustutada?"
+      "deleteDialogDescription": "Kas oled kindel, et soovid selle sõiduki kustutada?",
+      "defaultSeatsBadge_one": "Vaikimisi {{count}} koht",
+      "defaultSeatsBadge_other": "Vaikimisi {{count}} kohta"
     },
     "locations": {
       "title": "Salvestatud aadressid",
@@ -477,6 +479,9 @@
       "vehicleModel": "Sõiduki mudel",
       "vehicleMakeShort": "Mark",
       "vehicleModelShort": "Mudel",
+      "vehicleColor": "Sõiduki värv",
+      "vehicleColorShort": "Värv",
+      "vehicleDefaultSeats": "Vaikimisi kohtade arv",
       "vehicleNumber": "Registrinumber",
       "vehicleNumberShort": "Reg number"
     },
@@ -739,6 +744,8 @@
     "countryHelperText": "Tühjaks jätmisel määratakse riigiks Eesti",
     "selectSavedVehicle": "Vali salvestatud sõiduk",
     "enterNewVehicle": "Sisesta uus sõiduk",
+    "saveLocationToProfile": "Salvesta see aadress minu profiilile",
+    "saveVehicleToProfile": "Salvesta see sõiduk minu profiilile",
     "locationAutocompleteLabel": "Otsi aadressi või linna",
     "locationAutocompletePlaceholder": "Nt Narva mnt 1, Tallinn",
     "locationAutocompleteNoOptions": "Sobivaid aadresse ei leitud",
@@ -798,6 +805,8 @@
     "startAddressRequired": "Alguskoha aadress on kohustuslik",
     "destAddressRequired": "Sihtkoha aadress on kohustuslik",
     "vehicleNumberRequired": "Registrinumber on kohustuslik",
+    "vehicleColorMax": "Värv ei tohi ületada 64 tähemärki",
+    "vehicleDefaultSeatsRange": "Vaikimisi kohtade arv peab olema vahemikus 1 kuni 50",
     "countNumber": "Arv peab olema number",
     "countMin": "Arv peab olema vähemalt 1",
     "personCountRequired": "Inimeste arv on kohustuslik",

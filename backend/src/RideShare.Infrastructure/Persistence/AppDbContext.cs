@@ -254,6 +254,7 @@ public class AppDbContext : IdentityDbContext<
 
         builder.Entity<Vehicle>().Property(v => v.Make).HasMaxLength(128);
         builder.Entity<Vehicle>().Property(v => v.Model).HasMaxLength(128);
+        builder.Entity<Vehicle>().Property(v => v.Color).HasMaxLength(64);
         builder.Entity<Vehicle>().Property(v => v.Number).HasMaxLength(32);
         builder.Entity<Vehicle>().HasIndex(v => new { v.UserId, v.IsDeleted, v.CreatedAt });
         builder.Entity<Vehicle>().HasIndex(

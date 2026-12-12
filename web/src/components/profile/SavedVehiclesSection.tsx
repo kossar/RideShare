@@ -67,7 +67,7 @@ const SavedVehiclesSection = () => {
     formState: { errors, isSubmitting },
   } = useForm<VehicleFormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { make: "", model: "", number: "" },
+    defaultValues: { make: "", model: "", color: "", defaultSeatCount: null, number: "" },
   });
 
   const errorsRef = useRef(errors);
@@ -116,7 +116,7 @@ const SavedVehiclesSection = () => {
 
   const openAddDialog = () => {
     setEditingId(undefined);
-    reset({ make: "", model: "", number: "" });
+    reset({ make: "", model: "", color: "", defaultSeatCount: null, number: "" });
     setDialogErrors([]);
     setActionErrors([]);
     setFeedback(null);
@@ -128,6 +128,8 @@ const SavedVehiclesSection = () => {
     reset({
       make: vehicle.make ?? "",
       model: vehicle.model ?? "",
+      color: vehicle.color ?? "",
+      defaultSeatCount: vehicle.defaultSeatCount ?? null,
       number: vehicle.number ?? "",
     });
     setDialogErrors([]);
@@ -141,6 +143,11 @@ const SavedVehiclesSection = () => {
     if (!token) return;
     setDialogErrors([]);
 
+    const normalizedSeatCount =
+      typeof values.defaultSeatCount === "number" && Number.isFinite(values.defaultSeatCount)
+        ? values.defaultSeatCount
+        : null;
+
     const res = editingId
       ? await BaseService.put(
           CVehicles,
@@ -149,6 +156,8 @@ const SavedVehiclesSection = () => {
             id: editingId,
             make: values.make?.trim() || null,
             model: values.model?.trim() || null,
+            color: values.color?.trim() || null,
+            defaultSeatCount: normalizedSeatCount,
             number: values.number.trim(),
           } satisfies UpdateVehicleRequest,
           token
@@ -157,6 +166,8 @@ const SavedVehiclesSection = () => {
           {
             make: values.make?.trim() || null,
             model: values.model?.trim() || null,
+            color: values.color?.trim() || null,
+            defaultSeatCount: normalizedSeatCount,
             number: values.number.trim(),
           } satisfies CreateUpdateVehicleModel,
           CVehicles,
@@ -253,6 +264,13 @@ const SavedVehiclesSection = () => {
           {vehicles.map((vehicle) => {
             const label =
               [vehicle.make, vehicle.model].filter(Boolean).join(" ") || t("common.vehicle");
+            const secondaryParts = [
+              vehicle.number,
+              vehicle.color?.trim() || null,
+              typeof vehicle.defaultSeatCount === "number"
+                ? t("profile.vehicles.defaultSeatsBadge", { count: vehicle.defaultSeatCount })
+                : null,
+            ].filter(Boolean);
             return (
               <ListItem
                 key={vehicle.id}
@@ -284,7 +302,7 @@ const SavedVehiclesSection = () => {
                 <ListItemIcon sx={{ minWidth: 40 }}>
                   <DirectionsCarIcon color="action" />
                 </ListItemIcon>
-                <ListItemText primary={label} secondary={vehicle.number} />
+                <ListItemText primary={label} secondary={secondaryParts.join(" • ")} />
               </ListItem>
             );
           })}
@@ -332,6 +350,28 @@ const SavedVehiclesSection = () => {
                 helperText={errors.number?.message}
                 inputProps={{ maxLength: 32 }}
                 {...register("number")}
+              />
+              <TextField
+                label={t("ads.fields.vehicleColor")}
+                fullWidth
+                size="small"
+                error={Boolean(errors.color)}
+                helperText={errors.color?.message}
+                inputProps={{ maxLength: 64 }}
+                {...register("color")}
+              />
+              <TextField
+                type="number"
+                label={t("ads.fields.vehicleDefaultSeats")}
+                fullWidth
+                size="small"
+                error={Boolean(errors.defaultSeatCount)}
+                helperText={errors.defaultSeatCount?.message}
+                inputProps={{ min: 1, max: 50, step: 1 }}
+                {...register("defaultSeatCount", {
+                  setValueAs: (val) =>
+                    val === "" || val === null || val === undefined ? null : Number(val),
+                })}
               />
             </Stack>
           </DialogContent>

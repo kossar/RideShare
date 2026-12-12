@@ -48,6 +48,7 @@ import ReviewDialog from "../../components/reviews/ReviewDialog";
 import AddToCalendarMenu from "../../components/trips/AddToCalendarMenu";
 import TripShareDialog from "../../components/trips/TripShareDialog";
 import { AppContext } from "../../context/AppContext";
+import { formatVehicleTitle } from "../../helpers/adWizardHelpers";
 import { formatMatchedStopLabel } from "../../helpers/multiStopHelpers";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
@@ -75,7 +76,7 @@ function formatScheduleAddresses(item: ScheduleItemModel): string | null {
 
 function formatScheduleVehicle(item: ScheduleItemModel): string | null {
   if (!item.vehicle) return null;
-  const makeModel = [item.vehicle.make, item.vehicle.model].filter(Boolean).join(" ").trim();
+  const makeModel = formatVehicleTitle(item.vehicle);
   const plate = item.vehicle.number?.trim();
   if (!makeModel && !plate) return null;
   if (makeModel && plate) return `${makeModel} (${plate})`;

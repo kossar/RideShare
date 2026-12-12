@@ -107,6 +107,8 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
     await user.type(within(dialog).getByLabelText(/Sõiduki mark/i), "Toyota");
     await user.type(within(dialog).getByLabelText(/Sõiduki mudel/i), "Corolla");
     await user.type(within(dialog).getByLabelText(/Registrinumber/i), "999XYZ");
+    await user.type(within(dialog).getByLabelText(/Sõiduki värv/i), "Sinine");
+    await user.type(within(dialog).getByLabelText(/Vaikimisi kohtade arv/i), "4");
     await user.click(within(dialog).getByRole("button", { name: /^Salvesta$/i }));
 
     expect(
@@ -117,7 +119,13 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
     await user.click(within(dialog).getByRole("button", { name: /^Salvesta$/i }));
     await waitFor(() => {
       expect(postSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ make: "Toyota", model: "Corolla", number: "999XYZ" }),
+        expect.objectContaining({
+          make: "Toyota",
+          model: "Corolla",
+          color: "Sinine",
+          defaultSeatCount: 4,
+          number: "999XYZ",
+        }),
         "Vehicles",
         "jwt-123"
       );
@@ -362,5 +370,77 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
 
     // Step 3: Vehicle should already be pre-filled with Audi A4 / 777AUD
     expect(await screen.findByDisplayValue("777AUD")).toBeInTheDocument();
+  });
+
+  it("prefills availableSeatCount from the selected saved vehicle defaultSeatCount in TransportOfferCreateEdit", async () => {
+    vi.spyOn(BaseService, "getPaged").mockImplementation(async (endpoint) => {
+      if (endpoint.startsWith("Vehicles")) {
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: [
+              {
+                id: "veh-auto-1",
+                make: "Audi",
+                model: "A4",
+                color: "Must",
+                defaultSeatCount: 3,
+                number: "777AUD",
+              },
+              {
+                id: "veh-auto-2",
+                make: "VW",
+                model: "Multivan",
+                color: "Hõbedane",
+                defaultSeatCount: 6,
+                number: "888VAN",
+              },
+            ],
+            page: 1,
+            pageSize: 50,
+            totalCount: 2,
+            totalPages: 1,
+          },
+        };
+      }
+      return {
+        ok: true,
+        statusCode: 200,
+        data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+      };
+    });
+
+    const user = userEvent.setup({ delay: null });
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <TransportOfferCreateEdit />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await user.type(await screen.findByLabelText(/^Linn/i), "Tallinn");
+    await user.type(screen.getByLabelText(/^Aadress/i), "Viru 1");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    await user.type(await screen.findByLabelText(/^Linn/i), "Tartu");
+    await user.type(screen.getByLabelText(/^Aadress/i), "Raekoja 1");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    expect(await screen.findByDisplayValue("777AUD")).toBeInTheDocument();
+    await user.click(screen.getByLabelText(/Vali salvestatud sõiduk/i));
+    await user.click(
+      await screen.findByRole("option", { name: /Hõbedane VW Multivan \(888VAN\)/i })
+    );
+    expect(screen.getByDisplayValue("888VAN")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+    expect(await screen.findByLabelText(/Vabu kohti/i)).toHaveValue(6);
   });
 });

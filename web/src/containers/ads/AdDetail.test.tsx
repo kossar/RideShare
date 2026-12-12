@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor, waitForElementToBeRemoved } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  waitForElementToBeRemoved,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { vi } from "vitest";
@@ -100,6 +107,7 @@ describe("AdDetail page", () => {
   });
 
   afterEach(async () => {
+    cleanup();
     window.localStorage.removeItem(THEME_STORAGE_KEY);
     await act(async () => {
       await setAppLanguage("et");
@@ -882,5 +890,44 @@ describe("AdDetail page", () => {
     expect(putPayload).not.toHaveProperty("isOwner");
     expect(putPayload).not.toHaveProperty("remainingSeatCount");
     expect(putPayload).not.toHaveProperty("poster");
+  });
+
+  it("displays vehicle color alongside make/model while gating plate before acceptance", async () => {
+    const lockedWithColor: TransportOfferModel = {
+      ...baseOffer,
+      isOwner: false,
+      contactUnlocked: false,
+      vehicle: {
+        id: "veh-1",
+        make: "Skoda",
+        model: "Octavia",
+        color: "Sinine",
+        number: null,
+      },
+    };
+
+    vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: lockedWithColor,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-token", firstname: "Mari", lastname: "Kask" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("Sinine Skoda Octavia")).toBeInTheDocument();
+    expect(screen.queryByText(/123ABC/i)).not.toBeInTheDocument();
   });
 });

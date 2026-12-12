@@ -198,7 +198,9 @@
       "savedSuccess": "Vehicle saved.",
       "deletedSuccess": "Vehicle deleted.",
       "deleteDialogTitle": "Delete vehicle",
-      "deleteDialogDescription": "Are you sure you want to delete this vehicle?"
+      "deleteDialogDescription": "Are you sure you want to delete this vehicle?",
+      "defaultSeatsBadge_one": "Default {{count}} seat",
+      "defaultSeatsBadge_other": "Default {{count}} seats"
     },
     "locations": {
       "title": "Saved locations",
@@ -477,6 +479,9 @@
       "vehicleModel": "Vehicle model",
       "vehicleMakeShort": "Make",
       "vehicleModelShort": "Model",
+      "vehicleColor": "Vehicle color",
+      "vehicleColorShort": "Color",
+      "vehicleDefaultSeats": "Default seat count",
       "vehicleNumber": "License plate",
       "vehicleNumberShort": "License plate"
     },
@@ -739,6 +744,8 @@
     "countryHelperText": "Defaults to Estonia if left empty",
     "selectSavedVehicle": "Select a saved vehicle",
     "enterNewVehicle": "Enter a new vehicle",
+    "saveLocationToProfile": "Save this address to my profile",
+    "saveVehicleToProfile": "Save this vehicle to my profile",
     "locationAutocompleteLabel": "Search address or city",
     "locationAutocompletePlaceholder": "e.g. Narva mnt 1, Tallinn",
     "locationAutocompleteNoOptions": "No matching addresses found",
@@ -798,6 +805,8 @@
     "startAddressRequired": "Origin address is required",
     "destAddressRequired": "Destination address is required",
     "vehicleNumberRequired": "License plate is required",
+    "vehicleColorMax": "Color cannot exceed 64 characters",
+    "vehicleDefaultSeatsRange": "Default seats must be between 1 and 50",
     "countNumber": "Count must be a number",
     "countMin": "Count must be at least 1",
     "personCountRequired": "Passenger count is required",

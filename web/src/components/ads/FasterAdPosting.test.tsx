@@ -483,18 +483,27 @@ describe("Faster ad posting wizard UX", () => {
       </MemoryRouter>
     );
 
-    // Step 1: New origin address
+    // Step 1: New origin address (opt in to save to profile)
     await user.type(await screen.findByLabelText(/^Linn/i), "Kuressaare");
     await user.type(screen.getByLabelText(/^Aadress/i), "Lossi 1");
+    await user.click(
+      screen.getByRole("checkbox", { name: /Salvesta see aadress minu profiilile/i })
+    );
     await user.click(screen.getByRole("button", { name: /Järgmine/i }));
 
-    // Step 2: New destination address
+    // Step 2: New destination address (opt in to save to profile)
     await user.type(await screen.findByLabelText(/^Linn/i), "Haapsalu");
     await user.type(screen.getByLabelText(/^Aadress/i), "Posti 10");
+    await user.click(
+      screen.getByRole("checkbox", { name: /Salvesta see aadress minu profiilile/i })
+    );
     await user.click(screen.getByRole("button", { name: /Järgmine/i }));
 
-    // Step 3: New vehicle
+    // Step 3: New vehicle (opt in to save to profile)
     await user.type(await screen.findByLabelText(/Reg number/i), "999NEW");
+    await user.click(
+      screen.getByRole("checkbox", { name: /Salvesta see sõiduk minu profiilile/i })
+    );
     await user.click(screen.getByRole("button", { name: /Järgmine/i }));
 
     // Step 4: Details + return trip
@@ -512,6 +521,11 @@ describe("Faster ad posting wizard UX", () => {
       expect(postSpy).toHaveBeenCalledTimes(2);
     });
 
+    const outboundPayload = postSpy.mock.calls[0][0] as Record<string, unknown>;
+    expect(outboundPayload.saveStartLocationToProfile).toBe(true);
+    expect(outboundPayload.saveDestinationLocationToProfile).toBe(true);
+    expect(outboundPayload.saveVehicleToProfile).toBe(true);
+
     const returnPayload = postSpy.mock.calls[1][0] as Record<string, unknown>;
     expect(returnPayload.startLocationId).toBe("created-loc-dest");
     expect(returnPayload.destinationLocationId).toBe("created-loc-start");
@@ -520,6 +534,85 @@ describe("Faster ad posting wizard UX", () => {
     expect(returnPayload.vehicleId).toBe("created-veh-1");
     expect(returnPayload.vehicle).toBeUndefined();
     expect(mockNavigate).toHaveBeenCalledWith("/transportoffers");
+  });
+
+  it("keeps save*ToProfile false by default and sends inline return trip payloads when not saved to profile", async () => {
+    vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+    });
+    const postSpy = vi
+      .spyOn(BaseService, "post")
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 201,
+        data: {
+          id: "offer-out",
+          startLocationId: "snap-loc-start",
+          destinationLocationId: "snap-loc-dest",
+          vehicleId: "snap-veh-1",
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 201,
+        data: { id: "offer-ret" },
+      });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-1", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <TransportOfferCreateEdit />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await user.type(await screen.findByLabelText(/^Linn/i), "Kuressaare");
+    await user.type(screen.getByLabelText(/^Aadress/i), "Lossi 1");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    await user.type(await screen.findByLabelText(/^Linn/i), "Haapsalu");
+    await user.type(screen.getByLabelText(/^Aadress/i), "Posti 10");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    await user.type(await screen.findByLabelText(/Reg number/i), "999NEW");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    await user.type(await screen.findByLabelText(/Vabu kohti/i), "2");
+    await user.click(screen.getByRole("button", { name: /Homme hommikul/i }));
+    await user.click(screen.getByRole("checkbox", { name: /Lisa ka tagasisõidu kuulutus/i }));
+    const returnInput = screen.getByLabelText(/Tagasisõidu algusaeg/i);
+    await user.click(returnInput);
+    await user.keyboard("200520281800");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    await user.click(await screen.findByRole("button", { name: /Lõpeta ja salvesta/i }));
+
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledTimes(2);
+    });
+
+    const outboundPayload = postSpy.mock.calls[0][0] as Record<string, unknown>;
+    expect(outboundPayload.saveStartLocationToProfile).toBe(false);
+    expect(outboundPayload.saveDestinationLocationToProfile).toBe(false);
+    expect(outboundPayload.saveVehicleToProfile).toBe(false);
+
+    const returnPayload = postSpy.mock.calls[1][0] as Record<string, unknown>;
+    expect(returnPayload.startLocationId).toBeNull();
+    expect(returnPayload.destinationLocationId).toBeNull();
+    expect(returnPayload.vehicleId).toBeNull();
+    expect(returnPayload.startLocation).toEqual(expect.objectContaining({ city: "Haapsalu" }));
+    expect(returnPayload.destinationLocation).toEqual(
+      expect.objectContaining({ city: "Kuressaare" })
+    );
+    expect(returnPayload.vehicle).toEqual(expect.objectContaining({ number: "999NEW" }));
   });
 
   it("supports adding, reordering, and submitting ordered intermediate stopLocations on offer creation", async () => {

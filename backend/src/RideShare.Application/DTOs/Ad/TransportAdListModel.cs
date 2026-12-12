@@ -40,6 +40,7 @@ public class TransportAdListModel
     public int? MedianResponseMinutes { get; set; }
     public string? VehicleMake { get; set; }
     public string? VehicleModel { get; set; }
+    public string? VehicleColor { get; set; }
 
     [OpenApiStringEnum(typeof(ELuggageSize))]
     public string? LuggageSize { get; set; }

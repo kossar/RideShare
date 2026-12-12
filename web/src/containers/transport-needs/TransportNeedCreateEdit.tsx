@@ -73,6 +73,8 @@ const TransportNeedCreateEdit = () => {
   const [returnStartAt, setReturnStartAt] = useState<Date | null>(null);
   const [returnStartAtError, setReturnStartAtError] = useState<string | undefined>(undefined);
   const [outboundCreated, setOutboundCreated] = useState<TransportNeedModel | null>(null);
+  const [saveStartLocationToProfile, setSaveStartLocationToProfile] = useState(false);
+  const [saveDestLocationToProfile, setSaveDestLocationToProfile] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [emailVerificationRequired, setEmailVerificationRequired] = useState(false);
   const [postCreateState, setPostCreateState] = useState<{
@@ -191,7 +193,12 @@ const TransportNeedCreateEdit = () => {
             setLocation={editStartLocation}
             savedLocations={savedLocations}
             selectedLocationId={selectedStartLocationId}
-            onSelectSavedLocation={selectSavedStartLocation}
+            onSelectSavedLocation={(locationId) => {
+              setSaveStartLocationToProfile(false);
+              selectSavedStartLocation(locationId);
+            }}
+            saveToProfile={saveStartLocationToProfile}
+            onSaveToProfileChange={setSaveStartLocationToProfile}
           />
         );
       case 1:
@@ -202,7 +209,12 @@ const TransportNeedCreateEdit = () => {
             setLocation={editDestinationLocation}
             savedLocations={savedLocations}
             selectedLocationId={selectedDestLocationId}
-            onSelectSavedLocation={selectSavedDestLocation}
+            onSelectSavedLocation={(locationId) => {
+              setSaveDestLocationToProfile(false);
+              selectSavedDestLocation(locationId);
+            }}
+            saveToProfile={saveDestLocationToProfile}
+            onSaveToProfileChange={setSaveDestLocationToProfile}
           />
         );
       case 2:
@@ -278,6 +290,8 @@ const TransportNeedCreateEdit = () => {
         destinationLocation: selectedDestLocationId
           ? undefined
           : toCreateLocationPayload(transportNeed.destinationLocation, defaultCountry),
+        saveStartLocationToProfile: !selectedStartLocationId && saveStartLocationToProfile,
+        saveDestinationLocationToProfile: !selectedDestLocationId && saveDestLocationToProfile,
         personCount: transportNeed.personCount,
         price: transportNeed.price ?? 0,
         isAd: transportNeed.isAd,
@@ -315,7 +329,11 @@ const TransportNeedCreateEdit = () => {
       } = resolveReturnLocationIds(
         selectedStartLocationId,
         selectedDestLocationId,
-        createdOutbound
+        createdOutbound,
+        {
+          startSavedToProfile: saveStartLocationToProfile,
+          destSavedToProfile: saveDestLocationToProfile,
+        }
       );
       const returnPayload: CreateUpdateTransportNeedModel = {
         startLocationId: returnStartLocationId,
@@ -326,6 +344,8 @@ const TransportNeedCreateEdit = () => {
         destinationLocation: returnDestLocationId
           ? undefined
           : toCreateLocationPayload(transportNeed.startLocation, defaultCountry),
+        saveStartLocationToProfile: false,
+        saveDestinationLocationToProfile: false,
         personCount: transportNeed.personCount,
         price: transportNeed.price ?? 0,
         isAd: transportNeed.isAd,
