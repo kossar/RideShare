@@ -593,6 +593,7 @@ public class AccountServiceTests
     public async Task UpdateProfileAsync_RejectsDuplicateEmailAndUpdatesValidChanges()
     {
         var user = CreateUser("user@rideshare.ee", firstName: "Old", lastName: "Name");
+        user.EmailConfirmed = true;
         var other = CreateUser("taken@rideshare.ee");
         var harness = CreateHarness(user, other);
         harness.ReviewService.StatsByUser[user.Id] = (5.0, 2);
@@ -623,6 +624,7 @@ public class AccountServiceTests
         sameEmailResult.Data.Roles.Should().BeEmpty();
         sameEmailResult.Data.JwtResponse.Should().BeNull();
         harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().BeEmpty();
+        harness.EmailSender.SentMessages.Should().BeEmpty();
 
         var emailChangedResult = await harness.Service.UpdateProfileAsync(
             user.Id,
@@ -637,6 +639,7 @@ public class AccountServiceTests
         emailChangedResult.Outcome.Should().Be(AccountOutcome.Success);
         emailChangedResult.Data!.Id.Should().Be(user.Id);
         emailChangedResult.Data.Email.Should().Be("updated@rideshare.ee");
+        emailChangedResult.Data.EmailConfirmed.Should().BeFalse();
         emailChangedResult.Data.JwtResponse.Should().NotBeNull();
         emailChangedResult.Data.JwtResponse!.UserId.Should().Be(user.Id);
         emailChangedResult.Data.JwtResponse.Token.Should().NotBeNullOrWhiteSpace();
@@ -650,6 +653,8 @@ public class AccountServiceTests
         var refreshedJwt = new JwtSecurityTokenHandler().ReadJwtToken(emailChangedResult.Data.JwtResponse.Token);
         refreshedJwt.Claims.Should().Contain(c =>
             c.Type == "AspNet.Identity.SecurityStamp" && c.Value == user.SecurityStamp);
+        harness.EmailSender.SentMessages.Should().ContainSingle(m =>
+            m.ToEmail == "updated@rideshare.ee" && m.Body.Contains("/identity/confirm-email?"));
     }
 
     [Fact]
@@ -1369,6 +1374,7 @@ public class AccountServiceTests
         public override Task<IdentityResult> SetEmailAsync(User user, string? email)
         {
             user.Email = email;
+            user.EmailConfirmed = false;
             user.SecurityStamp = Guid.NewGuid().ToString("N");
             return Task.FromResult(IdentityResult.Success);
         }

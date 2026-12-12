@@ -9,6 +9,7 @@ using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.IntegrationTests.Factories;
+using RideShare.IntegrationTests.Helpers;
 using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
@@ -25,7 +26,7 @@ public class AdDetailAndOfferUpdateTests : IClassFixture<RideShareWebApplication
     private HttpClient CreateClient() =>
         _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
-    private static async Task<string> RegisterAsync(HttpClient client, string email, string phone, string firstName, string lastName)
+    private async Task<string> RegisterAsync(HttpClient client, string email, string phone, string firstName, string lastName)
     {
         var resp = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
         {
@@ -38,6 +39,7 @@ public class AdDetailAndOfferUpdateTests : IClassFixture<RideShareWebApplication
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
         var jwt = await resp.Content.ReadFromJsonAsync<JwtResponse>();
+        await _factory.ConfirmUserEmailAsync(email);
         return jwt!.Token;
     }
 

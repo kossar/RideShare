@@ -8,6 +8,7 @@ import type {
   TransportNeedModel,
 } from "../../api/types";
 import LocationCreateEdit from "../../components/LocationCreateEdit";
+import EmailVerificationRequiredBanner from "../../components/EmailVerificationRequiredBanner";
 import OppositeSideSuggestionsCard from "../../components/ads/OppositeSideSuggestionsCard";
 import RecurrenceDatePicker from "../../components/ads/RecurrenceDatePicker";
 import ReturnTripSection from "../../components/ads/ReturnTripSection";
@@ -26,7 +27,7 @@ import {
 import { CreateInitialObjects } from "../../helpers/CreateInitialObjects";
 import { ValidationInitializer } from "../../helpers/ValidationInitializer";
 import { useWizardLocations } from "../../hooks/useWizardLocations";
-import { BaseService } from "../../services/BaseService";
+import { BaseService, isEmailVerificationRequiredError } from "../../services/BaseService";
 import { TransportService } from "../../services/TransportService";
 import type { LocationDraft, TransportNeedDraft } from "../../types/adWizardTypes";
 import { locationValidation, transportNeedValidation } from "../../validation/schemas";
@@ -73,6 +74,7 @@ const TransportNeedCreateEdit = () => {
   const [returnStartAtError, setReturnStartAtError] = useState<string | undefined>(undefined);
   const [outboundCreated, setOutboundCreated] = useState<TransportNeedModel | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [emailVerificationRequired, setEmailVerificationRequired] = useState(false);
   const [postCreateState, setPostCreateState] = useState<{
     adId: string;
     originCity?: string | null;
@@ -249,6 +251,7 @@ const TransportNeedCreateEdit = () => {
 
   const addItem = async () => {
     setSubmitError(null);
+    setEmailVerificationRequired(false);
     if (!transportNeed.startAt) {
       setSubmitError(t("validation.startAtRequired"));
       return;
@@ -295,7 +298,11 @@ const TransportNeedCreateEdit = () => {
         token
       );
       if (!transportNeedResult.ok || !transportNeedResult.data) {
-        setSubmitError(transportNeedResult.messages?.join(" ") ?? t("wizard.saveFailed"));
+        if (isEmailVerificationRequiredError(transportNeedResult)) {
+          setEmailVerificationRequired(true);
+        } else {
+          setSubmitError(transportNeedResult.messages?.join(" ") ?? t("wizard.saveFailed"));
+        }
         return;
       }
       createdOutbound = transportNeedResult.data;
@@ -339,11 +346,15 @@ const TransportNeedCreateEdit = () => {
       );
       if (!returnResult.ok || !returnResult.data) {
         setOutboundCreated(createdOutbound);
-        setSubmitError(
-          t("wizard.returnTrip.partialFailure", {
-            error: returnResult.messages?.join(" ") ?? t("wizard.saveFailed"),
-          })
-        );
+        if (isEmailVerificationRequiredError(returnResult)) {
+          setEmailVerificationRequired(true);
+        } else {
+          setSubmitError(
+            t("wizard.returnTrip.partialFailure", {
+              error: returnResult.messages?.join(" ") ?? t("wizard.saveFailed"),
+            })
+          );
+        }
         return;
       }
     }
@@ -410,6 +421,9 @@ const TransportNeedCreateEdit = () => {
                   destinationLocation={transportNeed.destinationLocation}
                   onSwap={swapLocations}
                 />
+              ) : null}
+              {emailVerificationRequired ? (
+                <EmailVerificationRequiredBanner jwt={appState.auth.token} sx={{ mb: 2 }} />
               ) : null}
               {submitError ? (
                 <Alert severity="error" sx={{ mb: 2 }}>

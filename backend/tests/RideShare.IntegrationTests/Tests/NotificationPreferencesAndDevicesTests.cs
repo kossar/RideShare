@@ -32,6 +32,7 @@ using RideShare.Domain.Identity;
 using RideShare.Infrastructure.Persistence;
 using RideShare.Infrastructure.Repositories;
 using RideShare.IntegrationTests.Factories;
+using RideShare.IntegrationTests.Helpers;
 using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
@@ -86,6 +87,7 @@ public partial class NotificationPreferencesAndDevicesTests : IClassFixture<Ride
     }
 
     private static async Task<string> RegisterAsync(
+        WebApplicationFactory<Program> factory,
         HttpClient client,
         string email,
         string phone,
@@ -102,6 +104,7 @@ public partial class NotificationPreferencesAndDevicesTests : IClassFixture<Ride
             PhoneNumber = phone
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        await factory.ConfirmUserEmailAsync(email);
         var jwt = await resp.Content.ReadFromJsonAsync<JwtResponse>();
         return jwt!.Token;
     }
@@ -115,8 +118,8 @@ public partial class NotificationPreferencesAndDevicesTests : IClassFixture<Ride
         using var userB = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         using var anon = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
-        var tokenA = await RegisterAsync(userA, $"deva-{Guid.NewGuid():N}@rideshare.ee", "+372 5400 0001", "Anna", "Aas");
-        var tokenB = await RegisterAsync(userB, $"devb-{Guid.NewGuid():N}@rideshare.ee", "+372 5400 0002", "Bruno", "Birk");
+        var tokenA = await RegisterAsync(factory, userA, $"deva-{Guid.NewGuid():N}@rideshare.ee", "+372 5400 0001", "Anna", "Aas");
+        var tokenB = await RegisterAsync(factory, userB, $"devb-{Guid.NewGuid():N}@rideshare.ee", "+372 5400 0002", "Bruno", "Birk");
 
         userA.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokenA);
         userB.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokenB);
@@ -246,8 +249,8 @@ public partial class NotificationPreferencesAndDevicesTests : IClassFixture<Ride
         var passengerEmail = $"prefp-{Guid.NewGuid():N}@rideshare.ee";
         var driverEmail = $"prefd-{Guid.NewGuid():N}@rideshare.ee";
 
-        var passengerToken = await RegisterAsync(passenger, passengerEmail, "+372 5400 0011", "Kati", "Kask");
-        var driverToken = await RegisterAsync(driver, driverEmail, "+372 5400 0012", "Peeter", "Puu");
+        var passengerToken = await RegisterAsync(factory, passenger, passengerEmail, "+372 5400 0011", "Kati", "Kask");
+        var driverToken = await RegisterAsync(factory, driver, driverEmail, "+372 5400 0012", "Peeter", "Puu");
 
         passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
         driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
@@ -386,7 +389,7 @@ public partial class NotificationPreferencesAndDevicesTests : IClassFixture<Ride
         using var _f = factory;
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         var email = $"race-{Guid.NewGuid():N}@rideshare.ee";
-        var tokenJwt = await RegisterAsync(client, email, "+372 5400 0099", "Mari", "Mets");
+        var tokenJwt = await RegisterAsync(factory, client, email, "+372 5400 0099", "Mari", "Mets");
         tokenJwt.Should().NotBeNullOrEmpty();
 
         var pushToken = $"fcm-race-{Guid.NewGuid():N}";
@@ -447,7 +450,7 @@ public partial class NotificationPreferencesAndDevicesTests : IClassFixture<Ride
         using var _f = factory;
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         var email = $"pref-race-{Guid.NewGuid():N}@rideshare.ee";
-        var tokenJwt = await RegisterAsync(client, email, "+372 5400 0098", "Tarmo", "Tamm");
+        var tokenJwt = await RegisterAsync(factory, client, email, "+372 5400 0098", "Tarmo", "Tamm");
         tokenJwt.Should().NotBeNullOrEmpty();
 
         Guid userId;
@@ -558,7 +561,7 @@ public partial class NotificationPreferencesAndDevicesTests : IClassFixture<Ride
         using var _f = factory;
         using var setupClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         var email = $"pref-parallel-{Guid.NewGuid():N}@rideshare.ee";
-        var tokenJwt = await RegisterAsync(setupClient, email, "+372 5400 0097", "Liis", "Lepp");
+        var tokenJwt = await RegisterAsync(factory, setupClient, email, "+372 5400 0097", "Liis", "Lepp");
 
         bool isPostgres;
         Guid userId;

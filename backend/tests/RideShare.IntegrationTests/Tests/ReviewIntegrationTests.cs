@@ -17,6 +17,7 @@ using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
+using RideShare.IntegrationTests.Helpers;
 using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
@@ -76,7 +77,7 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
         await db.SaveChangesAsync();
     }
 
-    private static async Task<string> RegisterAsync(
+    private async Task<string> RegisterAsync(
         HttpClient client,
         string email,
         string firstName,
@@ -91,6 +92,7 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
             LastName = lastName
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        await _factory.ConfirmUserEmailAsync(email);
         return (await resp.Content.ReadFromJsonAsync<JwtResponse>())!.Token;
     }
 

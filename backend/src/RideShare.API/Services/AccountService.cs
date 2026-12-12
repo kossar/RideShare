@@ -445,7 +445,7 @@ internal sealed class AccountService : IAccountService
     {
         var trimmedEmail = dto.Email.Trim();
         List<string>? identityErrors = null;
-        (User? User, JwtResponse? JwtResponse) updateOutcome;
+        (User? User, JwtResponse? JwtResponse, bool EmailChanged) updateOutcome;
 
         try
         {
@@ -454,7 +454,7 @@ internal sealed class AccountService : IAccountService
                 var appUser = await _userManager.FindByIdAsync(userId.ToString());
                 if (appUser == null || appUser.IsDeleted)
                 {
-                    return ((User?)null, (JwtResponse?)null);
+                    return ((User?)null, (JwtResponse?)null, false);
                 }
 
                 var initialSecurityStamp = appUser.SecurityStamp;
@@ -519,7 +519,7 @@ internal sealed class AccountService : IAccountService
                         ct);
                 }
 
-                return (appUser, refreshedJwt);
+                return (appUser, refreshedJwt, emailChanged);
             }, cancellationToken);
         }
         catch (IdentityRollbackException)
@@ -535,6 +535,11 @@ internal sealed class AccountService : IAccountService
         if (updateOutcome.JwtResponse != null)
         {
             await _realtimeSessionRevoker.DisconnectUserAsync(updateOutcome.User.Id, cancellationToken);
+        }
+
+        if (updateOutcome.EmailChanged)
+        {
+            await SendVerificationEmailAsync(updateOutcome.User, cancellationToken);
         }
 
         var roles = updateOutcome.JwtResponse?.Roles

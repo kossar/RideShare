@@ -23,6 +23,7 @@ using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
 using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
+using RideShare.IntegrationTests.Helpers;
 using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
@@ -62,6 +63,7 @@ public class NotificationIntegrationTests : IClassFixture<RideShareWebApplicatio
     }
 
     private static async Task<string> RegisterAsync(
+        WebApplicationFactory<Program> factory,
         HttpClient client,
         string email,
         string phone,
@@ -78,6 +80,7 @@ public class NotificationIntegrationTests : IClassFixture<RideShareWebApplicatio
             PhoneNumber = phone
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        await factory.ConfirmUserEmailAsync(email);
         var jwt = await resp.Content.ReadFromJsonAsync<JwtResponse>();
         return jwt!.Token;
     }
@@ -96,9 +99,9 @@ public class NotificationIntegrationTests : IClassFixture<RideShareWebApplicatio
         var driverEmail = $"nd-{Guid.NewGuid():N}@rideshare.ee";
         var bystanderEmail = $"nb-{Guid.NewGuid():N}@rideshare.ee";
 
-        var passengerToken = await RegisterAsync(passenger, passengerEmail, "+372 5300 0001", "Laura", "Lepp");
-        var driverToken = await RegisterAsync(driver, driverEmail, "+372 5300 0002", "Marten", "Mägi");
-        var bystanderToken = await RegisterAsync(bystander, bystanderEmail, "+372 5300 0003", "Oskar", "Oja");
+        var passengerToken = await RegisterAsync(factory, passenger, passengerEmail, "+372 5300 0001", "Laura", "Lepp");
+        var driverToken = await RegisterAsync(factory, driver, driverEmail, "+372 5300 0002", "Marten", "Mägi");
+        var bystanderToken = await RegisterAsync(factory, bystander, bystanderEmail, "+372 5300 0003", "Oskar", "Oja");
 
         passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
         driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
@@ -211,8 +214,8 @@ public class NotificationIntegrationTests : IClassFixture<RideShareWebApplicatio
         using var passenger = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         using var driver = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
-        var passengerToken = await RegisterAsync(passenger, $"np-page-{Guid.NewGuid():N}@rideshare.ee", "+372 5310 0001", "Laura", "Lepp");
-        var driverToken = await RegisterAsync(driver, $"nd-page-{Guid.NewGuid():N}@rideshare.ee", "+372 5310 0002", "Marten", "Mägi");
+        var passengerToken = await RegisterAsync(factory, passenger, $"np-page-{Guid.NewGuid():N}@rideshare.ee", "+372 5310 0001", "Laura", "Lepp");
+        var driverToken = await RegisterAsync(factory, driver, $"nd-page-{Guid.NewGuid():N}@rideshare.ee", "+372 5310 0002", "Marten", "Mägi");
 
         passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
         driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
@@ -319,8 +322,8 @@ public class NotificationIntegrationTests : IClassFixture<RideShareWebApplicatio
         using var passenger = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         using var driver = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
-        var passengerToken = await RegisterAsync(passenger, $"nf-pas-{Guid.NewGuid():N}@rideshare.ee", "+372 5320 0001", "Laura", "Lepp");
-        var driverToken = await RegisterAsync(driver, $"nf-drv-{Guid.NewGuid():N}@rideshare.ee", "+372 5320 0002", "Marten", "Mägi");
+        var passengerToken = await RegisterAsync(factory, passenger, $"nf-pas-{Guid.NewGuid():N}@rideshare.ee", "+372 5320 0001", "Laura", "Lepp");
+        var driverToken = await RegisterAsync(factory, driver, $"nf-drv-{Guid.NewGuid():N}@rideshare.ee", "+372 5320 0002", "Marten", "Mägi");
         passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
         driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
 

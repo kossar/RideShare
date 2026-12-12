@@ -7,7 +7,14 @@ import { IMessages } from "../types/IMessages";
 interface IProblemDetails {
   title?: string;
   detail?: string;
+  code?: string;
   errors?: Record<string, string[]>;
+}
+
+export function isEmailVerificationRequiredError(
+  response?: Pick<IFetchResponse<unknown>, "statusCode" | "errorCode"> | null
+): boolean {
+  return response?.statusCode === 403 && response?.errorCode === "email_verification_required";
 }
 
 export interface IPagedResult<T> {
@@ -184,9 +191,13 @@ export abstract class BaseService {
         messages: [],
       };
     }
+    const data = error.response?.data as (Partial<IMessages> & IProblemDetails) | undefined;
+    const errorCode =
+      typeof data?.code === "string" && data.code.trim().length > 0 ? data.code.trim() : undefined;
     return {
       ok: false,
       statusCode: error.response?.status ?? 0,
+      ...(errorCode ? { errorCode } : {}),
       messages: this.extractErrorMessages(error),
     };
   }

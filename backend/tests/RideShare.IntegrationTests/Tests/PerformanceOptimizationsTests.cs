@@ -15,6 +15,7 @@ using RideShare.Application.DTOs.Vehicle;
 using RideShare.Application.Interfaces;
 using RideShare.Infrastructure.Services;
 using RideShare.IntegrationTests.Factories;
+using RideShare.IntegrationTests.Helpers;
 using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
@@ -73,16 +74,19 @@ public class PerformanceOptimizationsTests : IClassFixture<RideShareWebApplicati
             FirstName = "Perf",
             LastName = "Passenger"
         })).Content.ReadFromJsonAsync<JwtResponse>();
+        await factory.ConfirmUserEmailAsync(passengerEmail);
         passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pReg!.Token);
 
+        var driverEmail = $"perf_drv_{Guid.NewGuid():N}@rideshare.ee";
         var dReg = await (await driver.PostAsJsonAsync("api/v1/Account/Register", new Register
         {
-            Email = $"perf_drv_{Guid.NewGuid():N}@rideshare.ee",
+            Email = driverEmail,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
             FirstName = "Perf",
             LastName = "Driver"
         })).Content.ReadFromJsonAsync<JwtResponse>();
+        await factory.ConfirmUserEmailAsync(driverEmail);
         driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", dReg!.Token);
 
         var need = await (await passenger.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel

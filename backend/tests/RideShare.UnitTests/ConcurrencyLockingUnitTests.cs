@@ -23,6 +23,74 @@ namespace RideShare.UnitTests;
 public class ConcurrencyLockingUnitTests
 {
     [Fact]
+    public async Task MarketplaceWriteServices_WhenEmailNotConfirmed_ReturnForbiddenWithEmailVerificationRequiredCode()
+    {
+        var userId = Guid.NewGuid();
+        var uow = new LockingTestUnitOfWork
+        {
+            UserRepo = { EmailConfirmed = false }
+        };
+
+        var offerService = new TransportOfferService(
+            uow,
+            new NoOpSavedAlertService(),
+            new NoOpMatchLifecycleService(),
+            NullLogger<TransportOfferService>.Instance);
+        var needService = new TransportNeedService(
+            uow,
+            new NoOpSavedAlertService(),
+            new NoOpMatchLifecycleService(),
+            NullLogger<TransportNeedService>.Instance);
+        var transportService = new TransportService(uow, new NoOpNotificationService());
+
+        var offerResult = await offerService.CreateResultAsync(
+            new CreateUpdateTransportOfferModel
+            {
+                AvailableSeatCount = 2,
+                Price = 10m,
+                IsAd = true,
+                StartAt = DateTime.UtcNow.AddDays(2)
+            },
+            userId);
+        offerResult.Outcome.Should().Be(ServiceOutcome.Forbidden);
+        offerResult.ErrorCode.Should().Be(ApiErrorCodes.EmailVerificationRequired);
+
+        var needResult = await needService.CreateResultAsync(
+            new CreateUpdateTransportNeedModel
+            {
+                PersonCount = 1,
+                Price = 10m,
+                IsAd = true,
+                StartAt = DateTime.UtcNow.AddDays(2)
+            },
+            userId);
+        needResult.Outcome.Should().Be(ServiceOutcome.Forbidden);
+        needResult.ErrorCode.Should().Be(ApiErrorCodes.EmailVerificationRequired);
+
+        var offerForNeedResult = await transportService.OfferForNeedAsync(
+            Guid.NewGuid(),
+            new OfferForNeedRequest
+            {
+                Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "123ABC" },
+                AvailableSeatCount = 2,
+                Price = 10m
+            },
+            userId);
+        offerForNeedResult.Outcome.Should().Be(ServiceOutcome.Forbidden);
+        offerForNeedResult.ErrorCode.Should().Be(ApiErrorCodes.EmailVerificationRequired);
+
+        var requestForOfferResult = await transportService.RequestForOfferAsync(
+            Guid.NewGuid(),
+            new RequestForOfferRequest { PersonCount = 1, Price = 10m },
+            userId);
+        requestForOfferResult.Outcome.Should().Be(ServiceOutcome.Forbidden);
+        requestForOfferResult.ErrorCode.Should().Be(ApiErrorCodes.EmailVerificationRequired);
+
+        uow.TransactionCount.Should().Be(0);
+        uow.SaveChangesCount.Should().Be(0);
+    }
+
+    [Fact]
     public async Task OfferForNeedAsync_WhenLockedNeedBecomesDeleted_ReturnsNotFoundWithoutSaving()
     {
         var needOwnerId = Guid.NewGuid();
@@ -1212,6 +1280,9 @@ public class ConcurrencyLockingUnitTests
             Task.FromResult<PublicUserBasicInfo?>(new PublicUserBasicInfo(userId, "Pas", DateTime.UtcNow.AddDays(-10), EmailConfirmed));
 
         public Task<bool> IsActiveAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(true);
+
+        public Task<bool> IsEmailConfirmedAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(EmailConfirmed);
     }
 
     private sealed class StubReviewRepository : IReviewRepository

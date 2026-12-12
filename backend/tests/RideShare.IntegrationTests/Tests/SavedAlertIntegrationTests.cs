@@ -18,6 +18,7 @@ using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Application.Interfaces;
 using RideShare.IntegrationTests.Factories;
+using RideShare.IntegrationTests.Helpers;
 using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
@@ -58,6 +59,7 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
     }
 
     private static async Task<string> RegisterAsync(
+        WebApplicationFactory<Program> factory,
         HttpClient client,
         string email,
         string firstName,
@@ -73,6 +75,7 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
             PhoneNumber = "+372 5400 0000"
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        await factory.ConfirmUserEmailAsync(email);
         var jwt = await resp.Content.ReadFromJsonAsync<JwtResponse>();
         return jwt!.Token;
     }
@@ -98,10 +101,10 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
 
         userA.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer",
-            await RegisterAsync(userA, $"alerts-a-{Guid.NewGuid():N}@rideshare.ee", "Alice", "Alert"));
+            await RegisterAsync(factory, userA, $"alerts-a-{Guid.NewGuid():N}@rideshare.ee", "Alice", "Alert"));
         userB.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer",
-            await RegisterAsync(userB, $"alerts-b-{Guid.NewGuid():N}@rideshare.ee", "Bob", "Alert"));
+            await RegisterAsync(factory, userB, $"alerts-b-{Guid.NewGuid():N}@rideshare.ee", "Bob", "Alert"));
 
         // Invalid input returns 400
         (await userA.PostAsJsonAsync("api/v1/Alerts", new CreateSavedAlertRequest
@@ -173,12 +176,12 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
         var mismatchSubEmail = $"mismatch-{Guid.NewGuid():N}@rideshare.ee";
         var deletedSubEmail = $"deleted-{Guid.NewGuid():N}@rideshare.ee";
 
-        poster.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await RegisterAsync(poster, posterEmail, "Poster", "User"));
-        offerSub.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await RegisterAsync(offerSub, offerSubEmail, "Offer", "Sub"));
-        anySub.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await RegisterAsync(anySub, anySubEmail, "Any", "Sub"));
-        needSub.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await RegisterAsync(needSub, needSubEmail, "Need", "Sub"));
-        mismatchSub.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await RegisterAsync(mismatchSub, mismatchSubEmail, "Mismatch", "Sub"));
-        deletedSub.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await RegisterAsync(deletedSub, deletedSubEmail, "Deleted", "Sub"));
+        poster.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await RegisterAsync(factory, poster, posterEmail, "Poster", "User"));
+        offerSub.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await RegisterAsync(factory, offerSub, offerSubEmail, "Offer", "Sub"));
+        anySub.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await RegisterAsync(factory, anySub, anySubEmail, "Any", "Sub"));
+        needSub.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await RegisterAsync(factory, needSub, needSubEmail, "Need", "Sub"));
+        mismatchSub.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await RegisterAsync(factory, mismatchSub, mismatchSubEmail, "Mismatch", "Sub"));
+        deletedSub.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await RegisterAsync(factory, deletedSub, deletedSubEmail, "Deleted", "Sub"));
 
         var targetDay = DateTime.UtcNow.Date.AddDays(5);
 
@@ -327,13 +330,13 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
 
         poster.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer",
-            await RegisterAsync(poster, $"pref-poster-{Guid.NewGuid():N}@rideshare.ee", "Poster", "Driver"));
+            await RegisterAsync(factory, poster, $"pref-poster-{Guid.NewGuid():N}@rideshare.ee", "Poster", "Driver"));
         subscriber.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer",
-            await RegisterAsync(subscriber, $"pref-sub-{Guid.NewGuid():N}@rideshare.ee", "Sub", "Rider"));
+            await RegisterAsync(factory, subscriber, $"pref-sub-{Guid.NewGuid():N}@rideshare.ee", "Sub", "Rider"));
         otherUser.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer",
-            await RegisterAsync(otherUser, $"pref-other-{Guid.NewGuid():N}@rideshare.ee", "Other", "User"));
+            await RegisterAsync(factory, otherUser, $"pref-other-{Guid.NewGuid():N}@rideshare.ee", "Other", "User"));
 
         var tag = Guid.NewGuid().ToString("N")[..6];
         var originCity = $"Tallinn-{tag}";

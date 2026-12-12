@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NotificationModel, TransportMatchModel } from "../../api/types";
 import type { MatchStatusChangedEvent } from "../../services/RealtimeService";
+import { AccountService } from "../../services/AccountService";
 import { BaseService } from "../../services/BaseService";
 import { ModerationService } from "../../services/ModerationService";
 import { ReviewService } from "../../services/ReviewService";
@@ -1780,5 +1781,75 @@ describe("RideMatchingSection", () => {
       );
     });
     expect(await screen.findByText("Mitteilmumine vaidlustatud")).toBeInTheDocument();
+  });
+
+  it("shows inline email verification banner with one-click resend and preserves form state on 403 email_verification_required", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(TransportService, "getForOffer")
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([]) })
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([submittedMatch]) });
+
+    const reqSpy = vi
+      .spyOn(TransportService, "requestForOffer")
+      .mockResolvedValueOnce({
+        ok: false,
+        statusCode: 403,
+        errorCode: "email_verification_required",
+        messages: ["You must verify your email address before requesting a seat."],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 201,
+        data: submittedMatch,
+      });
+
+    const resendSpy = vi.spyOn(AccountService, "resendConfirmationEmail").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { messages: ["Verification email sent."] },
+    });
+
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={false}
+          defaultCount={3}
+          defaultPrice={15}
+          jwt="jwt-unverified"
+        />
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole("button", { name: /^Esita soov$/i }));
+    const notesInput = await screen.findByLabelText(/Lisainfo/i);
+    await user.type(notesInput, "Võtan ühe seljakoti kaasa");
+    await user.click(screen.getByRole("button", { name: /^Saada soov$/i }));
+
+    expect(
+      await screen.findByText(/Palun kinnita enne sõitude lisamist või broneerimist oma e-posti/i)
+    ).toBeInTheDocument();
+    // Form remains open with entered values intact
+    expect(screen.getByLabelText(/Lisainfo/i)).toHaveValue("Võtan ühe seljakoti kaasa");
+
+    await user.click(screen.getByRole("button", { name: /Saada kinnituskiri uuesti/i }));
+    await waitFor(() => {
+      expect(resendSpy).toHaveBeenCalledWith("jwt-unverified");
+    });
+    expect(
+      await screen.findByText(/Kinnituskiri saadetud! Palun kontrolli oma postkasti/i)
+    ).toBeInTheDocument();
+
+    // Retry submit after verifying email -> succeeds with preserved form value
+    await user.click(screen.getByRole("button", { name: /^Saada soov$/i }));
+    await waitFor(() => {
+      expect(reqSpy).toHaveBeenCalledTimes(2);
+    });
+    expect(reqSpy).toHaveBeenLastCalledWith(
+      "offer-1",
+      expect.objectContaining({ description: "Võtan ühe seljakoti kaasa" }),
+      "jwt-unverified"
+    );
   });
 });

@@ -21,6 +21,7 @@ using RideShare.Domain.Enums;
 using RideShare.Domain.Identity;
 using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
+using RideShare.IntegrationTests.Helpers;
 using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
@@ -37,7 +38,7 @@ public class AdDeletionHistoryPreservationTests : IClassFixture<RideShareWebAppl
     private HttpClient CreateClient() =>
         _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
-    private static async Task<(string Token, Guid UserId)> RegisterAsync(
+    private async Task<(string Token, Guid UserId)> RegisterAsync(
         HttpClient client,
         string email,
         string firstName,
@@ -54,6 +55,7 @@ public class AdDeletionHistoryPreservationTests : IClassFixture<RideShareWebAppl
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
         var jwt = await resp.Content.ReadFromJsonAsync<JwtResponse>();
+        await _factory.ConfirmUserEmailAsync(email);
         var handler = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler();
         var parsed = handler.ReadJwtToken(jwt!.Token);
         var userId = Guid.Parse(parsed.Claims.First(c => c.Type == System.Security.Claims.ClaimTypes.NameIdentifier).Value);

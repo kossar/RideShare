@@ -120,6 +120,7 @@
     "confirmEmailToken": "Kinnituskood",
     "confirmEmailSubmit": "Kinnita e-mail",
     "goToProfile": "Mine profiilile",
+    "emailVerificationRequiredBanner": "Palun kinnita enne sõitude lisamist või broneerimist oma e-posti aadress. Ava postkastis olev kinnituslink või saada kinnituskiri allpool uuesti.",
     "rateLimited": "Liiga palju päringuid. Palun oota hetk ja proovi uuesti.",
     "noAccountYet": "Kontot veel ei ole?",
     "alreadyHaveAccount": "Konto juba olemas?",

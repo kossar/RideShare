@@ -57,6 +57,13 @@ public class TransportService : ITransportService
         Guid driverUserId,
         CancellationToken cancellationToken = default)
     {
+        if (!await _unitOfWork.Users.IsEmailConfirmedAsync(driverUserId, cancellationToken))
+        {
+            return ServiceResult.Forbidden<TransportMatchModel>(
+                "You must verify your email address before offering a ride.",
+                ApiErrorCodes.EmailVerificationRequired);
+        }
+
         (ServiceResult<TransportMatchModel>? Failure, SubmissionCommitInfo? CommitInfo) outcome;
         try
         {
@@ -235,6 +242,13 @@ public class TransportService : ITransportService
         Guid passengerUserId,
         CancellationToken cancellationToken = default)
     {
+        if (!await _unitOfWork.Users.IsEmailConfirmedAsync(passengerUserId, cancellationToken))
+        {
+            return ServiceResult.Forbidden<TransportMatchModel>(
+                "You must verify your email address before requesting a seat.",
+                ApiErrorCodes.EmailVerificationRequired);
+        }
+
         (ServiceResult<TransportMatchModel>? Failure, SubmissionCommitInfo? CommitInfo) outcome;
         try
         {

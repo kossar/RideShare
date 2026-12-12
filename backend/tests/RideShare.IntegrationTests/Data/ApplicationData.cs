@@ -31,6 +31,7 @@ public class ApplicationData
             PhoneNumber = "123",
             FirstName = "user",
             LastName = "user",
+            EmailConfirmed = true,
             IsDeleted = false,
             CreatedAt = DateTime.UtcNow
 

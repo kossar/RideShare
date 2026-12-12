@@ -14,6 +14,7 @@ using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Domain.Identity;
 using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
+using RideShare.IntegrationTests.Helpers;
 using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
@@ -30,7 +31,7 @@ public class ModerationAndAdminIntegrationTests : IClassFixture<RideShareWebAppl
     private HttpClient CreateClient() =>
         _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
-    private static async Task<JwtResponse> RegisterJwtAsync(
+    private async Task<JwtResponse> RegisterJwtAsync(
         HttpClient client,
         string email,
         string firstName,
@@ -47,10 +48,11 @@ public class ModerationAndAdminIntegrationTests : IClassFixture<RideShareWebAppl
             DeviceName = deviceName
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        await _factory.ConfirmUserEmailAsync(email);
         return (await resp.Content.ReadFromJsonAsync<JwtResponse>())!;
     }
 
-    private static async Task<string> RegisterAsync(
+    private async Task<string> RegisterAsync(
         HttpClient client,
         string email,
         string firstName,

@@ -84,12 +84,12 @@ public class ReliabilityScorecardTests : IClassFixture<RideShareWebApplicationFa
             emailConfirmed: true);
         using var _o1 = other1;
 
-        var (other2, _) = await CreateUserClientAsync(
+        var (other2, other2Id) = await CreateUserClientAsync(
             factory,
             $"other2-{Guid.NewGuid():N}@rideshare.ee",
             "Anu",
             "Aas",
-            emailConfirmed: false);
+            emailConfirmed: true);
         using var _o2 = other2;
 
         // 1. Subject completes 2 rides as Driver (via offers responded to at 10 min and 30 min -> median 20 min)
@@ -375,18 +375,6 @@ public class ReliabilityScorecardTests : IClassFixture<RideShareWebApplicationFa
             StartAt = DateTime.UtcNow.AddDays(7)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
 
-        var verifiedOffers = await (await other1.GetAsync("api/v1/TransportOffers?verifiedEmailOnly=true&pageSize=20"))
-            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
-        verifiedOffers!.Items.Should().Contain(x => x.Id == activeOffer.Id);
-        verifiedOffers.Items.Should().NotContain(x => x.Id == unverifiedOffer!.Id);
-
-        // Subject has average rating 4.5 (5 + 4), other1 has 0 reviews
-        var highRatedOffers = await (await other1.GetAsync("api/v1/TransportOffers?minRating=4.5&pageSize=20"))
-            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
-        highRatedOffers!.Items.Should().Contain(x => x.Id == activeOffer.Id);
-        highRatedOffers.Items.Should().NotContain(x => x.Id == unverifiedOffer!.Id);
-
-        // Need filters
         var unverifiedNeed = await (await other2.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
         {
             StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 50" },
@@ -406,6 +394,26 @@ public class ReliabilityScorecardTests : IClassFixture<RideShareWebApplicationFa
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(7)
         })).Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        // Unconfirm other2 (simulating an email change after posting) to verify trust filter excludes unverified posters
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var other2User = await db.Users.SingleAsync(u => u.Id == other2Id);
+            other2User.EmailConfirmed = false;
+            await db.SaveChangesAsync();
+        }
+
+        var verifiedOffers = await (await other1.GetAsync("api/v1/TransportOffers?verifiedEmailOnly=true&pageSize=20"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        verifiedOffers!.Items.Should().Contain(x => x.Id == activeOffer.Id);
+        verifiedOffers.Items.Should().NotContain(x => x.Id == unverifiedOffer!.Id);
+
+        // Subject has average rating 4.5 (5 + 4), other1 has 0 reviews
+        var highRatedOffers = await (await other1.GetAsync("api/v1/TransportOffers?minRating=4.5&pageSize=20"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        highRatedOffers!.Items.Should().Contain(x => x.Id == activeOffer.Id);
+        highRatedOffers.Items.Should().NotContain(x => x.Id == unverifiedOffer!.Id);
 
         var filteredNeeds = await (await other1.GetAsync("api/v1/TransportNeeds?verifiedEmailOnly=true&minRating=4.0&pageSize=20"))
             .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();

@@ -27,6 +27,7 @@ using RideShare.Application.Interfaces;
 using RideShare.Domain.Identity;
 using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
+using RideShare.IntegrationTests.Helpers;
 using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
@@ -74,6 +75,7 @@ public partial class RidesHubIntegrationTests : IClassFixture<RideShareWebApplic
     }
 
     private static async Task<string> RegisterAsync(
+        WebApplicationFactory<Program> factory,
         HttpClient client,
         string email,
         string phone,
@@ -90,6 +92,7 @@ public partial class RidesHubIntegrationTests : IClassFixture<RideShareWebApplic
             PhoneNumber = phone
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        await factory.ConfirmUserEmailAsync(email);
         var jwt = await resp.Content.ReadFromJsonAsync<JwtResponse>();
         return jwt!.Token;
     }
@@ -130,6 +133,7 @@ public partial class RidesHubIntegrationTests : IClassFixture<RideShareWebApplic
 
         // Valid JWT over WebSocket with ?access_token=... connects cleanly
         var token = await RegisterAsync(
+            _factory,
             httpClient,
             $"ws-{Guid.NewGuid():N}@rideshare.ee",
             "+372 5400 0001",
@@ -149,18 +153,21 @@ public partial class RidesHubIntegrationTests : IClassFixture<RideShareWebApplic
         using var bystanderClient = CreateClient();
 
         var passengerToken = await RegisterAsync(
+            _factory,
             passengerClient,
             $"sp-{Guid.NewGuid():N}@rideshare.ee",
             "+372 5400 0011",
             "Liis",
             "Lepp");
         var driverToken = await RegisterAsync(
+            _factory,
             driverClient,
             $"sd-{Guid.NewGuid():N}@rideshare.ee",
             "+372 5400 0012",
             "Kaur",
             "Kask");
         var bystanderToken = await RegisterAsync(
+            _factory,
             bystanderClient,
             $"sb-{Guid.NewGuid():N}@rideshare.ee",
             "+372 5400 0013",
@@ -410,6 +417,7 @@ public partial class RidesHubIntegrationTests : IClassFixture<RideShareWebApplic
             LastName = "Lepp",
             PhoneNumber = "+372 5400 1001"
         })).Content.ReadFromJsonAsync<JwtResponse>();
+        await factory.ConfirmUserEmailAsync(passengerEmail);
         var session2 = await (await passengerClient2.PostAsJsonAsync("api/v1/Account/Login", new Login
         {
             Email = passengerEmail,
@@ -421,7 +429,7 @@ public partial class RidesHubIntegrationTests : IClassFixture<RideShareWebApplic
             Password = "Password1!"
         })).Content.ReadFromJsonAsync<JwtResponse>();
 
-        var driverToken = await RegisterAsync(driverClient, driverEmail, "+372 5400 1002", "Kaur", "Kask");
+        var driverToken = await RegisterAsync(factory, driverClient, driverEmail, "+372 5400 1002", "Kaur", "Kask");
 
         passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session1!.Token);
         passengerClient2.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session2!.Token);
@@ -559,7 +567,7 @@ public partial class RidesHubIntegrationTests : IClassFixture<RideShareWebApplic
         await WaitForDisconnectedAsync(ws5, ws5Closed);
 
         // 6. Admin LockUser disconnects active WebSocket
-        await RegisterAsync(adminClient, adminEmail, "+372 5400 1003", "Admin", "Mod");
+        await RegisterAsync(factory, adminClient, adminEmail, "+372 5400 1003", "Admin", "Mod");
         Guid passengerUserId;
         using (var scope = factory.Services.CreateScope())
         {
@@ -621,8 +629,8 @@ public partial class RidesHubIntegrationTests : IClassFixture<RideShareWebApplic
         var passengerEmail = $"jr-p-{Guid.NewGuid():N}@rideshare.ee";
         var driverEmail = $"jr-d-{Guid.NewGuid():N}@rideshare.ee";
 
-        var passengerToken = await RegisterAsync(passengerClient, passengerEmail, "+372 5400 2001", "Mari", "Mets");
-        var driverToken = await RegisterAsync(driverClient, driverEmail, "+372 5400 2002", "Jaan", "Juur");
+        var passengerToken = await RegisterAsync(_factory, passengerClient, passengerEmail, "+372 5400 2001", "Mari", "Mets");
+        var driverToken = await RegisterAsync(_factory, driverClient, driverEmail, "+372 5400 2002", "Jaan", "Juur");
 
         passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
         driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);

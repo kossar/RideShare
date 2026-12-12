@@ -23,6 +23,7 @@ using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Application.Services;
 using RideShare.IntegrationTests.Factories;
+using RideShare.IntegrationTests.Helpers;
 using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
@@ -47,7 +48,7 @@ public class ProblemDetailsContractTests : IClassFixture<RideShareWebApplication
         using var factory = _factory.WithWebHostBuilder(b =>
             b.UseSetting("test_database_name", Guid.NewGuid().ToString()));
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-        var (token, _) = await RegisterUserAsync(client, "status-pages");
+        var (token, _) = await RegisterUserAsync(factory, client, "status-pages");
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
         // Unmatched route -> 404 ProblemDetails
@@ -96,7 +97,7 @@ public class ProblemDetailsContractTests : IClassFixture<RideShareWebApplication
         using var factory = _factory.WithWebHostBuilder(b =>
             b.UseSetting("test_database_name", Guid.NewGuid().ToString()));
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-        var (token, email) = await RegisterUserAsync(client, "bad-request-parity");
+        var (token, email) = await RegisterUserAsync(factory, client, "bad-request-parity");
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
         // 1. FluentValidationActionFilter -> 400 ValidationProblemDetails
@@ -269,7 +270,7 @@ public class ProblemDetailsContractTests : IClassFixture<RideShareWebApplication
         unauthJson.GetProperty("correlationId").GetString().Should().Be("mobile-corr-123");
 
         // 2. JwtBearerEvents.OnForbidden (403)
-        var (token, _) = await RegisterUserAsync(client, "nonadmin");
+        var (token, _) = await RegisterUserAsync(factory, client, "nonadmin");
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         var forbiddenResp = await client.GetAsync("api/v1/Admin/users");
         await AssertProblemDetailsAsync(forbiddenResp, HttpStatusCode.Forbidden, ApiErrorCodes.Forbidden);
@@ -303,7 +304,10 @@ public class ProblemDetailsContractTests : IClassFixture<RideShareWebApplication
         errorJson.ToString().Should().NotContain("Sensitive internal failure");
     }
 
-    private static async Task<(string Token, string Email)> RegisterUserAsync(HttpClient client, string prefix)
+    private static async Task<(string Token, string Email)> RegisterUserAsync(
+        WebApplicationFactory<Program> factory,
+        HttpClient client,
+        string prefix)
     {
         var email = $"{prefix}_{Guid.NewGuid():N}@rideshare.ee";
         var resp = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
@@ -315,6 +319,7 @@ public class ProblemDetailsContractTests : IClassFixture<RideShareWebApplication
             LastName = "User"
         });
         resp.EnsureSuccessStatusCode();
+        await factory.ConfirmUserEmailAsync(email);
         var jwt = await resp.Content.ReadFromJsonAsync<JwtResponse>();
         return (jwt!.Token, email);
     }

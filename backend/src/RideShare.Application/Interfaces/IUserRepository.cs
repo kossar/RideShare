@@ -16,6 +16,11 @@ public interface IUserRepository
         Guid userId,
         CancellationToken cancellationToken = default);
 
+    Task<bool> IsEmailConfirmedAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(true);
+
     Task<DateTime?> GetNoShowCooldownUntilAsync(
         Guid userId,
         CancellationToken cancellationToken = default) =>

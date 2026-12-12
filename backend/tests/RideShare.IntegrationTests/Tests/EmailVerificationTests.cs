@@ -15,6 +15,8 @@ using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.Review;
+using RideShare.Application.DTOs.Transport;
+using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Application.Interfaces;
@@ -146,7 +148,7 @@ public partial class EmailVerificationTests : IClassFixture<RideShareWebApplicat
         var viewerJwt = (await viewerRegResp.Content.ReadFromJsonAsync<JwtResponse>())!.Token;
         viewer.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", viewerJwt);
 
-        // Before confirmation: Profile, public summary, and offer show EmailConfirmed == false
+        // Before confirmation: Profile & public summary show EmailConfirmed == false, and marketplace writes return 403 email_verification_required
         var profileBefore = await (await driver.GetAsync("api/v1/Account/Profile"))
             .Content.ReadFromJsonAsync<UserProfile>();
         profileBefore!.EmailConfirmed.Should().BeFalse();
@@ -162,6 +164,38 @@ public partial class EmailVerificationTests : IClassFixture<RideShareWebApplicat
             .Content.ReadFromJsonAsync<UserRatingSummaryModel>();
         summaryBefore!.EmailConfirmed.Should().BeFalse();
 
+        var unverifiedOfferResp = await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "123VRF" },
+            AvailableSeatCount = 3,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        });
+        unverifiedOfferResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        unverifiedOfferResp.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
+        var unverifiedOfferProblem = await unverifiedOfferResp.Content.ReadFromJsonAsync<ProblemDetails>();
+        unverifiedOfferProblem!.Extensions["code"]?.ToString().Should().Be(ApiErrorCodes.EmailVerificationRequired);
+
+        // Confirm email anonymously via parsed token
+        var confirmResp = await anon.PostAsJsonAsync("api/v1/Account/ConfirmEmail", new ConfirmEmailRequest
+        {
+            Email = parsedEmail,
+            Token = parsedToken
+        });
+        confirmResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // After confirmation: Profile, public rating summary, offer creation, listing card, and offer detail show EmailConfirmed == true
+        var profileAfter = await (await driver.GetAsync("api/v1/Account/Profile"))
+            .Content.ReadFromJsonAsync<UserProfile>();
+        profileAfter!.EmailConfirmed.Should().BeTrue();
+
+        var summaryAfter = await (await anon.GetAsync($"api/v1/Reviews/user/{driverUserId}"))
+            .Content.ReadFromJsonAsync<UserRatingSummaryModel>();
+        summaryAfter!.EmailConfirmed.Should().BeTrue();
+
         var offerResp = await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
         {
             StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
@@ -175,27 +209,6 @@ public partial class EmailVerificationTests : IClassFixture<RideShareWebApplicat
         offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
         var createdOffer = await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>();
 
-        var offersBefore = await (await anon.GetAsync("api/v1/TransportOffers?pageSize=50"))
-            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
-        offersBefore!.Items.Should().ContainSingle(o => o.Id == createdOffer!.Id && !o.PosterEmailConfirmed);
-
-        // Confirm email anonymously via parsed token
-        var confirmResp = await anon.PostAsJsonAsync("api/v1/Account/ConfirmEmail", new ConfirmEmailRequest
-        {
-            Email = parsedEmail,
-            Token = parsedToken
-        });
-        confirmResp.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        // After confirmation: Profile, public rating summary, listing card, and offer detail show EmailConfirmed == true
-        var profileAfter = await (await driver.GetAsync("api/v1/Account/Profile"))
-            .Content.ReadFromJsonAsync<UserProfile>();
-        profileAfter!.EmailConfirmed.Should().BeTrue();
-
-        var summaryAfter = await (await anon.GetAsync($"api/v1/Reviews/user/{driverUserId}"))
-            .Content.ReadFromJsonAsync<UserRatingSummaryModel>();
-        summaryAfter!.EmailConfirmed.Should().BeTrue();
-
         var offersAfter = await (await anon.GetAsync("api/v1/TransportOffers?pageSize=50"))
             .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
         offersAfter!.Items.Should().ContainSingle(o => o.Id == createdOffer!.Id && o.PosterEmailConfirmed);
@@ -205,7 +218,7 @@ public partial class EmailVerificationTests : IClassFixture<RideShareWebApplicat
         detailAfter!.Poster.Should().NotBeNull();
         detailAfter.Poster!.EmailConfirmed.Should().BeTrue();
 
-        // Changing email via Profile resets EmailConfirmed back to false
+        // Changing email via Profile resets EmailConfirmed back to false and auto-sends verification email to the new address
         var updatedEmail = $"verify-new_{Guid.NewGuid():N}@rideshare.ee";
         var updateResp = await driver.PutAsJsonAsync("api/v1/Account/Profile", new UpdateProfileRequest
         {
@@ -217,6 +230,227 @@ public partial class EmailVerificationTests : IClassFixture<RideShareWebApplicat
         updateResp.StatusCode.Should().Be(HttpStatusCode.OK);
         var updatedProfile = await updateResp.Content.ReadFromJsonAsync<UserProfile>();
         updatedProfile!.EmailConfirmed.Should().BeFalse();
+        updatedProfile.JwtResponse.Should().NotBeNull();
+        driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", updatedProfile.JwtResponse!.Token);
+
+        recorder.Sent.Should().ContainSingle(e => e.ToEmail == updatedEmail);
+        var (newParsedEmail, newParsedToken) = ExtractConfirmationParams(recorder.Sent.Single(e => e.ToEmail == updatedEmail));
+        newParsedEmail.Should().Be(updatedEmail);
+
+        // Marketplace writes are blocked again until the new email is confirmed
+        var blockedAfterChangeResp = await driver.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 2" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Kesk 2" },
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(4)
+        });
+        blockedAfterChangeResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var blockedAfterChangeProblem = await blockedAfterChangeResp.Content.ReadFromJsonAsync<ProblemDetails>();
+        blockedAfterChangeProblem!.Extensions["code"]?.ToString().Should().Be(ApiErrorCodes.EmailVerificationRequired);
+
+        // Confirming the new email restores write access
+        (await anon.PostAsJsonAsync("api/v1/Account/ConfirmEmail", new ConfirmEmailRequest
+        {
+            Email = newParsedEmail,
+            Token = newParsedToken
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await driver.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 2" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Kesk 2" },
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(4)
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    [Fact]
+    public async Task MarketplaceWrites_RequireConfirmedEmail_AndVerifiedOnlyFilterExcludesUnconfirmedUsers()
+    {
+        var (factory, recorder) = CreateFactoryWithEmailRecorder();
+        using var _f = factory;
+        using var userA = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var userB = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var anon = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var emailA = $"gate-a_{Guid.NewGuid():N}@rideshare.ee";
+        var regA = await (await userA.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = emailA,
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            FirstName = "Mari",
+            LastName = "Maasikas",
+            PhoneNumber = "+372 5222 0001"
+        })).Content.ReadFromJsonAsync<JwtResponse>();
+        userA.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", regA!.Token);
+
+        var emailB = $"gate-b_{Guid.NewGuid():N}@rideshare.ee";
+        var regB = await (await userB.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = emailB,
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            FirstName = "Kalle",
+            LastName = "Kask",
+            PhoneNumber = "+372 5222 0002"
+        })).Content.ReadFromJsonAsync<JwtResponse>();
+        userB.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", regB!.Token);
+
+        // Confirm userA so we have an active offer and need to target
+        var (confirmEmailA, tokenA) = ExtractConfirmationParams(recorder.Sent.Single(e => e.ToEmail == emailA));
+        (await anon.PostAsJsonAsync("api/v1/Account/ConfirmEmail", new ConfirmEmailRequest
+        {
+            Email = confirmEmailA,
+            Token = tokenA
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var offerA = await (await userA.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "111VRF" },
+            AvailableSeatCount = 3,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var needA = await (await userA.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            PersonCount = 1,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        })).Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        // Unverified userB is allowed to read listings, update profile, and resend confirmation email
+        (await userB.GetAsync("api/v1/TransportOffers")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await userB.GetAsync("api/v1/TransportNeeds")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await userB.PostAsync("api/v1/Account/ResendConfirmationEmail", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Unverified userB receives 403 email_verification_required on all 4 marketplace write endpoints
+        var blockedCreateOffer = await userB.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 2" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 2" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "222VRF" },
+            AvailableSeatCount = 2,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        });
+        blockedCreateOffer.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await blockedCreateOffer.Content.ReadFromJsonAsync<ProblemDetails>())!
+            .Extensions["code"]?.ToString().Should().Be(ApiErrorCodes.EmailVerificationRequired);
+
+        var blockedCreateNeed = await userB.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 2" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 2" },
+            PersonCount = 1,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        });
+        blockedCreateNeed.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await blockedCreateNeed.Content.ReadFromJsonAsync<ProblemDetails>())!
+            .Extensions["code"]?.ToString().Should().Be(ApiErrorCodes.EmailVerificationRequired);
+
+        var blockedRequestForOffer = await userB.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offerA!.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m });
+        blockedRequestForOffer.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await blockedRequestForOffer.Content.ReadFromJsonAsync<ProblemDetails>())!
+            .Extensions["code"]?.ToString().Should().Be(ApiErrorCodes.EmailVerificationRequired);
+
+        var blockedOfferForNeed = await userB.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{needA!.Id}",
+            new OfferForNeedRequest
+            {
+                Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "222VRF" },
+                AvailableSeatCount = 2,
+                Price = 12m
+            });
+        blockedOfferForNeed.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await blockedOfferForNeed.Content.ReadFromJsonAsync<ProblemDetails>())!
+            .Extensions["code"]?.ToString().Should().Be(ApiErrorCodes.EmailVerificationRequired);
+
+        // Confirm userB using the latest resent confirmation token
+        var latestMsgB = recorder.Sent.Last(e => e.ToEmail == emailB);
+        var (confirmEmailB, tokenB) = ExtractConfirmationParams(latestMsgB);
+        (await anon.PostAsJsonAsync("api/v1/Account/ConfirmEmail", new ConfirmEmailRequest
+        {
+            Email = confirmEmailB,
+            Token = tokenB
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // All 4 marketplace writes now succeed (201 Created)
+        var offerB = await (await userB.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 3" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 3" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "222VRF" },
+            AvailableSeatCount = 2,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+        offerB.Should().NotBeNull();
+
+        var needB = await (await userB.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 3" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 3" },
+            PersonCount = 1,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        })).Content.ReadFromJsonAsync<TransportNeedModel>();
+        needB.Should().NotBeNull();
+
+        (await userB.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offerA.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        (await userB.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{needA.Id}",
+            new OfferForNeedRequest
+            {
+                Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "222VRF" },
+                AvailableSeatCount = 2,
+                Price = 12m
+            }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // UserB changes email -> becomes unverified -> verifiedOnly=true excludes userB's listings while retaining userA's
+        var nextEmailB = $"gate-b-new_{Guid.NewGuid():N}@rideshare.ee";
+        var profileBUpdate = await userB.PutAsJsonAsync("api/v1/Account/Profile", new UpdateProfileRequest
+        {
+            FirstName = "Kalle",
+            LastName = "Kask",
+            Email = nextEmailB,
+            PhoneNumber = "+372 5222 0002"
+        });
+        profileBUpdate.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var verifiedOffers = await (await anon.GetAsync("api/v1/TransportOffers?verifiedOnly=true&pageSize=50"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        verifiedOffers!.Items.Should().Contain(o => o.Id == offerA.Id);
+        verifiedOffers.Items.Should().NotContain(o => o.Id == offerB!.Id);
+
+        var verifiedNeeds = await (await anon.GetAsync("api/v1/TransportNeeds?verifiedOnly=true&pageSize=50"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        verifiedNeeds!.Items.Should().Contain(n => n.Id == needA.Id);
+        verifiedNeeds.Items.Should().NotContain(n => n.Id == needB!.Id);
     }
 
     [Fact]

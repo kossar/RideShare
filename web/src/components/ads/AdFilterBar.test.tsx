@@ -66,6 +66,11 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
     expect(prefEndpoint).toContain("petsAllowed=true");
     expect(prefEndpoint).toContain("smokingAllowed=false");
     expect(prefEndpoint).toContain("flexiblePickup=true");
+
+    const verifiedOnlyParsed = parseAdFiltersFromSearchParams(
+      new URLSearchParams("verifiedOnly=true")
+    );
+    expect(verifiedOnlyParsed.verifiedEmailOnly).toBe("true");
   });
 
   it("initializes from URL params, submits new filters, and resets cleanly", async () => {

@@ -78,6 +78,13 @@ public class TransportOfferService : ITransportOfferService
 
     public async Task<ServiceResult<TransportOfferModel>> CreateResultAsync(CreateUpdateTransportOfferModel model, Guid userId, CancellationToken cancellationToken = default)
     {
+        if (!await _unitOfWork.Users.IsEmailConfirmedAsync(userId, cancellationToken))
+        {
+            return ServiceResult.Forbidden<TransportOfferModel>(
+                "You must verify your email address before posting a ride offer.",
+                ApiErrorCodes.EmailVerificationRequired);
+        }
+
         var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
         var cooldownUntil = await _unitOfWork.Users.GetNoShowCooldownUntilAsync(userId, cancellationToken);
         if (NoShowPolicyHelper.IsCooldownActive(cooldownUntil, utcNow))

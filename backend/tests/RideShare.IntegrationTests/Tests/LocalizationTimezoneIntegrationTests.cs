@@ -25,6 +25,7 @@ using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Application.Interfaces;
 using RideShare.IntegrationTests.Factories;
+using RideShare.IntegrationTests.Helpers;
 using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
@@ -108,6 +109,7 @@ public class LocalizationTimezoneIntegrationTests : IClassFixture<RideShareWebAp
             LastName = "Kask"
         });
         pReg.StatusCode.Should().Be(HttpStatusCode.OK);
+        await factory.ConfirmUserEmailAsync(pEmail);
         var pJwt = (await pReg.Content.ReadFromJsonAsync<JwtResponse>())!;
         passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pJwt.Token);
 
@@ -158,6 +160,7 @@ public class LocalizationTimezoneIntegrationTests : IClassFixture<RideShareWebAp
             PreferredLocale = "en-GB"
         });
         dReg.StatusCode.Should().Be(HttpStatusCode.OK);
+        await factory.ConfirmUserEmailAsync(dEmail);
         var dJwt = (await dReg.Content.ReadFromJsonAsync<JwtResponse>())!;
         driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", dJwt.Token);
 
@@ -246,28 +249,32 @@ public class LocalizationTimezoneIntegrationTests : IClassFixture<RideShareWebAp
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         using var subscriber = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
+        var posterEmail = $"tz-poster-{Guid.NewGuid():N}@rideshare.ee";
         var reg = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
         {
-            Email = $"tz-poster-{Guid.NewGuid():N}@rideshare.ee",
+            Email = posterEmail,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
             FirstName = "Poster",
             LastName = "User"
         });
         reg.StatusCode.Should().Be(HttpStatusCode.OK);
+        await factory.ConfirmUserEmailAsync(posterEmail);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer",
             (await reg.Content.ReadFromJsonAsync<JwtResponse>())!.Token);
 
+        var subEmail = $"tz-sub-{Guid.NewGuid():N}@rideshare.ee";
         var subReg = await subscriber.PostAsJsonAsync("api/v1/Account/Register", new Register
         {
-            Email = $"tz-sub-{Guid.NewGuid():N}@rideshare.ee",
+            Email = subEmail,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
             FirstName = "Sub",
             LastName = "User"
         });
         subReg.StatusCode.Should().Be(HttpStatusCode.OK);
+        await factory.ConfirmUserEmailAsync(subEmail);
         subscriber.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer",
             (await subReg.Content.ReadFromJsonAsync<JwtResponse>())!.Token);

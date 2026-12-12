@@ -15,6 +15,7 @@ using RideShare.Application.DTOs.Vehicle;
 using RideShare.Domain.Enums;
 using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
+using RideShare.IntegrationTests.Helpers;
 using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
@@ -31,7 +32,7 @@ public class ContactPiiGatingTests : IClassFixture<RideShareWebApplicationFactor
     private HttpClient CreateClient() =>
         _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
-    private static async Task<string> RegisterAsync(
+    private async Task<string> RegisterAsync(
         HttpClient client,
         string email,
         string phone,
@@ -48,6 +49,7 @@ public class ContactPiiGatingTests : IClassFixture<RideShareWebApplicationFactor
             PhoneNumber = phone
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        await _factory.ConfirmUserEmailAsync(email);
         var jwt = await resp.Content.ReadFromJsonAsync<JwtResponse>();
         return jwt!.Token;
     }
