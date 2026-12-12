@@ -530,7 +530,7 @@ public class ModerationService : IModerationService
             return ServiceResult.NotFound<bool>(notFoundMessage);
         }
 
-        await _matchLifecycleService.DispatchCancellationNotificationsAsync(outcome.Cascade, cancellationToken);
+        await _matchLifecycleService.DispatchCancellationNotificationsAsync(outcome.Cascade, CancellationToken.None);
         return ServiceResult.Ok(true);
     }
 
@@ -580,8 +580,19 @@ public class ModerationService : IModerationService
             return ex.Result;
         }
 
-        await _realtimeSessionRevoker.DisconnectUserAsync(targetUserId, cancellationToken);
-        await _matchLifecycleService.DispatchCancellationNotificationsAsync(outcome.Cascade, cancellationToken);
+        try
+        {
+            await _realtimeSessionRevoker.DisconnectUserAsync(targetUserId, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Failed to disconnect realtime sessions after locking user {UserId}.",
+                targetUserId);
+        }
+
+        await _matchLifecycleService.DispatchCancellationNotificationsAsync(outcome.Cascade, CancellationToken.None);
         return outcome.Result;
     }
 

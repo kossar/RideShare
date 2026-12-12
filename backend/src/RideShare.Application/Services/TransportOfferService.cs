@@ -466,7 +466,7 @@ public class TransportOfferService : ITransportOfferService
                 $"/transportoffers/{id}",
                 updateState.RouteLabel,
                 updateState.ChangedFieldsSummary,
-                cancellationToken);
+                CancellationToken.None);
         }
 
         return updateState.Result;
@@ -688,7 +688,7 @@ public class TransportOfferService : ITransportOfferService
             return deleteState.Result;
         }
 
-        await _matchLifecycleService.DispatchCancellationNotificationsAsync(deleteState.Cascade, cancellationToken);
+        await _matchLifecycleService.DispatchCancellationNotificationsAsync(deleteState.Cascade, CancellationToken.None);
         return deleteState.Result;
     }
 
@@ -751,7 +751,7 @@ public class TransportOfferService : ITransportOfferService
             return false;
         }
 
-        await _matchLifecycleService.DispatchCancellationNotificationsAsync(cascadeState.Cascade, cancellationToken);
+        await _matchLifecycleService.DispatchCancellationNotificationsAsync(cascadeState.Cascade, CancellationToken.None);
         return true;
     }
 }
