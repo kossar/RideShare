@@ -626,4 +626,105 @@ public class ScheduleIntegrationTests : IClassFixture<RideShareWebApplicationFac
             $"api/v1/Transports/for-offer/{pinOffer.Id}");
         ownerMatches!.Items.Select(m => m.Id).Should().ContainInOrder(mSubmitted!.Id, mAccepted!.Id, mDenied.Id);
     }
+
+    [Fact]
+    public async Task Schedule_NeedsActionFilterAndCountEndpoint_ExcludeOutgoingSubmittedAndRespectRoleFilter()
+    {
+        using var userAClient = CreateClient();
+        using var userBClient = CreateClient();
+
+        var tokenA = await RegisterAsync(userAClient, $"na-a-{Guid.NewGuid():N}@rideshare.ee", "Jaan", "Tamm");
+        var tokenB = await RegisterAsync(userBClient, $"na-b-{Guid.NewGuid():N}@rideshare.ee", "Kati", "Kask");
+        userAClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokenA);
+        userBClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokenB);
+
+        // User A owns an offer (Driver role when deciding incoming request)
+        var offerA = (await (await userAClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111AAA" },
+            AvailableSeatCount = 3,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        // User B owns an offer (User A submits an outgoing request on it -> CanDecide=false for User A)
+        var offerB = (await (await userBClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 2" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "222BBB" },
+            AvailableSeatCount = 2,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(4)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        // User A owns a need (Passenger role when deciding incoming offer)
+        var needA = (await (await userAClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Narva", Address = "Kesk 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Turu 1" },
+            PersonCount = 1,
+            Price = 18m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(5)
+        })).Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        var incomingDriverDecision = (await (await userBClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offerA.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        var outgoingRequestByA = (await (await userAClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offerB.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        var incomingPassengerDecision = (await (await userBClient.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{needA.Id}",
+            new OfferForNeedRequest
+            {
+                AvailableSeatCount = 2,
+                Price = 18m,
+                Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "222BBB" }
+            })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        // status=Submitted includes all 3 for User A, whereas needsAction=true excludes outgoingRequestByA
+        var allSubmitted = await userAClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+            "api/v1/Transports/schedule/paged?timeframe=upcoming&status=Submitted");
+        allSubmitted!.TotalCount.Should().Be(3);
+        allSubmitted.Items.Select(i => i.Id).Should().Contain(outgoingRequestByA.Id);
+
+        var needsActionAll = await userAClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+            "api/v1/Transports/schedule/paged?timeframe=upcoming&needsAction=true");
+        needsActionAll!.TotalCount.Should().Be(2);
+        needsActionAll.Items.Select(i => i.Id).Should().BeEquivalentTo(new[] { incomingDriverDecision.Id, incomingPassengerDecision.Id });
+        needsActionAll.Items.Should().OnlyContain(i => i.CanDecide);
+
+        // Role filter works on both needsAction=true and /schedule/needs-action-count
+        var needsActionDriver = await userAClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+            "api/v1/Transports/schedule?timeframe=upcoming&needsAction=true&role=Driver");
+        needsActionDriver!.TotalCount.Should().Be(1);
+        needsActionDriver.Items.Should().ContainSingle(i => i.Id == incomingDriverDecision.Id);
+
+        var countAll = await userAClient.GetFromJsonAsync<ScheduleNeedsActionCountModel>(
+            "api/v1/Transports/schedule/needs-action-count");
+        countAll!.Count.Should().Be(2);
+
+        var countDriver = await userAClient.GetFromJsonAsync<ScheduleNeedsActionCountModel>(
+            "api/v1/Transports/schedule/needs-action-count?role=Driver");
+        countDriver!.Count.Should().Be(1);
+
+        var countPassenger = await userAClient.GetFromJsonAsync<ScheduleNeedsActionCountModel>(
+            "api/v1/Transports/schedule/needs-action-count?role=Passenger");
+        countPassenger!.Count.Should().Be(1);
+
+        // Invalid role on needs-action-count -> 400 ValidationProblemDetails; unauthenticated -> 401
+        (await userAClient.GetAsync("api/v1/Transports/schedule/needs-action-count?role=Invalid"))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var anonClient = CreateClient();
+        (await anonClient.GetAsync("api/v1/Transports/schedule/needs-action-count"))
+            .StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
 }

@@ -1038,7 +1038,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets a paginated view of the authenticated user's schedule (own open listings and matched rides; supports optional timeframe, role, status, and needsReview filters). */
+        /** Gets a paginated view of the authenticated user's schedule (own open listings and matched rides; supports optional timeframe, role, status, needsReview, and needsAction filters). */
         get: operations["Transports_GetSchedule"];
         put?: never;
         post?: never;
@@ -1055,8 +1055,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets a paginated view of the authenticated user's schedule (supports optional timeframe, role, status, and needsReview filters). */
+        /** Gets a paginated view of the authenticated user's schedule (supports optional timeframe, role, status, needsReview, and needsAction filters). */
         get: operations["Transports_GetSchedulePaged"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/Transports/schedule/needs-action-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gets the count of upcoming schedule requests awaiting the authenticated user's decision (optionally filtered by role). */
+        get: operations["Transports_GetScheduleNeedsActionCount"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2214,6 +2231,10 @@ export interface components {
             hasReviewed: boolean;
             canComplete: boolean;
             canReportNoShow: boolean;
+        };
+        "RideShare.Application.DTOs.Transport.ScheduleNeedsActionCountModel": {
+            /** Format: int32 */
+            count: number;
         };
         "RideShare.Application.DTOs.Transport.SendChatMessageRequest": {
             content: string;
@@ -6387,6 +6408,7 @@ export interface operations {
                 role?: "Passenger" | "Driver";
                 status?: "Open" | "Submitted" | "Accepted" | "Denied" | "Completed" | "Cancelled" | "NoShow" | "Expired" | "CancelledOrDenied";
                 needsReview?: boolean;
+                needsAction?: boolean;
             };
             header?: never;
             path?: never;
@@ -6433,6 +6455,7 @@ export interface operations {
                 role?: "Passenger" | "Driver";
                 status?: "Open" | "Submitted" | "Accepted" | "Denied" | "Completed" | "Cancelled" | "NoShow" | "Expired" | "CancelledOrDenied";
                 needsReview?: boolean;
+                needsAction?: boolean;
             };
             header?: never;
             path?: never;
@@ -6447,6 +6470,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_ScheduleItemModel"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+        };
+    };
+    Transports_GetScheduleNeedsActionCount: {
+        parameters: {
+            query?: {
+                role?: "Passenger" | "Driver";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.ScheduleNeedsActionCountModel"];
                 };
             };
             /** @description Bad Request */

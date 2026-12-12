@@ -1190,6 +1190,7 @@ public class TransportService : ITransportService
         ScheduleStatusFilter? status = null,
         bool needsReview = false,
         ScheduleRoleFilter? role = null,
+        bool needsAction = false,
         CancellationToken cancellationToken = default)
     {
         var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
@@ -1202,7 +1203,17 @@ public class TransportService : ITransportService
             status,
             needsReview,
             role,
+            needsAction,
             cancellationToken);
+    }
+
+    public async Task<ScheduleNeedsActionCountModel> GetScheduleNeedsActionCountAsync(
+        Guid userId,
+        ScheduleRoleFilter? role = null,
+        CancellationToken cancellationToken = default)
+    {
+        var count = await _unitOfWork.Transports.GetScheduleNeedsActionCountAsync(userId, role, cancellationToken);
+        return new ScheduleNeedsActionCountModel { Count = count };
     }
 
     public async Task<ServiceResult<PagedResult<TransportAdListModel>>> GetSuggestionsAsync(

@@ -9,6 +9,7 @@ import type {
   ReportNoShowRequest,
   RequestForOfferRequest,
   ScheduleItemModel,
+  ScheduleNeedsActionCountModel,
   SendChatMessageRequest,
   TransportAdListModel,
   TransportMatchModel,
@@ -32,6 +33,7 @@ export interface ScheduleQueryOptions {
     | "Expired"
     | "CancelledOrDenied";
   needsReview?: boolean;
+  needsAction?: boolean;
 }
 
 function buildScheduleParams(
@@ -56,6 +58,9 @@ function buildScheduleParams(
   }
   if (options?.needsReview) {
     params.set("needsReview", "true");
+  }
+  if (options?.needsAction) {
+    params.set("needsAction", "true");
   }
   return params;
 }
@@ -186,6 +191,23 @@ export abstract class TransportService {
     const params = buildScheduleParams(page, pageSize, includePast, options);
     return BaseService.getPaged<ScheduleItemModel>(
       `${CTransports}/schedule/paged?${params.toString()}`,
+      jwt,
+      signal
+    );
+  }
+
+  static async getScheduleNeedsActionCount(
+    jwt: string,
+    role?: "Passenger" | "Driver",
+    signal?: AbortSignal
+  ): Promise<IFetchResponse<ScheduleNeedsActionCountModel>> {
+    const params = new URLSearchParams();
+    if (role) {
+      params.set("role", role);
+    }
+    const qs = params.toString();
+    return BaseService.getResource<ScheduleNeedsActionCountModel>(
+      `${CTransports}/schedule/needs-action-count${qs ? `?${qs}` : ""}`,
       jwt,
       signal
     );

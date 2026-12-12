@@ -58,6 +58,14 @@ const sampleSchedule: ScheduleItemModel[] = [
 ];
 
 describe("MySchedule page & UpcomingRidesSidebar", () => {
+  beforeEach(() => {
+    vi.spyOn(TransportService, "getScheduleNeedsActionCount").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { count: 0 },
+    });
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -914,27 +922,25 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canComplete: false,
       canReportNoShow: false,
     };
-    const outgoingPassengerItem: ScheduleItemModel = {
-      ...pendingDriverItem,
-      id: "match-outgoing-1",
-      role: "Passenger",
-      canDecide: false,
-      originCity: "Pärnu",
-      destinationCity: "Tallinn",
-    };
+
+    const countSpy = vi.spyOn(TransportService, "getScheduleNeedsActionCount").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { count: 1 },
+    });
 
     const pagedSpy = vi
       .spyOn(TransportService, "getSchedulePaged")
       .mockImplementation(async (_jwt, _page, _pageSize, _includePast, _signal, options) => {
-        if (options?.status === "Submitted") {
+        if (options?.needsAction) {
           return {
             ok: true,
             statusCode: 200,
             data: {
-              items: [pendingDriverItem, outgoingPassengerItem],
+              items: [pendingDriverItem],
               page: 1,
               pageSize: 50,
-              totalCount: 2,
+              totalCount: 1,
               totalPages: 1,
             },
           };
@@ -1022,16 +1028,16 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       });
     });
 
-    // Switch to Needs Action tab: shows only canDecide item (filters out outgoingPassengerItem)
+    // Switch to Needs Action tab: queries server-side needsAction=true filter
     await user.click(needsActionTab);
     await waitFor(() => {
       expect(pagedSpy).toHaveBeenCalledWith("jwt-123", 1, 50, false, expect.any(AbortSignal), {
         timeframe: "upcoming",
-        status: "Submitted",
+        needsAction: true,
         role: "Driver",
       });
+      expect(countSpy).toHaveBeenCalledWith("jwt-123", "Driver", expect.any(AbortSignal));
     });
-    expect(screen.queryByText(/Pärnu → Tallinn/i)).not.toBeInTheDocument();
 
     // Inline Accept triggers TransportService.accept
     const acceptButtons = await screen.findAllByRole("button", { name: /^Kinnita$/i });
@@ -1040,5 +1046,46 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       expect(acceptSpy).toHaveBeenCalledWith("match-pending-1", "jwt-123");
     });
     expect(await screen.findByText(/Broneering on kinnitatud/i)).toBeInTheDocument();
+  });
+
+  it("loads and updates Needs Action badge count from server when landing on Past tab and switching role", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(TransportService, "getSchedulePaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+    });
+    const countSpy = vi
+      .spyOn(TransportService, "getScheduleNeedsActionCount")
+      .mockImplementation(async (_jwt, role) => ({
+        ok: true,
+        statusCode: 200,
+        data: { count: role === "Driver" ? 2 : 5 },
+      }));
+
+    render(
+      <MemoryRouter initialEntries={["/my-schedule?tab=past"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <MySchedule />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const needsActionTab = await screen.findByRole("tab", { name: /Vajab tegevust/i });
+    await waitFor(() => {
+      expect(within(needsActionTab).getByText("5")).toBeInTheDocument();
+    });
+    expect(countSpy).toHaveBeenCalledWith("jwt-123", undefined, expect.any(AbortSignal));
+
+    await user.click(screen.getByRole("button", { name: /^Olen juht$/i }));
+    await waitFor(() => {
+      expect(within(needsActionTab).getByText("2")).toBeInTheDocument();
+    });
+    expect(countSpy).toHaveBeenCalledWith("jwt-123", "Driver", expect.any(AbortSignal));
   });
 });

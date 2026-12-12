@@ -90,11 +90,16 @@ describe("TransportService & ModerationService contract calls", () => {
     );
   });
 
-  it("forwards timeframe, status, and needsReview filters in getSchedule and getSchedulePaged", async () => {
+  it("forwards timeframe, role, status, needsReview, and needsAction filters and fetches needs-action count", async () => {
     const getPagedSpy = vi.spyOn(BaseService, "getPaged").mockResolvedValue({
       ok: true,
       statusCode: 200,
       data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+    });
+    const getResourceSpy = vi.spyOn(BaseService, "getResource").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { count: 3 },
     });
 
     await TransportService.getSchedule("jwt-1", 1, 20, false, undefined, {
@@ -106,7 +111,10 @@ describe("TransportService & ModerationService contract calls", () => {
       timeframe: "past",
       role: "Passenger",
       needsReview: true,
+      needsAction: true,
     });
+    await TransportService.getScheduleNeedsActionCount("jwt-3");
+    await TransportService.getScheduleNeedsActionCount("jwt-3", "Driver");
 
     expect(getPagedSpy).toHaveBeenNthCalledWith(
       1,
@@ -116,8 +124,20 @@ describe("TransportService & ModerationService contract calls", () => {
     );
     expect(getPagedSpy).toHaveBeenNthCalledWith(
       2,
-      `${CTransports}/schedule/paged?page=2&pageSize=25&includePast=true&timeframe=past&role=Passenger&needsReview=true`,
+      `${CTransports}/schedule/paged?page=2&pageSize=25&includePast=true&timeframe=past&role=Passenger&needsReview=true&needsAction=true`,
       "jwt-2",
+      undefined
+    );
+    expect(getResourceSpy).toHaveBeenNthCalledWith(
+      1,
+      `${CTransports}/schedule/needs-action-count`,
+      "jwt-3",
+      undefined
+    );
+    expect(getResourceSpy).toHaveBeenNthCalledWith(
+      2,
+      `${CTransports}/schedule/needs-action-count?role=Driver`,
+      "jwt-3",
       undefined
     );
   });

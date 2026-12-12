@@ -441,7 +441,39 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             status,
             needsReview,
             role: null,
+            needsAction: false,
             cancellationToken);
+
+    public Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(
+        Guid userId,
+        int page,
+        int pageSize,
+        bool includePast,
+        ScheduleTimeframeFilter? timeframe,
+        ScheduleStatusFilter? status,
+        bool needsReview,
+        ScheduleRoleFilter? role,
+        CancellationToken cancellationToken = default) =>
+        GetSchedulePagedAsync(
+            userId,
+            page,
+            pageSize,
+            includePast,
+            timeframe,
+            status,
+            needsReview,
+            role,
+            needsAction: false,
+            cancellationToken);
+
+    public Task<int> GetScheduleNeedsActionCountAsync(
+        Guid userId,
+        ScheduleRoleFilter? role = null,
+        CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        return BuildNeedsActionScheduleQuery(userId, now, role).CountAsync(cancellationToken);
+    }
 
     public async Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(
         Guid userId,
@@ -452,6 +484,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         ScheduleStatusFilter? status,
         bool needsReview,
         ScheduleRoleFilter? role,
+        bool needsAction,
         CancellationToken cancellationToken = default)
     {
         var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
@@ -463,6 +496,20 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 : includePast
                     ? ScheduleTimeframeFilter.All
                     : ScheduleTimeframeFilter.Upcoming);
+
+        if (needsAction)
+        {
+            if (needsReview
+                || effectiveTimeframe == ScheduleTimeframeFilter.Past
+                || (status.HasValue && status != ScheduleStatusFilter.Submitted))
+            {
+                return PaginationParams.EmptyResult<ScheduleItemModel>(normalizedPage, normalizedPageSize, 0);
+            }
+
+            var needsActionQuery = BuildNeedsActionScheduleQuery(userId, now, role);
+            return await GetPagedMatchedScheduleAsync(
+                needsActionQuery, userId, now, normalizedPage, normalizedPageSize, skip, includeReviewFlags: false, cancellationToken);
+        }
 
         if (needsReview)
         {
@@ -748,6 +795,21 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             ScheduleStatusFilter.Expired => ETransportStatus.Expired,
             _ => throw new ArgumentOutOfRangeException(nameof(status), status, null)
         };
+
+    private IQueryable<Transport> BuildNeedsActionScheduleQuery(Guid userId, DateTime now, ScheduleRoleFilter? role)
+    {
+        var query = ReadOnlyQueryable
+            .Where(t => t.Status == ETransportStatus.Submitted
+                        && t.UserId != userId
+                        && t.TransportNeed != null && !t.TransportNeed.IsDeleted
+                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted
+                        && (t.TransportNeed.IsAd ? t.TransportNeed.UserId == userId : t.TransportOffer.UserId == userId)
+                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > now);
+
+        return ApplyScheduleRoleFilter(query, userId, role)
+            .OrderBy(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
+            .ThenBy(t => t.Id);
+    }
 
     private IQueryable<Transport> BuildUpcomingMatchedScheduleQuery(Guid userId, DateTime now, ScheduleRoleFilter? role)
     {

@@ -178,7 +178,7 @@ const MySchedule = () => {
 
     if (res.ok) {
       setCancelSuccess(true);
-      await loadSchedule();
+      await Promise.all([loadSchedule(), loadNeedsActionCount()]);
     } else {
       setCancelError(res.messages?.filter(Boolean).join(" ") || t("matching.cancelFailed"));
     }
@@ -227,7 +227,7 @@ const MySchedule = () => {
       setLifecycleSuccess(
         action === "accept" ? t("matching.bookingAccepted") : t("matching.bookingDeclined")
       );
-      await loadSchedule();
+      await Promise.all([loadSchedule(), loadNeedsActionCount()]);
     } else {
       setLifecycleError(res.messages?.filter(Boolean).join(" ") || t("matching.actionFailed"));
     }
@@ -253,6 +253,30 @@ const MySchedule = () => {
   };
 
   const scheduleControllerRef = useRef<AbortController | null>(null);
+  const countControllerRef = useRef<AbortController | null>(null);
+
+  const loadNeedsActionCount = useCallback(async () => {
+    if (!auth.token) {
+      setNeedsActionCount(0);
+      return;
+    }
+    countControllerRef.current?.abort();
+    const controller = new AbortController();
+    countControllerRef.current = controller;
+
+    const roleArg = roleFilter !== "all" ? roleFilter : undefined;
+    const countResult = await TransportService.getScheduleNeedsActionCount(
+      auth.token,
+      roleArg,
+      controller.signal
+    );
+    if (controller.signal.aborted || countResult.aborted) {
+      return;
+    }
+    if (countResult.ok && countResult.data) {
+      setNeedsActionCount(countResult.data.count);
+    }
+  }, [auth.token, roleFilter]);
 
   const loadSchedule = useCallback(async () => {
     if (!auth.token) {
@@ -272,7 +296,7 @@ const MySchedule = () => {
         : activeTab === "needsAction"
           ? {
               includePast: false,
-              options: { timeframe: "upcoming" as const, status: "Submitted" as const, ...roleOpt },
+              options: { timeframe: "upcoming" as const, needsAction: true, ...roleOpt },
             }
           : activeTab === "cancelledDeclined"
             ? {
@@ -313,10 +337,9 @@ const MySchedule = () => {
         setSearchParamsRef.current(nextParams, { replace: true });
         return;
       }
-      const nextItems = result.data.items;
-      setItems(nextItems);
-      if (activeTab === "upcoming" || activeTab === "needsAction") {
-        setNeedsActionCount(nextItems.filter((item) => item.canDecide).length);
+      setItems(result.data.items);
+      if (activeTab === "needsAction") {
+        setNeedsActionCount(result.data.totalCount);
       }
       setTotalPages(nextTotalPages);
       setTotalCount(result.data.totalCount);
@@ -332,6 +355,13 @@ const MySchedule = () => {
       scheduleControllerRef.current?.abort();
     };
   }, [loadSchedule, connectivityRetryTick]);
+
+  useEffect(() => {
+    void loadNeedsActionCount();
+    return () => {
+      countControllerRef.current?.abort();
+    };
+  }, [loadNeedsActionCount, connectivityRetryTick]);
 
   useEffect(() => {
     if (loading || !reviewTransportId) {
@@ -355,14 +385,9 @@ const MySchedule = () => {
     setSearchParams(nextParams, { replace: true });
   }, [activeTab, items, loading, reviewTransportId, searchParams, setSearchParams]);
 
-  const visibleItems = useMemo(
-    () => (activeTab === "needsAction" ? items.filter((item) => item.canDecide) : items),
-    [activeTab, items]
-  );
-
   const pendingReviews = useMemo(
-    () => visibleItems.filter((item) => item.canReview && Boolean(item.id)),
-    [visibleItems]
+    () => items.filter((item) => item.canReview && Boolean(item.id)),
+    [items]
   );
 
   const handlePageChange = (_event: React.ChangeEvent<unknown>, nextPage: number) => {
@@ -660,7 +685,7 @@ const MySchedule = () => {
             {loadError || t("schedule.loadFailed")}
           </Alert>
         )
-      ) : visibleItems.length === 0 ? (
+      ) : items.length === 0 ? (
         <Card variant="outlined">
           <CardContent>
             <Typography variant="body1" color="text.secondary" gutterBottom>
@@ -693,7 +718,7 @@ const MySchedule = () => {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {visibleItems.map((item) => {
+                {items.map((item) => {
                   const isPassenger = item.role === "Passenger";
                   const badge = scheduleStatusInfo(item.status);
                   const addressesText = formatScheduleAddresses(item);
@@ -850,7 +875,7 @@ const MySchedule = () => {
 
           {/* Mobile stacked cards view */}
           <Stack spacing={2} sx={{ display: { xs: "flex", md: "none" } }}>
-            {visibleItems.map((item) => {
+            {items.map((item) => {
               const isPassenger = item.role === "Passenger";
               const badge = scheduleStatusInfo(item.status);
               const addressesText = formatScheduleAddresses(item);
@@ -979,7 +1004,7 @@ const MySchedule = () => {
             <Stack alignItems="center" spacing={1} sx={{ mt: 3 }}>
               <Typography variant="body2" color="text.secondary">
                 {t("common.showingOf", {
-                  shown: visibleItems.length,
+                  shown: items.length,
                   total: totalCount,
                 })}
               </Typography>

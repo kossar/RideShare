@@ -5822,7 +5822,7 @@
         "tags": [
           "Transports"
         ],
-        "summary": "Gets a paginated view of the authenticated user's schedule (own open listings and matched rides; supports optional timeframe, role, status, and needsReview filters).",
+        "summary": "Gets a paginated view of the authenticated user's schedule (own open listings and matched rides; supports optional timeframe, role, status, needsReview, and needsAction filters).",
         "operationId": "Transports_GetSchedule",
         "parameters": [
           {
@@ -5899,6 +5899,14 @@
               "type": "boolean",
               "default": false
             }
+          },
+          {
+            "name": "needsAction",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           }
         ],
         "responses": {
@@ -5945,7 +5953,7 @@
         "tags": [
           "Transports"
         ],
-        "summary": "Gets a paginated view of the authenticated user's schedule (supports optional timeframe, role, status, and needsReview filters).",
+        "summary": "Gets a paginated view of the authenticated user's schedule (supports optional timeframe, role, status, needsReview, and needsAction filters).",
         "operationId": "Transports_GetSchedulePaged",
         "parameters": [
           {
@@ -6022,6 +6030,14 @@
               "type": "boolean",
               "default": false
             }
+          },
+          {
+            "name": "needsAction",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           }
         ],
         "responses": {
@@ -6031,6 +6047,65 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.PagedResult_ScheduleItemModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/Transports/schedule/needs-action-count": {
+      "get": {
+        "tags": [
+          "Transports"
+        ],
+        "summary": "Gets the count of upcoming schedule requests awaiting the authenticated user's decision (optionally filtered by role).",
+        "operationId": "Transports_GetScheduleNeedsActionCount",
+        "parameters": [
+          {
+            "name": "role",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "Passenger",
+                "Driver"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.ScheduleNeedsActionCountModel"
                 }
               }
             }
@@ -10395,6 +10470,19 @@
           },
           "canReportNoShow": {
             "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideShare.Application.DTOs.Transport.ScheduleNeedsActionCountModel": {
+        "required": [
+          "count"
+        ],
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "additionalProperties": false

@@ -299,7 +299,7 @@ public class TransportsController : ControllerBase
     }
 
     /// <summary>
-    /// Gets a paginated view of the authenticated user's schedule (own open listings and matched rides; supports optional timeframe, role, status, and needsReview filters).
+    /// Gets a paginated view of the authenticated user's schedule (own open listings and matched rides; supports optional timeframe, role, status, needsReview, and needsAction filters).
     /// </summary>
     [HttpGet("schedule")]
     [Produces("application/json")]
@@ -314,13 +314,14 @@ public class TransportsController : ControllerBase
         [FromQuery][OpenApiStringEnum("Passenger", "Driver")] string? role = null,
         [FromQuery][OpenApiStringEnum("Open", "Submitted", "Accepted", "Denied", "Completed", "Cancelled", "NoShow", "Expired", "CancelledOrDenied")] string? status = null,
         [FromQuery] bool needsReview = false,
+        [FromQuery] bool needsAction = false,
         CancellationToken cancellationToken = default)
     {
-        return await ExecuteScheduleQueryAsync(page, pageSize, includePast, timeframe, role, status, needsReview, cancellationToken);
+        return await ExecuteScheduleQueryAsync(page, pageSize, includePast, timeframe, role, status, needsReview, needsAction, cancellationToken);
     }
 
     /// <summary>
-    /// Gets a paginated view of the authenticated user's schedule (supports optional timeframe, role, status, and needsReview filters).
+    /// Gets a paginated view of the authenticated user's schedule (supports optional timeframe, role, status, needsReview, and needsAction filters).
     /// </summary>
     [HttpGet("schedule/paged")]
     [Produces("application/json")]
@@ -335,9 +336,37 @@ public class TransportsController : ControllerBase
         [FromQuery][OpenApiStringEnum("Passenger", "Driver")] string? role = null,
         [FromQuery][OpenApiStringEnum("Open", "Submitted", "Accepted", "Denied", "Completed", "Cancelled", "NoShow", "Expired", "CancelledOrDenied")] string? status = null,
         [FromQuery] bool needsReview = false,
+        [FromQuery] bool needsAction = false,
         CancellationToken cancellationToken = default)
     {
-        return await ExecuteScheduleQueryAsync(page, pageSize, includePast, timeframe, role, status, needsReview, cancellationToken);
+        return await ExecuteScheduleQueryAsync(page, pageSize, includePast, timeframe, role, status, needsReview, needsAction, cancellationToken);
+    }
+
+    /// <summary>
+    /// Gets the count of upcoming schedule requests awaiting the authenticated user's decision (optionally filtered by role).
+    /// </summary>
+    [HttpGet("schedule/needs-action-count")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(ScheduleNeedsActionCountModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<ScheduleNeedsActionCountModel>> GetScheduleNeedsActionCount(
+        [FromQuery][OpenApiStringEnum("Passenger", "Driver")] string? role = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!TryParseOptionalNamed<ScheduleRoleFilter>(role, out var parsedRole))
+        {
+            return this.ValidationProblemResponse(
+                "Role must be one of: Passenger, Driver.",
+                field: "role",
+                errorCode: ApiErrorCodes.ValidationFailed);
+        }
+
+        var result = await _transportService.GetScheduleNeedsActionCountAsync(
+            User.GetUserId()!.Value,
+            parsedRole,
+            cancellationToken);
+        return Ok(result);
     }
 
     private async Task<ActionResult<PagedResult<ScheduleItemModel>>> ExecuteScheduleQueryAsync(
@@ -348,6 +377,7 @@ public class TransportsController : ControllerBase
         string? role,
         string? status,
         bool needsReview,
+        bool needsAction,
         CancellationToken cancellationToken)
     {
         if (!TryParseOptionalNamed<ScheduleTimeframeFilter>(timeframe, out var parsedTimeframe))
@@ -383,6 +413,7 @@ public class TransportsController : ControllerBase
             parsedStatus,
             needsReview,
             parsedRole,
+            needsAction,
             cancellationToken);
         return Ok(items);
     }
