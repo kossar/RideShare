@@ -1,0 +1,8 @@
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/master|refs/heads/main|refs/heads/develop)
+      echo "ERROR: Direct pushes to '$remote_ref' are blocked. Open a PR instead." >&2
+      exit 1
+      ;;
+  esac
+done

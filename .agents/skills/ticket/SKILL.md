@@ -12,7 +12,7 @@ description: >-
 Follow this repeatable loop for `/ticket` (auto-picks the next ready issue) or `/ticket <N>` (works on issue `#<N>`). Every rule lives in its canonical file (`AGENTS.md`, `backend/AGENTS.md`, `web/AGENTS.md`, `.agents/rules/security.md`) — read the relevant ones before editing.
 
 ## Step 1: Gather & Claim
-1. Check open PRs (`gh pr list --state open`, excluding Dependabot). Fix any failing or commented PR before starting a new issue.
+1. Check open PRs (`.\scripts\next-issue.ps1` or `gh pr list --state open --json number,title,headRefName,baseRefName,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup`, excluding Dependabot). Fix any PR with merge conflicts (`CONFLICTING`/`DIRTY`), failing CI checks, or `CHANGES_REQUESTED` before starting a new issue.
 2. Select the target issue:
    - If the user passed an issue number (`#<N>`), read it with `gh issue view <N> --repo kossar/RideShare`.
    - If no issue number was given, list open `status:ready` issues (`gh issue list --repo kossar/RideShare --state open --label "status:ready" --json number,title,labels,milestone --limit 50`) and pick the highest-priority issue in the earliest open milestone (`priority:P0-critical` → `priority:P1-high` → `priority:P2-medium` → `priority:P3-low`, breaking ties by lowest issue number), then read it with `gh issue view <N> --repo kossar/RideShare`.
@@ -41,11 +41,13 @@ Activate the `code-review` skill (`.agents/skills/code-review/SKILL.md`):
 - Spawn a fresh read-only reviewer (with no author bias) to inspect `git diff develop...HEAD` against `.agents/review/checklist.md`.
 - Fix all `Blocker` and `Major` findings, then re-run `.\scripts\verify.ps1`.
 
-## Step 6: Gate 2 — Open PR
+## Step 6: Gate 2 — Open PR & Merge into `develop`
 1. Commit cleanly (no AI attribution) and push the feature branch.
 2. Open a PR targeting `develop` (`--base develop`) with `Closes #<N>` and a concise summary of changes, verification results, and pre-PR review outcome.
-3. GitHub Actions CI only runs on milestone PRs targeting `master`; if targeting `master`, run `gh pr checks <PR> --watch` until all CI jobs are green.
-4. Swap label `status:in-progress` → `status:in-review` and hand off to the user for final **Squash and merge**.
+3. Verify the PR is `MERGEABLE` (`gh pr view <PR> --json mergeable,mergeStateStatus`). If `develop` moved and caused conflicts, rebase onto `origin/develop`, resolve conflicts, re-run `.\scripts\verify.ps1`, and push with `--force-with-lease`.
+4. Do not stop before the PR is cleanly merged into `develop`: once `.\scripts\verify.ps1` passes on the latest commit, independent code review is `APPROVED FOR PR`, and the PR is `MERGEABLE`, run `gh pr merge <PR> --squash --delete-branch`.
+5. Close the issue (`gh issue close <N> --comment "Closed: merged into develop via #<PR>."`) and remove `status:in-progress` / `status:in-review` labels.
+6. If targeting `master` (milestone promotion), run `gh pr checks <PR> --watch` until all CI jobs are green, swap label to `status:in-review`, and stop for human merge (**never** auto-merge into `master`).
 
 ## Splitting Work Across Google (Gemini) & Claude Quotas
 Because all rules and checklists live in plain Markdown inside the repo (`AGENTS.md`, `CLAUDE.md`, `.agents/`), both providers produce identical quality:

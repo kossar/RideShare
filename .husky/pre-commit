@@ -1,1 +1,9 @@
+branch="$(git symbolic-ref --short HEAD 2>/dev/null || true)"
+case "$branch" in
+  master|main|develop)
+    echo "ERROR: Direct commits to '$branch' are blocked. Create a feature branch and open a PR instead." >&2
+    exit 1
+    ;;
+esac
+
 cd web && npx lint-staged
