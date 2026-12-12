@@ -22,11 +22,12 @@ import type {
 } from "../../api/types";
 import { CVehicles } from "../../configuration";
 import { getUserIdFromToken } from "../../helpers/authStorage";
-import { BaseService } from "../../services/BaseService";
+import { BaseService, isEmailVerificationRequiredError } from "../../services/BaseService";
 import { RealtimeService } from "../../services/RealtimeService";
 import { TransportService } from "../../services/TransportService";
 import type { OfferFormValues, RequestFormValues } from "../../validation/schemas";
 import BroadcastMessageDialog from "../chat/BroadcastMessageDialog";
+import EmailVerificationRequiredBanner from "../EmailVerificationRequiredBanner";
 import RideChatDrawer from "../chat/RideChatDrawer";
 import Errors from "../Errors";
 import ReportDialog from "../moderation/ReportDialog";
@@ -124,6 +125,7 @@ const RideMatchingSection = ({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionErrors, setActionErrors] = useState<string[]>([]);
+  const [emailVerificationRequired, setEmailVerificationRequired] = useState(false);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
   const [showSubmitForm, setShowSubmitForm] = useState(false);
@@ -228,6 +230,7 @@ const RideMatchingSection = ({
     setReviewSuccess(false);
     setChatTarget(null);
     setActionErrors([]);
+    setEmailVerificationRequired(false);
     setActionMessage(null);
     setFallbackNotice(null);
     void loadMatches();
@@ -555,6 +558,7 @@ const RideMatchingSection = ({
     const token = tokenRef.current;
     if (!token) return;
     setActionErrors([]);
+    setEmailVerificationRequired(false);
     setActionMessage(null);
     const res = await TransportService.offerForNeed(
       adId,
@@ -578,6 +582,8 @@ const RideMatchingSection = ({
       setShowSubmitForm(false);
       setActionMessage(t("matching.offerSubmitted"));
       await loadMatches();
+    } else if (isEmailVerificationRequiredError(res)) {
+      setEmailVerificationRequired(true);
     } else {
       setActionErrors(res.messages ?? [t("matching.offerSubmitFailed")]);
     }
@@ -601,6 +607,7 @@ const RideMatchingSection = ({
     const token = tokenRef.current;
     if (!token) return;
     setActionErrors([]);
+    setEmailVerificationRequired(false);
     setActionMessage(null);
     setFallbackNotice(null);
     const res = await TransportService.requestForOffer(
@@ -629,6 +636,8 @@ const RideMatchingSection = ({
       }
       await loadMatches();
       onMatchesChanged?.();
+    } else if (isEmailVerificationRequiredError(res)) {
+      setEmailVerificationRequired(true);
     } else {
       setActionErrors(res.messages ?? [t("matching.requestSubmitFailed")]);
     }
@@ -790,6 +799,9 @@ const RideMatchingSection = ({
         </Alert>
       ) : null}
 
+      {emailVerificationRequired ? (
+        <EmailVerificationRequiredBanner jwt={jwt} sx={{ mb: 2 }} />
+      ) : null}
       {actionErrors.length > 0 ? <Errors messages={actionErrors} /> : null}
 
       {loading ? (

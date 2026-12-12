@@ -321,15 +321,17 @@ public class PaginationIntegrationTests : IClassFixture<RideShareWebApplicationF
         async Task<HttpClient> RegisterClientAsync(string prefix)
         {
             var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+            var email = $"{prefix}-{Guid.NewGuid():N}@rideshare.ee";
             var reg = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
             {
-                Email = $"{prefix}-{Guid.NewGuid():N}@rideshare.ee",
+                Email = email,
                 Password = "Password1!",
                 PasswordConfirmation = "Password1!",
                 FirstName = prefix,
                 LastName = "Tester"
             });
             reg.EnsureSuccessStatusCode();
+            await factory.ConfirmUserEmailAsync(email);
             var jwt = await reg.GetResultAsync<JwtResponse>();
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt.Token);
             return client;

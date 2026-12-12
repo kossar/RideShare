@@ -28,6 +28,7 @@ using RideShare.Domain.Identity;
 using RideShare.Infrastructure.Persistence;
 using RideShare.Infrastructure.Services;
 using RideShare.IntegrationTests.Factories;
+using RideShare.IntegrationTests.Helpers;
 using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
@@ -73,6 +74,7 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
     }
 
     private static async Task<string> RegisterAsync(
+        WebApplicationFactory<Program> factory,
         HttpClient client,
         string email,
         string firstName,
@@ -87,6 +89,7 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
             LastName = lastName
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        await factory.ConfirmUserEmailAsync(email);
         return (await resp.Content.ReadFromJsonAsync<JwtResponse>())!.Token;
     }
 
@@ -119,8 +122,8 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
         var driverEmail = $"comp-drv-{Guid.NewGuid():N}@rideshare.ee";
         var passengerEmail = $"comp-pas-{Guid.NewGuid():N}@rideshare.ee";
 
-        var driverToken = await RegisterAsync(driver, driverEmail, "Marten", "Mägi");
-        var passengerToken = await RegisterAsync(passenger, passengerEmail, "Liis", "Lepp");
+        var driverToken = await RegisterAsync(factory, driver, driverEmail, "Marten", "Mägi");
+        var passengerToken = await RegisterAsync(factory, passenger, passengerEmail, "Liis", "Lepp");
         driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
         passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
 
@@ -280,8 +283,8 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
         using var driver = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         using var passenger = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
-        var driverToken = await RegisterAsync(driver, $"bg-drv-{Guid.NewGuid():N}@rideshare.ee", "Kalle", "Kask");
-        var passengerToken = await RegisterAsync(passenger, $"bg-pas-{Guid.NewGuid():N}@rideshare.ee", "Mari", "Mets");
+        var driverToken = await RegisterAsync(factory, driver, $"bg-drv-{Guid.NewGuid():N}@rideshare.ee", "Kalle", "Kask");
+        var passengerToken = await RegisterAsync(factory, passenger, $"bg-pas-{Guid.NewGuid():N}@rideshare.ee", "Mari", "Mets");
         driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
         passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
 
@@ -341,9 +344,9 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
         var driverEmail = $"pc-drv-{Guid.NewGuid():N}@rideshare.ee";
         var passengerEmail = $"pc-pas-{Guid.NewGuid():N}@rideshare.ee";
 
-        var driverToken = await RegisterAsync(driver, driverEmail, "Marten", "Mägi");
-        var passengerToken = await RegisterAsync(passenger, passengerEmail, "Liis", "Lepp");
-        var bystanderToken = await RegisterAsync(bystander, $"pc-bys-{Guid.NewGuid():N}@rideshare.ee", "Kalle", "Kask");
+        var driverToken = await RegisterAsync(factory, driver, driverEmail, "Marten", "Mägi");
+        var passengerToken = await RegisterAsync(factory, passenger, passengerEmail, "Liis", "Lepp");
+        var bystanderToken = await RegisterAsync(factory, bystander, $"pc-bys-{Guid.NewGuid():N}@rideshare.ee", "Kalle", "Kask");
 
         driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
         passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
@@ -410,10 +413,10 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
         var passengerEmail = $"ns-pas-{Guid.NewGuid():N}@rideshare.ee";
         var adminEmail = $"ns-adm-{Guid.NewGuid():N}@rideshare.ee";
 
-        var driverToken = await RegisterAsync(driver, driverEmail, "Marten", "Mägi");
-        var passengerToken = await RegisterAsync(passenger, passengerEmail, "Liis", "Lepp");
-        var bystanderToken = await RegisterAsync(bystander, $"ns-bys-{Guid.NewGuid():N}@rideshare.ee", "Kalle", "Kask");
-        await RegisterAsync(admin, adminEmail, "Admin", "Mod");
+        var driverToken = await RegisterAsync(factory, driver, driverEmail, "Marten", "Mägi");
+        var passengerToken = await RegisterAsync(factory, passenger, passengerEmail, "Liis", "Lepp");
+        var bystanderToken = await RegisterAsync(factory, bystander, $"ns-bys-{Guid.NewGuid():N}@rideshare.ee", "Kalle", "Kask");
+        await RegisterAsync(factory, admin, adminEmail, "Admin", "Mod");
 
         Guid driverId;
         Guid passengerId;
@@ -571,8 +574,8 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
 
         var driverEmail = $"iso-drv-{Guid.NewGuid():N}@rideshare.ee";
         var passengerEmail = $"iso-pas-{Guid.NewGuid():N}@rideshare.ee";
-        var driverToken = await RegisterAsync(driver, driverEmail, "Marten", "Mägi");
-        var passengerToken = await RegisterAsync(passenger, passengerEmail, "Liis", "Lepp");
+        var driverToken = await RegisterAsync(factory, driver, driverEmail, "Marten", "Mägi");
+        var passengerToken = await RegisterAsync(factory, passenger, passengerEmail, "Liis", "Lepp");
         driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
         passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
 

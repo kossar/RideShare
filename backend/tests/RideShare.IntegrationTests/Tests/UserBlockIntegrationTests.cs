@@ -55,9 +55,11 @@ public class UserBlockIntegrationTests : IClassFixture<RideShareWebApplicationFa
 
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var userId = db.Users.Where(u => u.Email == email).Select(u => u.Id).Single();
+        var user = db.Users.Single(u => u.Email == email);
+        user.EmailConfirmed = true;
+        await db.SaveChangesAsync();
 
-        return (client, userId);
+        return (client, user.Id);
     }
 
     [Fact]

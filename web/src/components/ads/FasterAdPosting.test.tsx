@@ -9,6 +9,7 @@ import type {
 } from "../../api/types";
 import { AppContextProvider } from "../../context/AppContext";
 import { ValidationInitializer } from "../../helpers/ValidationInitializer";
+import { AccountService } from "../../services/AccountService";
 import { BaseService } from "../../services/BaseService";
 import { TransportService } from "../../services/TransportService";
 import TransportNeedCreateEdit from "../../containers/transport-needs/TransportNeedCreateEdit";
@@ -708,5 +709,129 @@ describe("Faster ad posting wizard UX", () => {
       "/transportneeds/need-new-1"
     );
     expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it("shows inline email verification banner with resend CTA and preserves wizard state on 403 email_verification_required for TransportOffer and TransportNeed", async () => {
+    mockWizardDataEndpoints();
+    const resendSpy = vi.spyOn(AccountService, "resendConfirmationEmail").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { messages: ["Sent"] },
+    });
+    const postSpy = vi
+      .spyOn(BaseService, "post")
+      .mockResolvedValueOnce({
+        ok: false,
+        statusCode: 403,
+        errorCode: "email_verification_required",
+        messages: ["Verify your email first."],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 201,
+        data: {
+          id: "offer-after-verify",
+          startLocation: { country: "Eesti", city: "Tallinn", address: "Viru väljak 4" },
+          destinationLocation: { country: "Eesti", city: "Tartu", address: "Raekoja plats 1" },
+        },
+      });
+    vi.spyOn(TransportService, "getSuggestions").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 5, totalCount: 0, totalPages: 0 },
+    });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-unverified", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <TransportOfferCreateEdit />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByDisplayValue("Tallinn");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+    await screen.findByDisplayValue("Tartu");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+    await screen.findByDisplayValue("123ABC");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    const seatsInput = await screen.findByLabelText(/Vabu kohti/i);
+    await user.clear(seatsInput);
+    await user.type(seatsInput, "3");
+    await user.click(screen.getByRole("button", { name: /Homme hommikul/i }));
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    await user.click(await screen.findByRole("button", { name: /Lõpeta ja salvesta/i }));
+
+    expect(
+      await screen.findByText(/Palun kinnita enne sõitude lisamist või broneerimist oma e-posti/i)
+    ).toBeInTheDocument();
+    // Review summary remains visible (wizard state not discarded)
+    expect(screen.getByRole("button", { name: /Lõpeta ja salvesta/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Saada kinnituskiri uuesti/i }));
+    await waitFor(() => {
+      expect(resendSpy).toHaveBeenCalledWith("jwt-unverified");
+    });
+    expect(
+      await screen.findByText(/Kinnituskiri saadetud! Palun kontrolli oma postkasti/i)
+    ).toBeInTheDocument();
+
+    // Retry submit after verifying -> succeeds with preserved payload
+    await user.click(screen.getByRole("button", { name: /Lõpeta ja salvesta/i }));
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledTimes(2);
+      expect(mockNavigate).toHaveBeenCalledWith("/transportoffers");
+    });
+
+    // TransportNeedCreateEdit also shows inline verification banner on 403 email_verification_required
+    cleanup();
+    mockNavigate.mockReset();
+    postSpy.mockReset();
+    postSpy.mockResolvedValueOnce({
+      ok: false,
+      statusCode: 403,
+      errorCode: "email_verification_required",
+      messages: ["Verify your email first."],
+    });
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-unverified", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <TransportNeedCreateEdit />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByDisplayValue("Tallinn");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+    await screen.findByDisplayValue("Tartu");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    const personInput = await screen.findByLabelText(/Inimeste arv/i);
+    await user.clear(personInput);
+    await user.type(personInput, "2");
+    await user.click(screen.getByRole("button", { name: /Homme hommikul/i }));
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    await user.click(await screen.findByRole("button", { name: /Lõpeta ja salvesta/i }));
+
+    expect(
+      await screen.findByText(/Palun kinnita enne sõitude lisamist või broneerimist oma e-posti/i)
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Saada kinnituskiri uuesti/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Lõpeta ja salvesta/i })).toBeInTheDocument();
   });
 });

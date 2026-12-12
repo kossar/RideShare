@@ -42,6 +42,17 @@ public class UserRepository : IUserRepository
                 cancellationToken);
     }
 
+    public Task<bool> IsEmailConfirmedAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        return _dbContext.Users
+            .AsNoTracking()
+            .Where(u => u.Id == userId && !u.IsDeleted)
+            .Select(u => u.EmailConfirmed)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
     public Task<DateTime?> GetNoShowCooldownUntilAsync(
         Guid userId,
         CancellationToken cancellationToken = default)

@@ -17,6 +17,7 @@ using RideShare.Application.DTOs.Vehicle;
 using RideShare.Domain.Enums;
 using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
+using RideShare.IntegrationTests.Helpers;
 using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
@@ -33,7 +34,16 @@ public class TransportMatchingTests : IClassFixture<RideShareWebApplicationFacto
     private HttpClient CreateClient() =>
         _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
-    private static async Task<string> RegisterAsync(HttpClient client, string email, string phone, string firstName, string lastName)
+    private Task<string> RegisterAsync(HttpClient client, string email, string phone, string firstName, string lastName) =>
+        RegisterAsync(_factory, client, email, phone, firstName, lastName);
+
+    private static async Task<string> RegisterAsync(
+        WebApplicationFactory<Program> factory,
+        HttpClient client,
+        string email,
+        string phone,
+        string firstName,
+        string lastName)
     {
         var resp = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
         {
@@ -45,6 +55,7 @@ public class TransportMatchingTests : IClassFixture<RideShareWebApplicationFacto
             PhoneNumber = phone
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        await factory.ConfirmUserEmailAsync(email);
         var jwt = await resp.Content.ReadFromJsonAsync<JwtResponse>();
         return jwt!.Token;
     }
@@ -440,9 +451,9 @@ public class TransportMatchingTests : IClassFixture<RideShareWebApplicationFacto
         using var passenger1Client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         using var passenger2Client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
-        var driverToken = await RegisterAsync(driverClient, $"st-drv-{Guid.NewGuid():N}@rideshare.ee", "+372 5500 0001", "Jaan", "Tamm");
-        var p1Token = await RegisterAsync(passenger1Client, $"st-p1-{Guid.NewGuid():N}@rideshare.ee", "+372 5500 0002", "Kati", "Kask");
-        var p2Token = await RegisterAsync(passenger2Client, $"st-p2-{Guid.NewGuid():N}@rideshare.ee", "+372 5500 0003", "Mari", "Mets");
+        var driverToken = await RegisterAsync(factory, driverClient, $"st-drv-{Guid.NewGuid():N}@rideshare.ee", "+372 5500 0001", "Jaan", "Tamm");
+        var p1Token = await RegisterAsync(factory, passenger1Client, $"st-p1-{Guid.NewGuid():N}@rideshare.ee", "+372 5500 0002", "Kati", "Kask");
+        var p2Token = await RegisterAsync(factory, passenger2Client, $"st-p2-{Guid.NewGuid():N}@rideshare.ee", "+372 5500 0003", "Mari", "Mets");
 
         driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
         passenger1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p1Token);

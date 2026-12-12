@@ -182,7 +182,11 @@ export function parseAdFiltersFromSearchParams(params: URLSearchParams): AdFilte
     instantBookOnly: parseBoolParam(params.get("instantBookOnly")) === "true" ? "true" : "",
     includeFull: parseBoolParam(params.get("includeFull")) === "true" ? "true" : "",
     minRating: parseMinRatingParam(params.get("minRating")),
-    verifiedEmailOnly: parseBoolParam(params.get("verifiedEmailOnly")) === "true" ? "true" : "",
+    verifiedEmailOnly:
+      (parseBoolParam(params.get("verifiedEmailOnly")) ||
+        parseBoolParam(params.get("verifiedOnly"))) === "true"
+        ? "true"
+        : "",
     sortBy,
     page,
   };

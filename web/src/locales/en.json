@@ -120,6 +120,7 @@
     "confirmEmailToken": "Verification token",
     "confirmEmailSubmit": "Confirm email",
     "goToProfile": "Go to my profile",
+    "emailVerificationRequiredBanner": "Please verify your email address before posting rides or requesting seats. Check your inbox for the confirmation link or resend it below.",
     "rateLimited": "Too many requests. Please wait a moment and try again.",
     "noAccountYet": "Don't have an account yet?",
     "alreadyHaveAccount": "Already have an account?",

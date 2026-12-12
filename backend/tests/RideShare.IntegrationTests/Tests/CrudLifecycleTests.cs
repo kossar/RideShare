@@ -37,6 +37,7 @@ public class CrudLifecycleTests : IClassFixture<RideShareWebApplicationFactory>
             LastName = "Tester"
         });
         resp.EnsureSuccessStatusCode();
+        await factory.ConfirmUserEmailAsync(email);
         var jwt = await resp.GetResultAsync<JwtResponse>();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt.Token);
         return client;

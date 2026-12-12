@@ -24,6 +24,7 @@ using RideShare.Domain.Enums;
 using RideShare.Infrastructure.Persistence;
 using RideShare.Infrastructure.Services;
 using RideShare.IntegrationTests.Factories;
+using RideShare.IntegrationTests.Helpers;
 using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
@@ -79,6 +80,7 @@ public class DepartureRemindersCalendarShareTests : IClassFixture<RideShareWebAp
     }
 
     private static async Task<JwtResponse> RegisterAsync(
+        WebApplicationFactory<Program> factory,
         HttpClient client,
         string email,
         string firstName,
@@ -95,6 +97,7 @@ public class DepartureRemindersCalendarShareTests : IClassFixture<RideShareWebAp
             PhoneNumber = phone
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        await factory.ConfirmUserEmailAsync(email);
         return (await resp.Content.ReadFromJsonAsync<JwtResponse>())!;
     }
 
@@ -157,9 +160,9 @@ public class DepartureRemindersCalendarShareTests : IClassFixture<RideShareWebAp
         using var deletedPassenger = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
         var deletedEmail = $"rem-del-{Guid.NewGuid():N}@rideshare.ee";
-        var driverAuth = await RegisterAsync(driver, $"rem-drv-{Guid.NewGuid():N}@rideshare.ee", "Marten", "Mägi", "+372 5111 0001");
-        var passengerAuth = await RegisterAsync(passenger, $"rem-pas-{Guid.NewGuid():N}@rideshare.ee", "Liis", "Lepp", "+372 5111 0002");
-        var deletedAuth = await RegisterAsync(deletedPassenger, deletedEmail, "Kalle", "Kivi", "+372 5111 0003");
+        var driverAuth = await RegisterAsync(factory, driver, $"rem-drv-{Guid.NewGuid():N}@rideshare.ee", "Marten", "Mägi", "+372 5111 0001");
+        var passengerAuth = await RegisterAsync(factory, passenger, $"rem-pas-{Guid.NewGuid():N}@rideshare.ee", "Liis", "Lepp", "+372 5111 0002");
+        var deletedAuth = await RegisterAsync(factory, deletedPassenger, deletedEmail, "Kalle", "Kivi", "+372 5111 0003");
 
         driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverAuth.Token);
         passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerAuth.Token);
@@ -271,9 +274,9 @@ public class DepartureRemindersCalendarShareTests : IClassFixture<RideShareWebAp
         using var outsider = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         using var anon = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
-        var driverAuth = await RegisterAsync(driver, $"ics-drv-{Guid.NewGuid():N}@rideshare.ee", "Marten", "Mägi", "+372 5222 0001");
-        var passengerAuth = await RegisterAsync(passenger, $"ics-pas-{Guid.NewGuid():N}@rideshare.ee", "Liis", "Lepp", "+372 5222 0002");
-        var outsiderAuth = await RegisterAsync(outsider, $"ics-out-{Guid.NewGuid():N}@rideshare.ee", "Peeter", "Puu", "+372 5222 0003");
+        var driverAuth = await RegisterAsync(factory, driver, $"ics-drv-{Guid.NewGuid():N}@rideshare.ee", "Marten", "Mägi", "+372 5222 0001");
+        var passengerAuth = await RegisterAsync(factory, passenger, $"ics-pas-{Guid.NewGuid():N}@rideshare.ee", "Liis", "Lepp", "+372 5222 0002");
+        var outsiderAuth = await RegisterAsync(factory, outsider, $"ics-out-{Guid.NewGuid():N}@rideshare.ee", "Peeter", "Puu", "+372 5222 0003");
 
         driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverAuth.Token);
         passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerAuth.Token);
@@ -337,9 +340,9 @@ public class DepartureRemindersCalendarShareTests : IClassFixture<RideShareWebAp
         var driverPhone = "+372 5999 1111";
         var passengerPhone = "+372 5999 2222";
 
-        var driverAuth = await RegisterAsync(driver, driverEmail, "Marten", "Mägi", driverPhone);
-        var passengerAuth = await RegisterAsync(passenger, passengerEmail, "Liis", "Lepp", passengerPhone);
-        var outsiderAuth = await RegisterAsync(outsider, $"shr-out-{Guid.NewGuid():N}@rideshare.ee", "Peeter", "Puu", "+372 5999 3333");
+        var driverAuth = await RegisterAsync(factory, driver, driverEmail, "Marten", "Mägi", driverPhone);
+        var passengerAuth = await RegisterAsync(factory, passenger, passengerEmail, "Liis", "Lepp", passengerPhone);
+        var outsiderAuth = await RegisterAsync(factory, outsider, $"shr-out-{Guid.NewGuid():N}@rideshare.ee", "Peeter", "Puu", "+372 5999 3333");
 
         driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverAuth.Token);
         passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerAuth.Token);

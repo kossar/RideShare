@@ -24,6 +24,7 @@ using RideShare.Domain.Enums;
 using RideShare.Domain.Identity;
 using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
+using RideShare.IntegrationTests.Helpers;
 using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
@@ -63,6 +64,7 @@ public class MatchCascadeAndGuardrailsTests : IClassFixture<RideShareWebApplicat
     }
 
     private static async Task<(string Token, Guid UserId)> RegisterAsync(
+        WebApplicationFactory<Program> factory,
         HttpClient client,
         string email,
         string firstName,
@@ -78,6 +80,7 @@ public class MatchCascadeAndGuardrailsTests : IClassFixture<RideShareWebApplicat
             PhoneNumber = "+372 5550 0000"
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        await factory.ConfirmUserEmailAsync(email);
         var jwt = await resp.Content.ReadFromJsonAsync<JwtResponse>();
         var handler = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler();
         var parsed = handler.ReadJwtToken(jwt!.Token);
@@ -90,7 +93,7 @@ public class MatchCascadeAndGuardrailsTests : IClassFixture<RideShareWebApplicat
         HttpClient client,
         string email)
     {
-        await RegisterAsync(client, email, "Admin", "Mod");
+        await RegisterAsync(factory, client, email, "Admin", "Mod");
 
         using (var scope = factory.Services.CreateScope())
         {
@@ -157,9 +160,9 @@ public class MatchCascadeAndGuardrailsTests : IClassFixture<RideShareWebApplicat
         var p2Email = $"p2-{Guid.NewGuid():N}@rideshare.ee";
         var driverEmail = $"drv-{Guid.NewGuid():N}@rideshare.ee";
 
-        var (driverToken, _) = await RegisterAsync(driverClient, driverEmail, "Jaan", "Tamm");
-        var (p1Token, _) = await RegisterAsync(passenger1Client, p1Email, "Kati", "Kask");
-        var (p2Token, _) = await RegisterAsync(passenger2Client, p2Email, "Mari", "Mets");
+        var (driverToken, _) = await RegisterAsync(factory, driverClient, driverEmail, "Jaan", "Tamm");
+        var (p1Token, _) = await RegisterAsync(factory, passenger1Client, p1Email, "Kati", "Kask");
+        var (p2Token, _) = await RegisterAsync(factory, passenger2Client, p2Email, "Mari", "Mets");
         var adminToken = await CreateAdminAndLoginAsync(factory, adminClient, $"adm-{Guid.NewGuid():N}@rideshare.ee");
 
         driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
@@ -274,10 +277,10 @@ public class MatchCascadeAndGuardrailsTests : IClassFixture<RideShareWebApplicat
         var p2Email = $"sp2-{Guid.NewGuid():N}@rideshare.ee";
         var p3Email = $"sp3-{Guid.NewGuid():N}@rideshare.ee";
 
-        var (driverToken, _) = await RegisterAsync(driverClient, $"sdrv-{Guid.NewGuid():N}@rideshare.ee", "Driver", "One");
-        var (p1Token, _) = await RegisterAsync(p1Client, p1Email, "Accepted", "Rider");
-        var (p2Token, _) = await RegisterAsync(p2Client, p2Email, "Pending", "Rider");
-        var (p3Token, _) = await RegisterAsync(p3DeclinedClient, p3Email, "Declined", "Rider");
+        var (driverToken, _) = await RegisterAsync(factory, driverClient, $"sdrv-{Guid.NewGuid():N}@rideshare.ee", "Driver", "One");
+        var (p1Token, _) = await RegisterAsync(factory, p1Client, p1Email, "Accepted", "Rider");
+        var (p2Token, _) = await RegisterAsync(factory, p2Client, p2Email, "Pending", "Rider");
+        var (p3Token, _) = await RegisterAsync(factory, p3DeclinedClient, p3Email, "Declined", "Rider");
 
         driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
         p1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p1Token);
@@ -345,9 +348,9 @@ public class MatchCascadeAndGuardrailsTests : IClassFixture<RideShareWebApplicat
         var d1Email = $"nd1-{Guid.NewGuid():N}@rideshare.ee";
         var d2Email = $"nd2-{Guid.NewGuid():N}@rideshare.ee";
 
-        var (passengerToken, _) = await RegisterAsync(passengerClient, $"npas-{Guid.NewGuid():N}@rideshare.ee", "Need", "Passenger");
-        var (d1Token, _) = await RegisterAsync(d1Client, d1Email, "Accepted", "Driver");
-        var (d2Token, _) = await RegisterAsync(d2Client, d2Email, "Declined", "Driver");
+        var (passengerToken, _) = await RegisterAsync(factory, passengerClient, $"npas-{Guid.NewGuid():N}@rideshare.ee", "Need", "Passenger");
+        var (d1Token, _) = await RegisterAsync(factory, d1Client, d1Email, "Accepted", "Driver");
+        var (d2Token, _) = await RegisterAsync(factory, d2Client, d2Email, "Declined", "Driver");
 
         passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
         d1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", d1Token);
@@ -411,8 +414,8 @@ public class MatchCascadeAndGuardrailsTests : IClassFixture<RideShareWebApplicat
         using var driverClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         using var passengerClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
-        var (driverToken, _) = await RegisterAsync(driverClient, $"grd-drv-{Guid.NewGuid():N}@rideshare.ee", "Guard", "Driver");
-        var (passengerToken, _) = await RegisterAsync(passengerClient, $"grd-pas-{Guid.NewGuid():N}@rideshare.ee", "Guard", "Passenger");
+        var (driverToken, _) = await RegisterAsync(factory, driverClient, $"grd-drv-{Guid.NewGuid():N}@rideshare.ee", "Guard", "Driver");
+        var (passengerToken, _) = await RegisterAsync(factory, passengerClient, $"grd-pas-{Guid.NewGuid():N}@rideshare.ee", "Guard", "Passenger");
         driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
         passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
 
@@ -518,9 +521,9 @@ public class MatchCascadeAndGuardrailsTests : IClassFixture<RideShareWebApplicat
         var emailB = $"ub-{Guid.NewGuid():N}@rideshare.ee";
         var emailC = $"uc-{Guid.NewGuid():N}@rideshare.ee";
 
-        var (tokenA, userIdA) = await RegisterAsync(userAClient, emailA, "User", "Alpha");
-        var (tokenB, userIdB) = await RegisterAsync(userBClient, emailB, "User", "Beta");
-        var (tokenC, _) = await RegisterAsync(userCClient, emailC, "User", "Gamma");
+        var (tokenA, userIdA) = await RegisterAsync(factory, userAClient, emailA, "User", "Alpha");
+        var (tokenB, userIdB) = await RegisterAsync(factory, userBClient, emailB, "User", "Beta");
+        var (tokenC, _) = await RegisterAsync(factory, userCClient, emailC, "User", "Gamma");
         var adminToken = await CreateAdminAndLoginAsync(factory, adminClient, $"adm2-{Guid.NewGuid():N}@rideshare.ee");
 
         userAClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokenA);
@@ -611,7 +614,7 @@ public class MatchCascadeAndGuardrailsTests : IClassFixture<RideShareWebApplicat
         }
 
         using var bystanderClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-        var (bystanderToken, _) = await RegisterAsync(bystanderClient, $"by-{Guid.NewGuid():N}@rideshare.ee", "Bystander", "User");
+        var (bystanderToken, _) = await RegisterAsync(factory, bystanderClient, $"by-{Guid.NewGuid():N}@rideshare.ee", "Bystander", "User");
         bystanderClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bystanderToken);
 
         var publicOffers = await (await bystanderClient.GetAsync("api/v1/TransportOffers")).Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();

@@ -3724,6 +3724,13 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "VerifiedOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -4350,6 +4357,13 @@
           },
           {
             "name": "VerifiedEmailOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "VerifiedOnly",
             "in": "query",
             "schema": {
               "type": "boolean"

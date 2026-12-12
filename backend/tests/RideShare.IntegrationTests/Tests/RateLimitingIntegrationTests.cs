@@ -18,6 +18,7 @@ using RideShare.Application.DTOs.Vehicle;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Identity;
 using RideShare.IntegrationTests.Factories;
+using RideShare.IntegrationTests.Helpers;
 using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
@@ -71,6 +72,7 @@ public class RateLimitingIntegrationTests : IClassFixture<RideShareWebApplicatio
             LastName = "Tester"
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        await factory.ConfirmUserEmailAsync(email);
         var jwt = await resp.Content.ReadFromJsonAsync<JwtResponse>();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt!.Token);
         return (client, email);

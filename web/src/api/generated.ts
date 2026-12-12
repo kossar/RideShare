@@ -5230,6 +5230,7 @@ export interface operations {
                 IncludeFull?: boolean;
                 MinRating?: number;
                 VerifiedEmailOnly?: boolean;
+                VerifiedOnly?: boolean;
             };
             header?: never;
             path?: never;
@@ -5581,6 +5582,7 @@ export interface operations {
                 IncludeFull?: boolean;
                 MinRating?: number;
                 VerifiedEmailOnly?: boolean;
+                VerifiedOnly?: boolean;
             };
             header?: never;
             path?: never;

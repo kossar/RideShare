@@ -221,7 +221,7 @@ public class InstantBookingIntegrationTests : IClassFixture<RideShareWebApplicat
     {
         var (factory, _, _, _) = CreateFactoryWithRecorders();
         using var _f = factory;
-        var (driverClient, _, _) = await CreateRegisteredClientAsync(factory, "Driver", "One");
+        var (driverClient, _, _) = await CreateRegisteredClientAsync(factory, "Driver", "One", emailConfirmed: true);
         using var _c = driverClient;
 
         var tag = Guid.NewGuid().ToString("N")[..6];
@@ -356,37 +356,20 @@ public class InstantBookingIntegrationTests : IClassFixture<RideShareWebApplicat
 
         await SeedCompletedReviewForUserAsync(factory, driverId, lowRatingUserId, rating: 2);
 
-        // 1. Verified-only + MinRating 4.0 -> unverified user without reviews gets EmailNotVerifiedAndMinRatingNotMet
+        // 1. Unverified user is blocked at the email verification gate (403 email_verification_required)
         var strictOffer = await (await driverClient.PostAsJsonAsync(
             "api/v1/TransportOffers",
             BuildOfferRequest(seats: 3, instantBookEnabled: true, instantBookVerifiedOnly: true, instantBookMinRating: 4.0m)))
             .Content.ReadFromJsonAsync<TransportOfferModel>();
 
-        var bothFailResp = await unverifiedClient.PostAsJsonAsync(
+        var unverifiedResp = await unverifiedClient.PostAsJsonAsync(
             $"api/v1/Transports/request-for-offer/{strictOffer!.Id}",
             new RequestForOfferRequest { PersonCount = 1, Price = 15m });
-        bothFailResp.StatusCode.Should().Be(HttpStatusCode.Created);
-        var bothFailMatch = await bothFailResp.Content.ReadFromJsonAsync<TransportMatchModel>();
-        bothFailMatch!.Status.Should().Be("Submitted");
-        bothFailMatch.InstantBookFallback.Should().BeTrue();
-        bothFailMatch.InstantBookFallbackReason.Should().Be("EmailNotVerifiedAndMinRatingNotMet");
-        bothFailMatch.ContactUnlocked.Should().BeFalse();
+        unverifiedResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var unverifiedProblem = await unverifiedResp.Content.ReadFromJsonAsync<ProblemDetails>();
+        unverifiedProblem!.Extensions["code"]?.ToString().Should().Be(ApiErrorCodes.EmailVerificationRequired);
 
-        // 2. Verified-only -> unverified user gets EmailNotVerified
-        var verifiedOnlyOffer = await (await driverClient.PostAsJsonAsync(
-            "api/v1/TransportOffers",
-            BuildOfferRequest(seats: 3, instantBookEnabled: true, instantBookVerifiedOnly: true, instantBookMinRating: null)))
-            .Content.ReadFromJsonAsync<TransportOfferModel>();
-
-        var emailFailMatch = await (await unverifiedClient.PostAsJsonAsync(
-            $"api/v1/Transports/request-for-offer/{verifiedOnlyOffer!.Id}",
-            new RequestForOfferRequest { PersonCount = 1, Price = 15m }))
-            .Content.ReadFromJsonAsync<TransportMatchModel>();
-        emailFailMatch!.Status.Should().Be("Submitted");
-        emailFailMatch.InstantBookFallback.Should().BeTrue();
-        emailFailMatch.InstantBookFallbackReason.Should().Be("EmailNotVerified");
-
-        // 3. MinRating 4.0 -> verified user with 0 reviews gets MinRatingNotMet
+        // 2. MinRating 4.0 -> verified user with 0 reviews gets MinRatingNotMet
         var noRatingMatch = await (await noRatingClient.PostAsJsonAsync(
             $"api/v1/Transports/request-for-offer/{strictOffer.Id}",
             new RequestForOfferRequest { PersonCount = 1, Price = 15m }))
@@ -395,7 +378,7 @@ public class InstantBookingIntegrationTests : IClassFixture<RideShareWebApplicat
         noRatingMatch.InstantBookFallback.Should().BeTrue();
         noRatingMatch.InstantBookFallbackReason.Should().Be("MinRatingNotMet");
 
-        // 4. MinRating 4.0 -> verified user with rating 2.0 gets MinRatingNotMet
+        // 3. MinRating 4.0 -> verified user with rating 2.0 gets MinRatingNotMet
         var lowRatingMatch = await (await lowRatingClient.PostAsJsonAsync(
             $"api/v1/Transports/request-for-offer/{strictOffer.Id}",
             new RequestForOfferRequest { PersonCount = 1, Price = 15m }))

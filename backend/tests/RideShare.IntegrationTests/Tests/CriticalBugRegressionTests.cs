@@ -90,15 +90,17 @@ public class CriticalBugRegressionTests : IClassFixture<RideShareWebApplicationF
         using var anonClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
         // Register & create a TransportOffer
+        var offerEmail = $"offer-{Guid.NewGuid()}@test.ee";
         var registerResp = await authClient.PostAsJsonAsync("api/v1/Account/Register", new Register
         {
-            Email = $"offer-{Guid.NewGuid()}@test.ee",
+            Email = offerEmail,
             Password = "Test1234",
             PasswordConfirmation = "Test1234",
             FirstName = "Offer",
             LastName = "Owner"
         });
         registerResp.EnsureSuccessStatusCode();
+        await factory.ConfirmUserEmailAsync(offerEmail);
         var jwt = await registerResp.GetResultAsync<JwtResponse>();
         authClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt.Token);
 

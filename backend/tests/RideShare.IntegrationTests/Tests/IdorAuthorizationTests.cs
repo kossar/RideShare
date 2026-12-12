@@ -29,15 +29,17 @@ public class IdorAuthorizationTests : IClassFixture<RideShareWebApplicationFacto
         string emailPrefix)
     {
         var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var email = $"{emailPrefix}-{Guid.NewGuid()}@test.ee";
         var registerResp = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
         {
-            Email = $"{emailPrefix}-{Guid.NewGuid()}@test.ee",
+            Email = email,
             Password = "Test1234",
             PasswordConfirmation = "Test1234",
             FirstName = emailPrefix,
             LastName = "User"
         });
         registerResp.EnsureSuccessStatusCode();
+        await factory.ConfirmUserEmailAsync(email);
         var jwt = await registerResp.GetResultAsync<JwtResponse>();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt.Token);
         return client;

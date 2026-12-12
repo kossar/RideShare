@@ -14,6 +14,7 @@ using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
+using RideShare.IntegrationTests.Helpers;
 using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
@@ -30,7 +31,16 @@ public class AccountDataExportTests : IClassFixture<RideShareWebApplicationFacto
     private HttpClient CreateClient() =>
         _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
+    private Task<string> RegisterUserAsync(
+        HttpClient client,
+        string email,
+        string firstName,
+        string lastName,
+        string phoneNumber) =>
+        RegisterUserAsync(_factory, client, email, firstName, lastName, phoneNumber);
+
     private static async Task<string> RegisterUserAsync(
+        WebApplicationFactory<Program> factory,
         HttpClient client,
         string email,
         string firstName,
@@ -49,6 +59,7 @@ public class AccountDataExportTests : IClassFixture<RideShareWebApplicationFacto
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var jwt = await response.Content.ReadFromJsonAsync<JwtResponse>();
         jwt.Should().NotBeNull();
+        await factory.ConfirmUserEmailAsync(email);
         return jwt!.Token;
     }
 
@@ -248,6 +259,7 @@ public class AccountDataExportTests : IClassFixture<RideShareWebApplicationFacto
         });
 
         var token = await RegisterUserAsync(
+            rateLimitedFactory,
             client,
             $"export-rl-{Guid.NewGuid():N}@rideshare.ee",
             "Rate",

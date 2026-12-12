@@ -66,11 +66,10 @@ public class IdempotencyIntegrationTests : IClassFixture<RideShareWebApplication
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var normalizedEmail = email.ToUpperInvariant();
-        var userId = await db.Users.AsNoTracking()
-            .Where(u => u.NormalizedEmail == normalizedEmail)
-            .Select(u => u.Id)
-            .SingleAsync();
-        return (client, userId);
+        var user = await db.Users.SingleAsync(u => u.NormalizedEmail == normalizedEmail);
+        user.EmailConfirmed = true;
+        await db.SaveChangesAsync();
+        return (client, user.Id);
     }
 
     private static async Task<HttpResponseMessage> PostJsonWithKeyAsync<T>(
@@ -604,8 +603,10 @@ public class IdempotencyIntegrationTests : IClassFixture<RideShareWebApplication
             using var scope = isolatedFactory.Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var normalized = email.ToUpperInvariant();
-            var userId = await db.Users.AsNoTracking().Where(u => u.NormalizedEmail == normalized).Select(u => u.Id).SingleAsync();
-            return (client, userId);
+            var user = await db.Users.SingleAsync(u => u.NormalizedEmail == normalized);
+            user.EmailConfirmed = true;
+            await db.SaveChangesAsync();
+            return (client, user.Id);
         }
 
         var (driver, driverId) = await CreateUserAsync("idem-postfail-d");
@@ -901,11 +902,10 @@ public class IdempotencyIntegrationTests : IClassFixture<RideShareWebApplication
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var normalized = email.ToUpperInvariant();
-        var userId = await db.Users.AsNoTracking()
-            .Where(u => u.NormalizedEmail == normalized)
-            .Select(u => u.Id)
-            .SingleAsync();
-        return (client, userId);
+        var user = await db.Users.SingleAsync(u => u.NormalizedEmail == normalized);
+        user.EmailConfirmed = true;
+        await db.SaveChangesAsync();
+        return (client, user.Id);
     }
 
     private sealed class DisconnectSignal

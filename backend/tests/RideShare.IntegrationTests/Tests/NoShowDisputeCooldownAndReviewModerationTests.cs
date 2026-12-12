@@ -21,6 +21,7 @@ using RideShare.Domain.Enums;
 using RideShare.Domain.Identity;
 using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
+using RideShare.IntegrationTests.Helpers;
 using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
@@ -37,7 +38,7 @@ public class NoShowDisputeCooldownAndReviewModerationTests : IClassFixture<RideS
     private HttpClient CreateClient() =>
         _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
-    private static async Task<(string Token, Guid UserId)> RegisterWithIdAsync(
+    private async Task<(string Token, Guid UserId)> RegisterWithIdAsync(
         HttpClient client,
         string email,
         string firstName,
@@ -52,6 +53,7 @@ public class NoShowDisputeCooldownAndReviewModerationTests : IClassFixture<RideS
             LastName = lastName
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        await _factory.ConfirmUserEmailAsync(email);
         var jwt = (await resp.Content.ReadFromJsonAsync<JwtResponse>())!;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt.Token);
         var profile = await (await client.GetAsync("api/v1/Account/Profile"))

@@ -316,7 +316,7 @@ internal static class TransportAdQueryHelper
         AdFilterParams filter)
         where T : class, IUserOwned
     {
-        if (filter.VerifiedEmailOnly == true)
+        if (filter.VerifiedEmailOnly == true || filter.VerifiedOnly == true)
         {
             query = query.Where(x => x.User != null && x.User.EmailConfirmed);
         }

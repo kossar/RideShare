@@ -1,7 +1,7 @@
 import Axios, { AxiosAdapter, AxiosError, AxiosHeaders } from "axios";
 import { afterEach, vi } from "vitest";
 import { setAppLanguage } from "../i18n";
-import { BaseService } from "./BaseService";
+import { BaseService, isEmailVerificationRequiredError } from "./BaseService";
 
 describe("BaseService error handling", () => {
   afterEach(async () => {
@@ -60,6 +60,36 @@ describe("BaseService error handling", () => {
     expect(result.statusCode).toBe(429);
     expect(result.messages).toEqual(["Too many requests. Please try again later."]);
     getSpy.mockRestore();
+  });
+
+  it("extracts ProblemDetails error code for 403 email_verification_required", async () => {
+    const postSpy = vi
+      .spyOn(
+        (BaseService as unknown as { axios: { post: (...args: unknown[]) => Promise<unknown> } })
+          .axios,
+        "post"
+      )
+      .mockRejectedValueOnce({
+        response: {
+          status: 403,
+          statusText: "Forbidden",
+          data: {
+            title: "You must verify your email address before posting a ride offer.",
+            code: "email_verification_required",
+          },
+        },
+      });
+
+    const result = await BaseService.post({}, "TransportOffers", "jwt-123");
+
+    expect(result.ok).toBe(false);
+    expect(result.statusCode).toBe(403);
+    expect(result.errorCode).toBe("email_verification_required");
+    expect(isEmailVerificationRequiredError(result)).toBe(true);
+    expect(isEmailVerificationRequiredError({ statusCode: 403, errorCode: "forbidden" })).toBe(
+      false
+    );
+    postSpy.mockRestore();
   });
 
   it("forwards AbortSignal and returns aborted response on canceled requests", async () => {
