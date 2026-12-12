@@ -9,4 +9,6 @@ export interface IVehicleCreateEditProps {
   savedVehicles?: VehicleModel[];
   selectedVehicleId?: string;
   onSelectSavedVehicle?: (vehicleId: string) => void;
+  saveToProfile?: boolean;
+  onSaveToProfileChange?: (save: boolean) => void;
 }

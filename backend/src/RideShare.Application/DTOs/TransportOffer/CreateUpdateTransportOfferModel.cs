@@ -14,6 +14,9 @@ public class CreateUpdateTransportOfferModel : ITransportOfferRequest
     public CreateUpdateLocationModel? DestinationLocation { get; set; }
     public List<StopLocationModel>? StopLocations { get; set; }
     public CreateUpdateVehicleModel? Vehicle { get; set; }
+    public bool? SaveStartLocationToProfile { get; set; }
+    public bool? SaveDestinationLocationToProfile { get; set; }
+    public bool? SaveVehicleToProfile { get; set; }
     public int AvailableSeatCount { get; set; }
     public decimal Price { get; set; }
     public bool IsAd { get; set; }

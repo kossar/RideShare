@@ -51,6 +51,8 @@ public sealed class AccountDataExportRepository : IAccountDataExportRepository
                 Id = v.Id,
                 Make = v.Make,
                 Model = v.Model,
+                Color = v.Color,
+                DefaultSeatCount = v.DefaultSeatCount,
                 Number = v.Number,
                 CreatedAt = v.CreatedAt,
                 ModifiedAt = v.ModifiedAt

@@ -207,4 +207,64 @@ public class DomainMappingsTests
         offerEntity.DestinationLocation!.Id.Should().Be(Guid.Empty);
         offerEntity.Vehicle!.Id.Should().Be(Guid.Empty);
     }
+
+    [Fact]
+    public void VehicleColorAndDefaultSeatCount_AndSnapshotOptIn_MapCorrectly()
+    {
+        var userId = Guid.NewGuid();
+        var vehicleModel = new CreateUpdateVehicleModel
+        {
+            Make = "Skoda",
+            Model = "Octavia",
+            Color = "  Midnight Blue  ",
+            DefaultSeatCount = 4,
+            Number = "123ABC"
+        };
+
+        var vehicleEntity = vehicleModel.ToEntity(userId, isSnapshot: true);
+        vehicleEntity.Color.Should().Be("Midnight Blue");
+        vehicleEntity.DefaultSeatCount.Should().Be(4);
+        vehicleEntity.IsSnapshot.Should().BeTrue();
+
+        var vehicleDto = vehicleEntity.ToDto();
+        vehicleDto.Color.Should().Be("Midnight Blue");
+        vehicleDto.DefaultSeatCount.Should().Be(4);
+
+        var createUpdateDto = vehicleEntity.ToCreateUpdateDto();
+        createUpdateDto.Color.Should().Be("Midnight Blue");
+        createUpdateDto.DefaultSeatCount.Should().Be(4);
+
+        var defaultOffer = new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = vehicleModel,
+            AvailableSeatCount = 4,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(1)
+        }.ToEntity(userId);
+
+        defaultOffer.StartLocation!.IsSnapshot.Should().BeTrue();
+        defaultOffer.DestinationLocation!.IsSnapshot.Should().BeTrue();
+        defaultOffer.Vehicle!.IsSnapshot.Should().BeTrue();
+
+        var optedInOffer = new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = vehicleModel,
+            SaveStartLocationToProfile = true,
+            SaveDestinationLocationToProfile = false,
+            SaveVehicleToProfile = true,
+            AvailableSeatCount = 4,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(1)
+        }.ToEntity(userId);
+
+        optedInOffer.StartLocation!.IsSnapshot.Should().BeFalse();
+        optedInOffer.DestinationLocation!.IsSnapshot.Should().BeTrue();
+        optedInOffer.Vehicle!.IsSnapshot.Should().BeFalse();
+    }
 }

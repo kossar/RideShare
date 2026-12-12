@@ -9,4 +9,6 @@ export interface ILocationCreateEditProps {
   savedLocations?: CreateUpdateLocationModel[];
   selectedLocationId?: string;
   onSelectSavedLocation?: (locationId: string) => void;
+  saveToProfile?: boolean;
+  onSaveToProfileChange?: (save: boolean) => void;
 }

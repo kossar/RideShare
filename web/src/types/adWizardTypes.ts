@@ -15,6 +15,8 @@ export interface VehicleDraft {
   id?: string;
   make: string | undefined;
   model: string | undefined;
+  color?: string | undefined;
+  defaultSeatCount?: number | null;
   number: string;
 }
 

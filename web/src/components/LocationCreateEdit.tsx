@@ -1,8 +1,10 @@
 import LocationOnRoundedIcon from "@mui/icons-material/LocationOnRounded";
 import {
   Box,
+  Checkbox,
   Chip,
   FormControl,
+  FormControlLabel,
   InputLabel,
   MenuItem,
   Select,
@@ -216,6 +218,18 @@ const LocationCreateEdit = (props: ILocationCreateEditProps) => {
         value={props.location.description ?? ""}
         onChange={(e) => props.setLocation({ ...props.location, description: e.target.value })}
       />
+      {!props.selectedLocationId && props.onSaveToProfileChange ? (
+        <FormControlLabel
+          sx={{ mt: 1 }}
+          control={
+            <Checkbox
+              checked={Boolean(props.saveToProfile)}
+              onChange={(e) => props.onSaveToProfileChange?.(e.target.checked)}
+            />
+          }
+          label={t("wizard.saveLocationToProfile")}
+        />
+      ) : null}
     </Box>
   );
 };

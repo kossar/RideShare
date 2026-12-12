@@ -41,6 +41,8 @@ public class VehicleRepository : BaseRepository<Vehicle>, IVehicleRepository
                 UserId = v.UserId,
                 Make = v.Make,
                 Model = v.Model,
+                Color = v.Color,
+                DefaultSeatCount = v.DefaultSeatCount,
                 Number = v.Number
             })
             .ToListAsync(cancellationToken);
@@ -64,6 +66,8 @@ public class VehicleRepository : BaseRepository<Vehicle>, IVehicleRepository
                 UserId = v.UserId,
                 Make = v.Make,
                 Model = v.Model,
+                Color = v.Color,
+                DefaultSeatCount = v.DefaultSeatCount,
                 Number = v.Number
             })
             .FirstOrDefaultAsync(cancellationToken);

@@ -819,7 +819,7 @@ test.describe("Authenticated RideShare user journeys", () => {
     await expect(page).toHaveURL(new RegExp(`/transportneeds/${state.expiredNeedId}\\?edit=1$`));
     await expect(page.getByText(/See kuulutus on aegunud/i)).toBeVisible();
 
-    await page.getByLabel(/Algusaeg/i).fill("2027-07-20T14:30");
+    await page.getByRole("button", { name: "Homme hommikul" }).click();
     await page.getByRole("button", { name: "Salvesta" }).click();
 
     await expect(page.getByText("Kuulutus on uuendatud.")).toBeVisible();

@@ -19,6 +19,7 @@ import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
 import type { TransportMatchModel } from "../../api/types";
 import { formatMatchedStopLabel } from "../../helpers/multiStopHelpers";
+import { formatVehicleTitle } from "../../helpers/adWizardHelpers";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import RatingBadge from "../reviews/RatingBadge";
@@ -237,8 +238,7 @@ export const MatchCard = ({
           {isNeed && match.vehicle ? (
             <Typography variant="body2">
               <strong>{t("ads.fields.vehicle")}:</strong>{" "}
-              {[match.vehicle.make, match.vehicle.model].filter(Boolean).join(" ") ||
-                t("common.vehicle")}
+              {formatVehicleTitle(match.vehicle) || t("common.vehicle")}
               {isContactUnlocked && match.vehicle.number ? ` (${match.vehicle.number})` : ""}
             </Typography>
           ) : null}

@@ -21,7 +21,7 @@ public static class DomainMappings
         Longitude = entity.Longitude
     };
 
-    public static Location ToEntity(this CreateUpdateLocationModel dto, Guid userId) => new()
+    public static Location ToEntity(this CreateUpdateLocationModel dto, Guid userId, bool isSnapshot = false) => new()
     {
         // Ignore any client-supplied Id so EF Core always generates a fresh server-side PK on creation.
         Id = Guid.Empty,
@@ -32,7 +32,8 @@ public static class DomainMappings
         Address = dto.Address ?? string.Empty,
         Description = dto.Description,
         Latitude = dto.Latitude,
-        Longitude = dto.Longitude
+        Longitude = dto.Longitude,
+        IsSnapshot = isSnapshot
     };
 
     public static VehicleModel ToDto(this Vehicle entity) => new()
@@ -41,6 +42,8 @@ public static class DomainMappings
         UserId = entity.UserId,
         Make = entity.Make,
         Model = entity.Model,
+        Color = entity.Color,
+        DefaultSeatCount = entity.DefaultSeatCount,
         Number = entity.Number
     };
 
@@ -49,17 +52,22 @@ public static class DomainMappings
         Id = entity.Id,
         Make = entity.Make,
         Model = entity.Model,
+        Color = entity.Color,
+        DefaultSeatCount = entity.DefaultSeatCount,
         Number = entity.Number
     };
 
-    public static Vehicle ToEntity(this CreateUpdateVehicleModel dto, Guid userId) => new()
+    public static Vehicle ToEntity(this CreateUpdateVehicleModel dto, Guid userId, bool isSnapshot = false) => new()
     {
         // Ignore any client-supplied Id so EF Core always generates a fresh server-side PK on creation.
         Id = Guid.Empty,
         UserId = userId,
         Make = dto.Make,
         Model = dto.Model,
-        Number = dto.Number ?? string.Empty
+        Color = string.IsNullOrWhiteSpace(dto.Color) ? null : dto.Color.Trim(),
+        DefaultSeatCount = dto.DefaultSeatCount,
+        Number = dto.Number ?? string.Empty,
+        IsSnapshot = isSnapshot
     };
 
     public static Vehicle ToEntity(this VehicleModel dto, Guid userId) => new()
@@ -68,6 +76,8 @@ public static class DomainMappings
         UserId = userId,
         Make = dto.Make,
         Model = dto.Model,
+        Color = string.IsNullOrWhiteSpace(dto.Color) ? null : dto.Color.Trim(),
+        DefaultSeatCount = dto.DefaultSeatCount,
         Number = dto.Number ?? string.Empty
     };
 
@@ -97,8 +107,8 @@ public static class DomainMappings
         UserId = userId,
         StartLocationId = dto.StartLocationId ?? Guid.Empty,
         DestinationLocationId = dto.DestinationLocationId ?? Guid.Empty,
-        StartLocation = dto.StartLocationId.HasValue ? null : dto.StartLocation?.ToEntity(userId),
-        DestinationLocation = dto.DestinationLocationId.HasValue ? null : dto.DestinationLocation?.ToEntity(userId),
+        StartLocation = dto.StartLocationId.HasValue ? null : dto.StartLocation?.ToEntity(userId, isSnapshot: dto.SaveStartLocationToProfile != true),
+        DestinationLocation = dto.DestinationLocationId.HasValue ? null : dto.DestinationLocation?.ToEntity(userId, isSnapshot: dto.SaveDestinationLocationToProfile != true),
         PersonCount = dto.PersonCount,
         Price = dto.Price,
         IsAd = dto.IsAd,
@@ -202,10 +212,10 @@ public static class DomainMappings
         StartLocationId = dto.StartLocationId ?? Guid.Empty,
         DestinationLocationId = dto.DestinationLocationId ?? Guid.Empty,
         VehicleId = dto.VehicleId ?? Guid.Empty,
-        StartLocation = dto.StartLocationId.HasValue ? null : dto.StartLocation?.ToEntity(userId),
-        DestinationLocation = dto.DestinationLocationId.HasValue ? null : dto.DestinationLocation?.ToEntity(userId),
+        StartLocation = dto.StartLocationId.HasValue ? null : dto.StartLocation?.ToEntity(userId, isSnapshot: dto.SaveStartLocationToProfile != true),
+        DestinationLocation = dto.DestinationLocationId.HasValue ? null : dto.DestinationLocation?.ToEntity(userId, isSnapshot: dto.SaveDestinationLocationToProfile != true),
         StopLocations = BuildStopEntities(dto.StopLocations),
-        Vehicle = dto.VehicleId.HasValue ? null : dto.Vehicle?.ToEntity(userId),
+        Vehicle = dto.VehicleId.HasValue ? null : dto.Vehicle?.ToEntity(userId, isSnapshot: dto.SaveVehicleToProfile != true),
         AvailableSeatCount = dto.AvailableSeatCount,
         Price = dto.Price,
         IsAd = dto.IsAd,

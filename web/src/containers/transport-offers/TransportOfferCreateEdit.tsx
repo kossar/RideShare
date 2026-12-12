@@ -84,6 +84,10 @@ const TransportOfferCreateEdit = () => {
   const [savedVehicles, setSavedVehicles] = useState<VehicleModel[]>([]);
   const [selectedVehicleId, setSelectedVehicleId] = useState("");
   const userEditedVehicleRef = useRef(false);
+  const userEditedSeatsRef = useRef(false);
+  const [saveStartLocationToProfile, setSaveStartLocationToProfile] = useState(false);
+  const [saveDestLocationToProfile, setSaveDestLocationToProfile] = useState(false);
+  const [saveVehicleToProfile, setSaveVehicleToProfile] = useState(false);
   const [recurrenceDates, setRecurrenceDates] = useState<string[]>([]);
   const [scheduleName, setScheduleName] = useState("");
   const [returnTripEnabled, setReturnTripEnabled] = useState(false);
@@ -170,14 +174,23 @@ const TransportOfferCreateEdit = () => {
         const defaultVehicle = vehicles[0];
         if (defaultVehicle?.id && !userEditedVehicleRef.current) {
           setSelectedVehicleId(defaultVehicle.id);
+          setSaveVehicleToProfile(false);
           setTransportOffer((curr) =>
             curr.vehicle.number.trim()
               ? curr
               : {
                   ...curr,
+                  availableSeatCount:
+                    !userEditedSeatsRef.current &&
+                    typeof defaultVehicle.defaultSeatCount === "number" &&
+                    defaultVehicle.defaultSeatCount >= 1
+                      ? defaultVehicle.defaultSeatCount
+                      : curr.availableSeatCount,
                   vehicle: {
                     make: defaultVehicle.make ?? "",
                     model: defaultVehicle.model ?? "",
+                    color: defaultVehicle.color ?? "",
+                    defaultSeatCount: defaultVehicle.defaultSeatCount ?? null,
                     number: defaultVehicle.number ?? "",
                   },
                 }
@@ -194,20 +207,39 @@ const TransportOfferCreateEdit = () => {
   const editVehicle = useCallback((vehicle: VehicleDraft): void => {
     userEditedVehicleRef.current = true;
     setSelectedVehicleId("");
-    setTransportOffer((prev) => ({ ...prev, vehicle }));
+    setTransportOffer((prev) => ({
+      ...prev,
+      availableSeatCount:
+        !userEditedSeatsRef.current &&
+        typeof vehicle.defaultSeatCount === "number" &&
+        vehicle.defaultSeatCount >= 1 &&
+        vehicle.defaultSeatCount <= 50
+          ? vehicle.defaultSeatCount
+          : prev.availableSeatCount,
+      vehicle,
+    }));
   }, []);
 
   const selectSavedVehicle = useCallback(
     (vehicleId: string): void => {
       userEditedVehicleRef.current = true;
       setSelectedVehicleId(vehicleId);
+      setSaveVehicleToProfile(false);
       const found = savedVehicles.find((v) => v.id === vehicleId);
       if (found) {
         setTransportOffer((prev) => ({
           ...prev,
+          availableSeatCount:
+            !userEditedSeatsRef.current &&
+            typeof found.defaultSeatCount === "number" &&
+            found.defaultSeatCount >= 1
+              ? found.defaultSeatCount
+              : prev.availableSeatCount,
           vehicle: {
             make: found.make ?? "",
             model: found.model ?? "",
+            color: found.color ?? "",
+            defaultSeatCount: found.defaultSeatCount ?? null,
             number: found.number ?? "",
           },
         }));
@@ -217,7 +249,12 @@ const TransportOfferCreateEdit = () => {
   );
 
   const editTransportOffer = useCallback((newTransportOffer: TransportOfferDraft): void => {
-    setTransportOffer(newTransportOffer);
+    setTransportOffer((prev) => {
+      if (newTransportOffer.availableSeatCount !== prev.availableSeatCount) {
+        userEditedSeatsRef.current = true;
+      }
+      return newTransportOffer;
+    });
   }, []);
 
   const setStep = (step: number) => {
@@ -285,7 +322,12 @@ const TransportOfferCreateEdit = () => {
             setLocation={editStartLocation}
             savedLocations={savedLocations}
             selectedLocationId={selectedStartLocationId}
-            onSelectSavedLocation={selectSavedStartLocation}
+            onSelectSavedLocation={(locationId) => {
+              setSaveStartLocationToProfile(false);
+              selectSavedStartLocation(locationId);
+            }}
+            saveToProfile={saveStartLocationToProfile}
+            onSaveToProfileChange={setSaveStartLocationToProfile}
           />
         );
       case 1:
@@ -296,7 +338,12 @@ const TransportOfferCreateEdit = () => {
             setLocation={editDestinationLocation}
             savedLocations={savedLocations}
             selectedLocationId={selectedDestLocationId}
-            onSelectSavedLocation={selectSavedDestLocation}
+            onSelectSavedLocation={(locationId) => {
+              setSaveDestLocationToProfile(false);
+              selectSavedDestLocation(locationId);
+            }}
+            saveToProfile={saveDestLocationToProfile}
+            onSaveToProfileChange={setSaveDestLocationToProfile}
           />
         );
       case 2:
@@ -308,6 +355,8 @@ const TransportOfferCreateEdit = () => {
             savedVehicles={savedVehicles}
             selectedVehicleId={selectedVehicleId}
             onSelectSavedVehicle={selectSavedVehicle}
+            saveToProfile={saveVehicleToProfile}
+            onSaveToProfileChange={setSaveVehicleToProfile}
           />
         );
       case 3:
@@ -388,6 +437,12 @@ const TransportOfferCreateEdit = () => {
       : {
           make: transportOffer.vehicle.make || null,
           model: transportOffer.vehicle.model || null,
+          color: transportOffer.vehicle.color?.trim() || null,
+          defaultSeatCount:
+            typeof transportOffer.vehicle.defaultSeatCount === "number" &&
+            Number.isFinite(transportOffer.vehicle.defaultSeatCount)
+              ? transportOffer.vehicle.defaultSeatCount
+              : null,
           number: transportOffer.vehicle.number,
         };
 
@@ -406,6 +461,9 @@ const TransportOfferCreateEdit = () => {
           : toCreateLocationPayload(transportOffer.destinationLocation, defaultCountry),
         stopLocations: outboundStops.length > 0 ? outboundStops : null,
         vehicle: vehiclePayload,
+        saveStartLocationToProfile: !selectedStartLocationId && saveStartLocationToProfile,
+        saveDestinationLocationToProfile: !selectedDestLocationId && saveDestLocationToProfile,
+        saveVehicleToProfile: !selectedVehicleId && saveVehicleToProfile,
         availableSeatCount: transportOffer.availableSeatCount,
         price: transportOffer.price ?? 0,
         isAd: transportOffer.isAd,
@@ -444,14 +502,21 @@ const TransportOfferCreateEdit = () => {
     }
 
     if (returnTripEnabled && returnStartAt) {
-      const returnVehicleId = selectedVehicleId || createdOutbound.vehicleId || null;
+      const canReuseOutboundVehicle = Boolean(selectedVehicleId) || saveVehicleToProfile;
+      const returnVehicleId = canReuseOutboundVehicle
+        ? selectedVehicleId || createdOutbound.vehicleId || null
+        : null;
       const {
         startLocationId: returnStartLocationId,
         destinationLocationId: returnDestLocationId,
       } = resolveReturnLocationIds(
         selectedStartLocationId,
         selectedDestLocationId,
-        createdOutbound
+        createdOutbound,
+        {
+          startSavedToProfile: saveStartLocationToProfile,
+          destSavedToProfile: saveDestLocationToProfile,
+        }
       );
       const returnStops = toStopLocationPayloads(
         reverseStopLocations(transportOffer.stopLocations)
@@ -468,6 +533,9 @@ const TransportOfferCreateEdit = () => {
           : toCreateLocationPayload(transportOffer.startLocation, defaultCountry),
         stopLocations: returnStops.length > 0 ? returnStops : null,
         vehicle: returnVehicleId ? undefined : vehiclePayload,
+        saveStartLocationToProfile: false,
+        saveDestinationLocationToProfile: false,
+        saveVehicleToProfile: false,
         availableSeatCount: transportOffer.availableSeatCount,
         price: transportOffer.price ?? 0,
         isAd: transportOffer.isAd,

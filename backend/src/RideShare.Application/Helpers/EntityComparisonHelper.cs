@@ -56,22 +56,59 @@ public static class EntityComparisonHelper
                || existing.Longitude != longitude;
     }
 
-    public static bool HasVehicleChanged(Vehicle? existing, IVehicleRequest incoming)
+    public static bool HasVehicleChanged(
+        Vehicle? existing,
+        IVehicleRequest incoming,
+        bool compareDefaultSeatCount = true)
     {
-        return HasVehicleChanged(existing, incoming.Make, incoming.Model, incoming.Number ?? string.Empty);
+        return HasVehicleChanged(
+            existing,
+            incoming.Make,
+            incoming.Model,
+            incoming.Number ?? string.Empty,
+            incoming.Color,
+            incoming.DefaultSeatCount,
+            compareDefaultSeatCount);
     }
 
-    public static bool HasVehicleChanged(Vehicle? existing, VehicleModel incoming)
+    public static bool HasVehicleChanged(
+        Vehicle? existing,
+        VehicleModel incoming,
+        bool compareDefaultSeatCount = true)
     {
-        return HasVehicleChanged(existing, incoming.Make, incoming.Model, incoming.Number);
+        return HasVehicleChanged(
+            existing,
+            incoming.Make,
+            incoming.Model,
+            incoming.Number,
+            incoming.Color,
+            incoming.DefaultSeatCount,
+            compareDefaultSeatCount);
     }
 
-    public static bool HasVehicleChanged(Vehicle? existing, Vehicle incoming)
+    public static bool HasVehicleChanged(
+        Vehicle? existing,
+        Vehicle incoming,
+        bool compareDefaultSeatCount = true)
     {
-        return HasVehicleChanged(existing, incoming.Make, incoming.Model, incoming.Number);
+        return HasVehicleChanged(
+            existing,
+            incoming.Make,
+            incoming.Model,
+            incoming.Number,
+            incoming.Color,
+            incoming.DefaultSeatCount,
+            compareDefaultSeatCount);
     }
 
-    private static bool HasVehicleChanged(Vehicle? existing, string? make, string? model, string? number)
+    private static bool HasVehicleChanged(
+        Vehicle? existing,
+        string? make,
+        string? model,
+        string? number,
+        string? color,
+        int? defaultSeatCount,
+        bool compareDefaultSeatCount)
     {
         if (existing == null)
         {
@@ -80,6 +117,11 @@ public static class EntityComparisonHelper
 
         return !string.Equals(existing.Make, make, StringComparison.Ordinal)
                || !string.Equals(existing.Model, model, StringComparison.Ordinal)
-               || !string.Equals(existing.Number, number, StringComparison.Ordinal);
+               || !string.Equals(existing.Number, number, StringComparison.Ordinal)
+               || !string.Equals(NormalizeOptional(existing.Color), NormalizeOptional(color), StringComparison.Ordinal)
+               || (compareDefaultSeatCount && existing.DefaultSeatCount != defaultSeatCount);
     }
+
+    private static string? NormalizeOptional(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

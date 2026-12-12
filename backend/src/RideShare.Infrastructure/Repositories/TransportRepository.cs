@@ -939,6 +939,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                     Id = t.TransportOffer.Vehicle.Id,
                     Make = t.TransportOffer.Vehicle.Make,
                     Model = t.TransportOffer.Vehicle.Model,
+                    Color = t.TransportOffer.Vehicle.Color,
+                    DefaultSeatCount = t.TransportOffer.Vehicle.DefaultSeatCount,
                     Number = t.TransportOffer.Vehicle.Number
                 }
                 : null,
@@ -1622,6 +1624,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                     Id = t.TransportOffer.Vehicle.Id,
                     Make = t.TransportOffer.Vehicle.Make,
                     Model = t.TransportOffer.Vehicle.Model,
+                    Color = t.TransportOffer.Vehicle.Color,
+                    DefaultSeatCount = t.TransportOffer.Vehicle.DefaultSeatCount,
                     Number = t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed
                         ? t.TransportOffer.Vehicle.Number
                         : null

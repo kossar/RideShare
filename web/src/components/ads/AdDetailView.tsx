@@ -22,6 +22,7 @@ import type {
   TransportNeedModel,
   TransportOfferModel,
 } from "../../api/types";
+import { formatVehicleTitle } from "../../helpers/adWizardHelpers";
 import {
   computeEstimatedPickupIso,
   computeStopCumulativePrices,
@@ -449,8 +450,7 @@ const AdDetailView = ({
               {t("ads.fields.vehicle")}
             </Typography>
             <Typography variant="body1">
-              {[offerVehicle.make, offerVehicle.model].filter(Boolean).join(" ") ||
-                t("common.vehicle")}
+              {formatVehicleTitle(offerVehicle) || t("common.vehicle")}
               {isContactUnlocked && offerVehicle.number ? ` (${offerVehicle.number})` : ""}
             </Typography>
           </Grid>

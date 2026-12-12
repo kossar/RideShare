@@ -477,6 +477,168 @@ public class SavedReferenceIntegrityTests : IClassFixture<RideShareWebApplicatio
     }
 
     [Fact]
+    public async Task InlineAdAndCounterOfferAndEditClones_DefaultToSnapshots_UnlessOptedInToProfile()
+    {
+        using var driver = await CreateAuthenticatedClientAsync("snap-drv");
+        using var passenger = await CreateAuthenticatedClientAsync("snap-pas");
+
+        // 1. Driver posts an offer with inline locations and vehicle (Save*ToProfile omitted -> false)
+        var offerResp = await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Inline Start 1", Latitude = 59.437, Longitude = 24.7536 },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Inline Dest 1", Latitude = 58.378, Longitude = 26.729 },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Color = "Blue", DefaultSeatCount = 4, Number = "111SNP" },
+            AvailableSeatCount = 4,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(4)
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        (await driver.GetFromJsonAsync<PagedResult<CreateUpdateLocationModel>>("api/v1/Locations"))!.TotalCount.Should().Be(0);
+        (await driver.GetFromJsonAsync<PagedResult<VehicleModel>>("api/v1/Vehicles"))!.TotalCount.Should().Be(0);
+
+        // 2. Driver edits inline address and vehicle -> cloned entities also stay snapshots
+        (await driver.PutAsJsonAsync($"api/v1/TransportOffers/{offer.Id}", new UpdateTransportOfferRequest
+        {
+            Id = offer.Id,
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Edited Start 2", Latitude = 59.44, Longitude = 24.76 },
+            DestinationLocation = offer.DestinationLocation,
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Superb", Color = "Silver", Number = "111SNP" },
+            AvailableSeatCount = 4,
+            Price = 16m,
+            StartAt = offer.StartAt
+        })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await driver.GetFromJsonAsync<PagedResult<CreateUpdateLocationModel>>("api/v1/Locations"))!.TotalCount.Should().Be(0);
+        (await driver.GetFromJsonAsync<PagedResult<VehicleModel>>("api/v1/Vehicles"))!.TotalCount.Should().Be(0);
+
+        // 3. Passenger posts a need opting in ONLY start location to profile
+        var needResp = await passenger.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Saved Need Start 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Viljandi", Address = "Inline Need Dest 1" },
+            SaveStartLocationToProfile = true,
+            SaveDestinationLocationToProfile = false,
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(5)
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need = (await needResp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        var passengerLocs = (await passenger.GetFromJsonAsync<PagedResult<CreateUpdateLocationModel>>("api/v1/Locations"))!;
+        passengerLocs.Items.Should().ContainSingle(l => l.City == "Pärnu" && l.Address == "Saved Need Start 1");
+
+        // 4. Driver submits counter-offer with inline vehicle (default snapshot) -> driver's saved vehicles remains empty
+        var counterResp = await driver.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need.Id}", new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Color = "Red", Number = "222CNT" },
+            AvailableSeatCount = 2,
+            Price = 10m
+        });
+        counterResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await driver.GetFromJsonAsync<PagedResult<VehicleModel>>("api/v1/Vehicles"))!.TotalCount.Should().Be(0);
+
+        // 5. Driver posts another offer opting in vehicle & destination location to profile
+        var optInOfferResp = await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Narva", Address = "Inline Narva 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Saved Dest 9" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "XC60", Color = "Black", DefaultSeatCount = 3, Number = "333SAV" },
+            SaveStartLocationToProfile = false,
+            SaveDestinationLocationToProfile = true,
+            SaveVehicleToProfile = true,
+            AvailableSeatCount = 3,
+            Price = 20m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(6)
+        });
+        optInOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var driverLocs = (await driver.GetFromJsonAsync<PagedResult<CreateUpdateLocationModel>>("api/v1/Locations"))!;
+        driverLocs.Items.Should().ContainSingle(l => l.Address == "Saved Dest 9");
+
+        var driverVehs = (await driver.GetFromJsonAsync<PagedResult<VehicleModel>>("api/v1/Vehicles"))!;
+        driverVehs.Items.Should().ContainSingle(v => v.Number == "333SAV" && v.Color == "Black" && v.DefaultSeatCount == 3);
+    }
+
+    [Fact]
+    public async Task VehicleColorAndDefaultSeatCount_PersistThroughCrudAndExposeColorBeforePlateUnlock()
+    {
+        using var driver = await CreateAuthenticatedClientAsync("veh-meta-drv");
+        using var passenger = await CreateAuthenticatedClientAsync("veh-meta-pas");
+
+        var vehResp = await driver.PostAsJsonAsync("api/v1/Vehicles", new CreateUpdateVehicleModel
+        {
+            Make = "Toyota",
+            Model = "Corolla",
+            Color = "Silver",
+            DefaultSeatCount = 3,
+            Number = "777MET"
+        });
+        vehResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var veh = (await vehResp.Content.ReadFromJsonAsync<VehicleModel>())!;
+        veh.Color.Should().Be("Silver");
+        veh.DefaultSeatCount.Should().Be(3);
+
+        // Invalid bounds rejected
+        (await driver.PostAsJsonAsync("api/v1/Vehicles", new CreateUpdateVehicleModel
+        {
+            Make = "Toyota",
+            Model = "Corolla",
+            Color = "Silver",
+            DefaultSeatCount = 51,
+            Number = "778MET"
+        })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var locA = await CreateLocationAsync(driver, "Tallinn", "Viru 1");
+        var locB = await CreateLocationAsync(driver, "Tartu", "Raekoja 1");
+
+        var offerResp = await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocationId = locA.Id,
+            DestinationLocationId = locB.Id,
+            VehicleId = veh.Id,
+            AvailableSeatCount = 3,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        // Non-owner before acceptance sees vehicle Color, Make, Model, while Number stays masked (null)
+        var publicOffer = (await passenger.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}"))!;
+        publicOffer.Vehicle.Should().NotBeNull();
+        publicOffer.Vehicle!.Color.Should().Be("Silver");
+        publicOffer.Vehicle.Make.Should().Be("Toyota");
+        publicOffer.Vehicle.Model.Should().Be("Corolla");
+        publicOffer.Vehicle.Number.Should().BeNull();
+
+        // Updating saved vehicle in profile snapshots the old color/seats for existing ad while updating profile vehicle
+        (await driver.PutAsJsonAsync($"api/v1/Vehicles/{veh.Id}", new UpdateVehicleRequest
+        {
+            Id = veh.Id,
+            Make = "Toyota",
+            Model = "Corolla",
+            Color = "White",
+            DefaultSeatCount = 4,
+            Number = "777MET"
+        })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var updatedSavedVeh = (await driver.GetFromJsonAsync<VehicleModel>($"api/v1/Vehicles/{veh.Id}"))!;
+        updatedSavedVeh.Color.Should().Be("White");
+        updatedSavedVeh.DefaultSeatCount.Should().Be(4);
+
+        var offerAfterVehicleEdit = (await driver.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}"))!;
+        offerAfterVehicleEdit.Vehicle!.Color.Should().Be("Silver");
+        offerAfterVehicleEdit.Vehicle.DefaultSeatCount.Should().Be(3);
+    }
+
+    [Fact]
     public void AppDbContext_HasNoPendingModelChanges()
     {
         var options = new DbContextOptionsBuilder<AppDbContext>()

@@ -7854,6 +7854,10 @@
             "type": "string",
             "nullable": true
           },
+          "vehicleColor": {
+            "type": "string",
+            "nullable": true
+          },
           "luggageSize": {
             "enum": [
               "None",
@@ -9405,6 +9409,15 @@
             "type": "string",
             "nullable": true
           },
+          "color": {
+            "type": "string",
+            "nullable": true
+          },
+          "defaultSeatCount": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
           "number": {
             "type": "string"
           },
@@ -10863,6 +10876,10 @@
             ],
             "nullable": true
           },
+          "saveVehicleToProfile": {
+            "type": "boolean",
+            "nullable": true
+          },
           "availableSeatCount": {
             "type": "integer",
             "format": "int32"
@@ -11418,6 +11435,14 @@
             ],
             "nullable": true
           },
+          "saveStartLocationToProfile": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "saveDestinationLocationToProfile": {
+            "type": "boolean",
+            "nullable": true
+          },
           "personCount": {
             "type": "integer",
             "format": "int32"
@@ -11513,6 +11538,14 @@
                 "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
               }
             ],
+            "nullable": true
+          },
+          "saveStartLocationToProfile": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "saveDestinationLocationToProfile": {
+            "type": "boolean",
             "nullable": true
           },
           "personCount": {
@@ -11743,6 +11776,18 @@
             ],
             "nullable": true
           },
+          "saveStartLocationToProfile": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "saveDestinationLocationToProfile": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "saveVehicleToProfile": {
+            "type": "boolean",
+            "nullable": true
+          },
           "availableSeatCount": {
             "type": "integer",
             "format": "int32"
@@ -11918,6 +11963,18 @@
                 "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
               }
             ],
+            "nullable": true
+          },
+          "saveStartLocationToProfile": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "saveDestinationLocationToProfile": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "saveVehicleToProfile": {
+            "type": "boolean",
             "nullable": true
           },
           "availableSeatCount": {
@@ -12163,6 +12220,15 @@
             "type": "string",
             "nullable": true
           },
+          "color": {
+            "type": "string",
+            "nullable": true
+          },
+          "defaultSeatCount": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
           "number": {
             "type": "string",
             "nullable": true
@@ -12187,6 +12253,15 @@
           },
           "model": {
             "type": "string",
+            "nullable": true
+          },
+          "color": {
+            "type": "string",
+            "nullable": true
+          },
+          "defaultSeatCount": {
+            "type": "integer",
+            "format": "int32",
             "nullable": true
           },
           "number": {
@@ -12217,6 +12292,15 @@
           },
           "model": {
             "type": "string",
+            "nullable": true
+          },
+          "color": {
+            "type": "string",
+            "nullable": true
+          },
+          "defaultSeatCount": {
+            "type": "integer",
+            "format": "int32",
             "nullable": true
           },
           "number": {

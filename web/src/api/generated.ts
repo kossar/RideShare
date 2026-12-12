@@ -1432,6 +1432,7 @@ export interface components {
             medianResponseMinutes?: number | null;
             vehicleMake?: string | null;
             vehicleModel?: string | null;
+            vehicleColor?: string | null;
             /** @enum {string|null} */
             luggageSize?: "None" | "Small" | "Medium" | "Large" | null;
             petsAllowed?: boolean | null;
@@ -1876,6 +1877,9 @@ export interface components {
             id: string;
             make?: string | null;
             model?: string | null;
+            color?: string | null;
+            /** Format: int32 */
+            defaultSeatCount?: number | null;
             number: string;
             /** Format: date-time */
             createdAt: string;
@@ -2295,6 +2299,7 @@ export interface components {
             /** Format: uuid */
             vehicleId?: string | null;
             vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"] | null;
+            saveVehicleToProfile?: boolean | null;
             /** Format: int32 */
             availableSeatCount: number;
             /** Format: double */
@@ -2446,6 +2451,8 @@ export interface components {
             destinationLocationId?: string | null;
             startLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
             destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
+            saveStartLocationToProfile?: boolean | null;
+            saveDestinationLocationToProfile?: boolean | null;
             /** Format: int32 */
             personCount: number;
             /** Format: double */
@@ -2469,6 +2476,8 @@ export interface components {
             destinationLocationId?: string | null;
             startLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
             destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
+            saveStartLocationToProfile?: boolean | null;
+            saveDestinationLocationToProfile?: boolean | null;
             /** Format: int32 */
             personCount: number;
             /** Format: double */
@@ -2531,6 +2540,9 @@ export interface components {
             destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
             stopLocations?: components["schemas"]["RideShare.Application.DTOs.TransportOffer.StopLocationModel"][] | null;
             vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"] | null;
+            saveStartLocationToProfile?: boolean | null;
+            saveDestinationLocationToProfile?: boolean | null;
+            saveVehicleToProfile?: boolean | null;
             /** Format: int32 */
             availableSeatCount: number;
             /** Format: double */
@@ -2578,6 +2590,9 @@ export interface components {
             destinationLocation?: components["schemas"]["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"] | null;
             stopLocations?: components["schemas"]["RideShare.Application.DTOs.TransportOffer.StopLocationModel"][] | null;
             vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"] | null;
+            saveStartLocationToProfile?: boolean | null;
+            saveDestinationLocationToProfile?: boolean | null;
+            saveVehicleToProfile?: boolean | null;
             /** Format: int32 */
             availableSeatCount: number;
             /** Format: double */
@@ -2649,6 +2664,9 @@ export interface components {
             id?: string | null;
             make?: string | null;
             model?: string | null;
+            color?: string | null;
+            /** Format: int32 */
+            defaultSeatCount?: number | null;
             number?: string | null;
         };
         "RideShare.Application.DTOs.Vehicle.UpdateVehicleRequest": {
@@ -2656,6 +2674,9 @@ export interface components {
             id?: string | null;
             make?: string | null;
             model?: string | null;
+            color?: string | null;
+            /** Format: int32 */
+            defaultSeatCount?: number | null;
             number: string;
         };
         "RideShare.Application.DTOs.Vehicle.VehicleModel": {
@@ -2665,6 +2686,9 @@ export interface components {
             userId: string;
             make?: string | null;
             model?: string | null;
+            color?: string | null;
+            /** Format: int32 */
+            defaultSeatCount?: number | null;
             number: string;
         };
     };

@@ -179,10 +179,22 @@ public class SavedPickersAndRecurrenceTests : IClassFixture<RideShareWebApplicat
             .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
         scheduleRes!.Items.Should().HaveCount(3);
 
-        // Locations were shared, not duplicated across the 3 occurrences
+        // Inline locations default to snapshots (uncluttered GET /Locations) and are shared across all 3 occurrences
         var locRes = await (await client.GetAsync("api/v1/Locations"))
             .Content.ReadFromJsonAsync<PagedResult<CreateUpdateLocationModel>>();
-        locRes!.TotalCount.Should().Be(2);
+        locRes!.TotalCount.Should().Be(0);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var sharedIds = await db.TransportNeed
+                .AsNoTracking()
+                .Where(n => n.ScheduleId == primary.ScheduleId)
+                .Select(n => new { n.StartLocationId, n.DestinationLocationId })
+                .ToListAsync();
+            sharedIds.Select(x => x.StartLocationId).Distinct().Should().HaveCount(1);
+            sharedIds.Select(x => x.DestinationLocationId).Distinct().Should().HaveCount(1);
+        }
 
         // Exceeding 12 total occurrences returns 400
         var tooManyResp = await client.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel

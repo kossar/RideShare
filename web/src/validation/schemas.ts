@@ -169,6 +169,14 @@ export function createVehicleSchema(t: TFunction = defaultT) {
   return z.object({
     make: z.string().max(128).nullable().optional(),
     model: z.string().max(128).nullable().optional(),
+    color: z.string().trim().max(64, t("validation.vehicleColorMax")).nullable().optional(),
+    defaultSeatCount: z
+      .number({ message: t("validation.seatCountNumber") })
+      .int()
+      .min(1, t("validation.vehicleDefaultSeatsRange"))
+      .max(50, t("validation.vehicleDefaultSeatsRange"))
+      .nullable()
+      .optional(),
     number: z.string().trim().min(1, t("validation.vehicleNumberRequired")).max(32),
   });
 }
@@ -306,16 +314,22 @@ export function validateStopLocations(
 
 export function createEditAdSchema(isNeed: boolean, t: TFunction = defaultT) {
   return z.object({
+    startLocationId: z.string().optional(),
     startCountry: z.string().trim().min(1, t("validation.startCountryRequired")).max(128),
     startProvince: z.string().trim().max(128).optional(),
     startCity: z.string().trim().min(1, t("validation.startCityRequired")).max(128),
     startAddress: z.string().trim().min(1, t("validation.startAddressRequired")).max(256),
     startDescription: z.string().trim().max(512).optional(),
+    startLatitude: z.number().min(-90).max(90).nullable().optional(),
+    startLongitude: z.number().min(-180).max(180).nullable().optional(),
+    destLocationId: z.string().optional(),
     destCountry: z.string().trim().min(1, t("validation.destCountryRequired")).max(128),
     destProvince: z.string().trim().max(128).optional(),
     destCity: z.string().trim().min(1, t("validation.destCityRequired")).max(128),
     destAddress: z.string().trim().min(1, t("validation.destAddressRequired")).max(256),
     destDescription: z.string().trim().max(512).optional(),
+    destLatitude: z.number().min(-90).max(90).nullable().optional(),
+    destLongitude: z.number().min(-180).max(180).nullable().optional(),
     count: z
       .number({ message: t("validation.countNumber") })
       .int()
@@ -333,8 +347,10 @@ export function createEditAdSchema(isNeed: boolean, t: TFunction = defaultT) {
     stopLocations: isNeed
       ? z.undefined().optional()
       : z.array(createStopLocationItemSchema(t)).max(10).optional(),
+    vehicleId: z.string().optional(),
     vehicleMake: z.string().trim().max(128).optional(),
     vehicleModel: z.string().trim().max(128).optional(),
+    vehicleColor: z.string().trim().max(64).optional(),
     vehicleNumber: isNeed
       ? z.string().trim().max(32).optional()
       : z.string().trim().min(1, t("validation.vehicleNumberRequired")).max(32),
@@ -354,9 +370,11 @@ export function createOfferFormSchema(
   return z.object({
     vehicleMake: z.string().trim().max(128).optional(),
     vehicleModel: z.string().trim().max(128).optional(),
+    vehicleColor: z.string().trim().max(64).optional(),
     vehicleNumber: usingSavedVehicle
       ? z.string().trim().max(32).optional()
       : z.string().trim().min(1, t("validation.vehicleNumberRequired")).max(32),
+    saveVehicleToProfile: z.boolean().optional(),
     availableSeatCount: z
       .number({ message: t("validation.seatCountNumber") })
       .int()
@@ -553,6 +571,8 @@ export const vehicleValidation = (vehicle: VehicleDraft): IVehicleValidationProp
   const result = createVehicleSchema().safeParse({
     make: vehicle.make,
     model: vehicle.model,
+    color: vehicle.color ?? null,
+    defaultSeatCount: vehicle.defaultSeatCount ?? null,
     number: vehicle.number ?? "",
   });
 
@@ -562,7 +582,15 @@ export const vehicleValidation = (vehicle: VehicleDraft): IVehicleValidationProp
     if (fields.number?.[0]) {
       state.numberErrorText = fields.number[0];
     }
-    state.anyError = state.numberError;
+    state.colorError = Boolean(fields.color?.length);
+    if (fields.color?.[0]) {
+      state.colorErrorText = fields.color[0];
+    }
+    state.defaultSeatCountError = Boolean(fields.defaultSeatCount?.length);
+    if (fields.defaultSeatCount?.[0]) {
+      state.defaultSeatCountErrorText = fields.defaultSeatCount[0];
+    }
+    state.anyError = state.numberError || state.colorError || state.defaultSeatCountError;
   }
 
   return state;
