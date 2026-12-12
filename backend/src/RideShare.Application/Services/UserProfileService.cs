@@ -1,6 +1,7 @@
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Review;
+using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 
 namespace RideShare.Application.Services;
@@ -41,6 +42,9 @@ public class UserProfileService : IUserProfileService
         var noShowCount = await _unitOfWork.Transports.GetNoShowCountForUserAsync(
             userId,
             cancellationToken);
+        var reliabilityMetrics = await _unitOfWork.Transports.GetReliabilityMetricsForUserAsync(
+            userId,
+            cancellationToken);
         var (averageRating, reviewCount) = await _unitOfWork.Reviews.GetRatingStatsForUserAsync(
             userId,
             cancellationToken);
@@ -59,7 +63,7 @@ public class UserProfileService : IUserProfileService
                 TotalCount = 0
             };
 
-        return ServiceResult.Ok(new PublicUserProfileModel
+        var profile = new PublicUserProfileModel
         {
             Id = userInfo.Id,
             FirstName = userInfo.FirstName,
@@ -70,6 +74,9 @@ public class UserProfileService : IUserProfileService
             AverageRating = averageRating,
             ReviewCount = reviewCount,
             RecentReviews = recentReviews
-        });
+        };
+        UserReliabilityMapper.Apply(profile, reliabilityMetrics);
+
+        return ServiceResult.Ok(profile);
     }
 }

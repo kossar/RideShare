@@ -97,6 +97,13 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                 .Select(ToListModel(canView))
                 .ToListAsync(cancellationToken);
 
+            await UserReliabilityQueryHelper.PopulateAdListReliabilityAsync(
+                DbContext,
+                ReadOnlyQueryable,
+                hydrated,
+                now,
+                cancellationToken);
+
             return TransportAdQueryHelper.BuildOrderedCorridorPage(hydrated, pageIds, normalizedPage, normalizedPageSize, matchedTotalCount);
         }
 
@@ -113,6 +120,13 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             .Take(normPageSize)
             .Select(ToListModel(canView))
             .ToListAsync(cancellationToken);
+
+        await UserReliabilityQueryHelper.PopulateAdListReliabilityAsync(
+            DbContext,
+            ReadOnlyQueryable,
+            items,
+            now,
+            cancellationToken);
 
         return new PagedResult<TransportAdListModel>
         {
@@ -204,6 +218,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             }
 
             query = TransportAdQueryHelper.ApplyPreferenceFilters(query, filter, matchMinimumLuggage: true);
+            query = TransportAdQueryHelper.ApplyTrustFilters(query, filter);
 
             if (filter.InstantBookOnly == true)
             {
@@ -244,7 +259,8 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
     {
         var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
         var skip = PaginationParams.CalculateSkip(normalizedPage, normalizedPageSize);
-        var ordered = BuildUserAdsOrderedQuery(userId, status, DateTime.UtcNow);
+        var now = DateTime.UtcNow;
+        var ordered = BuildUserAdsOrderedQuery(userId, status, now);
 
         var totalCount = await ordered.CountAsync(cancellationToken);
         if (totalCount == 0 || skip >= totalCount)
@@ -257,6 +273,13 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             .Take(normalizedPageSize)
             .Select(ToListModel(canView: true))
             .ToListAsync(cancellationToken);
+
+        await UserReliabilityQueryHelper.PopulateAdListReliabilityAsync(
+            DbContext,
+            ReadOnlyQueryable,
+            items,
+            now,
+            cancellationToken);
 
         return new PagedResult<TransportAdListModel>
         {
@@ -290,8 +313,18 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         Guid? viewerUserId,
         CancellationToken cancellationToken = default)
     {
-        return await BuildLatestActiveAdsQuery(count, viewerUserId, DateTime.UtcNow, DateTimeOffset.UtcNow)
+        var now = DateTime.UtcNow;
+        var items = await BuildLatestActiveAdsQuery(count, viewerUserId, now, DateTimeOffset.UtcNow)
             .ToListAsync(cancellationToken);
+
+        await UserReliabilityQueryHelper.PopulateAdListReliabilityAsync(
+            DbContext,
+            ReadOnlyQueryable,
+            items,
+            now,
+            cancellationToken);
+
+        return items;
     }
 
     internal IQueryable<TransportAdListModel> BuildLatestActiveAdsQuery(
@@ -421,7 +454,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
 
         var contactUnlocked = access.ContactUnlocked;
 
-        return await ReadOnlyQueryable
+        var dto = await ReadOnlyQueryable
             .Where(to => to.Id == id
                          && (to.IsAd || (hasViewer && to.UserId == viewerId))
                          && to.User != null
@@ -544,6 +577,21 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                     }
             })
             .FirstOrDefaultAsync(cancellationToken);
+
+        if (dto?.Poster != null)
+        {
+            var metricsByUser = await UserReliabilityQueryHelper.GetMetricsForUsersAsync(
+                DbContext,
+                [dto.UserId],
+                DateTime.UtcNow,
+                cancellationToken);
+            if (metricsByUser.TryGetValue(dto.UserId, out var metrics))
+            {
+                UserReliabilityMapper.Apply(dto.Poster, metrics);
+            }
+        }
+
+        return dto;
     }
 
     public Task<TransportOffer?> GetActiveEntityByIdAsync(Guid id, CancellationToken cancellationToken = default)

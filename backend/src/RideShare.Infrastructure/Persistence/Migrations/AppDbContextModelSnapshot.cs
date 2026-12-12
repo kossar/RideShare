@@ -644,6 +644,12 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
 
+                    b.Property<DateTime?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CancelledByUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -651,6 +657,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsLateCancellation")
                         .HasColumnType("boolean");
 
                     b.Property<DateTime?>("ModifiedAt")
@@ -665,6 +674,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid?>("NoShowReportedByUserId")
                         .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("RespondedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime?>("ReviewRemindersProcessedAt")
                         .HasColumnType("timestamp with time zone");
@@ -681,6 +693,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("WasAccepted")
+                        .HasColumnType("boolean");
+
                     b.HasKey("Id");
 
                     b.HasIndex("UserId");
@@ -696,6 +711,12 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.HasIndex(new[] { "TransportOfferId", "UserId" }, "IX_Transports_Active_Offer_User")
                         .IsUnique()
                         .HasFilter("\"IsDeleted\" = false AND \"Status\" IN (10, 20)");
+
+                    b.HasIndex(new[] { "CancelledByUserId", "IsDeleted", "Status", "CancelledAt" }, "IX_Transports_CancelledByUserId_Status_CancelledAt")
+                        .HasFilter("\"IsDeleted\" = false AND \"Status\" = 50 AND \"CancelledByUserId\" IS NOT NULL");
+
+                    b.HasIndex(new[] { "IsDeleted", "RespondedAt" }, "IX_Transports_IsDeleted_RespondedAt")
+                        .HasFilter("\"IsDeleted\" = false AND \"RespondedAt\" IS NOT NULL");
 
                     b.HasIndex(new[] { "IsDeleted", "Status" }, "IX_Transports_IsDeleted_Status");
 

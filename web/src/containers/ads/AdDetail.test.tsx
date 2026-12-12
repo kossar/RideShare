@@ -52,6 +52,10 @@ const baseOffer: TransportOfferModel = {
     contactUnlocked: true,
     emailConfirmed: true,
     reviewCount: 0,
+    driverCompletedRidesCount: 0,
+    passengerCompletedRidesCount: 0,
+    acceptedCancellationCount: 0,
+    lateCancellationCount: 0,
   },
   startLocation: {
     id: "loc-1",
@@ -164,6 +168,10 @@ describe("AdDetail page", () => {
         contactUnlocked: false,
         emailConfirmed: true,
         reviewCount: 0,
+        driverCompletedRidesCount: 0,
+        passengerCompletedRidesCount: 0,
+        acceptedCancellationCount: 0,
+        lateCancellationCount: 0,
       },
       startLocation: {
         id: "loc-1",
@@ -312,6 +320,10 @@ describe("AdDetail page", () => {
         contactUnlocked: true,
         emailConfirmed: true,
         reviewCount: 0,
+        driverCompletedRidesCount: 0,
+        passengerCompletedRidesCount: 0,
+        acceptedCancellationCount: 0,
+        lateCancellationCount: 0,
       },
       startLocation: { id: "l1", country: "Estonia", city: "Tartu", address: "Riia 2" },
       destinationLocation: { id: "l2", country: "Estonia", city: "Tallinn", address: "Narva 5" },
@@ -373,6 +385,10 @@ describe("AdDetail page", () => {
         contactUnlocked: true,
         emailConfirmed: true,
         reviewCount: 0,
+        driverCompletedRidesCount: 0,
+        passengerCompletedRidesCount: 0,
+        acceptedCancellationCount: 0,
+        lateCancellationCount: 0,
       },
       contactUnlocked: true,
       canDecide: true,
@@ -769,6 +785,10 @@ describe("AdDetail page", () => {
         contactUnlocked: true,
         emailConfirmed: true,
         reviewCount: 0,
+        driverCompletedRidesCount: 0,
+        passengerCompletedRidesCount: 0,
+        acceptedCancellationCount: 0,
+        lateCancellationCount: 0,
       },
       contactUnlocked: true,
       canDecide: false,
@@ -1037,6 +1057,10 @@ describe("AdDetail page", () => {
         emailConfirmed: true,
         reviewCount: 2,
         averageRating: 4.8,
+        driverCompletedRidesCount: 0,
+        passengerCompletedRidesCount: 0,
+        acceptedCancellationCount: 0,
+        lateCancellationCount: 0,
       },
       startLocation: { id: "loc-1", country: "Estonia", city: "Tallinn", address: null },
       destinationLocation: { id: "loc-2", country: "Estonia", city: "Tartu", address: null },
@@ -1218,4 +1242,99 @@ describe("AdDetail page", () => {
     expect(await screen.findByText(/Aitäh! Sinu hinnang on salvestatud\./i)).toBeInTheDocument();
     expect(screen.getByText(/^Hinnatud$/i)).toBeInTheDocument();
   }, 30000);
+
+  it("renders poster and match submitter reliability metrics in AdDetailView and MatchCard", async () => {
+    const reliableOffer: TransportOfferModel = {
+      ...baseOffer,
+      isOwner: true,
+      poster: {
+        ...baseOffer.poster!,
+        driverCompletedRidesCount: 6,
+        passengerCompletedRidesCount: 2,
+        acceptedCancellationCount: 1,
+        lateCancellationCount: 0,
+        reliableCompletionRatePercent: 88.9,
+        medianResponseMinutes: 12,
+      },
+    };
+    const reliableMatch = {
+      id: "match-rel-1",
+      transportNeedId: "need-1",
+      transportOfferId: "offer-123",
+      submitterUserId: "user-2",
+      status: "Submitted" as const,
+      createdAt: "2026-12-01T00:00:00Z",
+      personCount: 1,
+      availableSeatCount: 3,
+      price: 15,
+      submitter: {
+        firstName: "Kati",
+        lastName: "Kask",
+        email: null,
+        phoneNumber: null,
+        contactUnlocked: false,
+        emailConfirmed: true,
+        reviewCount: 4,
+        averageRating: 4.9,
+        driverCompletedRidesCount: 1,
+        passengerCompletedRidesCount: 5,
+        acceptedCancellationCount: 1,
+        lateCancellationCount: 1,
+        reliableCompletionRatePercent: 83.3,
+        medianResponseMinutes: 45,
+      },
+      contactUnlocked: false,
+      canDecide: true,
+      canCancel: true,
+      canComplete: false,
+      canReportNoShow: false,
+      canReview: false,
+      hasReviewed: false,
+      unreadMessageCount: 0,
+      instantBookFallback: false,
+    };
+
+    vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: reliableOffer,
+    });
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [reliableMatch],
+        page: 1,
+        pageSize: 50,
+        totalCount: 1,
+        totalPages: 1,
+        hasMore: false,
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-owner", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("88.9% täituvus")).toBeInTheDocument();
+    expect(screen.getByText("Vastab ~12 min")).toBeInTheDocument();
+    expect(screen.getByText("6 juhina · 2 reisijana")).toBeInTheDocument();
+    expect(screen.getByText("1 tühistamine (90 p)")).toBeInTheDocument();
+
+    expect(screen.getByText("83.3% täituvus")).toBeInTheDocument();
+    expect(screen.getByText("Vastab ~45 min")).toBeInTheDocument();
+    expect(screen.getByText("1 juhina · 5 reisijana")).toBeInTheDocument();
+    expect(screen.getByText("1 hiline (90 p)")).toBeInTheDocument();
+  });
 });

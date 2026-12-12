@@ -3349,6 +3349,21 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "MinRating",
+            "in": "query",
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "VerifiedEmailOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -3950,6 +3965,21 @@
           },
           {
             "name": "IncludeFull",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "MinRating",
+            "in": "query",
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "VerifiedEmailOnly",
             "in": "query",
             "schema": {
               "type": "boolean"
@@ -6579,9 +6609,13 @@
       },
       "RideShare.Application.DTOs.Ad.PosterContactModel": {
         "required": [
+          "acceptedCancellationCount",
           "contactUnlocked",
+          "driverCompletedRidesCount",
           "emailConfirmed",
           "firstName",
+          "lateCancellationCount",
+          "passengerCompletedRidesCount",
           "reviewCount"
         ],
         "type": "object",
@@ -6615,18 +6649,48 @@
           "reviewCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "driverCompletedRidesCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "passengerCompletedRidesCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "acceptedCancellationCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lateCancellationCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reliableCompletionRatePercent": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "medianResponseMinutes": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
           }
         },
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Ad.TransportAdListModel": {
         "required": [
+          "acceptedCancellationCount",
           "createdAt",
           "destinationLocationCity",
+          "driverCompletedRidesCount",
           "id",
           "instantBookEnabled",
           "instantBookVerifiedOnly",
           "isTransportNeed",
+          "lateCancellationCount",
+          "passengerCompletedRidesCount",
           "personSeatCount",
           "posterEmailConfirmed",
           "posterReviewCount",
@@ -6725,6 +6789,32 @@
           "posterReviewCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "driverCompletedRidesCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "passengerCompletedRidesCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "acceptedCancellationCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lateCancellationCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reliableCompletionRatePercent": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "medianResponseMinutes": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
           },
           "vehicleMake": {
             "type": "string",
@@ -8248,12 +8338,16 @@
       },
       "RideShare.Application.DTOs.Identity.PublicUserProfileModel": {
         "required": [
+          "acceptedCancellationCount",
           "completedRidesCount",
+          "driverCompletedRidesCount",
           "emailConfirmed",
           "firstName",
           "id",
+          "lateCancellationCount",
           "memberSince",
           "noShowCount",
+          "passengerCompletedRidesCount",
           "recentReviews",
           "reviewCount"
         ],
@@ -8276,6 +8370,32 @@
           "completedRidesCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "driverCompletedRidesCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "passengerCompletedRidesCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "acceptedCancellationCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lateCancellationCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reliableCompletionRatePercent": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "medianResponseMinutes": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
           },
           "noShowCount": {
             "type": "integer",
@@ -9067,6 +9187,22 @@
           "revieweeId": {
             "type": "string",
             "format": "uuid"
+          },
+          "revieweeRole": {
+            "enum": [
+              "Driver",
+              "Passenger"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "originCity": {
+            "type": "string",
+            "nullable": true
+          },
+          "destinationCity": {
+            "type": "string",
+            "nullable": true
           },
           "rating": {
             "type": "integer",

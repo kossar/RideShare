@@ -317,7 +317,8 @@ public class TransportService : ITransportService
                     UserId = passengerUserId,
                     TransportOfferId = offer.Id,
                     TransportNeed = counterNeed,
-                    Status = status
+                    Status = status,
+                    WasAccepted = status == ETransportStatus.Accepted
                 };
 
                 _unitOfWork.Transports.Add(transport);
@@ -477,7 +478,8 @@ public class TransportService : ITransportService
                         "You cannot accept a request from a user you have blocked.");
                 }
 
-                if (ResolveStartAt(transport) <= _timeProvider.GetUtcNow().UtcDateTime)
+                var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+                if (ResolveStartAt(transport) <= utcNow)
                 {
                     return ServiceResult.Conflict<TransportMatchModel>(
                         "Cannot accept a match after the scheduled departure time.");
@@ -508,6 +510,8 @@ public class TransportService : ITransportService
                     transport,
                     ETransportStatus.Submitted,
                     ETransportStatus.Accepted,
+                    respondedAtUtc: utcNow,
+                    wasAccepted: true,
                     cancellationToken: ct);
                 if (!transitioned)
                 {
@@ -554,10 +558,12 @@ public class TransportService : ITransportService
                     return ServiceResult.Conflict<TransportMatchModel>($"Cannot decline a match in status '{transport.Status}'.");
                 }
 
+                var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
                 var transitioned = await _unitOfWork.Transports.TryTransitionDecisionStatusAsync(
                     transport,
                     ETransportStatus.Submitted,
                     ETransportStatus.Denied,
+                    respondedAtUtc: utcNow,
                     cancellationToken: ct);
                 if (!transitioned)
                 {
@@ -613,19 +619,27 @@ public class TransportService : ITransportService
                     return ServiceResult.Conflict<TransportMatchModel>($"Cannot cancel a match in status '{transport.Status}'.");
                 }
 
-                if (transport.Status == ETransportStatus.Accepted
-                    && ResolveStartAt(transport) <= _timeProvider.GetUtcNow().UtcDateTime)
+                var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+                var startAt = ResolveStartAt(transport);
+                if (transport.Status == ETransportStatus.Accepted && startAt <= utcNow)
                 {
                     return ServiceResult.Conflict<TransportMatchModel>(
                         "Cannot cancel an accepted match after the scheduled departure time.");
                 }
 
+                var wasAccepted = transport.Status == ETransportStatus.Accepted;
+                var isLateCancellation = wasAccepted && (startAt - utcNow) < TimeSpan.FromHours(24);
+
                 var transitioned = await _unitOfWork.Transports.TryTransitionDecisionStatusAsync(
                     transport,
                     transport.Status,
                     ETransportStatus.Cancelled,
-                    normalizedReason,
-                    ct);
+                    cancellationReason: normalizedReason,
+                    cancelledByUserId: actingUserId,
+                    cancelledAtUtc: utcNow,
+                    isLateCancellation: isLateCancellation,
+                    wasAccepted: wasAccepted ? true : null,
+                    cancellationToken: ct);
                 if (!transitioned)
                 {
                     return ServiceResult.Conflict<TransportMatchModel>("Transport match status changed concurrently. Please refresh and try again.");

@@ -33,6 +33,8 @@ public class AdFilterParams
     public bool? FlexiblePickup { get; set; }
     public bool? InstantBookOnly { get; set; }
     public bool? IncludeFull { get; set; }
+    public double? MinRating { get; set; }
+    public bool? VerifiedEmailOnly { get; set; }
 
     public static bool IsValidSortBy(string? value) =>
         !string.IsNullOrWhiteSpace(value)

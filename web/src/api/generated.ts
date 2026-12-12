@@ -1174,6 +1174,18 @@ export interface components {
             averageRating?: number | null;
             /** Format: int32 */
             reviewCount: number;
+            /** Format: int32 */
+            driverCompletedRidesCount: number;
+            /** Format: int32 */
+            passengerCompletedRidesCount: number;
+            /** Format: int32 */
+            acceptedCancellationCount: number;
+            /** Format: int32 */
+            lateCancellationCount: number;
+            /** Format: double */
+            reliableCompletionRatePercent?: number | null;
+            /** Format: int32 */
+            medianResponseMinutes?: number | null;
         };
         "RideShare.Application.DTOs.Ad.TransportAdListModel": {
             /** Format: uuid */
@@ -1210,6 +1222,18 @@ export interface components {
             posterAverageRating?: number | null;
             /** Format: int32 */
             posterReviewCount: number;
+            /** Format: int32 */
+            driverCompletedRidesCount: number;
+            /** Format: int32 */
+            passengerCompletedRidesCount: number;
+            /** Format: int32 */
+            acceptedCancellationCount: number;
+            /** Format: int32 */
+            lateCancellationCount: number;
+            /** Format: double */
+            reliableCompletionRatePercent?: number | null;
+            /** Format: int32 */
+            medianResponseMinutes?: number | null;
             vehicleMake?: string | null;
             vehicleModel?: string | null;
             /** @enum {string|null} */
@@ -1656,6 +1680,18 @@ export interface components {
             /** Format: int32 */
             completedRidesCount: number;
             /** Format: int32 */
+            driverCompletedRidesCount: number;
+            /** Format: int32 */
+            passengerCompletedRidesCount: number;
+            /** Format: int32 */
+            acceptedCancellationCount: number;
+            /** Format: int32 */
+            lateCancellationCount: number;
+            /** Format: double */
+            reliableCompletionRatePercent?: number | null;
+            /** Format: int32 */
+            medianResponseMinutes?: number | null;
+            /** Format: int32 */
             noShowCount: number;
             /** Format: double */
             averageRating?: number | null;
@@ -1874,6 +1910,10 @@ export interface components {
             reviewerName: string;
             /** Format: uuid */
             revieweeId: string;
+            /** @enum {string|null} */
+            revieweeRole?: "Driver" | "Passenger" | null;
+            originCity?: string | null;
+            destinationCity?: string | null;
             /** Format: int32 */
             rating: number;
             comment?: string | null;
@@ -4626,6 +4666,8 @@ export interface operations {
                 FlexiblePickup?: boolean;
                 InstantBookOnly?: boolean;
                 IncludeFull?: boolean;
+                MinRating?: number;
+                VerifiedEmailOnly?: boolean;
             };
             header?: never;
             path?: never;
@@ -4966,6 +5008,8 @@ export interface operations {
                 FlexiblePickup?: boolean;
                 InstantBookOnly?: boolean;
                 IncludeFull?: boolean;
+                MinRating?: number;
+                VerifiedEmailOnly?: boolean;
             };
             header?: never;
             path?: never;

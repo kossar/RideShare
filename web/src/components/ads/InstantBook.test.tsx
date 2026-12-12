@@ -44,6 +44,10 @@ const baseOffer: TransportOfferModel = {
     emailConfirmed: true,
     reviewCount: 2,
     averageRating: 4.9,
+    driverCompletedRidesCount: 2,
+    passengerCompletedRidesCount: 0,
+    acceptedCancellationCount: 0,
+    lateCancellationCount: 0,
   },
   startLocation: {
     id: "loc-1",

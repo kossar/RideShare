@@ -327,7 +327,13 @@
       "preferencesTitle": "Ride preferences",
       "anyOption": "Any",
       "includeFullToggle": "Include full rides",
-      "includeFullChip": "Includes full rides"
+      "includeFullChip": "Includes full rides",
+      "minRatingLabel": "Minimum rating",
+      "anyRating": "Any rating",
+      "minRatingOption": "{{rating}}+ stars",
+      "minRatingChip": "Rating: {{rating}}★+",
+      "verifiedEmailOnlyToggle": "Verified email only",
+      "verifiedEmailOnlyChip": "Verified email"
     },
     "map": {
       "ariaLabel": "Rides map",
@@ -912,5 +918,28 @@
     "paginationAria": "Reviews pagination",
     "noShowsBadge_one": "{{count}} no-show reported",
     "noShowsBadge_other": "{{count}} no-shows reported"
+  },
+  "reliability": {
+    "completionRateChip": "{{rate}}% completion",
+    "completionRateLabel": "Completion reliability",
+    "completionRateNew": "New (<3 rides)",
+    "responseTimeLabel": "Typical response",
+    "responseTimeNoData": "No responses yet",
+    "responseUnderMinute": "Replies <1 min",
+    "responseMinutes": "Replies ~{{count}} min",
+    "responseHours": "Replies ~{{count}} h",
+    "responseDays": "Replies ~{{count}} d",
+    "responseValueUnderMinute": "<1 min",
+    "responseValueMinutes": "~{{count}} min",
+    "responseValueHours": "~{{count}} h",
+    "responseValueDays": "~{{count}} d",
+    "roleSplitSummary": "{{driver}} as driver · {{passenger}} as passenger",
+    "roleDriver": "As driver",
+    "rolePassenger": "As passenger",
+    "cancellations90dLabel": "Cancellations (90d)",
+    "cancellationsChip_one": "{{count}} cancel (90d)",
+    "cancellationsChip_other": "{{count}} cancels (90d)",
+    "lateCancellationsChip": "{{count}} late (90d)",
+    "cancellationsWithLate": "{{total}} ({{late}} late)"
   }
 }

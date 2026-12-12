@@ -1,4 +1,5 @@
 using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
@@ -108,6 +109,11 @@ public interface ITransportRepository
         ETransportStatus expectedStatus,
         ETransportStatus newStatus,
         string? cancellationReason = null,
+        DateTime? respondedAtUtc = null,
+        Guid? cancelledByUserId = null,
+        DateTime? cancelledAtUtc = null,
+        bool? isLateCancellation = null,
+        bool? wasAccepted = null,
         CancellationToken cancellationToken = default);
     Task<TransportChatAccessInfo?> GetChatAccessInfoAsync(Guid id, CancellationToken cancellationToken = default);
     Task<TransportReviewAccessInfo?> GetReviewAccessInfoAsync(Guid id, CancellationToken cancellationToken = default);
@@ -187,6 +193,10 @@ public interface ITransportRepository
         CancellationToken cancellationToken = default);
 
     Task<int> GetNoShowCountForUserAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
+    Task<UserReliabilityMetrics> GetReliabilityMetricsForUserAsync(
         Guid userId,
         CancellationToken cancellationToken = default);
 

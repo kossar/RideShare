@@ -30,6 +30,10 @@ const ride1: TransportAdListModel = {
   userCanView: true,
   posterEmailConfirmed: true,
   posterReviewCount: 0,
+  driverCompletedRidesCount: 0,
+  passengerCompletedRidesCount: 0,
+  acceptedCancellationCount: 0,
+  lateCancellationCount: 0,
   instantBookEnabled: false,
   instantBookVerifiedOnly: false,
 };
@@ -50,6 +54,10 @@ const ride2: TransportAdListModel = {
   userCanView: true,
   posterEmailConfirmed: true,
   posterReviewCount: 0,
+  driverCompletedRidesCount: 0,
+  passengerCompletedRidesCount: 0,
+  acceptedCancellationCount: 0,
+  lateCancellationCount: 0,
   instantBookEnabled: false,
   instantBookVerifiedOnly: false,
 };

@@ -121,6 +121,10 @@ describe("RidePreferencesFields, RidePreferenceChips, and CardContainer", () => 
       userCanView: true,
       posterEmailConfirmed: true,
       posterReviewCount: 0,
+      driverCompletedRidesCount: 0,
+      passengerCompletedRidesCount: 0,
+      acceptedCancellationCount: 0,
+      lateCancellationCount: 0,
       instantBookEnabled: false,
       instantBookVerifiedOnly: false,
     };

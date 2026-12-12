@@ -25,6 +25,7 @@ import { hasValidRouteCoordinates } from "../../helpers/routeMetrics";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import RatingBadge from "../reviews/RatingBadge";
+import ReliabilityBadges from "../reviews/ReliabilityBadges";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
 import InstantBookBadge, { formatInstantBookGuardrailsSummary } from "./InstantBookBadge";
 import RideMatchingSection from "./RideMatchingSection";
@@ -299,6 +300,14 @@ const AdDetailView = ({
               />
               <VerifiedEmailBadge verified={ad.poster.emailConfirmed} />
             </Stack>
+            <ReliabilityBadges
+              driverCompletedRidesCount={ad.poster.driverCompletedRidesCount}
+              passengerCompletedRidesCount={ad.poster.passengerCompletedRidesCount}
+              acceptedCancellationCount={ad.poster.acceptedCancellationCount}
+              lateCancellationCount={ad.poster.lateCancellationCount}
+              reliableCompletionRatePercent={ad.poster.reliableCompletionRatePercent}
+              medianResponseMinutes={ad.poster.medianResponseMinutes}
+            />
             {isContactUnlocked ? (
               <>
                 {ad.poster.email ? (

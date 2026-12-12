@@ -3,8 +3,10 @@ using Npgsql;
 using RideShare.Application.Common;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.Vehicle;
+using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
@@ -47,7 +49,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         return GetPagedMatchesAsync(query, onlySubmitterUserId, viewerUserId, page, pageSize, status, cancellationToken);
     }
 
-    private static async Task<PagedResult<TransportMatchModel>> GetPagedMatchesAsync(
+    private async Task<PagedResult<TransportMatchModel>> GetPagedMatchesAsync(
         IQueryable<Transport> query,
         Guid? onlySubmitterUserId,
         Guid viewerUserId,
@@ -86,6 +88,12 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .ThenByDescending(m => m.Id)
             .ToListAsync(cancellationToken);
 
+        await UserReliabilityQueryHelper.PopulateMatchSubmitterReliabilityAsync(
+            DbContext,
+            items,
+            DateTime.UtcNow,
+            cancellationToken);
+
         return new PagedResult<TransportMatchModel>
         {
             Items = items,
@@ -95,7 +103,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         };
     }
 
-    public Task<TransportMatchModel?> GetMatchDtoByIdAsync(
+    public async Task<TransportMatchModel?> GetMatchDtoByIdAsync(
         Guid id,
         Guid viewerUserId,
         CancellationToken cancellationToken = default)
@@ -103,7 +111,17 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         var query = ReadOnlyQueryable
             .Where(t => t.Id == id);
 
-        return ProjectMatches(query, viewerUserId).FirstOrDefaultAsync(cancellationToken);
+        var dto = await ProjectMatches(query, viewerUserId).FirstOrDefaultAsync(cancellationToken);
+        if (dto != null)
+        {
+            await UserReliabilityQueryHelper.PopulateMatchSubmitterReliabilityAsync(
+                DbContext,
+                [dto],
+                DateTime.UtcNow,
+                cancellationToken);
+        }
+
+        return dto;
     }
 
     public Task<Transport?> GetByIdForDecisionAsync(Guid id, CancellationToken cancellationToken = default)
@@ -156,6 +174,11 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         ETransportStatus expectedStatus,
         ETransportStatus newStatus,
         string? cancellationReason = null,
+        DateTime? respondedAtUtc = null,
+        Guid? cancelledByUserId = null,
+        DateTime? cancelledAtUtc = null,
+        bool? isLateCancellation = null,
+        bool? wasAccepted = null,
         CancellationToken cancellationToken = default)
     {
         if (!DbContext.Database.IsRelational())
@@ -166,9 +189,22 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             }
 
             transport.Status = newStatus;
+            if (respondedAtUtc.HasValue)
+            {
+                transport.RespondedAt = respondedAtUtc.Value;
+            }
+
+            if (wasAccepted.HasValue)
+            {
+                transport.WasAccepted = wasAccepted.Value;
+            }
+
             if (newStatus == ETransportStatus.Cancelled)
             {
                 transport.CancellationReason = cancellationReason;
+                transport.CancelledByUserId = cancelledByUserId;
+                transport.CancelledAt = cancelledAtUtc;
+                transport.IsLateCancellation = isLateCancellation ?? false;
             }
 
             await DbContext.SaveChangesAsync(cancellationToken);
@@ -181,12 +217,32 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             int updated;
             if (newStatus == ETransportStatus.Cancelled)
             {
+                var lateCancel = isLateCancellation ?? false;
+                var effectiveWasAccepted = wasAccepted ?? false;
                 updated = await DbSet
                     .Where(t => t.Id == transport.Id && !t.IsDeleted && t.Status == expectedStatus)
                     .ExecuteUpdateAsync(
                         setters => setters
                             .SetProperty(t => t.Status, newStatus)
                             .SetProperty(t => t.CancellationReason, cancellationReason)
+                            .SetProperty(t => t.CancelledByUserId, cancelledByUserId)
+                            .SetProperty(t => t.CancelledAt, cancelledAtUtc)
+                            .SetProperty(t => t.IsLateCancellation, lateCancel)
+                            .SetProperty(t => t.WasAccepted, t => wasAccepted.HasValue ? effectiveWasAccepted : t.WasAccepted)
+                            .SetProperty(t => t.ModifiedAt, modifiedAtUtc),
+                        cancellationToken);
+            }
+            else if (respondedAtUtc.HasValue)
+            {
+                var respondedAt = respondedAtUtc.Value;
+                var effectiveWasAccepted = wasAccepted ?? false;
+                updated = await DbSet
+                    .Where(t => t.Id == transport.Id && !t.IsDeleted && t.Status == expectedStatus)
+                    .ExecuteUpdateAsync(
+                        setters => setters
+                            .SetProperty(t => t.Status, newStatus)
+                            .SetProperty(t => t.RespondedAt, respondedAt)
+                            .SetProperty(t => t.WasAccepted, t => wasAccepted.HasValue ? effectiveWasAccepted : t.WasAccepted)
                             .SetProperty(t => t.ModifiedAt, modifiedAtUtc),
                         cancellationToken);
             }
@@ -1000,6 +1056,26 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         && t.TransportOffer != null
                         && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId))
             .CountAsync(cancellationToken);
+    }
+
+    public async Task<UserReliabilityMetrics> GetReliabilityMetricsForUserAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        if (userId == Guid.Empty)
+        {
+            return UserReliabilityMetrics.Empty;
+        }
+
+        var metricsByUser = await UserReliabilityQueryHelper.GetMetricsForUsersAsync(
+            DbContext,
+            [userId],
+            DateTime.UtcNow,
+            cancellationToken);
+
+        return metricsByUser.TryGetValue(userId, out var metrics)
+            ? metrics
+            : UserReliabilityMetrics.Empty;
     }
 
     public Task<int> GetActiveUpcomingMatchCountForUserAsync(

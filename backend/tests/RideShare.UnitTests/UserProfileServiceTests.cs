@@ -1,5 +1,6 @@
 using FluentAssertions;
 using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Review;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.Interfaces;
@@ -33,6 +34,7 @@ public class UserProfileServiceTests
         {
             UserInfo = new PublicUserBasicInfo(userId, "Mari", createdAt, true),
             CompletedRides = 4,
+            ReliabilityMetrics = new UserReliabilityMetrics(3, 1, 1, 0, 80.0, 14),
             RatingStats = (null, 0)
         };
         var service = new UserProfileService(uow);
@@ -44,6 +46,12 @@ public class UserProfileServiceTests
         result.Data.MemberSince.Should().Be(createdAt);
         result.Data.EmailConfirmed.Should().BeTrue();
         result.Data.CompletedRidesCount.Should().Be(4);
+        result.Data.DriverCompletedRidesCount.Should().Be(3);
+        result.Data.PassengerCompletedRidesCount.Should().Be(1);
+        result.Data.AcceptedCancellationCount.Should().Be(1);
+        result.Data.LateCancellationCount.Should().Be(0);
+        result.Data.ReliableCompletionRatePercent.Should().Be(80.0);
+        result.Data.MedianResponseMinutes.Should().Be(14);
         result.Data.AverageRating.Should().BeNull();
         result.Data.ReviewCount.Should().Be(0);
         result.Data.RecentReviews.Page.Should().Be(1);
@@ -56,11 +64,12 @@ public class UserProfileServiceTests
     {
         public PublicUserBasicInfo? UserInfo { get; set; }
         public int CompletedRides { get; set; }
+        public UserReliabilityMetrics ReliabilityMetrics { get; set; } = UserReliabilityMetrics.Empty;
         public (double? AverageRating, int ReviewCount) RatingStats { get; set; }
         public StubReviewRepository ReviewRepo { get; } = new();
 
         public IUserRepository Users => new StubUserRepository(UserInfo);
-        public ITransportRepository Transports => new StubTransportRepository(CompletedRides);
+        public ITransportRepository Transports => new StubTransportRepository(CompletedRides, ReliabilityMetrics);
         public IReviewRepository Reviews => ReviewRepo.WithStats(RatingStats);
 
         public ILocationRepository Locations => throw new NotSupportedException();
@@ -91,13 +100,15 @@ public class UserProfileServiceTests
         public Task<bool> IsActiveAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
-    private sealed class StubTransportRepository(int completedRides) : ITransportRepository
+    private sealed class StubTransportRepository(int completedRides, UserReliabilityMetrics reliabilityMetrics) : ITransportRepository
     {
         public Task<int> GetCompletedRidesCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) =>
             Task.FromResult(completedRides);
 
         public Task<int> GetNoShowCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) =>
             Task.FromResult(0);
+        public Task<UserReliabilityMetrics> GetReliabilityMetricsForUserAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(reliabilityMetrics);
         public Task<DueRideCompletionInfo?> GetDueCompletionInfoByIdAsync(Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<DueRideCompletionInfo>> GetPendingReviewRemindersAsync(int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task MarkReviewRemindersProcessedAsync(Guid transportId, DateTime processedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -124,7 +135,7 @@ public class UserProfileServiceTests
         public Task<TransportMatchModel?> GetMatchDtoByIdAsync(Guid id, Guid viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Transport?> GetByIdForDecisionAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task LockParentListingForDecisionAsync(Transport transport, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<bool> TryTransitionDecisionStatusAsync(Transport transport, RideShare.Domain.Enums.ETransportStatus expectedStatus, RideShare.Domain.Enums.ETransportStatus newStatus, string? cancellationReason = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TryTransitionDecisionStatusAsync(Transport transport, RideShare.Domain.Enums.ETransportStatus expectedStatus, RideShare.Domain.Enums.ETransportStatus newStatus, string? cancellationReason = null, DateTime? respondedAtUtc = null, Guid? cancelledByUserId = null, DateTime? cancelledAtUtc = null, bool? isLateCancellation = null, bool? wasAccepted = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<TransportChatAccessInfo?> GetChatAccessInfoAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<TransportReviewAccessInfo?> GetReviewAccessInfoAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
