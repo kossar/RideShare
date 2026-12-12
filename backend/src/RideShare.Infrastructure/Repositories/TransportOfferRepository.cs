@@ -1157,7 +1157,66 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             $"SELECT 1 FROM \"TransportOffer\" WHERE \"Id\" = {offer.Id} FOR UPDATE",
             cancellationToken);
 
-        await DbContext.Entry(offer).ReloadAsync(cancellationToken);
+        var entry = DbContext.Entry(offer);
+        var reloadStart = entry.Reference(o => o.StartLocation).IsLoaded;
+        var reloadDest = entry.Reference(o => o.DestinationLocation).IsLoaded;
+        var reloadVehicle = entry.Reference(o => o.Vehicle).IsLoaded;
+        var stopLocationsEntry = entry.Collection(o => o.StopLocations!);
+        var reloadStops = stopLocationsEntry.IsLoaded;
+
+        if (reloadStops)
+        {
+            // Detach previously tracked stops so LoadAsync materializes the post-lock database state
+            // instead of keeping pre-lock scalar values or soft-deleted rows in ChangeTracker.
+            if (offer.StopLocations != null)
+            {
+                foreach (var stop in offer.StopLocations.ToList())
+                {
+                    var stopEntry = DbContext.Entry(stop);
+                    if (stopEntry.State != EntityState.Detached)
+                    {
+                        stopEntry.State = EntityState.Detached;
+                    }
+                }
+
+                offer.StopLocations.Clear();
+            }
+
+            foreach (var trackedStopEntry in DbContext.ChangeTracker.Entries<TransportOfferStop>()
+                         .Where(e => e.Entity.TransportOfferId == offer.Id)
+                         .ToList())
+            {
+                trackedStopEntry.State = EntityState.Detached;
+            }
+
+            stopLocationsEntry.IsLoaded = false;
+        }
+
+        await entry.ReloadAsync(cancellationToken);
+        if (reloadStart)
+        {
+            await ReloadReferenceAsync(offer, o => o.StartLocation, o => o.StartLocationId, cancellationToken);
+        }
+
+        if (reloadDest)
+        {
+            await ReloadReferenceAsync(offer, o => o.DestinationLocation, o => o.DestinationLocationId, cancellationToken);
+        }
+
+        if (reloadVehicle)
+        {
+            await ReloadReferenceAsync(offer, o => o.Vehicle, o => o.VehicleId, cancellationToken);
+        }
+
+        if (reloadStops)
+        {
+            await stopLocationsEntry
+                .Query()
+                .Where(s => !s.IsDeleted)
+                .OrderBy(s => s.OrderIndex)
+                .LoadAsync(cancellationToken);
+            offer.StopLocations ??= new List<TransportOfferStop>();
+        }
     }
 
     public Task<TransportOffer?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)

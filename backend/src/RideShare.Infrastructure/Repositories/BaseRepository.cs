@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using RideShare.Domain.Common;
 using RideShare.Infrastructure.Persistence;
@@ -54,5 +55,54 @@ public abstract class BaseRepository<TEntity> where TEntity : DomainEntity
         {
             Remove(entity);
         }
+    }
+
+    /// <summary>
+    /// Refreshes a reference navigation after a row lock and scalar reload,
+    /// handling both in-place edits on the referenced entity and FK reassignment to a new row.
+    /// Callers must capture <c>Reference(...).IsLoaded</c> before calling <c>Entry.ReloadAsync</c>,
+    /// because EF Core may reset <c>IsLoaded</c> when a foreign key value changes during scalar reload.
+    /// </summary>
+    protected async Task ReloadReferenceAsync<TProperty>(
+        TEntity entity,
+        Expression<Func<TEntity, TProperty?>> navigationExpression,
+        Func<TEntity, Guid> getForeignKeyId,
+        CancellationToken cancellationToken)
+        where TProperty : DomainEntity
+    {
+        var reference = DbContext.Entry(entity).Reference(navigationExpression);
+        var targetId = getForeignKeyId(entity);
+        if (targetId == Guid.Empty)
+        {
+            reference.CurrentValue = null;
+            reference.IsLoaded = true;
+            return;
+        }
+
+        var current = reference.CurrentValue;
+        if (current != null && current.Id == targetId)
+        {
+            var currentEntry = DbContext.Entry(current);
+            if (currentEntry.State != EntityState.Detached)
+            {
+                await currentEntry.ReloadAsync(cancellationToken);
+                reference.IsLoaded = true;
+                return;
+            }
+        }
+
+        var fresh = await DbContext.Set<TProperty>()
+            .FirstOrDefaultAsync(e => e.Id == targetId, cancellationToken);
+        if (fresh != null)
+        {
+            var freshEntry = DbContext.Entry(fresh);
+            if (freshEntry.State != EntityState.Detached)
+            {
+                await freshEntry.ReloadAsync(cancellationToken);
+            }
+        }
+
+        reference.CurrentValue = fresh;
+        reference.IsLoaded = true;
     }
 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -5,7 +6,9 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
@@ -13,6 +16,8 @@ using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
+using RideShare.Application.Services;
+using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
 using RideShare.Domain.Identity;
 using RideShare.Infrastructure.Persistence;
@@ -1562,5 +1567,632 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
                 }
             }
         }
+    }
+
+    private static async Task WaitForPostgresLockWaiterAsync(AppDbContext lockerDb, Task? blockedTask = null, CancellationToken cancellationToken = default)
+    {
+        var connection = lockerDb.Database.GetDbConnection();
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (blockedTask != null && blockedTask.IsCompleted)
+            {
+                await blockedTask;
+                throw new InvalidOperationException("Concurrent task completed instead of blocking on PostgreSQL row lock.");
+            }
+
+            await using (var clearCmd = connection.CreateCommand())
+            {
+                clearCmd.Transaction = lockerDb.Database.CurrentTransaction?.GetDbTransaction();
+                clearCmd.CommandText = "SELECT pg_stat_clear_snapshot()";
+                await clearCmd.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            await using var cmd = connection.CreateCommand();
+            cmd.Transaction = lockerDb.Database.CurrentTransaction?.GetDbTransaction();
+            cmd.CommandText = """
+                SELECT COUNT(*)
+                FROM pg_stat_activity
+                WHERE datname = current_database()
+                  AND pid <> pg_backend_pid()
+                  AND state = 'active'
+                  AND wait_event_type = 'Lock'
+                """;
+            var count = Convert.ToInt32(await cmd.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture);
+            if (count > 0)
+            {
+                return;
+            }
+
+            await Task.Delay(25, cancellationToken);
+        }
+
+        await using var diagCmd = connection.CreateCommand();
+        diagCmd.Transaction = lockerDb.Database.CurrentTransaction?.GetDbTransaction();
+        diagCmd.CommandText = """
+            SELECT string_agg(pid || ':' || COALESCE(state, '') || ':' || COALESCE(wait_event_type, '') || ':' || COALESCE(wait_event, '') || ':' || LEFT(COALESCE(query, ''), 80), ' | ')
+            FROM pg_stat_activity
+            WHERE datname = current_database()
+            """;
+        var diag = await diagCmd.ExecuteScalarAsync(cancellationToken);
+        throw new TimeoutException($"Timed out waiting for concurrent session to block on PostgreSQL row lock. pg_stat_activity=[{diag}]");
+    }
+
+    [Fact]
+    public async Task UpdateTransportOffer_ConcurrentStopAndLocationModifications_RefreshesNavigationsAfterLock()
+    {
+        var driverEmail = $"conc_uo_drv_{Guid.NewGuid():N}@test.com";
+        var driver = await CreateAuthenticatedClientAsync(driverEmail);
+        var driverId = await GetUserIdByEmailAsync(driverEmail);
+        var startAt = DateTime.UtcNow.AddDays(5);
+
+        var createdOffer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111UOT" },
+            StopLocations =
+            [
+                new StopLocationModel { OrderIndex = 0, City = "Paide", Address = "Keskväljak 1" }
+            ],
+            AvailableSeatCount = 3,
+            Price = 18m,
+            IsAd = true,
+            StartAt = startAt
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        createdOffer.Should().NotBeNull();
+
+        if (IsPostgres())
+        {
+            // Scenario 1: Concurrent double-submit after another writer updated StartLocation, DestinationLocation, Vehicle, and StopLocations.
+            Guid committedStartId;
+            Guid committedDestId;
+            Guid committedVehicleId;
+            using (var scope1 = _factory.Services.CreateScope())
+            using (var scope2 = _factory.Services.CreateScope())
+            {
+                var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+                var offerService2 = scope2.ServiceProvider.GetRequiredService<ITransportOfferService>();
+
+                await using var tx1 = await db1.Database.BeginTransactionAsync();
+                await db1.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"TransportOffer\" WHERE \"Id\" = {createdOffer!.Id} FOR UPDATE");
+
+                var duplicateUpdateRequest = new UpdateTransportOfferRequest
+                {
+                    Id = createdOffer.Id,
+                    StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn Port", Address = "Sadama 25" },
+                    DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu Station", Address = "Vaksali 6" },
+                    Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "222UOT" },
+                    StopLocations =
+                    [
+                        new StopLocationModel { OrderIndex = 0, City = "Paide Updated", Address = "Keskväljak 2" },
+                        new StopLocationModel { OrderIndex = 1, City = "Põltsamaa", Address = "Kesk 5" }
+                    ],
+                    AvailableSeatCount = 3,
+                    Price = 20m,
+                    StartAt = startAt
+                };
+
+                // Scope 2 loads pre-lock navigations first, then blocks on FOR UPDATE.
+                var update2Task = Task.Run(() => offerService2.UpdateAsync(createdOffer.Id, duplicateUpdateRequest, driverId));
+                await WaitForPostgresLockWaiterAsync(db1, update2Task);
+
+                var offer1 = await db1.TransportOffer
+                    .Include(o => o.StopLocations!.Where(s => !s.IsDeleted))
+                    .SingleAsync(o => o.Id == createdOffer.Id);
+
+                var newStart = new Location { UserId = driverId, Country = "Estonia", City = "Tallinn Port", Address = "Sadama 25", IsSnapshot = true };
+                var newDest = new Location { UserId = driverId, Country = "Estonia", City = "Tartu Station", Address = "Vaksali 6", IsSnapshot = true };
+                var newVehicle = new Vehicle { UserId = driverId, Make = "Volvo", Model = "V60", Number = "222UOT", IsSnapshot = true };
+                db1.Location.AddRange(newStart, newDest);
+                db1.Vehicle.Add(newVehicle);
+
+                offer1.StartLocation = newStart;
+                offer1.DestinationLocation = newDest;
+                offer1.Vehicle = newVehicle;
+                offer1.Price = 20m;
+
+                var existingStop = offer1.StopLocations!.Single();
+                existingStop.City = "Paide Updated";
+                existingStop.Address = "Keskväljak 2";
+                existingStop.OrderIndex = 0;
+
+                offer1.StopLocations!.Add(new TransportOfferStop
+                {
+                    TransportOfferId = offer1.Id,
+                    OrderIndex = 1,
+                    City = "Põltsamaa",
+                    Address = "Kesk 5"
+                });
+
+                await db1.SaveChangesAsync();
+                committedStartId = newStart.Id;
+                committedDestId = newDest.Id;
+                committedVehicleId = newVehicle.Id;
+                await tx1.CommitAsync();
+
+                var update2Result = await update2Task;
+                update2Result.Outcome.Should().Be(ServiceOutcome.Success);
+            }
+
+            using (var verifyScope = _factory.Services.CreateScope())
+            {
+                var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var offerAfter = await verifyDb.TransportOffer.AsNoTracking()
+                    .Include(o => o.StartLocation)
+                    .Include(o => o.DestinationLocation)
+                    .Include(o => o.Vehicle)
+                    .SingleAsync(o => o.Id == createdOffer!.Id);
+
+                offerAfter.StartLocationId.Should().Be(committedStartId);
+                offerAfter.DestinationLocationId.Should().Be(committedDestId);
+                offerAfter.VehicleId.Should().Be(committedVehicleId);
+                offerAfter.StartLocation!.City.Should().Be("Tallinn Port");
+                offerAfter.DestinationLocation!.City.Should().Be("Tartu Station");
+                offerAfter.Vehicle!.Make.Should().Be("Volvo");
+
+                var activeStops = await verifyDb.TransportOfferStops.AsNoTracking()
+                    .Where(s => s.TransportOfferId == createdOffer.Id && !s.IsDeleted)
+                    .OrderBy(s => s.OrderIndex)
+                    .ToListAsync();
+                activeStops.Select(s => s.City).Should().Equal("Paide Updated", "Põltsamaa");
+                (await verifyDb.TransportOfferStops.AsNoTracking()
+                    .CountAsync(s => s.TransportOfferId == createdOffer.Id))
+                    .Should().Be(2);
+            }
+
+            // Scenario 2: Concurrent revert back to pre-lock location/vehicle values + stop replacement must NOT be dropped as unchanged.
+            using (var scope1 = _factory.Services.CreateScope())
+            using (var scope2 = _factory.Services.CreateScope())
+            {
+                var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+                var offerService2 = scope2.ServiceProvider.GetRequiredService<ITransportOfferService>();
+
+                await using var tx1 = await db1.Database.BeginTransactionAsync();
+                await db1.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"TransportOffer\" WHERE \"Id\" = {createdOffer!.Id} FOR UPDATE");
+
+                var revertRequest = new UpdateTransportOfferRequest
+                {
+                    Id = createdOffer.Id,
+                    StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn Port", Address = "Sadama 25" },
+                    DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu Station", Address = "Vaksali 6" },
+                    Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "222UOT" },
+                    StopLocations =
+                    [
+                        new StopLocationModel { OrderIndex = 0, City = "Türi", Address = "Viljandi 1" }
+                    ],
+                    AvailableSeatCount = 3,
+                    Price = 20m,
+                    StartAt = startAt
+                };
+
+                var update2Task = Task.Run(() => offerService2.UpdateAsync(createdOffer.Id, revertRequest, driverId));
+                await WaitForPostgresLockWaiterAsync(db1, update2Task);
+
+                var offer1 = await db1.TransportOffer
+                    .Include(o => o.StopLocations!.Where(s => !s.IsDeleted))
+                    .SingleAsync(o => o.Id == createdOffer.Id);
+
+                var interimStart = new Location { UserId = driverId, Country = "Estonia", City = "Pärnu", Address = "Rüütli 10", IsSnapshot = true };
+                var interimDest = new Location { UserId = driverId, Country = "Estonia", City = "Narva", Address = "Peetri 5", IsSnapshot = true };
+                var interimVehicle = new Vehicle { UserId = driverId, Make = "Audi", Model = "A4", Number = "333UOT", IsSnapshot = true };
+                db1.Location.AddRange(interimStart, interimDest);
+                db1.Vehicle.Add(interimVehicle);
+
+                offer1.StartLocation = interimStart;
+                offer1.DestinationLocation = interimDest;
+                offer1.Vehicle = interimVehicle;
+                db1.TransportOfferStops.RemoveRange(offer1.StopLocations!);
+                offer1.StopLocations!.Add(new TransportOfferStop
+                {
+                    TransportOfferId = offer1.Id,
+                    OrderIndex = 0,
+                    City = "Mäo",
+                    Address = "Mäo 1"
+                });
+
+                await db1.SaveChangesAsync();
+                await tx1.CommitAsync();
+
+                var update2Result = await update2Task;
+                update2Result.Outcome.Should().Be(ServiceOutcome.Success);
+            }
+
+            using (var verifyScope = _factory.Services.CreateScope())
+            {
+                var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var offerAfter = await verifyDb.TransportOffer.AsNoTracking()
+                    .Include(o => o.StartLocation)
+                    .Include(o => o.DestinationLocation)
+                    .Include(o => o.Vehicle)
+                    .SingleAsync(o => o.Id == createdOffer!.Id);
+
+                offerAfter.StartLocation!.City.Should().Be("Tallinn Port");
+                offerAfter.DestinationLocation!.City.Should().Be("Tartu Station");
+                offerAfter.Vehicle!.Make.Should().Be("Volvo");
+
+                var activeStops = await verifyDb.TransportOfferStops.AsNoTracking()
+                    .Where(s => s.TransportOfferId == createdOffer.Id && !s.IsDeleted)
+                    .OrderBy(s => s.OrderIndex)
+                    .ToListAsync();
+                activeStops.Select(s => s.City).Should().Equal("Türi");
+            }
+
+            // Scenario 3: Parallel HTTP PUT double-submit with stops never creates duplicate active stops.
+            var httpPutPayload = new UpdateTransportOfferRequest
+            {
+                Id = createdOffer!.Id,
+                StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Ülemiste 1" },
+                DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Lõunakeskus 1" },
+                Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = "444UOT" },
+                StopLocations =
+                [
+                    new StopLocationModel { OrderIndex = 0, City = "Rapla", Address = "Tallinna mnt 1" },
+                    new StopLocationModel { OrderIndex = 1, City = "Jõgeva", Address = "Suur 1" }
+                ],
+                AvailableSeatCount = 3,
+                Price = 21m,
+                StartAt = startAt
+            };
+
+            var putResponses = await Task.WhenAll(
+                driver.PutAsJsonAsync($"api/v1/TransportOffers/{createdOffer.Id}", httpPutPayload),
+                driver.PutAsJsonAsync($"api/v1/TransportOffers/{createdOffer.Id}", httpPutPayload));
+            putResponses[0].StatusCode.Should().Be(HttpStatusCode.NoContent);
+            putResponses[1].StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+            using (var verifyScope = _factory.Services.CreateScope())
+            {
+                var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var activeStops = await verifyDb.TransportOfferStops.AsNoTracking()
+                    .Where(s => s.TransportOfferId == createdOffer.Id && !s.IsDeleted)
+                    .OrderBy(s => s.OrderIndex)
+                    .ToListAsync();
+                activeStops.Select(s => s.City).Should().Equal("Rapla", "Jõgeva");
+            }
+        }
+        else
+        {
+            var putPayload = new UpdateTransportOfferRequest
+            {
+                Id = createdOffer!.Id,
+                StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn Port", Address = "Sadama 25" },
+                DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu Station", Address = "Vaksali 6" },
+                Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "222UOT" },
+                StopLocations =
+                [
+                    new StopLocationModel { OrderIndex = 0, City = "Rapla", Address = "Tallinna mnt 1" },
+                    new StopLocationModel { OrderIndex = 1, City = "Jõgeva", Address = "Suur 1" }
+                ],
+                AvailableSeatCount = 3,
+                Price = 21m,
+                StartAt = startAt
+            };
+
+            (await driver.PutAsJsonAsync($"api/v1/TransportOffers/{createdOffer.Id}", putPayload))
+                .StatusCode.Should().Be(HttpStatusCode.NoContent);
+            (await driver.PutAsJsonAsync($"api/v1/TransportOffers/{createdOffer.Id}", putPayload))
+                .StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+            using var verifyScope = _factory.Services.CreateScope();
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var activeStops = await verifyDb.TransportOfferStops.AsNoTracking()
+                .Where(s => s.TransportOfferId == createdOffer.Id && !s.IsDeleted)
+                .OrderBy(s => s.OrderIndex)
+                .ToListAsync();
+            activeStops.Select(s => s.City).Should().Equal("Rapla", "Jõgeva");
+        }
+    }
+
+    [Fact]
+    public async Task DeleteTransportOffer_AndDeleteSchedule_ConcurrentWithStopAdditions_SoftDeletesAllCommittedStops()
+    {
+        var driverEmail = $"conc_del_drv_{Guid.NewGuid():N}@test.com";
+        var driver = await CreateAuthenticatedClientAsync(driverEmail);
+        var driverId = await GetUserIdByEmailAsync(driverEmail);
+
+        // 1. Single offer DELETE concurrent with stop additions
+        var singleOffer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "500DEL" },
+            StopLocations =
+            [
+                new StopLocationModel { OrderIndex = 0, City = "Paide", Address = "Keskväljak 1" }
+            ],
+            AvailableSeatCount = 3,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(4)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        if (IsPostgres())
+        {
+            using (var scope1 = _factory.Services.CreateScope())
+            using (var scope2 = _factory.Services.CreateScope())
+            {
+                var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+                var offerService2 = scope2.ServiceProvider.GetRequiredService<ITransportOfferService>();
+
+                await using var tx1 = await db1.Database.BeginTransactionAsync();
+                await db1.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"TransportOffer\" WHERE \"Id\" = {singleOffer!.Id} FOR UPDATE");
+
+                var deleteTask = Task.Run(() => offerService2.DeleteAsync(singleOffer.Id, driverId));
+                await WaitForPostgresLockWaiterAsync(db1, deleteTask);
+
+                var offer1 = await db1.TransportOffer
+                    .Include(o => o.StopLocations!.Where(s => !s.IsDeleted))
+                    .SingleAsync(o => o.Id == singleOffer.Id);
+                db1.TransportOfferStops.RemoveRange(offer1.StopLocations!);
+                offer1.StopLocations!.Add(new TransportOfferStop
+                {
+                    TransportOfferId = offer1.Id,
+                    OrderIndex = 0,
+                    City = "Mäo",
+                    Address = "Mäo 1"
+                });
+                offer1.StopLocations!.Add(new TransportOfferStop
+                {
+                    TransportOfferId = offer1.Id,
+                    OrderIndex = 1,
+                    City = "Türi",
+                    Address = "Türi 1"
+                });
+
+                await db1.SaveChangesAsync();
+                await tx1.CommitAsync();
+
+                var deleteResult = await deleteTask;
+                deleteResult.Outcome.Should().Be(ServiceOutcome.Success);
+            }
+        }
+        else
+        {
+            (await driver.DeleteAsync($"api/v1/TransportOffers/{singleOffer!.Id}"))
+                .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        using (var verifyScope = _factory.Services.CreateScope())
+        {
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var offerRow = await verifyDb.TransportOffer.AsNoTracking().SingleAsync(o => o.Id == singleOffer!.Id);
+            offerRow.IsDeleted.Should().BeTrue();
+
+            var activeStops = await verifyDb.TransportOfferStops.AsNoTracking()
+                .Where(s => s.TransportOfferId == singleOffer.Id && !s.IsDeleted)
+                .ToListAsync();
+            activeStops.Should().BeEmpty();
+        }
+
+        // 2. Schedule DELETE concurrent with stop additions
+        var day1 = DateTime.UtcNow.AddDays(6);
+        var day2 = DateTime.UtcNow.AddDays(7);
+        var recurringOffer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 2" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 2" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "501DEL" },
+            StopLocations =
+            [
+                new StopLocationModel { OrderIndex = 0, City = "Paide", Address = "Keskväljak 2" }
+            ],
+            AvailableSeatCount = 3,
+            Price = 15m,
+            IsAd = true,
+            StartAt = day1,
+            RecurrenceDates = [day2]
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        Guid scheduleId;
+        List<Guid> scheduleOfferIds;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            scheduleId = (await db.TransportOffer.AsNoTracking().SingleAsync(o => o.Id == recurringOffer!.Id)).ScheduleId!.Value;
+            scheduleOfferIds = await db.TransportOffer.AsNoTracking()
+                .Where(o => o.ScheduleId == scheduleId)
+                .OrderBy(o => o.Id)
+                .Select(o => o.Id)
+                .ToListAsync();
+            scheduleOfferIds.Should().HaveCount(2);
+        }
+
+        if (IsPostgres())
+        {
+            using (var scope1 = _factory.Services.CreateScope())
+            using (var scope2 = _factory.Services.CreateScope())
+            {
+                var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+                var offerService2 = scope2.ServiceProvider.GetRequiredService<ITransportOfferService>();
+
+                await using var tx1 = await db1.Database.BeginTransactionAsync();
+                await db1.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"TransportOffer\" WHERE \"Id\" = {scheduleOfferIds[0]} FOR UPDATE");
+
+                var deleteScheduleTask = Task.Run(() => offerService2.DeleteScheduleAsync(scheduleId, driverId));
+                await WaitForPostgresLockWaiterAsync(db1, deleteScheduleTask);
+
+                db1.TransportOfferStops.Add(new TransportOfferStop
+                {
+                    TransportOfferId = scheduleOfferIds[0],
+                    OrderIndex = 1,
+                    City = "Põltsamaa",
+                    Address = "Kesk 1"
+                });
+                db1.TransportOfferStops.Add(new TransportOfferStop
+                {
+                    TransportOfferId = scheduleOfferIds[1],
+                    OrderIndex = 1,
+                    City = "Jõgeva",
+                    Address = "Suur 2"
+                });
+
+                await db1.SaveChangesAsync();
+                await tx1.CommitAsync();
+
+                (await deleteScheduleTask).Should().BeTrue();
+            }
+        }
+        else
+        {
+            (await driver.DeleteAsync($"api/v1/TransportOffers/schedule/{scheduleId}"))
+                .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        using (var verifyScope = _factory.Services.CreateScope())
+        {
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var scheduleOffers = await verifyDb.TransportOffer.AsNoTracking()
+                .Where(o => o.ScheduleId == scheduleId)
+                .ToListAsync();
+            scheduleOffers.Should().HaveCount(2);
+            scheduleOffers.Should().OnlyContain(o => o.IsDeleted);
+
+            var activeStops = await verifyDb.TransportOfferStops.AsNoTracking()
+                .Where(s => scheduleOfferIds.Contains(s.TransportOfferId) && !s.IsDeleted)
+                .ToListAsync();
+            activeStops.Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task UpdateTransportNeed_ConcurrentWithLocationModifications_RefreshesNavigationsAfterLock()
+    {
+        var passengerEmail = $"conc_un_pas_{Guid.NewGuid():N}@test.com";
+        var passenger = await CreateAuthenticatedClientAsync(passengerEmail);
+        var passengerId = await GetUserIdByEmailAsync(passengerEmail);
+        var startAt = DateTime.UtcNow.AddDays(5);
+
+        var createdNeed = await (await passenger.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 1" },
+            PersonCount = 1,
+            Price = 14m,
+            IsAd = true,
+            StartAt = startAt
+        })).Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        createdNeed.Should().NotBeNull();
+
+        if (IsPostgres())
+        {
+            // Scenario 1: Double-submit with identical locations must reuse the committed snapshot locations rather than duplicating them.
+            Guid committedStartId;
+            Guid committedDestId;
+            using (var scope1 = _factory.Services.CreateScope())
+            using (var scope2 = _factory.Services.CreateScope())
+            {
+                var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+                var needService2 = scope2.ServiceProvider.GetRequiredService<ITransportNeedService>();
+
+                await using var tx1 = await db1.Database.BeginTransactionAsync();
+                await db1.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"TransportNeed\" WHERE \"Id\" = {createdNeed!.Id} FOR UPDATE");
+
+                var duplicateRequest = new UpdateTransportNeedRequest
+                {
+                    Id = createdNeed.Id,
+                    StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 5" },
+                    DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Narva", Address = "Peetri 5" },
+                    PersonCount = 1,
+                    Price = 14m,
+                    StartAt = startAt
+                };
+
+                var update2Task = Task.Run(() => needService2.UpdateAsync(createdNeed.Id, duplicateRequest, passengerId));
+                await WaitForPostgresLockWaiterAsync(db1, update2Task);
+
+                var need1 = await db1.TransportNeed.SingleAsync(n => n.Id == createdNeed.Id);
+                var interimStart = new Location { UserId = passengerId, Country = "Estonia", City = "Pärnu", Address = "Rüütli 5", IsSnapshot = true };
+                var interimDest = new Location { UserId = passengerId, Country = "Estonia", City = "Narva", Address = "Peetri 5", IsSnapshot = true };
+                db1.Location.AddRange(interimStart, interimDest);
+                need1.StartLocation = interimStart;
+                need1.DestinationLocation = interimDest;
+
+                await db1.SaveChangesAsync();
+                committedStartId = interimStart.Id;
+                committedDestId = interimDest.Id;
+                await tx1.CommitAsync();
+
+                var update2Result = await update2Task;
+                update2Result.Outcome.Should().Be(ServiceOutcome.Success);
+            }
+
+            using (var checkScope = _factory.Services.CreateScope())
+            {
+                var checkDb = checkScope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var needAfterDoubleSubmit = await checkDb.TransportNeed.AsNoTracking()
+                    .SingleAsync(n => n.Id == createdNeed!.Id);
+                needAfterDoubleSubmit.StartLocationId.Should().Be(committedStartId);
+                needAfterDoubleSubmit.DestinationLocationId.Should().Be(committedDestId);
+            }
+
+            // Scenario 2: Concurrent revert back to pre-lock values must not be silently dropped.
+            using (var scope1 = _factory.Services.CreateScope())
+            using (var scope2 = _factory.Services.CreateScope())
+            {
+                var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+                var needService2 = scope2.ServiceProvider.GetRequiredService<ITransportNeedService>();
+
+                await using var tx1 = await db1.Database.BeginTransactionAsync();
+                await db1.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"TransportNeed\" WHERE \"Id\" = {createdNeed!.Id} FOR UPDATE");
+
+                var revertRequest = new UpdateTransportNeedRequest
+                {
+                    Id = createdNeed.Id,
+                    StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+                    DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 1" },
+                    PersonCount = 1,
+                    Price = 14m,
+                    StartAt = startAt
+                };
+
+                var update2Task = Task.Run(() => needService2.UpdateAsync(createdNeed.Id, revertRequest, passengerId));
+                await WaitForPostgresLockWaiterAsync(db1, update2Task);
+
+                var need1 = await db1.TransportNeed.SingleAsync(n => n.Id == createdNeed.Id);
+                var interimStart = new Location { UserId = passengerId, Country = "Estonia", City = "Viljandi", Address = "Lossi 1", IsSnapshot = true };
+                var interimDest = new Location { UserId = passengerId, Country = "Estonia", City = "Rakvere", Address = "Kesk 1", IsSnapshot = true };
+                db1.Location.AddRange(interimStart, interimDest);
+                need1.StartLocation = interimStart;
+                need1.DestinationLocation = interimDest;
+
+                await db1.SaveChangesAsync();
+                await tx1.CommitAsync();
+
+                var update2Result = await update2Task;
+                update2Result.Outcome.Should().Be(ServiceOutcome.Success);
+            }
+        }
+        else
+        {
+            var updateRequest = new UpdateTransportNeedRequest
+            {
+                Id = createdNeed!.Id,
+                StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+                DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 1" },
+                PersonCount = 1,
+                Price = 14m,
+                StartAt = startAt
+            };
+            (await passenger.PutAsJsonAsync($"api/v1/TransportNeeds/{createdNeed.Id}", updateRequest))
+                .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        using var verifyScope = _factory.Services.CreateScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var needAfter = await verifyDb.TransportNeed.AsNoTracking()
+            .Include(n => n.StartLocation)
+            .Include(n => n.DestinationLocation)
+            .SingleAsync(n => n.Id == createdNeed!.Id);
+        needAfter.StartLocation!.City.Should().Be("Tallinn");
+        needAfter.DestinationLocation!.City.Should().Be("Tartu");
     }
 }
