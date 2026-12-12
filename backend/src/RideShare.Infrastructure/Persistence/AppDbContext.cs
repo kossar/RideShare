@@ -351,6 +351,16 @@ public class AppDbContext : IdentityDbContext<
         builder.Entity<SavedAlert>().Property(a => a.MaxPrice).HasPrecision(9, 2);
         builder.Entity<SavedAlert>().HasIndex(a => new { a.UserId, a.IsDeleted, a.CreatedAt });
         builder.Entity<SavedAlert>().HasIndex(a => new { a.IsDeleted, a.IsActive, a.AdType });
+        builder.Entity<SavedAlert>().HasIndex(a => new
+        {
+            a.IsDeleted,
+            a.IsActive,
+            a.AdType,
+            a.LuggageSize,
+            a.PetsAllowed,
+            a.SmokingAllowed,
+            a.FlexiblePickup
+        });
 
         // UserBlock
         builder.Entity<UserBlock>()

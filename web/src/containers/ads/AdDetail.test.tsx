@@ -101,6 +101,11 @@ describe("AdDetail page", () => {
       statusCode: 200,
       data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0, hasMore: false },
     });
+    vi.spyOn(TransportService, "getSuggestions").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 5, totalCount: 0, totalPages: 0, hasMore: false },
+    });
   });
 
   afterEach(async () => {
@@ -1336,5 +1341,67 @@ describe("AdDetail page", () => {
     expect(screen.getByText("Vastab ~45 min")).toBeInTheDocument();
     expect(screen.getByText("1 juhina · 5 reisijana")).toBeInTheDocument();
     expect(screen.getByText("1 hiline (90 p)")).toBeInTheDocument();
+  });
+
+  it("displays opposite-side match suggestions on AdDetail when available", async () => {
+    vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { ...baseOffer, isOwner: true },
+    });
+    vi.spyOn(TransportService, "getSuggestions").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [
+          {
+            id: "need-sug-1",
+            startLocationCity: "Tallinn",
+            destinationLocationCity: "Tartu",
+            personSeatCount: 2,
+            price: 12,
+            isTransportNeed: true,
+            startAt: "2026-12-20T13:00:00Z",
+            createdAt: "2026-12-01T11:00:00Z",
+            userCanView: true,
+            posterFirstName: "Kati",
+            posterEmailConfirmed: true,
+            posterReviewCount: 0,
+            driverCompletedRidesCount: 0,
+            passengerCompletedRidesCount: 0,
+            acceptedCancellationCount: 0,
+            lateCancellationCount: 0,
+            instantBookEnabled: false,
+            instantBookVerifiedOnly: false,
+          },
+        ],
+        page: 1,
+        pageSize: 5,
+        totalCount: 1,
+        totalPages: 1,
+        hasMore: false,
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-owner", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/1 sobiv sõidusoov on juba saadaval/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^Vaata$/i })).toHaveAttribute(
+      "href",
+      "/transportneeds/need-sug-1"
+    );
   });
 });

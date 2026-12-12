@@ -4,7 +4,7 @@ using RideShare.Domain.Identity;
 
 namespace RideShare.Domain.Entities;
 
-public class SavedAlert : DomainEntity
+public class SavedAlert : DomainEntity, IRidePreferences
 {
     public Guid UserId { get; set; }
     public User? User { get; set; }
@@ -16,5 +16,9 @@ public class SavedAlert : DomainEntity
     public bool IsToDateWholeDay { get; set; }
     public decimal? MaxPrice { get; set; }
     public int? MinSeats { get; set; }
+    public ELuggageSize? LuggageSize { get; set; }
+    public bool? PetsAllowed { get; set; }
+    public bool? SmokingAllowed { get; set; }
+    public bool? FlexiblePickup { get; set; }
     public bool IsActive { get; set; } = true;
 }

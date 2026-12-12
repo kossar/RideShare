@@ -1,13 +1,18 @@
 import MapRoundedIcon from "@mui/icons-material/MapRounded";
+import NotificationsActiveOutlinedIcon from "@mui/icons-material/NotificationsActiveOutlined";
 import ViewListRoundedIcon from "@mui/icons-material/ViewListRounded";
 import {
   Alert,
   Box,
   Button,
+  Card,
+  CardContent,
+  CircularProgress,
   Container,
   Grid,
   Pagination,
   Skeleton,
+  Stack,
   ToggleButton,
   ToggleButtonGroup,
   Typography,
@@ -17,7 +22,7 @@ import { useTheme, type Theme } from "@mui/material/styles";
 import type { SystemStyleObject } from "@mui/system";
 import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link as RouterLink, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import AdPageHeading from "../../components/AdPageHeading";
 import AdFilterBar, {
   AdFilterState,
@@ -33,6 +38,11 @@ import type { CorridorLine } from "../../components/map/RideMapView";
 import type { TransportAdListModel } from "../../api/types";
 import { CTransportNeeds, CTransportOffers } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
+import {
+  buildCreateAlertPayloadFromFilters,
+  resolveCityFromFiltersOrCoords,
+} from "../../helpers/alertHelpers";
+import { AlertService } from "../../services/AlertService";
 import { BaseService } from "../../services/BaseService";
 
 const RideMapView = lazy(() => import("../../components/map/RideMapView"));
@@ -64,6 +74,7 @@ export interface TransportAdsIndexProps {
 const TransportAdsIndex = ({ type }: TransportAdsIndexProps) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
   const theme = useTheme();
   const isDesktop = useMediaQuery(theme.breakpoints.up("md"));
   const { auth, serverUnreachable = false, connectivityRetryTick = 0 } = useContext(AppContext);
@@ -78,6 +89,11 @@ const TransportAdsIndex = ({ type }: TransportAdsIndexProps) => {
   const [hoveredAdId, setHoveredAdId] = useState<string | null>(null);
   const [focusTick, setFocusTick] = useState(0);
   const [mobileView, setMobileView] = useState<"list" | "map">("list");
+  const [savingZeroAlert, setSavingZeroAlert] = useState(false);
+  const [zeroAlertFeedback, setZeroAlertFeedback] = useState<{
+    severity: "success" | "warning" | "error";
+    message: string;
+  } | null>(null);
 
   const isNeed = type === "need";
   const apiEndpoint = isNeed ? CTransportNeeds : CTransportOffers;
@@ -108,6 +124,63 @@ const TransportAdsIndex = ({ type }: TransportAdsIndexProps) => {
     },
     [setSearchParams]
   );
+
+  useEffect(() => {
+    setZeroAlertFeedback(null);
+  }, [filters, type]);
+
+  const handleZeroResultAlertCapture = async () => {
+    if (!auth.token) {
+      navigate("/identity/login", { state: { from: location } });
+      return;
+    }
+
+    const originCity = resolveCityFromFiltersOrCoords(
+      filters.originCity,
+      filters.originLat,
+      filters.originLng
+    );
+    const destinationCity = resolveCityFromFiltersOrCoords(
+      filters.destinationCity,
+      filters.destLat,
+      filters.destLng
+    );
+
+    if (!originCity && !destinationCity) {
+      setZeroAlertFeedback({
+        severity: "warning",
+        message: t("ads.filter.alertRequiresCity"),
+      });
+      return;
+    }
+
+    setSavingZeroAlert(true);
+    setZeroAlertFeedback(null);
+    const payload = buildCreateAlertPayloadFromFilters(
+      filters,
+      isNeed ? "Need" : "Offer",
+      originCity,
+      destinationCity
+    );
+    const res = await AlertService.create(payload, auth.token);
+    setSavingZeroAlert(false);
+
+    if (res.ok) {
+      const matchCount = res.data?.matchingActiveCount ?? 0;
+      setZeroAlertFeedback({
+        severity: "success",
+        message:
+          matchCount > 0
+            ? t("ads.filter.alertSavedWithMatches", { count: matchCount })
+            : t("ads.filter.alertSaved"),
+      });
+    } else {
+      setZeroAlertFeedback({
+        severity: "error",
+        message: res.messages?.filter(Boolean).join(" ") || t("ads.filter.alertSaveFailed"),
+      });
+    }
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -209,9 +282,55 @@ const TransportAdsIndex = ({ type }: TransportAdsIndexProps) => {
               </Alert>
             )
           ) : ads.length === 0 ? (
-            <Typography color="text.secondary" sx={{ mt: 3 }}>
-              {isNeed ? t("ads.noNeedsFound") : t("ads.noOffersFound")}
-            </Typography>
+            <Card variant="outlined" sx={{ mt: 2 }}>
+              <CardContent>
+                <Stack spacing={1.5} alignItems="flex-start">
+                  <Typography variant="subtitle1" fontWeight={600}>
+                    {isNeed ? t("ads.noNeedsFound") : t("ads.noOffersFound")}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {t("ads.zeroResultsAlertHint")}
+                  </Typography>
+                  <Button
+                    variant="contained"
+                    color="secondary"
+                    size="small"
+                    startIcon={
+                      savingZeroAlert ? (
+                        <CircularProgress size={16} color="inherit" />
+                      ) : (
+                        <NotificationsActiveOutlinedIcon />
+                      )
+                    }
+                    disabled={savingZeroAlert || zeroAlertFeedback?.severity === "success"}
+                    onClick={() => void handleZeroResultAlertCapture()}
+                  >
+                    {t("ads.notifyMeWhenMatches")}
+                  </Button>
+                  {zeroAlertFeedback ? (
+                    <Alert
+                      severity={zeroAlertFeedback.severity}
+                      onClose={() => setZeroAlertFeedback(null)}
+                      sx={{ width: "100%" }}
+                      action={
+                        zeroAlertFeedback.severity === "success" ? (
+                          <Button
+                            color="inherit"
+                            size="small"
+                            component={RouterLink}
+                            to="/account/profile?tab=alerts"
+                          >
+                            {t("ads.filter.alertManageLink")}
+                          </Button>
+                        ) : undefined
+                      }
+                    >
+                      {zeroAlertFeedback.message}
+                    </Alert>
+                  ) : null}
+                </Stack>
+              </CardContent>
+            </Card>
           ) : (
             <>
               {ads.map((ad) => (

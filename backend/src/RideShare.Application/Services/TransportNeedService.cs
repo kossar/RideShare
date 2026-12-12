@@ -157,7 +157,11 @@ public class TransportNeedService : ITransportNeedService
                         destinationCity,
                         model.Price,
                         model.PersonCount,
-                        created.MatchOccurrences),
+                        created.MatchOccurrences,
+                        RidePreferenceHelper.ParseNullableLuggageSize(model.LuggageSize),
+                        model.PetsAllowed,
+                        model.SmokingAllowed,
+                        model.FlexiblePickup),
                     CancellationToken.None);
             }
             catch (Exception ex)

@@ -19,19 +19,29 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
     {
     }
 
-    public async Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(
+    public Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(
         Guid? filterUserId,
         Guid? viewerUserId,
         int page,
         int pageSize,
         AdFilterParams? filter = null,
+        CancellationToken cancellationToken = default) =>
+        GetPagedActiveAdsAsync(filterUserId, viewerUserId, page, pageSize, filter, excludeUserId: null, cancellationToken);
+
+    public async Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(
+        Guid? filterUserId,
+        Guid? viewerUserId,
+        int page,
+        int pageSize,
+        AdFilterParams? filter,
+        Guid? excludeUserId,
         CancellationToken cancellationToken = default)
     {
         var canView = viewerUserId.HasValue && viewerUserId.Value != Guid.Empty;
         var now = DateTime.UtcNow;
         var nowOffset = DateTimeOffset.UtcNow;
 
-        var ordered = BuildActiveAdsOrderedQuery(filterUserId, filter, now, nowOffset, viewerUserId);
+        var ordered = BuildActiveAdsOrderedQuery(filterUserId, filter, now, nowOffset, viewerUserId, excludeUserId);
 
         if (filter?.HasCorridorSearch() == true)
         {
@@ -137,12 +147,26 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         };
     }
 
+    public Task<int> CountActiveAdsAsync(
+        Guid? filterUserId,
+        Guid? viewerUserId,
+        AdFilterParams? filter = null,
+        Guid? excludeUserId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        var nowOffset = DateTimeOffset.UtcNow;
+        return BuildActiveAdsOrderedQuery(filterUserId, filter, now, nowOffset, viewerUserId, excludeUserId)
+            .CountAsync(cancellationToken);
+    }
+
     internal IQueryable<TransportOffer> BuildActiveAdsOrderedQuery(
         Guid? filterUserId,
         AdFilterParams? filter,
         DateTime now,
         DateTimeOffset nowOffset,
-        Guid? viewerUserId = null)
+        Guid? viewerUserId = null,
+        Guid? excludeUserId = null)
     {
         var query = ReadOnlyQueryable
             .Where(to => to.StartAt > now
@@ -163,6 +187,11 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         if (filterUserId.HasValue && filterUserId.Value != Guid.Empty)
         {
             query = query.Where(to => to.UserId == filterUserId.Value);
+        }
+
+        if (excludeUserId.HasValue && excludeUserId.Value != Guid.Empty)
+        {
+            query = query.Where(to => to.UserId != excludeUserId.Value);
         }
 
         if (filter != null)

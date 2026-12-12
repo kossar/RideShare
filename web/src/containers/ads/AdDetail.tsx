@@ -23,6 +23,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type {
   CreateUpdateLocationModel,
+  TransportAdListModel,
   TransportNeedModel,
   TransportOfferModel,
   UpdateTransportNeedRequest,
@@ -30,6 +31,7 @@ import type {
 } from "../../api/types";
 import AdDetailView from "../../components/ads/AdDetailView";
 import AdEditForm, { toDateTimeLocalValue } from "../../components/ads/AdEditForm";
+import OppositeSideSuggestionsCard from "../../components/ads/OppositeSideSuggestionsCard";
 import Errors from "../../components/Errors";
 import BlockUserDialog from "../../components/moderation/BlockUserDialog";
 import ReportDialog from "../../components/moderation/ReportDialog";
@@ -41,6 +43,7 @@ import { getUserIdFromToken } from "../../helpers/authStorage";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { BaseService } from "../../services/BaseService";
+import { TransportService } from "../../services/TransportService";
 import type { EditAdFormValues } from "../../validation/schemas";
 
 export type AdDetailType = "need" | "offer";
@@ -146,6 +149,8 @@ const AdDetail = ({ type }: AdDetailProps) => {
   const [blockDialogOpen, setBlockDialogOpen] = useState(false);
   const [blockSuccess, setBlockSuccess] = useState(false);
   const [blockUpcomingAcceptedWarning, setBlockUpcomingAcceptedWarning] = useState(false);
+  const [suggestions, setSuggestions] = useState<TransportAdListModel[]>([]);
+  const [suggestionsTotalCount, setSuggestionsTotalCount] = useState(0);
   const requestIdRef = useRef(0);
   const loadControllerRef = useRef<AbortController | null>(null);
   const tokenRef = useRef(appState.auth.token);
@@ -198,12 +203,54 @@ const AdDetail = ({ type }: AdDetailProps) => {
     setActionErrors([]);
     setPendingEditPayload(null);
     setLiveActiveMatchCount(null);
+    setSuggestions([]);
+    setSuggestionsTotalCount(0);
     void loadAd();
     return () => {
       requestIdRef.current += 1;
       loadControllerRef.current?.abort();
     };
   }, [loadAd]);
+
+  useEffect(() => {
+    const token = appState.auth.token;
+    const adId = ad?.id;
+    const isAdPublic = ad?.isAd !== false;
+    const expired = Boolean(
+      ad?.startAt &&
+      !Number.isNaN(new Date(ad.startAt).getTime()) &&
+      new Date(ad.startAt).getTime() <= Date.now()
+    );
+    if (!token || !adId || !isAdPublic || expired) {
+      setSuggestions([]);
+      setSuggestionsTotalCount(0);
+      return;
+    }
+
+    const controller = new AbortController();
+    const loadSuggestions = async () => {
+      const res = await TransportService.getSuggestions(
+        isNeed ? "Need" : "Offer",
+        adId,
+        token,
+        1,
+        5,
+        controller.signal
+      );
+      if (controller.signal.aborted || res?.aborted) {
+        return;
+      }
+      if (res?.ok && res.data) {
+        setSuggestions(res.data.items);
+        setSuggestionsTotalCount(res.data.totalCount);
+      }
+    };
+
+    void loadSuggestions();
+    return () => {
+      controller.abort();
+    };
+  }, [ad?.id, ad?.isAd, ad?.startAt, appState.auth.token, isNeed]);
 
   const submitEditPayload = async (
     payload: UpdateTransportNeedRequest | UpdateTransportOfferRequest
@@ -554,6 +601,16 @@ const AdDetail = ({ type }: AdDetailProps) => {
           </CardContent>
         </Card>
       )}
+
+      {ad && !loading && !loadError && suggestionsTotalCount > 0 ? (
+        <OppositeSideSuggestionsCard
+          sourceAdType={isNeed ? "Need" : "Offer"}
+          items={suggestions}
+          totalCount={suggestionsTotalCount}
+          originCity={ad.startLocation?.city}
+          destinationCity={ad.destinationLocation?.city}
+        />
+      ) : null}
 
       <Dialog
         open={deleteDialogOpen}

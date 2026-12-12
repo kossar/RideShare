@@ -1,9 +1,14 @@
-import { Alert, Card, CardContent, Container, Typography } from "@mui/material";
+import { Alert, Button, Card, CardContent, Container, Stack, Typography } from "@mui/material";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
-import type { CreateUpdateTransportNeedModel, TransportNeedModel } from "../../api/types";
+import { Link as RouterLink, useNavigate } from "react-router-dom";
+import type {
+  CreateUpdateTransportNeedModel,
+  TransportAdListModel,
+  TransportNeedModel,
+} from "../../api/types";
 import LocationCreateEdit from "../../components/LocationCreateEdit";
+import OppositeSideSuggestionsCard from "../../components/ads/OppositeSideSuggestionsCard";
 import RecurrenceDatePicker from "../../components/ads/RecurrenceDatePicker";
 import ReturnTripSection from "../../components/ads/ReturnTripSection";
 import RouteSwapBar from "../../components/ads/RouteSwapBar";
@@ -22,6 +27,7 @@ import { CreateInitialObjects } from "../../helpers/CreateInitialObjects";
 import { ValidationInitializer } from "../../helpers/ValidationInitializer";
 import { useWizardLocations } from "../../hooks/useWizardLocations";
 import { BaseService } from "../../services/BaseService";
+import { TransportService } from "../../services/TransportService";
 import type { LocationDraft, TransportNeedDraft } from "../../types/adWizardTypes";
 import { locationValidation, transportNeedValidation } from "../../validation/schemas";
 
@@ -67,6 +73,13 @@ const TransportNeedCreateEdit = () => {
   const [returnStartAtError, setReturnStartAtError] = useState<string | undefined>(undefined);
   const [outboundCreated, setOutboundCreated] = useState<TransportNeedModel | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [postCreateState, setPostCreateState] = useState<{
+    adId: string;
+    originCity?: string | null;
+    destinationCity?: string | null;
+    items: TransportAdListModel[];
+    totalCount: number;
+  } | null>(null);
 
   const handleSetStartLocation = useCallback(
     (location: LocationDraft, onlyIfEmpty?: boolean): void => {
@@ -336,6 +349,26 @@ const TransportNeedCreateEdit = () => {
     }
 
     showSnackbar(t("wizard.createdSuccess"), "success");
+    if (createdOutbound.id && transportNeed.isAd) {
+      const suggestionsRes = await TransportService.getSuggestions(
+        "Need",
+        createdOutbound.id,
+        token,
+        1,
+        5
+      );
+      if (suggestionsRes?.ok && suggestionsRes.data && suggestionsRes.data.totalCount > 0) {
+        setPostCreateState({
+          adId: createdOutbound.id,
+          originCity: createdOutbound.startLocation?.city ?? transportNeed.startLocation.city,
+          destinationCity:
+            createdOutbound.destinationLocation?.city ?? transportNeed.destinationLocation.city,
+          items: suggestionsRes.data.items,
+          totalCount: suggestionsRes.data.totalCount,
+        });
+        return;
+      }
+    }
     navigate("/transportneeds");
   };
 
@@ -346,25 +379,52 @@ const TransportNeedCreateEdit = () => {
           <Typography variant="h4" component="h1" sx={{ mb: 2, px: 2 }}>
             {t("ads.needsCta")}
           </Typography>
-          {activeStep <= 1 ? (
-            <RouteSwapBar
-              startLocation={transportNeed.startLocation}
-              destinationLocation={transportNeed.destinationLocation}
-              onSwap={swapLocations}
-            />
-          ) : null}
-          {submitError ? (
-            <Alert severity="error" sx={{ mb: 2 }}>
-              {submitError}
-            </Alert>
-          ) : null}
-          <AddStepper
-            steps={steps}
-            stepItem={renderStepItem()}
-            activeStep={activeStep}
-            setActiveStep={setStep}
-            submit={addItem}
-          />
+          {postCreateState ? (
+            <Stack spacing={2}>
+              <Alert severity="success">{t("wizard.createdSuccess")}</Alert>
+              <OppositeSideSuggestionsCard
+                sourceAdType="Need"
+                items={postCreateState.items}
+                totalCount={postCreateState.totalCount}
+                originCity={postCreateState.originCity}
+                destinationCity={postCreateState.destinationCity}
+              />
+              <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
+                <Button
+                  variant="contained"
+                  component={RouterLink}
+                  to={`/transportneeds/${postCreateState.adId}`}
+                >
+                  {t("ads.suggestions.viewCreatedListing")}
+                </Button>
+                <Button variant="outlined" component={RouterLink} to="/transportneeds">
+                  {t("ads.suggestions.backToListings")}
+                </Button>
+              </Stack>
+            </Stack>
+          ) : (
+            <>
+              {activeStep <= 1 ? (
+                <RouteSwapBar
+                  startLocation={transportNeed.startLocation}
+                  destinationLocation={transportNeed.destinationLocation}
+                  onSwap={swapLocations}
+                />
+              ) : null}
+              {submitError ? (
+                <Alert severity="error" sx={{ mb: 2 }}>
+                  {submitError}
+                </Alert>
+              ) : null}
+              <AddStepper
+                steps={steps}
+                stepItem={renderStepItem()}
+                activeStep={activeStep}
+                setActiveStep={setStep}
+                submit={addItem}
+              />
+            </>
+          )}
         </CardContent>
       </Card>
     </Container>

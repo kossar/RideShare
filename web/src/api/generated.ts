@@ -395,10 +395,45 @@ export interface paths {
         };
         /** Gets a single saved route alert owned by the authenticated user. */
         get: operations["Alerts_GetAlert"];
-        put?: never;
+        /** Updates criteria on an existing saved route alert owned by the authenticated user. */
+        put: operations["Alerts_PutAlert"];
         post?: never;
         /** Deletes a saved route alert owned by the authenticated user. */
         delete: operations["Alerts_DeleteAlert"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/Alerts/{id}/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Pauses or resumes a saved route alert owned by the authenticated user. */
+        patch: operations["Alerts_PatchAlertActive"];
+        trace?: never;
+    };
+    "/api/v1/Alerts/{id}/matches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gets paginated active listings currently matching a saved route alert owned by the authenticated user. */
+        get: operations["Alerts_GetAlertMatches"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -818,6 +853,23 @@ export interface paths {
         };
         /** Gets the latest public transport offers and transport needs (count clamped to 1..50). */
         get: operations["Transports_GetTransports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/Transports/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gets paginated active opposite-side ride listings compatible with a given Need or Offer (matching route, +/-12h window, and capacity). */
+        get: operations["Transports_GetSuggestions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1259,6 +1311,11 @@ export interface components {
             maxPrice?: number | null;
             /** Format: int32 */
             minSeats?: number | null;
+            /** @enum {string|null} */
+            luggageSize?: "None" | "Small" | "Medium" | "Large" | null;
+            petsAllowed?: boolean | null;
+            smokingAllowed?: boolean | null;
+            flexiblePickup?: boolean | null;
         };
         "RideShare.Application.DTOs.Alert.SavedAlertModel": {
             /** Format: uuid */
@@ -1275,9 +1332,38 @@ export interface components {
             maxPrice?: number | null;
             /** Format: int32 */
             minSeats?: number | null;
+            /** @enum {string|null} */
+            luggageSize?: "None" | "Small" | "Medium" | "Large" | null;
+            petsAllowed?: boolean | null;
+            smokingAllowed?: boolean | null;
+            flexiblePickup?: boolean | null;
+            /** Format: int32 */
+            matchingActiveCount: number;
             isActive: boolean;
             /** Format: date-time */
             createdAt: string;
+        };
+        "RideShare.Application.DTOs.Alert.SetSavedAlertActiveRequest": {
+            isActive: boolean;
+        };
+        "RideShare.Application.DTOs.Alert.UpdateSavedAlertRequest": {
+            /** @enum {string} */
+            adType: "Any" | "Need" | "Offer";
+            originCity?: string | null;
+            destinationCity?: string | null;
+            /** Format: date-time */
+            fromDate?: string | null;
+            /** Format: date-time */
+            toDate?: string | null;
+            /** Format: double */
+            maxPrice?: number | null;
+            /** Format: int32 */
+            minSeats?: number | null;
+            /** @enum {string|null} */
+            luggageSize?: "None" | "Small" | "Medium" | "Large" | null;
+            petsAllowed?: boolean | null;
+            smokingAllowed?: boolean | null;
+            flexiblePickup?: boolean | null;
         };
         "RideShare.Application.DTOs.Common.Message": {
             messages: string[];
@@ -3651,6 +3737,59 @@ export interface operations {
             };
         };
     };
+    Alerts_PutAlert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RideShare.Application.DTOs.Alert.UpdateSavedAlertRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Alert.SavedAlertModel"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+        };
+    };
     Alerts_DeleteAlert: {
         parameters: {
             query?: never;
@@ -3668,6 +3807,102 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+        };
+    };
+    Alerts_PatchAlertActive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RideShare.Application.DTOs.Alert.SetSavedAlertActiveRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Alert.SavedAlertModel"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+        };
+    };
+    Alerts_GetAlertMatches: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_TransportAdListModel"];
+                };
             };
             /** @description Unauthorized */
             401: {
@@ -5428,6 +5663,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RideShare.Application.DTOs.Ad.TransportAdListModel"][];
+                };
+            };
+        };
+    };
+    Transports_GetSuggestions: {
+        parameters: {
+            query?: {
+                adType?: "Need" | "Offer";
+                adId?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_TransportAdListModel"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
                 };
             };
         };

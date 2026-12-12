@@ -1758,10 +1758,13 @@ public class AccountServiceTests
             return Task.FromResult(1);
         }
         public Task<PagedResult<RideShare.Application.DTOs.Alert.SavedAlertModel>> GetPagedByUserAsync(Guid userId, int page, int pageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<SavedAlertSnapshot>> GetPagedSnapshotsByUserAsync(Guid userId, int page, int pageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<RideShare.Application.DTOs.Alert.SavedAlertModel?> GetDtoByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<SavedAlertSnapshot?> GetSnapshotByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<SavedAlert?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<SavedAlert?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> CountActiveByUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<SavedAlertMatchCandidate>> GetMatchingCandidatesAsync(EAlertAdType targetAdType, Guid posterUserId, string originCity, string destinationCity, decimal price, int seatOrPersonCount, DateTime minStartAtUtc, DateTime maxStartAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<SavedAlertMatchCandidate>> GetMatchingCandidatesAsync(EAlertAdType targetAdType, Guid posterUserId, string originCity, string destinationCity, decimal price, int seatOrPersonCount, DateTime minStartAtUtc, DateTime maxStartAtUtc, ELuggageSize? luggageSize = null, bool? petsAllowed = null, bool? smokingAllowed = null, bool? flexiblePickup = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public SavedAlert Add(SavedAlert entity) => throw new NotSupportedException();
         public void Remove(SavedAlert entity) => throw new NotSupportedException();
     }

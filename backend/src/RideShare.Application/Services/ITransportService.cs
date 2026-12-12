@@ -1,3 +1,4 @@
+using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Domain.Enums;
@@ -6,6 +7,13 @@ namespace RideShare.Application.Services;
 
 public interface ITransportService
 {
+    Task<ServiceResult<PagedResult<TransportAdListModel>>> GetSuggestionsAsync(
+        EAlertAdType adType,
+        Guid adId,
+        Guid viewerUserId,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        CancellationToken cancellationToken = default);
     Task<ServiceResult<TransportMatchModel>> OfferForNeedAsync(
         Guid needId,
         OfferForNeedRequest request,

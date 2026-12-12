@@ -18,19 +18,30 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
     {
     }
 
-    public async Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(
+    public Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(
         Guid? filterUserId,
         Guid? viewerUserId,
         int page,
         int pageSize,
         AdFilterParams? filter = null,
+        CancellationToken cancellationToken = default) =>
+        GetPagedActiveAdsAsync(filterUserId, viewerUserId, page, pageSize, filter, excludeUserId: null, maxPersonCount: null, cancellationToken);
+
+    public async Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(
+        Guid? filterUserId,
+        Guid? viewerUserId,
+        int page,
+        int pageSize,
+        AdFilterParams? filter,
+        Guid? excludeUserId,
+        int? maxPersonCount = null,
         CancellationToken cancellationToken = default)
     {
         var canView = viewerUserId.HasValue && viewerUserId.Value != Guid.Empty;
         var now = DateTime.UtcNow;
         var nowOffset = DateTimeOffset.UtcNow;
 
-        var ordered = BuildActiveAdsOrderedQuery(filterUserId, filter, now, nowOffset, viewerUserId);
+        var ordered = BuildActiveAdsOrderedQuery(filterUserId, filter, now, nowOffset, viewerUserId, excludeUserId, maxPersonCount);
 
         if (filter?.HasCorridorSearch() == true)
         {
@@ -117,12 +128,28 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
         };
     }
 
+    public Task<int> CountActiveAdsAsync(
+        Guid? filterUserId,
+        Guid? viewerUserId,
+        AdFilterParams? filter = null,
+        Guid? excludeUserId = null,
+        int? maxPersonCount = null,
+        CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        var nowOffset = DateTimeOffset.UtcNow;
+        return BuildActiveAdsOrderedQuery(filterUserId, filter, now, nowOffset, viewerUserId, excludeUserId, maxPersonCount)
+            .CountAsync(cancellationToken);
+    }
+
     internal IQueryable<TransportNeed> BuildActiveAdsOrderedQuery(
         Guid? filterUserId,
         AdFilterParams? filter,
         DateTime now,
         DateTimeOffset nowOffset,
-        Guid? viewerUserId = null)
+        Guid? viewerUserId = null,
+        Guid? excludeUserId = null,
+        int? maxPersonCount = null)
     {
         var query = ReadOnlyQueryable
             .Where(tn => tn.StartAt > now
@@ -143,6 +170,16 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
         if (filterUserId.HasValue && filterUserId.Value != Guid.Empty)
         {
             query = query.Where(tn => tn.UserId == filterUserId.Value);
+        }
+
+        if (excludeUserId.HasValue && excludeUserId.Value != Guid.Empty)
+        {
+            query = query.Where(tn => tn.UserId != excludeUserId.Value);
+        }
+
+        if (maxPersonCount.HasValue)
+        {
+            query = query.Where(tn => tn.PersonCount <= maxPersonCount.Value);
         }
 
         if (filter != null)

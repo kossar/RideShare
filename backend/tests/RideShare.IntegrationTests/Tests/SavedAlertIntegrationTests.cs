@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Alert;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
@@ -312,5 +313,203 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
         alertEmails.Where(e => e.ToEmail == mismatchSubEmail).Should().BeEmpty();
         alertEmails.Where(e => e.ToEmail == deletedSubEmail || e.ToEmail.Contains("deleted.invalid"))
             .Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Alerts_UpdatePauseResumeMatchesAndPreferences_WorkEndToEnd()
+    {
+        var (factory, _) = CreateFactoryWithEmailRecorder();
+        using var _f = factory;
+        using var anon = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var poster = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var subscriber = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var otherUser = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        poster.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            await RegisterAsync(poster, $"pref-poster-{Guid.NewGuid():N}@rideshare.ee", "Poster", "Driver"));
+        subscriber.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            await RegisterAsync(subscriber, $"pref-sub-{Guid.NewGuid():N}@rideshare.ee", "Sub", "Rider"));
+        otherUser.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            await RegisterAsync(otherUser, $"pref-other-{Guid.NewGuid():N}@rideshare.ee", "Other", "User"));
+
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        var originCity = $"Tallinn-{tag}";
+        var destCity = $"Tartu-{tag}";
+        var startAt = DateTime.UtcNow.Date.AddDays(4).AddHours(10);
+
+        // Create an existing matching offer (Large luggage, pets allowed, non-smoking, flexible pickup)
+        var existingOfferResp = await poster.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = originCity, Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = destCity, Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "XC60", Number = "777PRE" },
+            AvailableSeatCount = 3,
+            Price = 14m,
+            IsAd = true,
+            StartAt = startAt,
+            LuggageSize = "Large",
+            PetsAllowed = true,
+            SmokingAllowed = false,
+            FlexiblePickup = true
+        });
+        existingOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var existingOffer = (await existingOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        // Create a non-matching offer (Small luggage, pets not allowed)
+        var mismatchOfferResp = await poster.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = originCity, Address = "Viru 2" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = destCity, Address = "Raekoja 2" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Fabia", Number = "888MIS" },
+            AvailableSeatCount = 2,
+            Price = 10m,
+            IsAd = true,
+            StartAt = startAt.AddHours(2),
+            LuggageSize = "Small",
+            PetsAllowed = false,
+            SmokingAllowed = false,
+            FlexiblePickup = true
+        });
+        mismatchOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Creating an alert with Medium luggage + petsAllowed=true should immediately report MatchingActiveCount == 1
+        var createAlertResp = await subscriber.PostAsJsonAsync("api/v1/Alerts", new CreateSavedAlertRequest
+        {
+            AdType = "Offer",
+            OriginCity = originCity,
+            DestinationCity = destCity,
+            MaxPrice = 15m,
+            LuggageSize = "Medium",
+            PetsAllowed = true,
+            SmokingAllowed = false,
+            FlexiblePickup = true
+        });
+        createAlertResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var alert = (await createAlertResp.Content.ReadFromJsonAsync<SavedAlertModel>())!;
+        alert.LuggageSize.Should().Be("Medium");
+        alert.PetsAllowed.Should().BeTrue();
+        alert.SmokingAllowed.Should().BeFalse();
+        alert.FlexiblePickup.Should().BeTrue();
+        alert.MatchingActiveCount.Should().Be(1);
+
+        // GET /api/v1/Alerts/{id}/matches returns only the matching offer
+        var matchesResp = await subscriber.GetAsync($"api/v1/Alerts/{alert.Id}/matches");
+        matchesResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var matches = (await matchesResp.Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>())!;
+        matches.TotalCount.Should().Be(1);
+        matches.Items.Should().ContainSingle(x => x.Id == existingOffer.Id);
+
+        // Unauthenticated and IDOR checks on PUT, PATCH, GET matches
+        (await anon.PutAsJsonAsync($"api/v1/Alerts/{alert.Id}", new UpdateSavedAlertRequest
+        {
+            AdType = "Offer",
+            OriginCity = originCity
+        })).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await anon.PatchAsJsonAsync($"api/v1/Alerts/{alert.Id}/active", new SetSavedAlertActiveRequest { IsActive = false }))
+            .StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await anon.GetAsync($"api/v1/Alerts/{alert.Id}/matches")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        (await otherUser.PutAsJsonAsync($"api/v1/Alerts/{alert.Id}", new UpdateSavedAlertRequest
+        {
+            AdType = "Offer",
+            OriginCity = originCity
+        })).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await otherUser.PatchAsJsonAsync($"api/v1/Alerts/{alert.Id}/active", new SetSavedAlertActiveRequest { IsActive = false }))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await otherUser.GetAsync($"api/v1/Alerts/{alert.Id}/matches")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // Pause alert -> new matching offer must NOT notify subscriber
+        var pauseResp = await subscriber.PatchAsJsonAsync(
+            $"api/v1/Alerts/{alert.Id}/active",
+            new SetSavedAlertActiveRequest { IsActive = false });
+        pauseResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var paused = (await pauseResp.Content.ReadFromJsonAsync<SavedAlertModel>())!;
+        paused.IsActive.Should().BeFalse();
+
+        (await poster.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = originCity, Address = "Viru 3" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = destCity, Address = "Raekoja 3" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "999PAU" },
+            AvailableSeatCount = 2,
+            Price = 12m,
+            IsAd = true,
+            StartAt = startAt.AddHours(3),
+            LuggageSize = "Large",
+            PetsAllowed = true,
+            SmokingAllowed = false,
+            FlexiblePickup = true
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var notifsWhilePaused = await (await subscriber.GetAsync("api/v1/Notifications"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        notifsWhilePaused!.Items.Should().BeEmpty();
+
+        // Resume alert and edit criteria via PUT to require Large luggage
+        (await subscriber.PatchAsJsonAsync(
+            $"api/v1/Alerts/{alert.Id}/active",
+            new SetSavedAlertActiveRequest { IsActive = true })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var putResp = await subscriber.PutAsJsonAsync($"api/v1/Alerts/{alert.Id}", new UpdateSavedAlertRequest
+        {
+            AdType = "Offer",
+            OriginCity = originCity,
+            DestinationCity = destCity,
+            MaxPrice = 20m,
+            LuggageSize = "Large",
+            PetsAllowed = true,
+            SmokingAllowed = false,
+            FlexiblePickup = true
+        });
+        putResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var updated = (await putResp.Content.ReadFromJsonAsync<SavedAlertModel>())!;
+        updated.LuggageSize.Should().Be("Large");
+        updated.MatchingActiveCount.Should().Be(2);
+
+        // Posting a Medium luggage offer does NOT match the Large-luggage alert
+        (await poster.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = originCity, Address = "Viru 4" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = destCity, Address = "Raekoja 4" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "111MED" },
+            AvailableSeatCount = 2,
+            Price = 12m,
+            IsAd = true,
+            StartAt = startAt.AddHours(4),
+            LuggageSize = "Medium",
+            PetsAllowed = true,
+            SmokingAllowed = false,
+            FlexiblePickup = true
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var notifsAfterMismatchPref = await (await subscriber.GetAsync("api/v1/Notifications"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        notifsAfterMismatchPref!.Items.Should().BeEmpty();
+
+        // Posting a matching Large luggage offer DOES notify subscriber
+        var matchOfferResp = await poster.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = originCity, Address = "Viru 5" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = destCity, Address = "Raekoja 5" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "BMW", Model = "320", Number = "222LRG" },
+            AvailableSeatCount = 2,
+            Price = 12m,
+            IsAd = true,
+            StartAt = startAt.AddHours(5),
+            LuggageSize = "Large",
+            PetsAllowed = true,
+            SmokingAllowed = false,
+            FlexiblePickup = true
+        });
+        matchOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var matchedOffer = (await matchOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var notifsAfterMatchPref = await (await subscriber.GetAsync("api/v1/Notifications"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        notifsAfterMatchPref!.Items.Should().ContainSingle(n =>
+            n.Type == "AlertMatched" && n.LinkUrl == $"/transportoffers/{matchedOffer.Id}");
     }
 }

@@ -27,6 +27,10 @@ import { useTranslation } from "react-i18next";
 import { Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
 import type { GeocodeSuggestionModel } from "../../api/types";
 import { AppContext } from "../../context/AppContext";
+import {
+  buildCreateAlertPayloadFromFilters,
+  resolveCityFromFiltersOrCoords,
+} from "../../helpers/alertHelpers";
 import { ESTONIAN_CITIES, findCityNameByCoords } from "../../helpers/estonianCities";
 import { AlertService } from "../../services/AlertService";
 import LocationAutocomplete from "../LocationAutocomplete";
@@ -301,13 +305,10 @@ const AdFilterBar = ({
   };
 
   const resolveCityForAlert = (cityText: string, latStr?: string, lngStr?: string): string => {
-    if (cityText.trim()) return cityText.trim();
     const lat = latStr?.trim() ?? "";
     const lng = lngStr?.trim() ?? "";
-    if (!lat || !lng) return "";
-    return (
-      labelByCoordsRef.current.get(`${lat},${lng}`)?.city || findCityNameByCoords(lat, lng) || ""
-    );
+    const cachedCity = lat && lng ? labelByCoordsRef.current.get(`${lat},${lng}`)?.city : undefined;
+    return resolveCityFromFiltersOrCoords(cityText, latStr, lngStr, cachedCity);
   };
 
   const handleSaveAlert = async () => {
@@ -328,29 +329,23 @@ const AdFilterBar = ({
       return;
     }
 
-    const rawPrice = draft.maxPrice.trim();
-    const parsedPrice = rawPrice ? Number(rawPrice) : null;
-    const rawSeats = draft.minSeats.trim();
-    const parsedSeats = rawSeats ? Number.parseInt(rawSeats, 10) : null;
-
     setSavingAlert(true);
     setAlertFeedback(null);
     const res = await AlertService.create(
-      {
-        adType: adType ?? "Offer",
-        originCity: originCity || null,
-        destinationCity: destinationCity || null,
-        fromDate: draft.fromDate.trim() || null,
-        toDate: draft.toDate.trim() || null,
-        maxPrice: parsedPrice !== null && Number.isFinite(parsedPrice) ? parsedPrice : null,
-        minSeats: parsedSeats !== null && Number.isFinite(parsedSeats) ? parsedSeats : null,
-      },
+      buildCreateAlertPayloadFromFilters(draft, adType ?? "Offer", originCity, destinationCity),
       auth.token
     );
     setSavingAlert(false);
 
     if (res.ok) {
-      setAlertFeedback({ severity: "success", message: t("ads.filter.alertSaved") });
+      const matchCount = res.data?.matchingActiveCount ?? 0;
+      setAlertFeedback({
+        severity: "success",
+        message:
+          matchCount > 0
+            ? t("ads.filter.alertSavedWithMatches", { count: matchCount })
+            : t("ads.filter.alertSaved"),
+      });
     } else {
       setAlertFeedback({
         severity: "error",

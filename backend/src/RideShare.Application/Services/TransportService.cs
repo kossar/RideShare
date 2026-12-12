@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using RideShare.Application.Common;
+using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.Helpers;
@@ -1151,6 +1152,120 @@ public class TransportService : ITransportService
             status,
             needsReview,
             cancellationToken);
+    }
+
+    public async Task<ServiceResult<PagedResult<TransportAdListModel>>> GetSuggestionsAsync(
+        EAlertAdType adType,
+        Guid adId,
+        Guid viewerUserId,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        CancellationToken cancellationToken = default)
+    {
+        if (adType is not (EAlertAdType.Need or EAlertAdType.Offer))
+        {
+            return ServiceResult.BadRequest<PagedResult<TransportAdListModel>>(
+                "AdType must be 'Need' or 'Offer'.");
+        }
+
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+        var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+
+        if (adType == EAlertAdType.Need)
+        {
+            var need = await _unitOfWork.TransportNeeds.GetDtoByIdAsync(adId, viewerUserId, cancellationToken);
+            if (need == null || await IsMutuallyBlockedAsync(need.UserId, viewerUserId, cancellationToken))
+            {
+                return ServiceResult.NotFound<PagedResult<TransportAdListModel>>("Ride need listing not found.");
+            }
+
+            var originCity = need.StartLocation?.City?.Trim();
+            var destCity = need.DestinationLocation?.City?.Trim();
+            if (need.StartAt <= utcNow
+                || string.IsNullOrWhiteSpace(originCity)
+                || string.IsNullOrWhiteSpace(destCity))
+            {
+                return ServiceResult.Ok(
+                    PaginationParams.EmptyResult<TransportAdListModel>(normalizedPage, normalizedPageSize, 0));
+            }
+
+            var filter = BuildSuggestionFilter(
+                originCity,
+                destCity,
+                need.StartAt,
+                minSeats: Math.Max(1, need.PersonCount));
+            var offers = await _unitOfWork.TransportOffers.GetPagedActiveAdsAsync(
+                filterUserId: null,
+                viewerUserId: viewerUserId,
+                normalizedPage,
+                normalizedPageSize,
+                filter,
+                excludeUserId: need.UserId,
+                cancellationToken);
+            return ServiceResult.Ok(offers);
+        }
+
+        var offer = await _unitOfWork.TransportOffers.GetDtoByIdAsync(adId, viewerUserId, cancellationToken);
+        if (offer == null || await IsMutuallyBlockedAsync(offer.UserId, viewerUserId, cancellationToken))
+        {
+            return ServiceResult.NotFound<PagedResult<TransportAdListModel>>("Ride offer listing not found.");
+        }
+
+        var remainingSeats = offer.RemainingSeatCount;
+        var offerOriginCity = offer.StartLocation?.City?.Trim();
+        var offerDestCity = offer.DestinationLocation?.City?.Trim();
+        if (offer.StartAt <= utcNow
+            || remainingSeats <= 0
+            || string.IsNullOrWhiteSpace(offerOriginCity)
+            || string.IsNullOrWhiteSpace(offerDestCity))
+        {
+            return ServiceResult.Ok(
+                PaginationParams.EmptyResult<TransportAdListModel>(normalizedPage, normalizedPageSize, 0));
+        }
+
+        var needFilter = BuildSuggestionFilter(offerOriginCity, offerDestCity, offer.StartAt);
+        var needs = await _unitOfWork.TransportNeeds.GetPagedActiveAdsAsync(
+            filterUserId: null,
+            viewerUserId: viewerUserId,
+            normalizedPage,
+            normalizedPageSize,
+            needFilter,
+            excludeUserId: offer.UserId,
+            maxPersonCount: remainingSeats,
+            cancellationToken);
+        return ServiceResult.Ok(needs);
+    }
+
+    private async Task<bool> IsMutuallyBlockedAsync(
+        Guid sourceUserId,
+        Guid viewerUserId,
+        CancellationToken cancellationToken)
+    {
+        if (sourceUserId == viewerUserId)
+        {
+            return false;
+        }
+
+        return await _unitOfWork.UserBlocks.IsBlockedAsync(sourceUserId, viewerUserId, cancellationToken)
+               || await _unitOfWork.UserBlocks.IsBlockedAsync(viewerUserId, sourceUserId, cancellationToken);
+    }
+
+    private static AdFilterParams BuildSuggestionFilter(
+        string originCity,
+        string destinationCity,
+        DateTime startAtUtc,
+        int? minSeats = null)
+    {
+        var utcStart = AdFilterParams.ToUtc(startAtUtc);
+        return new AdFilterParams
+        {
+            OriginCity = originCity,
+            DestinationCity = destinationCity,
+            FromDate = new ApiDateInput(new DateTimeOffset(utcStart.AddHours(-12), TimeSpan.Zero), isDateOnly: false),
+            ToDate = new ApiDateInput(new DateTimeOffset(utcStart.AddHours(12), TimeSpan.Zero), isDateOnly: false),
+            MinSeats = minSeats,
+            SortBy = "startAtAsc"
+        };
     }
 
     private async Task NotifyTemplatedSafelyAsync(

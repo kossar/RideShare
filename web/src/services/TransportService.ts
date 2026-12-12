@@ -10,6 +10,7 @@ import type {
   RequestForOfferRequest,
   ScheduleItemModel,
   SendChatMessageRequest,
+  TransportAdListModel,
   TransportMatchModel,
 } from "../api/types";
 import { CTransportOffers, CTransports } from "../configuration";
@@ -261,6 +262,27 @@ export abstract class TransportService {
       payload,
       `${CTransportOffers}/${offerId}/broadcast`,
       jwt
+    );
+  }
+
+  static async getSuggestions(
+    adType: "Need" | "Offer",
+    adId: string,
+    jwt: string,
+    page = 1,
+    pageSize = 10,
+    signal?: AbortSignal
+  ): Promise<IFetchResponse<IPagedResult<TransportAdListModel>>> {
+    const params = new URLSearchParams({
+      adType,
+      adId,
+      page: String(page),
+      pageSize: String(pageSize),
+    });
+    return BaseService.getPaged<TransportAdListModel>(
+      `${CTransports}/suggestions?${params.toString()}`,
+      jwt,
+      signal
     );
   }
 }

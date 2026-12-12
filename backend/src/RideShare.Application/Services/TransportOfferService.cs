@@ -179,7 +179,11 @@ public class TransportOfferService : ITransportOfferService
                         destinationCity,
                         model.Price,
                         model.AvailableSeatCount,
-                        created.MatchOccurrences),
+                        created.MatchOccurrences,
+                        RidePreferenceHelper.ParseNullableLuggageSize(model.LuggageSize),
+                        model.PetsAllowed,
+                        model.SmokingAllowed,
+                        model.FlexiblePickup),
                     CancellationToken.None);
             }
             catch (Exception ex)

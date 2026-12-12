@@ -156,6 +156,7 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
         destinationCity: "Tartu",
         maxPrice: 15,
         minSeats: 2,
+        matchingActiveCount: 0,
         isActive: true,
         createdAt: "2026-12-08T00:00:00Z",
       },
@@ -193,6 +194,10 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
           toDate: null,
           maxPrice: 15,
           minSeats: 2,
+          luggageSize: null,
+          petsAllowed: null,
+          smokingAllowed: null,
+          flexiblePickup: null,
         },
         "jwt-123"
       );
@@ -498,5 +503,87 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
     const activeFiltersGroup = screen.getByLabelText("Aktiivsed filtrid");
     expect(within(activeFiltersGroup).getByText("Kinnitatud e-mail")).toBeInTheDocument();
     expect(within(activeFiltersGroup).getByText("Hinne: 4.5★+")).toBeInTheDocument();
+  });
+
+  it("renders zero-result 1-click alert capture CTA including ride preferences", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [],
+        page: 1,
+        pageSize: 10,
+        totalCount: 0,
+        totalPages: 1,
+      },
+    });
+    const createAlertSpy = vi.spyOn(AlertService, "create").mockResolvedValue({
+      ok: true,
+      statusCode: 201,
+      data: {
+        id: "alert-zero-1",
+        adType: "Offer",
+        originCity: "Tallinn",
+        destinationCity: "Narva",
+        luggageSize: "Large",
+        petsAllowed: true,
+        smokingAllowed: false,
+        flexiblePickup: true,
+        matchingActiveCount: 0,
+        isActive: true,
+        createdAt: "2026-12-12T00:00:00Z",
+      },
+    });
+
+    render(
+      <MemoryRouter
+        initialEntries={[
+          "/transportoffers?originCity=Tallinn&destinationCity=Narva&luggageSize=Large&petsAllowed=true&smokingAllowed=false&flexiblePickup=true",
+        ]}
+      >
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers" element={<TransportOffersIndex />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/Ühtegi sõidupakkumist ei leitud/i)).toBeInTheDocument();
+    const notifyBtn = screen.getByRole("button", {
+      name: /Teavita mind, kui sobiv sõit lisatakse/i,
+    });
+    await user.click(notifyBtn);
+
+    await waitFor(() => {
+      expect(createAlertSpy).toHaveBeenCalledWith(
+        {
+          adType: "Offer",
+          originCity: "Tallinn",
+          destinationCity: "Narva",
+          fromDate: null,
+          toDate: null,
+          maxPrice: null,
+          minSeats: null,
+          luggageSize: "Large",
+          petsAllowed: true,
+          smokingAllowed: false,
+          flexiblePickup: true,
+        },
+        "jwt-123"
+      );
+    });
+
+    expect(await screen.findByText(/Marsruudi teavitus salvestatud!/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Halda teavitusi/i })).toHaveAttribute(
+      "href",
+      "/account/profile?tab=alerts"
+    );
   });
 });

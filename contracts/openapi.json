@@ -1775,6 +1775,84 @@
           }
         ]
       },
+      "put": {
+        "tags": [
+          "Alerts"
+        ],
+        "summary": "Updates criteria on an existing saved route alert owned by the authenticated user.",
+        "operationId": "Alerts_PutAlert",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Alert.UpdateSavedAlertRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Alert.SavedAlertModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
       "delete": {
         "tags": [
           "Alerts"
@@ -1795,6 +1873,161 @@
         "responses": {
           "204": {
             "description": "No Content"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/Alerts/{id}/active": {
+      "patch": {
+        "tags": [
+          "Alerts"
+        ],
+        "summary": "Pauses or resumes a saved route alert owned by the authenticated user.",
+        "operationId": "Alerts_PatchAlertActive",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Alert.SetSavedAlertActiveRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Alert.SavedAlertModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/Alerts/{id}/matches": {
+      "get": {
+        "tags": [
+          "Alerts"
+        ],
+        "summary": "Gets paginated active listings currently matching a saved route alert owned by the authenticated user.",
+        "operationId": "Alerts_GetAlertMatches",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.PagedResult_TransportAdListModel"
+                }
+              }
+            }
           },
           "401": {
             "description": "Unauthorized",
@@ -4571,6 +4804,101 @@
         }
       }
     },
+    "/api/v1/Transports/suggestions": {
+      "get": {
+        "tags": [
+          "Transports"
+        ],
+        "summary": "Gets paginated active opposite-side ride listings compatible with a given Need or Offer (matching route, +/-12h window, and capacity).",
+        "operationId": "Transports_GetSuggestions",
+        "parameters": [
+          {
+            "name": "adType",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "Need",
+                "Offer"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "adId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.PagedResult_TransportAdListModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/Transports/offer-for-need/{needId}": {
       "post": {
         "tags": [
@@ -6901,6 +7229,28 @@
             "type": "integer",
             "format": "int32",
             "nullable": true
+          },
+          "luggageSize": {
+            "enum": [
+              "None",
+              "Small",
+              "Medium",
+              "Large"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "petsAllowed": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "smokingAllowed": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "flexiblePickup": {
+            "type": "boolean",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -6910,7 +7260,8 @@
           "adType",
           "createdAt",
           "id",
-          "isActive"
+          "isActive",
+          "matchingActiveCount"
         ],
         "type": "object",
         "properties": {
@@ -6954,12 +7305,117 @@
             "format": "int32",
             "nullable": true
           },
+          "luggageSize": {
+            "enum": [
+              "None",
+              "Small",
+              "Medium",
+              "Large"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "petsAllowed": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "smokingAllowed": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "flexiblePickup": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "matchingActiveCount": {
+            "type": "integer",
+            "format": "int32"
+          },
           "isActive": {
             "type": "boolean"
           },
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideShare.Application.DTOs.Alert.SetSavedAlertActiveRequest": {
+        "required": [
+          "isActive"
+        ],
+        "type": "object",
+        "properties": {
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideShare.Application.DTOs.Alert.UpdateSavedAlertRequest": {
+        "required": [
+          "adType"
+        ],
+        "type": "object",
+        "properties": {
+          "adType": {
+            "enum": [
+              "Any",
+              "Need",
+              "Offer"
+            ],
+            "type": "string"
+          },
+          "originCity": {
+            "type": "string",
+            "nullable": true
+          },
+          "destinationCity": {
+            "type": "string",
+            "nullable": true
+          },
+          "fromDate": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "toDate": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "maxPrice": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "minSeats": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "luggageSize": {
+            "enum": [
+              "None",
+              "Small",
+              "Medium",
+              "Large"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "petsAllowed": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "smokingAllowed": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "flexiblePickup": {
+            "type": "boolean",
+            "nullable": true
           }
         },
         "additionalProperties": false

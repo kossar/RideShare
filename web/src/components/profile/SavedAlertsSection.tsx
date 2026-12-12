@@ -1,6 +1,8 @@
 import AddIcon from "@mui/icons-material/Add";
 import DeleteIcon from "@mui/icons-material/DeleteOutline";
+import EditIcon from "@mui/icons-material/EditOutlined";
 import AlertIcon from "@mui/icons-material/NotificationsActiveOutlined";
+import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import {
   Alert,
   Box,
@@ -23,6 +25,7 @@ import {
   Select,
   Skeleton,
   Stack,
+  Switch,
   TextField,
   Tooltip,
   Typography,
@@ -31,11 +34,16 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
-import type { SavedAlertModel } from "../../api/types";
+import { Link as RouterLink } from "react-router-dom";
+import type { SavedAlertModel, TransportAdListModel } from "../../api/types";
 import { AppContext } from "../../context/AppContext";
+import { parseNullableLuggageSize, parseNullableTriStateBool } from "../../helpers/alertHelpers";
 import { getUserIdFromToken } from "../../helpers/authStorage";
+import { ToTextHelper } from "../../helpers/ToTextHelper";
+import { normalizeLanguage } from "../../i18n";
 import { AlertService } from "../../services/AlertService";
 import { createSavedAlertSchema, type SavedAlertFormValues } from "../../validation/schemas";
+import RidePreferenceChips, { hasRidePreferences } from "../ads/RidePreferenceChips";
 import Errors from "../Errors";
 
 function formatAlertRoute(
@@ -61,8 +69,38 @@ function formatDateOnly(iso?: string | null): string {
   return iso.slice(0, 10);
 }
 
+function boolToSelectValue(value?: boolean | null): "" | "true" | "false" {
+  if (value === true) return "true";
+  if (value === false) return "false";
+  return "";
+}
+
+function luggageToSelectValue(
+  value?: SavedAlertModel["luggageSize"]
+): "" | "None" | "Small" | "Medium" | "Large" {
+  if (value === "None" || value === "Small" || value === "Medium" || value === "Large") {
+    return value;
+  }
+  return "";
+}
+
+const EMPTY_ALERT_FORM: SavedAlertFormValues = {
+  adType: "Offer",
+  originCity: "",
+  destinationCity: "",
+  fromDate: "",
+  toDate: "",
+  maxPrice: "",
+  minSeats: "",
+  luggageSize: "",
+  petsAllowed: "",
+  smokingAllowed: "",
+  flexiblePickup: "",
+};
+
 const SavedAlertsSection = () => {
   const { t, i18n } = useTranslation();
+  const lang = normalizeLanguage(i18n.language);
   const { auth, serverUnreachable = false, connectivityRetryTick = 0 } = useContext(AppContext);
 
   const [alerts, setAlerts] = useState<SavedAlertModel[]>([]);
@@ -72,12 +110,21 @@ const SavedAlertsSection = () => {
   const [actionErrors, setActionErrors] = useState<string[]>([]);
 
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingAlert, setEditingAlert] = useState<SavedAlertModel | null>(null);
   const [dialogErrors, setDialogErrors] = useState<string[]>([]);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+
+  const [matchesAlert, setMatchesAlert] = useState<SavedAlertModel | null>(null);
+  const [matchesLoading, setMatchesLoading] = useState(false);
+  const [matchesError, setMatchesError] = useState<string | null>(null);
+  const [matchesItems, setMatchesItems] = useState<TransportAdListModel[]>([]);
+  const [matchesTotalCount, setMatchesTotalCount] = useState(0);
 
   const [deleteTarget, setDeleteTarget] = useState<SavedAlertModel | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const controllerRef = useRef<AbortController | null>(null);
+  const matchesControllerRef = useRef<AbortController | null>(null);
   const tokenRef = useRef(auth.token);
   tokenRef.current = auth.token;
   const hasToken = Boolean(auth.token);
@@ -93,15 +140,7 @@ const SavedAlertsSection = () => {
     formState: { errors, isSubmitting },
   } = useForm<SavedAlertFormValues>({
     resolver: zodResolver(schema),
-    defaultValues: {
-      adType: "Offer",
-      originCity: "",
-      destinationCity: "",
-      fromDate: "",
-      toDate: "",
-      maxPrice: "",
-      minSeats: "",
-    },
+    defaultValues: EMPTY_ALERT_FORM,
   });
 
   const errorsRef = useRef(errors);
@@ -141,18 +180,35 @@ const SavedAlertsSection = () => {
     void loadAlerts();
     return () => {
       controllerRef.current?.abort();
+      matchesControllerRef.current?.abort();
     };
   }, [loadAlerts, connectivityRetryTick]);
 
   const openAddDialog = () => {
+    setEditingAlert(null);
+    reset(EMPTY_ALERT_FORM);
+    setDialogErrors([]);
+    setActionErrors([]);
+    setFeedback(null);
+    setDialogOpen(true);
+  };
+
+  const openEditDialog = (alert: SavedAlertModel) => {
+    setEditingAlert(alert);
+    const normalizedAdType =
+      alert.adType === "Need" || alert.adType === "Any" ? alert.adType : "Offer";
     reset({
-      adType: "Offer",
-      originCity: "",
-      destinationCity: "",
-      fromDate: "",
-      toDate: "",
-      maxPrice: "",
-      minSeats: "",
+      adType: normalizedAdType,
+      originCity: alert.originCity ?? "",
+      destinationCity: alert.destinationCity ?? "",
+      fromDate: formatDateOnly(alert.fromDate),
+      toDate: formatDateOnly(alert.toDate),
+      maxPrice: alert.maxPrice != null ? String(alert.maxPrice) : "",
+      minSeats: alert.minSeats != null ? String(alert.minSeats) : "",
+      luggageSize: luggageToSelectValue(alert.luggageSize),
+      petsAllowed: boolToSelectValue(alert.petsAllowed),
+      smokingAllowed: boolToSelectValue(alert.smokingAllowed),
+      flexiblePickup: boolToSelectValue(alert.flexiblePickup),
     });
     setDialogErrors([]);
     setActionErrors([]);
@@ -170,28 +226,87 @@ const SavedAlertsSection = () => {
       ? Number.parseInt(values.minSeats.trim(), 10)
       : null;
 
-    const res = await AlertService.create(
-      {
-        adType: values.adType,
-        originCity: values.originCity?.trim() || null,
-        destinationCity: values.destinationCity?.trim() || null,
-        fromDate: values.fromDate?.trim() || null,
-        toDate: values.toDate?.trim() || null,
-        maxPrice: parsedMaxPrice,
-        minSeats: parsedMinSeats,
-      },
-      token
-    );
+    const payload = {
+      adType: values.adType,
+      originCity: values.originCity?.trim() || null,
+      destinationCity: values.destinationCity?.trim() || null,
+      fromDate: values.fromDate?.trim() || null,
+      toDate: values.toDate?.trim() || null,
+      maxPrice: parsedMaxPrice,
+      minSeats: parsedMinSeats,
+      luggageSize: parseNullableLuggageSize(values.luggageSize),
+      petsAllowed: parseNullableTriStateBool(values.petsAllowed),
+      smokingAllowed: parseNullableTriStateBool(values.smokingAllowed),
+      flexiblePickup: parseNullableTriStateBool(values.flexiblePickup),
+    };
+
+    const res = editingAlert?.id
+      ? await AlertService.update(editingAlert.id, payload, token)
+      : await AlertService.create(payload, token);
 
     if (res.ok) {
       setDialogOpen(false);
-      setFeedback(t("profile.alerts.savedSuccess"));
+      setEditingAlert(null);
+      setFeedback(
+        editingAlert ? t("profile.alerts.updatedSuccess") : t("profile.alerts.savedSuccess")
+      );
       await loadAlerts();
     } else {
       setDialogErrors(
         res.messages && res.messages.length > 0 ? res.messages : [t("profile.alerts.saveFailed")]
       );
     }
+  };
+
+  const handleToggleActive = async (alert: SavedAlertModel) => {
+    const token = tokenRef.current;
+    if (!token || !alert.id) return;
+    const nextIsActive = !alert.isActive;
+    setTogglingId(alert.id);
+    setActionErrors([]);
+    setFeedback(null);
+
+    const res = await AlertService.setActive(alert.id, nextIsActive, token);
+    setTogglingId(null);
+
+    if (res.ok && res.data) {
+      setAlerts((prev) => prev.map((a) => (a.id === alert.id ? res.data! : a)));
+      setFeedback(
+        nextIsActive ? t("profile.alerts.resumedSuccess") : t("profile.alerts.pausedSuccess")
+      );
+    } else {
+      setActionErrors(
+        res.messages && res.messages.length > 0 ? res.messages : [t("profile.alerts.toggleFailed")]
+      );
+    }
+  };
+
+  const handleOpenMatches = async (alert: SavedAlertModel) => {
+    const token = tokenRef.current;
+    if (!token || !alert.id) return;
+    matchesControllerRef.current?.abort();
+    const controller = new AbortController();
+    matchesControllerRef.current = controller;
+
+    setMatchesAlert(alert);
+    setMatchesLoading(true);
+    setMatchesError(null);
+    setMatchesItems([]);
+    setMatchesTotalCount(0);
+
+    const res = await AlertService.getMatches(alert.id, token, 1, 20, controller.signal);
+    if (controller.signal.aborted || res.aborted) {
+      return;
+    }
+    if (res.ok && res.data) {
+      setMatchesItems(res.data.items);
+      setMatchesTotalCount(res.data.totalCount);
+    } else {
+      setMatchesError(
+        res.messages?.filter(Boolean).join(" ") || t("profile.alerts.matchesLoadFailed")
+      );
+    }
+    setMatchesLoading(false);
   };
 
   const handleConfirmDelete = async () => {
@@ -304,25 +419,20 @@ const SavedAlertsSection = () => {
               );
             }
 
+            const matchCount = alert.matchingActiveCount ?? 0;
+
             return (
               <ListItem
                 key={alert.id}
                 divider
-                secondaryAction={
-                  <Tooltip title={t("common.delete")}>
-                    <IconButton
-                      edge="end"
-                      color="error"
-                      aria-label={`${t("common.delete")} ${routeTitle}`}
-                      onClick={() => setDeleteTarget(alert)}
-                    >
-                      <DeleteIcon fontSize="small" />
-                    </IconButton>
-                  </Tooltip>
-                }
+                alignItems="flex-start"
+                sx={{
+                  opacity: alert.isActive === false ? 0.72 : 1,
+                  pr: { xs: 1, sm: 2 },
+                }}
               >
-                <ListItemIcon sx={{ minWidth: 40 }}>
-                  <AlertIcon color="primary" />
+                <ListItemIcon sx={{ minWidth: 40, mt: 0.5 }}>
+                  <AlertIcon color={alert.isActive === false ? "disabled" : "primary"} />
                 </ListItemIcon>
                 <ListItemText
                   primary={
@@ -337,10 +447,77 @@ const SavedAlertsSection = () => {
                         {routeTitle}
                       </Typography>
                       <Chip label={adTypeLabel(alert.adType)} size="small" variant="outlined" />
+                      {alert.isActive === false ? (
+                        <Chip
+                          label={t("profile.alerts.pausedBadge")}
+                          size="small"
+                          color="default"
+                        />
+                      ) : null}
+                      <Chip
+                        clickable
+                        size="small"
+                        color={matchCount > 0 ? "success" : "default"}
+                        variant={matchCount > 0 ? "filled" : "outlined"}
+                        icon={<VisibilityOutlinedIcon fontSize="small" />}
+                        label={t("profile.alerts.viewMatches", { count: matchCount })}
+                        onClick={() => void handleOpenMatches(alert)}
+                      />
                     </Stack>
                   }
-                  secondary={criteriaParts.length > 0 ? criteriaParts.join(" · ") : undefined}
+                  secondary={
+                    <Stack spacing={0.75} sx={{ mt: 0.5 }}>
+                      {criteriaParts.length > 0 ? (
+                        <Typography variant="body2" color="text.secondary" component="span">
+                          {criteriaParts.join(" · ")}
+                        </Typography>
+                      ) : null}
+                      {hasRidePreferences(alert) ? (
+                        <RidePreferenceChips preferences={alert} size="small" />
+                      ) : null}
+                    </Stack>
+                  }
+                  secondaryTypographyProps={{ component: "div" }}
                 />
+                <Stack direction="row" spacing={0.5} alignItems="center" sx={{ ml: 1 }}>
+                  <Tooltip
+                    title={
+                      alert.isActive === false
+                        ? t("profile.alerts.resumeTooltip")
+                        : t("profile.alerts.pauseTooltip")
+                    }
+                  >
+                    <Switch
+                      size="small"
+                      checked={alert.isActive !== false}
+                      disabled={togglingId === alert.id}
+                      onChange={() => void handleToggleActive(alert)}
+                      inputProps={{
+                        role: "switch",
+                        "aria-label": t("profile.alerts.toggleActiveAria", { route: routeTitle }),
+                      }}
+                    />
+                  </Tooltip>
+                  <Tooltip title={t("common.edit")}>
+                    <IconButton
+                      size="small"
+                      aria-label={`${t("common.edit")} ${routeTitle}`}
+                      onClick={() => openEditDialog(alert)}
+                    >
+                      <EditIcon fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
+                  <Tooltip title={t("common.delete")}>
+                    <IconButton
+                      size="small"
+                      color="error"
+                      aria-label={`${t("common.delete")} ${routeTitle}`}
+                      onClick={() => setDeleteTarget(alert)}
+                    >
+                      <DeleteIcon fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
+                </Stack>
               </ListItem>
             );
           })}
@@ -355,7 +532,9 @@ const SavedAlertsSection = () => {
         aria-labelledby="alert-dialog-title"
       >
         <Box component="form" noValidate onSubmit={handleSubmit(onSave)}>
-          <DialogTitle id="alert-dialog-title">{t("profile.alerts.addTitle")}</DialogTitle>
+          <DialogTitle id="alert-dialog-title">
+            {editingAlert ? t("profile.alerts.editTitle") : t("profile.alerts.addTitle")}
+          </DialogTitle>
           <DialogContent>
             {dialogErrors.length > 0 ? <Errors messages={dialogErrors} /> : null}
             <Stack spacing={2} sx={{ mt: 1 }}>
@@ -440,6 +619,109 @@ const SavedAlertsSection = () => {
                   {...register("minSeats")}
                 />
               </Stack>
+              <Typography variant="subtitle2" color="text.secondary">
+                {t("ads.filter.preferencesTitle")}
+              </Typography>
+              <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+                <FormControl fullWidth size="small">
+                  <InputLabel id="alert-luggage-label">
+                    {t("ads.preferences.luggageLabel")}
+                  </InputLabel>
+                  <Controller
+                    name="luggageSize"
+                    control={control}
+                    render={({ field }) => (
+                      <Select
+                        labelId="alert-luggage-label"
+                        id="alert-luggage-select"
+                        label={t("ads.preferences.luggageLabel")}
+                        value={field.value ?? ""}
+                        onChange={field.onChange}
+                      >
+                        <MenuItem value="">
+                          <em>{t("ads.filter.anyOption")}</em>
+                        </MenuItem>
+                        <MenuItem value="None">{t("ads.preferences.luggageNone")}</MenuItem>
+                        <MenuItem value="Small">{t("ads.preferences.luggageSmall")}</MenuItem>
+                        <MenuItem value="Medium">{t("ads.preferences.luggageMedium")}</MenuItem>
+                        <MenuItem value="Large">{t("ads.preferences.luggageLarge")}</MenuItem>
+                      </Select>
+                    )}
+                  />
+                </FormControl>
+                <FormControl fullWidth size="small">
+                  <InputLabel id="alert-pets-label">{t("ads.preferences.petsLabel")}</InputLabel>
+                  <Controller
+                    name="petsAllowed"
+                    control={control}
+                    render={({ field }) => (
+                      <Select
+                        labelId="alert-pets-label"
+                        id="alert-pets-select"
+                        label={t("ads.preferences.petsLabel")}
+                        value={field.value ?? ""}
+                        onChange={field.onChange}
+                      >
+                        <MenuItem value="">
+                          <em>{t("ads.filter.anyOption")}</em>
+                        </MenuItem>
+                        <MenuItem value="true">{t("ads.preferences.petsAllowed")}</MenuItem>
+                        <MenuItem value="false">{t("ads.preferences.petsNotAllowed")}</MenuItem>
+                      </Select>
+                    )}
+                  />
+                </FormControl>
+              </Stack>
+              <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+                <FormControl fullWidth size="small">
+                  <InputLabel id="alert-smoking-label">
+                    {t("ads.preferences.smokingLabel")}
+                  </InputLabel>
+                  <Controller
+                    name="smokingAllowed"
+                    control={control}
+                    render={({ field }) => (
+                      <Select
+                        labelId="alert-smoking-label"
+                        id="alert-smoking-select"
+                        label={t("ads.preferences.smokingLabel")}
+                        value={field.value ?? ""}
+                        onChange={field.onChange}
+                      >
+                        <MenuItem value="">
+                          <em>{t("ads.filter.anyOption")}</em>
+                        </MenuItem>
+                        <MenuItem value="false">{t("ads.preferences.smokingNotAllowed")}</MenuItem>
+                        <MenuItem value="true">{t("ads.preferences.smokingAllowed")}</MenuItem>
+                      </Select>
+                    )}
+                  />
+                </FormControl>
+                <FormControl fullWidth size="small">
+                  <InputLabel id="alert-pickup-label">
+                    {t("ads.preferences.pickupLabel")}
+                  </InputLabel>
+                  <Controller
+                    name="flexiblePickup"
+                    control={control}
+                    render={({ field }) => (
+                      <Select
+                        labelId="alert-pickup-label"
+                        id="alert-pickup-select"
+                        label={t("ads.preferences.pickupLabel")}
+                        value={field.value ?? ""}
+                        onChange={field.onChange}
+                      >
+                        <MenuItem value="">
+                          <em>{t("ads.filter.anyOption")}</em>
+                        </MenuItem>
+                        <MenuItem value="true">{t("ads.preferences.flexiblePickup")}</MenuItem>
+                        <MenuItem value="false">{t("ads.preferences.fixedPickup")}</MenuItem>
+                      </Select>
+                    )}
+                  />
+                </FormControl>
+              </Stack>
             </Stack>
           </DialogContent>
           <DialogActions>
@@ -456,6 +738,104 @@ const SavedAlertsSection = () => {
             </Button>
           </DialogActions>
         </Box>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(matchesAlert)}
+        onClose={() => {
+          matchesControllerRef.current?.abort();
+          setMatchesAlert(null);
+        }}
+        fullWidth
+        maxWidth="sm"
+        aria-labelledby="alert-matches-dialog-title"
+      >
+        <DialogTitle id="alert-matches-dialog-title">
+          {matchesAlert
+            ? t("profile.alerts.matchesDialogTitle", {
+                route: formatAlertRoute(matchesAlert, t),
+                count: matchesTotalCount,
+              })
+            : ""}
+        </DialogTitle>
+        <DialogContent dividers>
+          {matchesLoading ? (
+            <Stack spacing={1.5}>
+              <Skeleton variant="rounded" height={56} />
+              <Skeleton variant="rounded" height={56} />
+            </Stack>
+          ) : matchesError ? (
+            <Alert severity="error">{matchesError}</Alert>
+          ) : matchesItems.length === 0 ? (
+            <Typography variant="body2" color="text.secondary">
+              {t("profile.alerts.matchesEmpty")}
+            </Typography>
+          ) : (
+            <List disablePadding>
+              {matchesItems.map((item) => {
+                const detailPath = item.isTransportNeed
+                  ? `/transportneeds/${item.id}`
+                  : `/transportoffers/${item.id}`;
+                const seatsCount = item.isTransportNeed
+                  ? (item.personSeatCount ?? 1)
+                  : (item.remainingSeatCount ?? item.personSeatCount ?? 1);
+                return (
+                  <ListItem
+                    key={item.id}
+                    divider
+                    secondaryAction={
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        component={RouterLink}
+                        to={detailPath}
+                        onClick={() => setMatchesAlert(null)}
+                      >
+                        {t("common.view")}
+                      </Button>
+                    }
+                  >
+                    <ListItemText
+                      primary={
+                        <Stack
+                          direction="row"
+                          spacing={1}
+                          alignItems="center"
+                          flexWrap="wrap"
+                          useFlexGap
+                        >
+                          <Typography variant="body2" fontWeight={600}>
+                            {item.startLocationCity} → {item.destinationLocationCity}
+                          </Typography>
+                          <Chip
+                            size="small"
+                            variant="outlined"
+                            label={
+                              item.isTransportNeed
+                                ? t("profile.alerts.adTypeNeed")
+                                : t("profile.alerts.adTypeOffer")
+                            }
+                          />
+                        </Stack>
+                      }
+                      secondary={`${item.startAt ? ToTextHelper.dateToText(item.startAt, lang) : ""} · ${item.price ?? 0} € · ${seatsCount} ${t("common.seat", { count: seatsCount })}`}
+                    />
+                  </ListItem>
+                );
+              })}
+            </List>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button
+            onClick={() => {
+              matchesControllerRef.current?.abort();
+              setMatchesAlert(null);
+            }}
+          >
+            {t("common.close")}
+          </Button>
+        </DialogActions>
       </Dialog>
 
       <Dialog

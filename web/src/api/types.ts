@@ -109,6 +109,10 @@ export type RegisterDeviceRequest =
 export type SavedAlertModel = ApiSchemas["RideShare.Application.DTOs.Alert.SavedAlertModel"];
 export type CreateSavedAlertRequest =
   ApiSchemas["RideShare.Application.DTOs.Alert.CreateSavedAlertRequest"];
+export type UpdateSavedAlertRequest =
+  ApiSchemas["RideShare.Application.DTOs.Alert.UpdateSavedAlertRequest"];
+export type SetSavedAlertActiveRequest =
+  ApiSchemas["RideShare.Application.DTOs.Alert.SetSavedAlertActiveRequest"];
 
 export type CreateReviewRequest =
   ApiSchemas["RideShare.Application.DTOs.Review.CreateReviewRequest"];
