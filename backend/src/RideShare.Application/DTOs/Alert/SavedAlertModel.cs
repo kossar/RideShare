@@ -15,6 +15,13 @@ public class SavedAlertModel
     public DateTime? ToDate { get; set; }
     public decimal? MaxPrice { get; set; }
     public int? MinSeats { get; set; }
+
+    [OpenApiStringEnum(typeof(ELuggageSize))]
+    public string? LuggageSize { get; set; }
+    public bool? PetsAllowed { get; set; }
+    public bool? SmokingAllowed { get; set; }
+    public bool? FlexiblePickup { get; set; }
+    public int MatchingActiveCount { get; set; }
     public bool IsActive { get; set; }
     public DateTime CreatedAt { get; set; }
 }

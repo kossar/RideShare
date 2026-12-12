@@ -10,6 +10,7 @@ import type {
 import { AppContextProvider } from "../../context/AppContext";
 import { ValidationInitializer } from "../../helpers/ValidationInitializer";
 import { BaseService } from "../../services/BaseService";
+import { TransportService } from "../../services/TransportService";
 import TransportNeedCreateEdit from "../../containers/transport-needs/TransportNeedCreateEdit";
 import TransportOfferCreateEdit from "../../containers/transport-offers/TransportOfferCreateEdit";
 import LocationCreateEdit from "../LocationCreateEdit";
@@ -611,5 +612,91 @@ describe("Faster ad posting wizard UX", () => {
         estimatedOffsetMinutes: 60,
       },
     ]);
+  });
+
+  it("surfaces opposite-side match suggestions immediately after posting when matches exist", async () => {
+    mockWizardDataEndpoints();
+    vi.spyOn(BaseService, "post").mockResolvedValueOnce({
+      ok: true,
+      statusCode: 201,
+      data: {
+        id: "need-new-1",
+        startLocation: { country: "Eesti", city: "Tallinn", address: "Viru väljak 4" },
+        destinationLocation: { country: "Eesti", city: "Tartu", address: "Raekoja plats 1" },
+      },
+    });
+    vi.spyOn(TransportService, "getSuggestions").mockResolvedValueOnce({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [
+          {
+            id: "offer-existing-1",
+            startLocationCity: "Tallinn",
+            destinationLocationCity: "Tartu",
+            personSeatCount: 3,
+            remainingSeatCount: 2,
+            price: 12,
+            isTransportNeed: false,
+            startAt: "2027-05-10T10:00:00Z",
+            createdAt: "2026-12-01T10:00:00Z",
+            userCanView: true,
+            posterFirstName: "Peeter",
+            posterEmailConfirmed: true,
+            posterReviewCount: 0,
+            driverCompletedRidesCount: 0,
+            passengerCompletedRidesCount: 0,
+            acceptedCancellationCount: 0,
+            lateCancellationCount: 0,
+            instantBookEnabled: false,
+            instantBookVerifiedOnly: false,
+          },
+        ],
+        page: 1,
+        pageSize: 5,
+        totalCount: 2,
+        totalPages: 1,
+      },
+    });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-1", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <TransportNeedCreateEdit />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByDisplayValue("Tallinn");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+    await screen.findByDisplayValue("Tartu");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    const personInput = await screen.findByLabelText(/Inimeste arv/i);
+    await user.clear(personInput);
+    await user.type(personInput, "1");
+    await user.click(screen.getByRole("button", { name: /Homme hommikul/i }));
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    await user.click(await screen.findByRole("button", { name: /Lõpeta ja salvesta/i }));
+
+    expect(
+      await screen.findByText(/2 sobivat sõidupakkumist on juba saadaval/i)
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^Vaata$/i })).toHaveAttribute(
+      "href",
+      "/transportoffers/offer-existing-1"
+    );
+    expect(screen.getByRole("link", { name: /Vaata minu kuulutust/i })).toHaveAttribute(
+      "href",
+      "/transportneeds/need-new-1"
+    );
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 });

@@ -57,6 +57,54 @@ public class TransportsController : ControllerBase
     }
 
     /// <summary>
+    /// Gets paginated active opposite-side ride listings compatible with a given Need or Offer (matching route, +/-12h window, and capacity).
+    /// </summary>
+    [HttpGet("suggestions")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(PagedResult<TransportAdListModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<PagedResult<TransportAdListModel>>> GetSuggestions(
+        [FromQuery][OpenApiStringEnum("Need", "Offer")] string? adType,
+        [FromQuery] Guid adId,
+        [FromQuery] int page = PaginationParams.DefaultPage,
+        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(adType)
+            || (!string.Equals(adType.Trim(), "Need", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(adType.Trim(), "Offer", StringComparison.OrdinalIgnoreCase)))
+        {
+            return this.ValidationProblemResponse(
+                "AdType must be 'Need' or 'Offer'.",
+                field: "adType",
+                errorCode: ApiErrorCodes.ValidationFailed);
+        }
+
+        if (adId == Guid.Empty)
+        {
+            return this.ValidationProblemResponse(
+                "AdId is required.",
+                field: "adId",
+                errorCode: ApiErrorCodes.ValidationFailed);
+        }
+
+        var parsedAdType = string.Equals(adType.Trim(), "Need", StringComparison.OrdinalIgnoreCase)
+            ? EAlertAdType.Need
+            : EAlertAdType.Offer;
+
+        var result = await _transportService.GetSuggestionsAsync(
+            parsedAdType,
+            adId,
+            User.GetUserId()!.Value,
+            page,
+            pageSize,
+            cancellationToken);
+        return ToOkOrError(result);
+    }
+
+    /// <summary>
     /// Driver submits a ride offer for a passenger's TransportNeed listing.
     /// </summary>
     [HttpPost("offer-for-need/{needId:guid}")]

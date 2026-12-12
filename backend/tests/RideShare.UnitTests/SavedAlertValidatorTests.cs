@@ -2,6 +2,7 @@ using FluentAssertions;
 using RideShare.Application.DTOs.Alert;
 using RideShare.Application.Services;
 using RideShare.Application.Validators;
+using RideShare.Domain.Enums;
 using Xunit;
 
 namespace RideShare.UnitTests;
@@ -9,6 +10,7 @@ namespace RideShare.UnitTests;
 public class SavedAlertValidatorTests
 {
     private readonly CreateSavedAlertRequestValidator _validator = new();
+    private readonly UpdateSavedAlertRequestValidator _updateValidator = new();
 
     [Theory]
     [InlineData("Offer")]
@@ -114,5 +116,106 @@ public class SavedAlertValidatorTests
             fromDate,
             toDate,
             isToDateOnly: false).Should().BeFalse();
+    }
+
+    [Fact]
+    public void PreferencesValidation_AcceptsValidLuggageAndRejectsInvalidLuggage_ForCreateAndUpdate()
+    {
+        var validCreate = new CreateSavedAlertRequest
+        {
+            AdType = "Offer",
+            OriginCity = "Tallinn",
+            LuggageSize = "Medium",
+            PetsAllowed = true,
+            SmokingAllowed = false,
+            FlexiblePickup = true
+        };
+        _validator.Validate(validCreate).IsValid.Should().BeTrue();
+
+        var validUpdate = new UpdateSavedAlertRequest
+        {
+            AdType = "Any",
+            DestinationCity = "Tartu",
+            LuggageSize = "Large",
+            PetsAllowed = false,
+            SmokingAllowed = false,
+            FlexiblePickup = false
+        };
+        _updateValidator.Validate(validUpdate).IsValid.Should().BeTrue();
+
+        var invalidCreate = new CreateSavedAlertRequest
+        {
+            AdType = "Offer",
+            OriginCity = "Tallinn",
+            LuggageSize = "Huge"
+        };
+        _validator.Validate(invalidCreate).IsValid.Should().BeFalse();
+
+        var invalidUpdate = new UpdateSavedAlertRequest
+        {
+            AdType = "Offer",
+            OriginCity = "Tallinn",
+            LuggageSize = "2"
+        };
+        _updateValidator.Validate(invalidUpdate).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void MatchesPreferences_AppliesMinimumLuggageForOffersAndExactMatchForNeeds()
+    {
+        SavedAlertService.MatchesPreferences(
+            EAlertAdType.Offer,
+            ELuggageSize.Large,
+            true,
+            false,
+            true,
+            ELuggageSize.Medium,
+            true,
+            false,
+            true).Should().BeTrue();
+
+        SavedAlertService.MatchesPreferences(
+            EAlertAdType.Offer,
+            ELuggageSize.Small,
+            true,
+            false,
+            true,
+            ELuggageSize.Medium,
+            true,
+            false,
+            true).Should().BeFalse();
+
+        SavedAlertService.MatchesPreferences(
+            EAlertAdType.Need,
+            ELuggageSize.Large,
+            true,
+            false,
+            true,
+            ELuggageSize.Medium,
+            true,
+            false,
+            true).Should().BeFalse();
+
+        SavedAlertService.MatchesPreferences(
+            EAlertAdType.Need,
+            ELuggageSize.Medium,
+            true,
+            false,
+            true,
+            ELuggageSize.Medium,
+            null,
+            null,
+            null).Should().BeTrue();
+
+        SavedAlertService.MatchesPreferences(
+            EAlertAdType.Offer,
+            null,
+            false,
+            false,
+            false,
+            ELuggageSize.None,
+            null,
+            null,
+            null).Should().BeFalse();
     }
 }

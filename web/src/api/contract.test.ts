@@ -18,8 +18,10 @@ import type {
   SavedAlertModel,
   ScheduleItemModel,
   SessionModel,
+  SetSavedAlertActiveRequest,
   TransportMatchModel,
   UpdateNotificationPreferencesRequest,
+  UpdateSavedAlertRequest,
   UpdateTransportNeedRequest,
   UpdateTransportOfferRequest,
   UpdateVehicleRequest,
@@ -42,17 +44,21 @@ describe("OpenAPI generated contract types", () => {
       "/api/v1/TransportNeeds",
       "/api/v1/TransportOffers",
       "/api/v1/Transports/Latest",
+      "/api/v1/Transports/suggestions",
       "/api/v1/Transports/{id}/complete",
       "/api/v1/Transports/{id}/no-show",
       "/api/v1/Locations",
       "/api/v1/Vehicles",
       "/api/v1/Alerts",
+      "/api/v1/Alerts/{id}",
+      "/api/v1/Alerts/{id}/active",
+      "/api/v1/Alerts/{id}/matches",
       "/api/v1/Notifications/preferences",
       "/api/v1/Devices",
       "/api/v1/Devices/{id}",
     ];
 
-    expect(expectedRoutes).toHaveLength(20);
+    expect(expectedRoutes).toHaveLength(24);
   });
 
   it("keeps auth and alert request/response DTOs compatible with generated schema", () => {
@@ -60,16 +66,31 @@ describe("OpenAPI generated contract types", () => {
       adType: "Offer",
       originCity: "Tallinn",
       destinationCity: "Tartu",
+      luggageSize: "Medium",
+      petsAllowed: true,
+      smokingAllowed: false,
+      flexiblePickup: true,
+    };
+    const updateAlertRequest: UpdateSavedAlertRequest = {
+      adType: "Any",
+      originCity: "Tallinn",
+      luggageSize: "Large",
+    };
+    const setAlertActiveRequest: SetSavedAlertActiveRequest = {
+      isActive: false,
     };
     const alertModel: SavedAlertModel = {
       id: "alert-1",
       adType: "Offer",
       originCity: "Tallinn",
       destinationCity: "Tartu",
+      matchingActiveCount: 2,
       isActive: true,
       createdAt: "2026-12-08T00:00:00Z",
     };
     expect(alertRequest.originCity).toBe("Tallinn");
+    expect(updateAlertRequest.adType).toBe("Any");
+    expect(setAlertActiveRequest.isActive).toBe(false);
     expect(alertModel.adType).toBe("Offer");
     const loginPayload: LoginRequest = {
       email: "user@example.com",

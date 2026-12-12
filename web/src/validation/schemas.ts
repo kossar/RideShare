@@ -199,6 +199,10 @@ export function createSavedAlertSchema(t: TFunction = defaultT) {
           (v) => !v || (Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 50),
           t("validation.availableSeatsMin")
         ),
+      luggageSize: z.enum(["", "None", "Small", "Medium", "Large"]).optional(),
+      petsAllowed: z.enum(["", "true", "false"]).optional(),
+      smokingAllowed: z.enum(["", "true", "false"]).optional(),
+      flexiblePickup: z.enum(["", "true", "false"]).optional(),
     })
     .refine((data) => Boolean(data.originCity?.trim() || data.destinationCity?.trim()), {
       message: t("validation.alertCityRequired"),

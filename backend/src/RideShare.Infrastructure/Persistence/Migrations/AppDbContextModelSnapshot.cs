@@ -565,6 +565,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
+                    b.Property<bool?>("FlexiblePickup")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTime?>("FromDate")
                         .HasColumnType("timestamp with time zone");
 
@@ -576,6 +579,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
 
                     b.Property<bool>("IsToDateWholeDay")
                         .HasColumnType("boolean");
+
+                    b.Property<int?>("LuggageSize")
+                        .HasColumnType("integer");
 
                     b.Property<decimal?>("MaxPrice")
                         .HasPrecision(9, 2)
@@ -591,6 +597,12 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
+                    b.Property<bool?>("PetsAllowed")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool?>("SmokingAllowed")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTime?>("ToDate")
                         .HasColumnType("timestamp with time zone");
 
@@ -602,6 +614,8 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.HasIndex("IsDeleted", "IsActive", "AdType");
 
                     b.HasIndex("UserId", "IsDeleted", "CreatedAt");
+
+                    b.HasIndex("IsDeleted", "IsActive", "AdType", "LuggageSize", "PetsAllowed", "SmokingAllowed", "FlexiblePickup");
 
                     b.ToTable("SavedAlerts");
                 });

@@ -1,3 +1,4 @@
+using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Alert;
 using RideShare.Application.DTOs.Common;
 using RideShare.Domain.Enums;
@@ -13,7 +14,11 @@ public sealed record AlertMatchContext(
     string DestinationCity,
     decimal Price,
     int SeatOrPersonCount,
-    IReadOnlyList<AlertMatchOccurrence> Occurrences);
+    IReadOnlyList<AlertMatchOccurrence> Occurrences,
+    ELuggageSize? LuggageSize = null,
+    bool? PetsAllowed = null,
+    bool? SmokingAllowed = null,
+    bool? FlexiblePickup = null);
 
 public interface ISavedAlertService
 {
@@ -31,6 +36,25 @@ public interface ISavedAlertService
     Task<ServiceResult<SavedAlertModel>> CreateAsync(
         CreateSavedAlertRequest request,
         Guid userId,
+        CancellationToken cancellationToken = default);
+
+    Task<ServiceResult<SavedAlertModel>> UpdateAsync(
+        Guid id,
+        UpdateSavedAlertRequest request,
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
+    Task<ServiceResult<SavedAlertModel>> SetActiveAsync(
+        Guid id,
+        bool isActive,
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
+    Task<ServiceResult<PagedResult<TransportAdListModel>>> GetMatchesAsync(
+        Guid id,
+        Guid userId,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
         CancellationToken cancellationToken = default);
 
     Task<bool> DeleteAsync(

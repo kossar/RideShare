@@ -344,6 +344,24 @@ export abstract class BaseService {
     );
   }
 
+  static async patchResource<TEntity>(
+    apiEndPoint: string,
+    entity: unknown,
+    jwt: string,
+    signal?: AbortSignal
+  ): Promise<IFetchResponse<TEntity>> {
+    return this.executeRequest(
+      () =>
+        this.axios.patch<TEntity>(
+          apiEndPoint,
+          entity,
+          BaseService.getAxiosConfiguration(jwt, signal)
+        ),
+      "errors.updateFailed",
+      signal
+    );
+  }
+
   static async deleteResource<TEntity>(
     apiEndPoint: string,
     jwt: string,
