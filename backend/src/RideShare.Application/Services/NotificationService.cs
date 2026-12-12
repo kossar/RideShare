@@ -113,36 +113,57 @@ public class NotificationService : INotificationService
         UpdateNotificationPreferencesRequest request,
         CancellationToken cancellationToken = default)
     {
-        var existing = await _unitOfWork.NotificationPreferences.GetAllForUserForUpdateAsync(userId, cancellationToken);
-        var byType = existing.ToDictionary(p => p.NotificationType);
+        const int maxAttempts = 3;
 
-        foreach (var item in request.Preferences)
+        for (var attempt = 1; ; attempt++)
         {
-            var type = Enum.Parse<ENotificationType>(item.Type.Trim(), ignoreCase: true);
-            if (byType.TryGetValue(type, out var pref))
+            var existing = await _unitOfWork.NotificationPreferences.GetAllForUserForUpdateAsync(userId, cancellationToken);
+            var byType = existing.ToDictionary(p => p.NotificationType);
+
+            foreach (var item in request.Preferences)
             {
-                pref.EmailEnabled = item.EmailEnabled;
-                pref.PushEnabled = item.PushEnabled;
-                pref.InAppEnabled = item.InAppEnabled;
-            }
-            else
-            {
-                pref = new UserNotificationPreference
+                var type = Enum.Parse<ENotificationType>(item.Type.Trim(), ignoreCase: true);
+                if (byType.TryGetValue(type, out var pref))
                 {
-                    Id = Guid.NewGuid(),
-                    UserId = userId,
-                    NotificationType = type,
-                    EmailEnabled = item.EmailEnabled,
-                    PushEnabled = item.PushEnabled,
-                    InAppEnabled = item.InAppEnabled
-                };
-                _unitOfWork.NotificationPreferences.Add(pref);
-                byType[type] = pref;
+                    pref.EmailEnabled = item.EmailEnabled;
+                    pref.PushEnabled = item.PushEnabled;
+                    pref.InAppEnabled = item.InAppEnabled;
+                }
+                else
+                {
+                    pref = new UserNotificationPreference
+                    {
+                        Id = Guid.NewGuid(),
+                        UserId = userId,
+                        NotificationType = type,
+                        EmailEnabled = item.EmailEnabled,
+                        PushEnabled = item.PushEnabled,
+                        InAppEnabled = item.InAppEnabled
+                    };
+                    _unitOfWork.NotificationPreferences.Add(pref);
+                    byType[type] = pref;
+                }
+            }
+
+            try
+            {
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+                return BuildPreferencesResponse(byType);
+            }
+            catch (UniqueConstraintViolationException)
+            {
+                // Detach both failed inserts and any stale tracked rows before reloading committed preferences.
+                foreach (var entity in byType.Values)
+                {
+                    _unitOfWork.Detach(entity);
+                }
+
+                if (attempt >= maxAttempts)
+                {
+                    throw;
+                }
             }
         }
-
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return BuildPreferencesResponse(byType);
     }
 
     public Task NotifyAsync(
