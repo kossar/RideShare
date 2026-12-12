@@ -12,11 +12,15 @@ namespace RideShare.Application.Services;
 
 public class ReviewService : IReviewService
 {
-    private readonly IUnitOfWork _unitOfWork;
+    public static readonly TimeSpan ReviewSubmissionWindow = TimeSpan.FromDays(14);
 
-    public ReviewService(IUnitOfWork unitOfWork)
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly TimeProvider _timeProvider;
+
+    public ReviewService(IUnitOfWork unitOfWork, TimeProvider? timeProvider = null)
     {
         _unitOfWork = unitOfWork;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public async Task<ServiceResult<ReviewModel>> CreateAsync(
@@ -41,14 +45,25 @@ public class ReviewService : IReviewService
             return ServiceResult.BadRequest<ReviewModel>("You cannot review yourself.");
         }
 
+        if (access.Status == ETransportStatus.NoShow)
+        {
+            return ServiceResult.Conflict<ReviewModel>("You cannot review a ride marked as no-show.");
+        }
+
         if (access.Status != ETransportStatus.Accepted && access.Status != ETransportStatus.Completed)
         {
             return ServiceResult.Conflict<ReviewModel>("You can only review accepted or completed rides.");
         }
 
-        if (access.StartAt > DateTime.UtcNow)
+        var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+        if (access.StartAt > utcNow)
         {
             return ServiceResult.Conflict<ReviewModel>("You can only review a ride after its departure time has passed.");
+        }
+
+        if (utcNow > access.StartAt + ReviewSubmissionWindow)
+        {
+            return ServiceResult.Conflict<ReviewModel>("The 14-day window to submit a review for this ride has expired.");
         }
 
         if (await _unitOfWork.Reviews.ExistsAsync(reviewerUserId, access.Id, cancellationToken))

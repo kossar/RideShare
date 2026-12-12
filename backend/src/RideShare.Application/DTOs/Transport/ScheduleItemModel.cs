@@ -34,10 +34,13 @@ public class ScheduleItemModel
     public string? CounterpartPhoneNumber { get; set; }
     public CreateUpdateVehicleModel? Vehicle { get; set; }
     public string? CancellationReason { get; set; }
+    public string? NoShowReason { get; set; }
     public int UnreadMessageCount { get; set; }
     public bool CanDecide { get; set; }
     public bool CanReview { get; set; }
     public bool HasReviewed { get; set; }
     public bool CanComplete { get; set; }
     public bool CanReportNoShow { get; set; }
+    public bool CanDisputeNoShow { get; set; }
+    public bool HasDisputedNoShow { get; set; }
 }

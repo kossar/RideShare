@@ -12,8 +12,16 @@ public class CreateReportRequestValidator : AbstractValidator<CreateReportReques
     public CreateReportRequestValidator()
     {
         RuleFor(x => x)
-            .Must(x => x.TargetUserId.HasValue || x.TargetAdId.HasValue)
-            .WithMessage("Either a target user or target listing must be specified.");
+            .Must(x => x.TargetUserId.HasValue || x.TargetAdId.HasValue || x.TargetReviewId.HasValue)
+            .WithMessage("Either a target user, target listing, or target review must be specified.");
+
+        RuleFor(x => x)
+            .Must(x => !(x.TargetAdId.HasValue && x.TargetReviewId.HasValue))
+            .WithMessage("Cannot specify both a target listing and a target review.");
+
+        RuleFor(x => x.TargetReviewId)
+            .NotEqual(Guid.Empty)
+            .When(x => x.TargetReviewId.HasValue);
 
         RuleFor(x => x.TargetAdType)
             .Must(t => string.Equals(t, "Need", StringComparison.OrdinalIgnoreCase)

@@ -89,3 +89,19 @@ public class ReportNoShowRequestValidator : AbstractValidator<ReportNoShowReques
             .When(x => x.Reason != null);
     }
 }
+
+public class DisputeNoShowRequestValidator : AbstractValidator<DisputeNoShowRequest>
+{
+    public const int MaxReasonLength = 500;
+
+    public DisputeNoShowRequestValidator()
+    {
+        RuleFor(x => x.Reason)
+            .NotEmpty()
+            .WithMessage("Dispute reason is required.")
+            .Must(r => !string.IsNullOrWhiteSpace(r))
+            .WithMessage("Dispute reason is required.")
+            .MaximumLength(MaxReasonLength)
+            .WithMessage($"Dispute reason cannot exceed {MaxReasonLength} characters.");
+    }
+}

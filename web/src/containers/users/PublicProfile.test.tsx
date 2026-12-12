@@ -5,6 +5,7 @@ import { vi } from "vitest";
 import type { PublicUserProfileModel } from "../../api/types";
 import { AppContextProvider } from "../../context/AppContext";
 import { setAppLanguage } from "../../i18n";
+import { ModerationService } from "../../services/ModerationService";
 import { UserService } from "../../services/UserService";
 import PublicProfile from "./PublicProfile";
 
@@ -247,5 +248,57 @@ describe("PublicProfile page", () => {
     expect(screen.getByText("Uus (<3 sõitu)")).toBeInTheDocument();
     expect(screen.getByText("Vastused puuduvad")).toBeInTheDocument();
     expect(screen.getByText("3 (2 hilist)")).toBeInTheDocument();
+  });
+
+  it("allows reporting a review on PublicProfile via ReportDialog with targetReviewId", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(UserService, "getPublicProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: sampleProfile,
+    });
+    const reportSpy = vi.spyOn(ModerationService, "createReport").mockResolvedValue({
+      ok: true,
+      statusCode: 201,
+      data: {
+        id: "rep-rev-1",
+        reporterId: "user-99",
+        reporterName: "Mari Tamm",
+        targetReviewId: "rev-1",
+        targetReviewIsDeleted: false,
+        category: "Harassment",
+        reason: "Solvav kättemaksu-arvustus",
+        isDisputed: false,
+        status: "Open",
+        createdAt: "2026-12-12T10:00:00Z",
+      },
+    });
+
+    renderPublicProfile();
+
+    const reportButtons = await screen.findAllByRole("button", { name: /^Teata arvustusest$/i });
+    await user.click(reportButtons[0]);
+
+    await user.click(await screen.findByRole("combobox", { name: /Kategooria/i }));
+    await user.click(screen.getByRole("option", { name: /Ahistamine/i }));
+    await user.type(
+      screen.getByPlaceholderText(/Selgita probleemi/i),
+      "Solvav kättemaksu-arvustus"
+    );
+    await user.click(screen.getByRole("button", { name: /^Saada teade$/i }));
+
+    await waitFor(() => {
+      expect(reportSpy).toHaveBeenCalledWith(
+        {
+          targetReviewId: "rev-1",
+          category: "Harassment",
+          reason: "Solvav kättemaksu-arvustus",
+        },
+        "jwt-123"
+      );
+    });
+    expect(
+      await screen.findByText(/Sinu teade on administraatoritele edastatud/i)
+    ).toBeInTheDocument();
   });
 });

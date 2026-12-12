@@ -1358,6 +1358,66 @@
         ]
       }
     },
+    "/api/v1/Admin/reviews/{id}": {
+      "delete": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Soft-deletes an abusive or retaliatory review.",
+        "operationId": "Admin_DeleteReview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/Admin/users": {
       "get": {
         "tags": [
@@ -1543,6 +1603,73 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/Admin/users/{id}/clear-cooldown": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Clears an active repeat-offender no-show cooldown for a user account.",
+        "operationId": "Admin_ClearNoShowCooldown",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Moderation.AdminUserModel"
                 }
               }
             }
@@ -3683,6 +3810,16 @@
               }
             }
           },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Not Found",
             "content": {
@@ -4295,6 +4432,16 @@
           },
           "401": {
             "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5574,6 +5721,115 @@
                 "allOf": [
                   {
                     "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.ReportNoShowRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.TransportMatchModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/Transports/{id}/dispute-no-show": {
+      "post": {
+        "tags": [
+          "Transports"
+        ],
+        "summary": "Reported counterpart disputes a no-show report within 48 hours of submission.",
+        "operationId": "Transports_DisputeNoShow",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests.",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.DisputeNoShowRequest"
                   }
                 ]
               }
@@ -9515,6 +9771,11 @@
             "type": "integer",
             "format": "int32"
           },
+          "noShowCooldownUntilUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
           "roles": {
             "type": "array",
             "items": {
@@ -9653,6 +9914,11 @@
             "type": "integer",
             "format": "int32"
           },
+          "noShowCooldownUntilUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -9685,6 +9951,11 @@
             "type": "string",
             "nullable": true
           },
+          "targetReviewId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "category": {
             "enum": [
               "Harassment",
@@ -9706,10 +9977,12 @@
           "category",
           "createdAt",
           "id",
+          "isDisputed",
           "reason",
           "reporterId",
           "reporterName",
-          "status"
+          "status",
+          "targetReviewIsDeleted"
         ],
         "type": "object",
         "properties": {
@@ -9746,6 +10019,28 @@
             "type": "string",
             "nullable": true
           },
+          "transportId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "targetReviewId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "targetReviewRating": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "targetReviewComment": {
+            "type": "string",
+            "nullable": true
+          },
+          "targetReviewIsDeleted": {
+            "type": "boolean"
+          },
           "category": {
             "enum": [
               "Harassment",
@@ -9758,6 +10053,18 @@
           },
           "reason": {
             "type": "string"
+          },
+          "isDisputed": {
+            "type": "boolean"
+          },
+          "disputeReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "disputedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           },
           "status": {
             "enum": [
@@ -10456,6 +10763,18 @@
         },
         "additionalProperties": false
       },
+      "RideShare.Application.DTOs.Transport.DisputeNoShowRequest": {
+        "required": [
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "RideShare.Application.DTOs.Transport.MarkChatMessagesReadResponse": {
         "required": [
           "markedCount"
@@ -10653,10 +10972,12 @@
         "required": [
           "canComplete",
           "canDecide",
+          "canDisputeNoShow",
           "canReportNoShow",
           "canReview",
           "destinationAddress",
           "destinationCity",
+          "hasDisputedNoShow",
           "hasReviewed",
           "id",
           "originAddress",
@@ -10787,6 +11108,10 @@
             "type": "string",
             "nullable": true
           },
+          "noShowReason": {
+            "type": "string",
+            "nullable": true
+          },
           "unreadMessageCount": {
             "type": "integer",
             "format": "int32"
@@ -10804,6 +11129,12 @@
             "type": "boolean"
           },
           "canReportNoShow": {
+            "type": "boolean"
+          },
+          "canDisputeNoShow": {
+            "type": "boolean"
+          },
+          "hasDisputedNoShow": {
             "type": "boolean"
           }
         },
@@ -10840,10 +11171,12 @@
           "canCancel",
           "canComplete",
           "canDecide",
+          "canDisputeNoShow",
           "canReportNoShow",
           "canReview",
           "contactUnlocked",
           "createdAt",
+          "hasDisputedNoShow",
           "hasReviewed",
           "id",
           "instantBookFallback",
@@ -10973,6 +11306,12 @@
             "type": "boolean"
           },
           "canReportNoShow": {
+            "type": "boolean"
+          },
+          "canDisputeNoShow": {
+            "type": "boolean"
+          },
+          "hasDisputedNoShow": {
             "type": "boolean"
           },
           "canReview": {

@@ -744,8 +744,10 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 _ => query.Where(t => t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)
             };
 
+            var reviewCutoff = now.AddDays(-14);
             return query
                 .Where(t => (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) <= now
+                            && (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) >= reviewCutoff
                             && (t.Reviews == null || !t.Reviews.Any(r => !r.IsDeleted && r.ReviewerId == userId)))
                 .OrderByDescending(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
                 .ThenBy(t => t.Id);
@@ -884,6 +886,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         DateTime utcNow)
     {
         var noShowCutoff = utcNow.AddHours(-24);
+        var disputeCutoff = utcNow.AddHours(-48);
+        var reviewCutoff = utcNow.AddDays(-14);
         return query.Select(t => new ScheduleItemModel
         {
             Id = t.Id,
@@ -939,6 +943,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 }
                 : null,
             CancellationReason = t.Status == ETransportStatus.Cancelled ? t.CancellationReason : null,
+            NoShowReason = t.Status == ETransportStatus.NoShow ? t.NoShowReason : null,
             UnreadMessageCount = t.ChatMessages != null
                 ? t.ChatMessages.Count(m => !m.IsDeleted && m.SenderId != userId && m.ReadAt == null)
                 : 0,
@@ -952,12 +957,31 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             CanReview = includeReviewFlags
                         && (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)
                         && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) <= utcNow
+                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) >= reviewCutoff
                         && (t.Reviews == null || !t.Reviews.Any(r => !r.IsDeleted && r.ReviewerId == userId)),
             CanComplete = t.Status == ETransportStatus.Accepted
                           && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) <= utcNow,
-            CanReportNoShow = (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)
+            CanReportNoShow = t.Status == ETransportStatus.Accepted
                               && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) <= utcNow
-                              && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) >= noShowCutoff
+                              && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) >= noShowCutoff,
+            CanDisputeNoShow = t.Status == ETransportStatus.NoShow
+                               && t.NoShowReportedByUserId != null
+                               && t.NoShowReportedByUserId != userId
+                               && t.NoShowReportedAt != null
+                               && t.NoShowReportedAt.Value >= disputeCutoff
+                               && t.Reports != null
+                               && t.Reports.Any(r =>
+                                   !r.IsDeleted
+                                   && r.Category == EReportCategory.NoShow
+                                   && r.Status == EReportStatus.Open
+                                   && r.DisputedAt == null),
+            HasDisputedNoShow = t.Status == ETransportStatus.NoShow
+                                && t.Reports != null
+                                && t.Reports.Any(r =>
+                                    !r.IsDeleted
+                                    && r.Category == EReportCategory.NoShow
+                                    && r.Status == EReportStatus.Open
+                                    && r.DisputedAt != null)
         });
     }
 
@@ -1270,8 +1294,73 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         && t.NoShowReportedByUserId != userId
                         && t.TransportNeed != null
                         && t.TransportOffer != null
-                        && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId))
+                        && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
+                        && (t.Reports == null || !t.Reports.Any(r =>
+                            !r.IsDeleted
+                            && r.Category == EReportCategory.NoShow
+                            && r.Status == EReportStatus.Open
+                            && r.DisputedAt != null)))
             .CountAsync(cancellationToken);
+    }
+
+    public Task<int> GetConfirmedNoShowCountInWindowAsync(
+        Guid userId,
+        DateTime windowStartUtc,
+        CancellationToken cancellationToken = default)
+    {
+        return ReadOnlyQueryable
+            .Where(t => t.Status == ETransportStatus.NoShow
+                        && t.NoShowReportedByUserId != null
+                        && t.NoShowReportedByUserId != userId
+                        && t.NoShowReportedAt != null
+                        && t.NoShowReportedAt.Value >= windowStartUtc
+                        && t.TransportNeed != null
+                        && t.TransportOffer != null
+                        && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
+                        && (t.Reports == null || !t.Reports.Any(r =>
+                            !r.IsDeleted
+                            && r.Category == EReportCategory.NoShow
+                            && r.Status == EReportStatus.Open
+                            && r.DisputedAt != null)))
+            .CountAsync(cancellationToken);
+    }
+
+    public async Task<bool> TryRestoreCompletedFromNoShowAsync(
+        Transport transport,
+        DateTime restoredAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (!DbContext.Database.IsRelational())
+        {
+            if (transport.IsDeleted || transport.Status != ETransportStatus.NoShow)
+            {
+                return false;
+            }
+
+            transport.Status = ETransportStatus.Completed;
+            transport.NoShowReportedByUserId = null;
+            transport.NoShowReportedAt = null;
+            transport.NoShowReason = null;
+            await DbContext.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+
+        var updated = await DbSet
+            .Where(t => t.Id == transport.Id && !t.IsDeleted && t.Status == ETransportStatus.NoShow)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(t => t.Status, ETransportStatus.Completed)
+                    .SetProperty(t => t.NoShowReportedByUserId, (Guid?)null)
+                    .SetProperty(t => t.NoShowReportedAt, (DateTime?)null)
+                    .SetProperty(t => t.NoShowReason, (string?)null)
+                    .SetProperty(t => t.ModifiedAt, restoredAtUtc),
+                cancellationToken);
+        if (updated == 1)
+        {
+            _mutationState?.RecordWrite();
+        }
+
+        return updated == 1;
     }
 
     public async Task<UserReliabilityMetrics> GetReliabilityMetricsForUserAsync(
@@ -1506,6 +1595,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
     {
         var utcNow = DateTime.UtcNow;
         var noShowCutoff = utcNow.AddHours(-24);
+        var disputeCutoff = utcNow.AddHours(-48);
+        var reviewCutoff = utcNow.AddDays(-14);
         return query.Select(t => new TransportMatchModel
         {
             Id = t.Id,
@@ -1584,7 +1675,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                     || t.TransportNeed.UserId == viewerUserId
                     || t.TransportOffer.UserId == viewerUserId
                 ),
-            CanReportNoShow = (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)
+            CanReportNoShow = t.Status == ETransportStatus.Accepted
                 && t.TransportNeed != null
                 && t.TransportOffer != null
                 && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= utcNow
@@ -1594,11 +1685,37 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                     || t.TransportNeed.UserId == viewerUserId
                     || t.TransportOffer.UserId == viewerUserId
                 ),
+            CanDisputeNoShow = t.Status == ETransportStatus.NoShow
+                && t.NoShowReportedByUserId != null
+                && t.NoShowReportedByUserId != viewerUserId
+                && t.NoShowReportedAt != null
+                && t.NoShowReportedAt.Value >= disputeCutoff
+                && t.TransportNeed != null
+                && t.TransportOffer != null
+                && (
+                    t.UserId == viewerUserId
+                    || t.TransportNeed.UserId == viewerUserId
+                    || t.TransportOffer.UserId == viewerUserId
+                )
+                && t.Reports != null
+                && t.Reports.Any(r =>
+                    !r.IsDeleted
+                    && r.Category == EReportCategory.NoShow
+                    && r.Status == EReportStatus.Open
+                    && r.DisputedAt == null),
+            HasDisputedNoShow = t.Status == ETransportStatus.NoShow
+                && t.Reports != null
+                && t.Reports.Any(r =>
+                    !r.IsDeleted
+                    && r.Category == EReportCategory.NoShow
+                    && r.Status == EReportStatus.Open
+                    && r.DisputedAt != null),
             HasReviewed = t.Reviews != null && t.Reviews.Any(r => !r.IsDeleted && r.ReviewerId == viewerUserId),
             CanReview = (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)
                 && t.TransportNeed != null
                 && t.TransportOffer != null
                 && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= utcNow
+                && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) >= reviewCutoff
                 && (
                     t.UserId == viewerUserId
                     || t.TransportNeed.UserId == viewerUserId

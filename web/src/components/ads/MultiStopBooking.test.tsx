@@ -409,6 +409,8 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
       canCancel: true,
       canComplete: false,
       canReportNoShow: false,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
       canReview: false,
       hasReviewed: false,
       unreadMessageCount: 0,
@@ -528,6 +530,8 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
       canCancel: true,
       canComplete: false,
       canReportNoShow: false,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
       canReview: false,
       hasReviewed: false,
       unreadMessageCount: 0,
@@ -571,6 +575,8 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
       hasReviewed: false,
       canComplete: false,
       canReportNoShow: false,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
     };
 
     vi.spyOn(TransportService, "getSchedulePaged").mockResolvedValue({

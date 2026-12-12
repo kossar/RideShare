@@ -357,11 +357,30 @@ public class AppDbContext : IdentityDbContext<
             .HasForeignKey(r => r.TargetUserId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        builder.Entity<Report>()
+            .HasOne(r => r.Transport)
+            .WithMany(t => t.Reports)
+            .HasForeignKey(r => r.TransportId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<Report>()
+            .HasOne(r => r.TargetReview)
+            .WithMany()
+            .HasForeignKey(r => r.TargetReviewId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         builder.Entity<Report>().Property(r => r.Reason).HasMaxLength(1000).IsRequired();
+        builder.Entity<Report>().Property(r => r.DisputeReason).HasMaxLength(500);
         builder.Entity<Report>().Property(r => r.TargetAdType).HasMaxLength(16);
         builder.Entity<Report>().Property(r => r.ResolutionNote).HasMaxLength(500);
         builder.Entity<Report>().HasIndex(r => new { r.IsDeleted, r.Status, r.CreatedAt });
         builder.Entity<Report>().HasIndex(r => new { r.IsDeleted, r.Status, r.Category, r.CreatedAt });
+        builder.Entity<Report>()
+            .HasIndex(r => new { r.TransportId, r.IsDeleted, r.Category, r.Status }, "IX_Reports_Transport_Category_Status")
+            .HasFilter("\"TransportId\" IS NOT NULL");
+        builder.Entity<Report>()
+            .HasIndex(r => r.TargetReviewId, "IX_Reports_TargetReviewId")
+            .HasFilter("\"TargetReviewId\" IS NOT NULL");
 
         // SavedAlert
         builder.Entity<SavedAlert>()

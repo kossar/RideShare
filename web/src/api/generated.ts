@@ -317,6 +317,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/Admin/reviews/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Soft-deletes an abusive or retaliatory review. */
+        delete: operations["Admin_DeleteReview"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/Admin/users": {
         parameters: {
             query?: never;
@@ -362,6 +379,23 @@ export interface paths {
         put?: never;
         /** Unlocks a previously suspended user account. */
         post: operations["Admin_UnlockUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/Admin/users/{id}/clear-cooldown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clears an active repeat-offender no-show cooldown for a user account. */
+        post: operations["Admin_ClearNoShowCooldown"];
         delete?: never;
         options?: never;
         head?: never;
@@ -991,6 +1025,23 @@ export interface paths {
         put?: never;
         /** Participant reports a counterpart no-show within the post-departure reporting window. */
         post: operations["Transports_ReportNoShow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/Transports/{id}/dispute-no-show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reported counterpart disputes a no-show report within 48 hours of submission. */
+        post: operations["Transports_DisputeNoShow"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1937,6 +1988,8 @@ export interface components {
             reviewCount: number;
             /** Format: int32 */
             upcomingMatchCount: number;
+            /** Format: date-time */
+            noShowCooldownUntilUtc?: string | null;
             roles: string[];
             jwtResponse?: components["schemas"]["RideShare.Application.DTOs.Identity.JwtResponse"] | null;
         };
@@ -1976,6 +2029,8 @@ export interface components {
             /** Format: int32 */
             noShowCount: number;
             /** Format: date-time */
+            noShowCooldownUntilUtc?: string | null;
+            /** Format: date-time */
             createdAt: string;
         };
         "RideShare.Application.DTOs.Moderation.CreateReportRequest": {
@@ -1985,6 +2040,8 @@ export interface components {
             targetAdId?: string | null;
             /** @enum {string|null} */
             targetAdType?: "Need" | "Offer" | null;
+            /** Format: uuid */
+            targetReviewId?: string | null;
             /** @enum {string} */
             category: "Harassment" | "UnsafeBehavior" | "SpamScam" | "NoShow" | "Other";
             reason: string;
@@ -2002,9 +2059,21 @@ export interface components {
             targetAdId?: string | null;
             /** @enum {string|null} */
             targetAdType?: "Need" | "Offer" | null;
+            /** Format: uuid */
+            transportId?: string | null;
+            /** Format: uuid */
+            targetReviewId?: string | null;
+            /** Format: int32 */
+            targetReviewRating?: number | null;
+            targetReviewComment?: string | null;
+            targetReviewIsDeleted: boolean;
             /** @enum {string} */
             category: "Harassment" | "UnsafeBehavior" | "SpamScam" | "NoShow" | "Other";
             reason: string;
+            isDisputed: boolean;
+            disputeReason?: string | null;
+            /** Format: date-time */
+            disputedAt?: string | null;
             /** @enum {string} */
             status: "Open" | "Resolved" | "Dismissed";
             resolutionNote?: string | null;
@@ -2203,6 +2272,9 @@ export interface components {
             /** Format: int32 */
             totalUnreadCount: number;
         };
+        "RideShare.Application.DTOs.Transport.DisputeNoShowRequest": {
+            reason: string;
+        };
         "RideShare.Application.DTOs.Transport.MarkChatMessagesReadResponse": {
             /** Format: int32 */
             markedCount: number;
@@ -2293,6 +2365,7 @@ export interface components {
             counterpartPhoneNumber?: string | null;
             vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"] | null;
             cancellationReason?: string | null;
+            noShowReason?: string | null;
             /** Format: int32 */
             unreadMessageCount: number;
             canDecide: boolean;
@@ -2300,6 +2373,8 @@ export interface components {
             hasReviewed: boolean;
             canComplete: boolean;
             canReportNoShow: boolean;
+            canDisputeNoShow: boolean;
+            hasDisputedNoShow: boolean;
         };
         "RideShare.Application.DTOs.Transport.ScheduleNeedsActionCountModel": {
             /** Format: int32 */
@@ -2345,6 +2420,8 @@ export interface components {
             canCancel: boolean;
             canComplete: boolean;
             canReportNoShow: boolean;
+            canDisputeNoShow: boolean;
+            hasDisputedNoShow: boolean;
             canReview: boolean;
             hasReviewed: boolean;
             /** Format: int32 */
@@ -3607,6 +3684,53 @@ export interface operations {
             };
         };
     };
+    Admin_DeleteReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+        };
+    };
     Admin_GetUsers: {
         parameters: {
             query?: {
@@ -3734,6 +3858,55 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+        };
+    };
+    Admin_ClearNoShowCooldown: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Moderation.AdminUserModel"];
                 };
             };
             /** @description Unauthorized */
@@ -5127,6 +5300,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
                 };
             };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -5462,6 +5644,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6315,6 +6506,80 @@ export interface operations {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.ReportNoShowRequest"];
                 "text/json": components["schemas"]["RideShare.Application.DTOs.Transport.ReportNoShowRequest"];
                 "application/*+json": components["schemas"]["RideShare.Application.DTOs.Transport.ReportNoShowRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.TransportMatchModel"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+        };
+    };
+    Transports_DisputeNoShow: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests. */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.DisputeNoShowRequest"];
             };
         };
         responses: {

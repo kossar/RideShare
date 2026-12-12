@@ -53,6 +53,12 @@ public interface ITransportService
         Guid actingUserId,
         CancellationToken cancellationToken = default);
 
+    Task<ServiceResult<TransportMatchModel>> DisputeNoShowAsync(
+        Guid transportId,
+        DisputeNoShowRequest request,
+        Guid actingUserId,
+        CancellationToken cancellationToken = default);
+
     Task<ServiceResult<TransportMatchModel>> GetByIdAsync(
         Guid transportId,
         Guid viewerUserId,

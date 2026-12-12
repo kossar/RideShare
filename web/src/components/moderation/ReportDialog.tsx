@@ -33,6 +33,7 @@ export interface ReportDialogProps {
   targetAdType?: "Need" | "Offer" | null;
   targetUserId?: string | null;
   targetUserName?: string | null;
+  targetReviewId?: string | null;
   defaultCategory?: ReportCategory;
   jwt: string;
   onClose: () => void;
@@ -45,6 +46,7 @@ const ReportDialog = ({
   targetAdType,
   targetUserId,
   targetUserName,
+  targetReviewId,
   defaultCategory,
   jwt,
   onClose,
@@ -78,11 +80,11 @@ const ReportDialog = ({
       setSubmitError(null);
       setSubmitting(false);
     }
-  }, [defaultCategory, open, reset, targetAdId, targetUserId]);
+  }, [defaultCategory, open, reset, targetAdId, targetReviewId, targetUserId]);
 
   const reasonValue = watch("reason") ?? "";
   const categoryValue = watch("category") ?? "";
-  const hasTarget = Boolean((targetAdId && targetAdType) || targetUserId);
+  const hasTarget = Boolean((targetAdId && targetAdType) || targetUserId || targetReviewId);
 
   const onSubmit = handleSubmit(async (values) => {
     if (submitting || !hasTarget) return;
@@ -93,11 +95,13 @@ const ReportDialog = ({
     const payload: CreateReportRequest = {
       category: values.category as ReportCategory,
       reason: values.reason.trim(),
-      ...(targetAdId && targetAdType
-        ? { targetAdId, targetAdType }
-        : targetUserId
-          ? { targetUserId }
-          : {}),
+      ...(targetReviewId
+        ? { targetReviewId }
+        : targetAdId && targetAdType
+          ? { targetAdId, targetAdType }
+          : targetUserId
+            ? { targetUserId }
+            : {}),
     };
 
     const res = await ModerationService.createReport(payload, jwt);
@@ -111,8 +115,9 @@ const ReportDialog = ({
     }
   });
 
-  const descriptionText =
-    targetAdId && targetAdType
+  const descriptionText = targetReviewId
+    ? t("moderation.reportReviewDescription")
+    : targetAdId && targetAdType
       ? t("moderation.dialogDescription")
       : targetUserName?.trim()
         ? t("moderation.reportUserDescription", { name: targetUserName.trim() })

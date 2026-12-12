@@ -88,6 +88,17 @@ public class TransportService : ITransportService
                         CommitInfo: (SubmissionCommitInfo?)null);
                 }
 
+                var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+                var cooldownUntil = await _unitOfWork.Users.GetNoShowCooldownUntilAsync(driverUserId, ct);
+                if (NoShowPolicyHelper.IsCooldownActive(cooldownUntil, utcNow))
+                {
+                    return (
+                        Failure: ServiceResult.Forbidden<TransportMatchModel>(
+                            NoShowPolicyHelper.FormatCooldownRestrictionMessage(cooldownUntil!.Value),
+                            ApiErrorCodes.NoShowCooldown),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
                 if (await _unitOfWork.UserBlocks.IsBlockedAsync(need.UserId, driverUserId, ct))
                 {
                     return (
@@ -252,6 +263,17 @@ public class TransportService : ITransportService
                 {
                     return (
                         Failure: ServiceResult.BadRequest<TransportMatchModel>("You cannot request a seat on your own ride offer."),
+                        CommitInfo: (SubmissionCommitInfo?)null);
+                }
+
+                var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+                var cooldownUntil = await _unitOfWork.Users.GetNoShowCooldownUntilAsync(passengerUserId, ct);
+                if (NoShowPolicyHelper.IsCooldownActive(cooldownUntil, utcNow))
+                {
+                    return (
+                        Failure: ServiceResult.Forbidden<TransportMatchModel>(
+                            NoShowPolicyHelper.FormatCooldownRestrictionMessage(cooldownUntil!.Value),
+                            ApiErrorCodes.NoShowCooldown),
                         CommitInfo: (SubmissionCommitInfo?)null);
                 }
 
@@ -873,7 +895,7 @@ public class TransportService : ITransportService
                         CommitInfo: null);
                 }
 
-                if (transport.Status != ETransportStatus.Accepted && transport.Status != ETransportStatus.Completed)
+                if (transport.Status != ETransportStatus.Accepted)
                 {
                     return (
                         Failure: ServiceResult.Conflict<TransportMatchModel>(
@@ -934,11 +956,36 @@ public class TransportService : ITransportService
                     TargetUserId = counterpartUserId != actingUserId ? counterpartUserId : null,
                     TargetAdId = targetAdId,
                     TargetAdType = targetAdType,
+                    TransportId = transport.Id,
                     Category = EReportCategory.NoShow,
                     Reason = reportReason.Length <= 1000 ? reportReason : reportReason[..1000],
                     Status = EReportStatus.Open
                 });
                 await _unitOfWork.SaveChangesAsync(ct);
+
+                NotificationTemplate? cooldownWarningTemplate = null;
+                if (counterpartUserId != actingUserId)
+                {
+                    var confirmedCount = await _unitOfWork.Transports.GetConfirmedNoShowCountInWindowAsync(
+                        counterpartUserId,
+                        utcNow - NoShowPolicyHelper.RollingWindow,
+                        ct);
+                    if (confirmedCount >= NoShowPolicyHelper.CooldownThreshold)
+                    {
+                        var existingCooldown = await _unitOfWork.Users.GetNoShowCooldownUntilAsync(counterpartUserId, ct);
+                        var cooldownUntil = utcNow + NoShowPolicyHelper.CooldownDuration;
+                        await _unitOfWork.Users.SetNoShowCooldownUntilAsync(counterpartUserId, cooldownUntil, ct);
+                        if (!NoShowPolicyHelper.IsCooldownActive(existingCooldown, utcNow))
+                        {
+                            cooldownWarningTemplate = new NotificationTemplate(
+                                NotificationContentKey.NoShowCooldownWarning,
+                                new Dictionary<string, string>
+                                {
+                                    ["untilUtc"] = $"{cooldownUntil:yyyy-MM-dd HH:mm} UTC"
+                                });
+                        }
+                    }
+                }
 
                 return (
                     Failure: null,
@@ -946,6 +993,178 @@ public class TransportService : ITransportService
                         counterpartUserId,
                         ENotificationType.RideUpdated,
                         noShowTemplate,
+                        "/my-schedule",
+                        transport.Id,
+                        transport.TransportNeedId,
+                        transport.TransportOfferId,
+                        ETransportStatus.NoShow,
+                        needUserId,
+                        offerUserId,
+                        cooldownWarningTemplate));
+            },
+            allowDeletedParentAds: true,
+            cancellationToken);
+
+        if (outcome.Failure != null)
+        {
+            return outcome.Failure;
+        }
+
+        var commitInfo = outcome.CommitInfo!;
+        if (commitInfo.NotifyRecipientId != actingUserId && commitInfo.Template != null)
+        {
+            await NotifyTemplatedSafelyAsync(
+                commitInfo.NotifyRecipientId,
+                commitInfo.NotificationType,
+                commitInfo.Template,
+                commitInfo.NotifyLink,
+                commitInfo.TransportId,
+                CancellationToken.None);
+        }
+
+        if (commitInfo.NotifyRecipientId != actingUserId && commitInfo.SecondaryTemplate != null)
+        {
+            await NotifyTemplatedSafelyAsync(
+                commitInfo.NotifyRecipientId,
+                ENotificationType.RideUpdated,
+                commitInfo.SecondaryTemplate,
+                "/my-schedule",
+                commitInfo.TransportId,
+                CancellationToken.None);
+        }
+
+        await BroadcastMatchStatusChangedSafelyAsync(
+            commitInfo.TransportId,
+            commitInfo.TransportNeedId,
+            commitInfo.TransportOfferId,
+            ETransportStatus.NoShow,
+            commitInfo.NeedOwnerUserId,
+            commitInfo.OfferOwnerUserId,
+            CancellationToken.None);
+
+        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(commitInfo.TransportId, actingUserId, CancellationToken.None);
+        return ServiceResult.Ok(dto!);
+    }
+
+    public async Task<ServiceResult<TransportMatchModel>> DisputeNoShowAsync(
+        Guid transportId,
+        DisputeNoShowRequest request,
+        Guid actingUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedReason = request.Reason?.Trim();
+        if (string.IsNullOrWhiteSpace(normalizedReason))
+        {
+            return ServiceResult.BadRequest<TransportMatchModel>("Dispute reason is required.");
+        }
+
+        if (normalizedReason.Length > 500)
+        {
+            return ServiceResult.BadRequest<TransportMatchModel>("Dispute reason cannot exceed 500 characters.");
+        }
+
+        var disputeTemplate = new NotificationTemplate(
+            NotificationContentKey.NoShowDisputed,
+            new Dictionary<string, string> { ["reason"] = normalizedReason });
+
+        var outcome = await ExecuteLockedParticipantActionAsync<DecisionCommitInfo>(
+            transportId,
+            actingUserId,
+            allowSubmitter: true,
+            forbiddenMessage: "Only ride participants can dispute a no-show.",
+            actionAsync: async (transport, _, ct) =>
+            {
+                if (transport.Status != ETransportStatus.NoShow
+                    || !transport.NoShowReportedByUserId.HasValue
+                    || !transport.NoShowReportedAt.HasValue)
+                {
+                    return (
+                        Failure: ServiceResult.Conflict<TransportMatchModel>(
+                            "Only a ride match marked as no-show can be disputed."),
+                        CommitInfo: null);
+                }
+
+                if (transport.NoShowReportedByUserId.Value == actingUserId)
+                {
+                    return (
+                        Failure: ServiceResult.Forbidden<TransportMatchModel>(
+                            "Only the reported participant can dispute a no-show."),
+                        CommitInfo: null);
+                }
+
+                var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+                if (utcNow > transport.NoShowReportedAt.Value + NoShowPolicyHelper.DisputeWindow)
+                {
+                    return (
+                        Failure: ServiceResult.Conflict<TransportMatchModel>(
+                            "The 48-hour window to dispute this no-show has expired."),
+                        CommitInfo: null);
+                }
+
+                var report = await _unitOfWork.Reports.GetLatestNoShowReportByTransportIdAsync(transport.Id, ct);
+                if (report != null)
+                {
+                    if (report.Status != EReportStatus.Open)
+                    {
+                        return (
+                            Failure: ServiceResult.Conflict<TransportMatchModel>(
+                                "This no-show report has already been reviewed by moderation."),
+                            CommitInfo: null);
+                    }
+
+                    if (report.DisputedAt.HasValue)
+                    {
+                        return (
+                            Failure: ServiceResult.Conflict<TransportMatchModel>(
+                                "This no-show report has already been disputed."),
+                            CommitInfo: null);
+                    }
+
+                    report.DisputedAt = utcNow;
+                    report.DisputedByUserId = actingUserId;
+                    report.DisputeReason = normalizedReason;
+                }
+                else
+                {
+                    var targetAdId = transport.TransportNeed!.IsAd ? transport.TransportNeedId : transport.TransportOfferId;
+                    var targetAdType = transport.TransportNeed.IsAd ? "Need" : "Offer";
+                    _unitOfWork.Reports.Add(new Report
+                    {
+                        ReporterId = transport.NoShowReportedByUserId.Value,
+                        TargetUserId = actingUserId,
+                        TargetAdId = targetAdId,
+                        TargetAdType = targetAdType,
+                        TransportId = transport.Id,
+                        Category = EReportCategory.NoShow,
+                        Reason = string.IsNullOrWhiteSpace(transport.NoShowReason)
+                            ? $"No-show reported on ride match {transport.Id}."
+                            : $"No-show reported: {transport.NoShowReason}",
+                        DisputedAt = utcNow,
+                        DisputedByUserId = actingUserId,
+                        DisputeReason = normalizedReason,
+                        Status = EReportStatus.Open
+                    });
+                }
+
+                await _unitOfWork.SaveChangesAsync(ct);
+
+                var remainingConfirmedCount = await _unitOfWork.Transports.GetConfirmedNoShowCountInWindowAsync(
+                    actingUserId,
+                    utcNow - NoShowPolicyHelper.RollingWindow,
+                    ct);
+                if (remainingConfirmedCount < NoShowPolicyHelper.CooldownThreshold)
+                {
+                    await _unitOfWork.Users.SetNoShowCooldownUntilAsync(actingUserId, null, ct);
+                }
+
+                var needUserId = transport.TransportNeed!.UserId;
+                var offerUserId = transport.TransportOffer!.UserId;
+                return (
+                    Failure: null,
+                    CommitInfo: new DecisionCommitInfo(
+                        transport.NoShowReportedByUserId.Value,
+                        ENotificationType.RideUpdated,
+                        disputeTemplate,
                         "/my-schedule",
                         transport.Id,
                         transport.TransportNeedId,
@@ -997,7 +1216,8 @@ public class TransportService : ITransportService
         Guid TransportOfferId,
         ETransportStatus ResultingStatus,
         Guid NeedOwnerUserId,
-        Guid OfferOwnerUserId);
+        Guid OfferOwnerUserId,
+        NotificationTemplate? SecondaryTemplate = null);
 
     private async Task<ServiceResult<TransportMatchModel>> ExecuteDecisionAsync(
         Guid transportId,

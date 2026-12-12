@@ -10,6 +10,7 @@ public class CreateReportRequest
 
     [OpenApiStringEnum("Need", "Offer")]
     public string? TargetAdType { get; set; }
+    public Guid? TargetReviewId { get; set; }
 
     [OpenApiStringEnum(typeof(EReportCategory))]
     public string Category { get; set; } = default!;

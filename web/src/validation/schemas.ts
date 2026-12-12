@@ -408,6 +408,18 @@ export function createReportNoShowSchema(t: TFunction = defaultT) {
 
 export type ReportNoShowFormValues = z.infer<ReturnType<typeof createReportNoShowSchema>>;
 
+export function createDisputeNoShowSchema(t: TFunction = defaultT) {
+  return z.object({
+    reason: z
+      .string()
+      .trim()
+      .min(1, t("validation.disputeReasonRequired"))
+      .max(500, t("validation.disputeReasonTooLong")),
+  });
+}
+
+export type DisputeNoShowFormValues = z.infer<ReturnType<typeof createDisputeNoShowSchema>>;
+
 export const REPORT_CATEGORIES: readonly ReportCategory[] = [
   "Harassment",
   "UnsafeBehavior",

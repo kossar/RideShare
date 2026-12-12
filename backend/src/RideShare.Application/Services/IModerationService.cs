@@ -29,6 +29,14 @@ public interface IModerationService
         Guid adId,
         CancellationToken cancellationToken = default);
 
+    Task<ServiceResult<bool>> DeleteReviewAsync(
+        Guid reviewId,
+        CancellationToken cancellationToken = default);
+
+    Task<ServiceResult<AdminUserModel>> ClearNoShowCooldownAsync(
+        Guid targetUserId,
+        CancellationToken cancellationToken = default);
+
     Task<PagedResult<AdminUserModel>> GetUsersAsync(
         string? search = null,
         int page = PaginationParams.DefaultPage,

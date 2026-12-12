@@ -381,7 +381,7 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
         var completed = await completeResp.Content.ReadFromJsonAsync<TransportMatchModel>();
         completed!.Status.Should().Be("Completed");
         completed.CanComplete.Should().BeFalse();
-        completed.CanReportNoShow.Should().BeTrue();
+        completed.CanReportNoShow.Should().BeFalse();
 
         // Both participants receive ReviewReminder notifications & emails immediately
         var driverNotifs = await (await driver.GetAsync("api/v1/Notifications")).Content.ReadFromJsonAsync<NotificationsResponse>();

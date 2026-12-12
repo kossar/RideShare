@@ -254,6 +254,28 @@ public class TransportsController : ControllerBase
     }
 
     /// <summary>
+    /// Reported counterpart disputes a no-show report within 48 hours of submission.
+    /// </summary>
+    [HttpPost("{id:guid}/dispute-no-show")]
+    [Idempotent]
+    [Consumes("application/json")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<TransportMatchModel>> DisputeNoShow(
+        Guid id,
+        [FromBody] DisputeNoShowRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _transportService.DisputeNoShowAsync(id, request, User.GetUserId()!.Value, cancellationToken);
+        return ToOkOrError(result);
+    }
+
+    /// <summary>
     /// Gets a single ride match by ID (strictly scoped to the two participants).
     /// </summary>
     [HttpGet("{id:guid}")]

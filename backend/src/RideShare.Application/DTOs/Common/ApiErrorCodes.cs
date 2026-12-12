@@ -18,5 +18,6 @@ public static class ApiErrorCodes
     public const string Conflict = "conflict";
     public const string UnsupportedMediaType = "unsupported_media_type";
     public const string RateLimitExceeded = "rate_limit_exceeded";
+    public const string NoShowCooldown = "no_show_cooldown";
     public const string InternalError = "internal_error";
 }

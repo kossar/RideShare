@@ -19,6 +19,11 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
             .AnyAsync(r => r.ReviewerId == reviewerId && r.TransportId == transportId, cancellationToken);
     }
 
+    public Task<Review?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return Queryable.FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
+    }
+
     public async Task<HashSet<Guid>> GetReviewerIdsForTransportAsync(
         Guid transportId,
         CancellationToken cancellationToken = default)

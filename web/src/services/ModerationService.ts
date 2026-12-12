@@ -54,6 +54,17 @@ export abstract class ModerationService {
     return BaseService.delete(`${CAdmin}/ads/${adType.toLowerCase()}`, adId, jwt);
   }
 
+  static async deleteReview(id: string, jwt: string): Promise<IFetchResponse<unknown>> {
+    return BaseService.delete(`${CAdmin}/reviews`, id, jwt);
+  }
+
+  static async clearNoShowCooldown(
+    id: string,
+    jwt: string
+  ): Promise<IFetchResponse<AdminUserModel>> {
+    return BaseService.post<AdminUserModel>({}, `${CAdmin}/users/${id}/clear-cooldown`, jwt);
+  }
+
   static async getUsers(
     jwt: string,
     search?: string,

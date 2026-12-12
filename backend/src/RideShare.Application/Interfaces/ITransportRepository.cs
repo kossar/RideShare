@@ -286,6 +286,18 @@ public interface ITransportRepository
         Guid userId,
         CancellationToken cancellationToken = default);
 
+    Task<int> GetConfirmedNoShowCountInWindowAsync(
+        Guid userId,
+        DateTime windowStartUtc,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(0);
+
+    Task<bool> TryRestoreCompletedFromNoShowAsync(
+        Transport transport,
+        DateTime restoredAtUtc,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
+
     Task<UserReliabilityMetrics> GetReliabilityMetricsForUserAsync(
         Guid userId,
         CancellationToken cancellationToken = default);

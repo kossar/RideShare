@@ -4,6 +4,7 @@ import type {
   ChatMessageModel,
   ChatMessagesResponse,
   ConversationsResponse,
+  DisputeNoShowRequest,
   MarkChatMessagesReadResponse,
   OfferForNeedRequest,
   ReportNoShowRequest,
@@ -163,6 +164,19 @@ export abstract class TransportService {
   ): Promise<IFetchResponse<TransportMatchModel>> {
     const payload: ReportNoShowRequest = reason?.trim() ? { reason: reason.trim() } : {};
     return BaseService.post<TransportMatchModel>(payload, `${CTransports}/${id}/no-show`, jwt);
+  }
+
+  static async disputeNoShow(
+    id: string,
+    jwt: string,
+    reason: string
+  ): Promise<IFetchResponse<TransportMatchModel>> {
+    const payload: DisputeNoShowRequest = { reason: reason.trim() };
+    return BaseService.post<TransportMatchModel>(
+      payload,
+      `${CTransports}/${id}/dispute-no-show`,
+      jwt
+    );
   }
 
   static async getSchedule(

@@ -495,6 +495,16 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("DeletedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("DisputeReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("DisputedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DisputedByUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
@@ -529,7 +539,13 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
 
+                    b.Property<Guid?>("TargetReviewId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("TargetUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("TransportId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
@@ -541,6 +557,12 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.HasIndex("IsDeleted", "Status", "CreatedAt");
 
                     b.HasIndex("IsDeleted", "Status", "Category", "CreatedAt");
+
+                    b.HasIndex(new[] { "TargetReviewId" }, "IX_Reports_TargetReviewId")
+                        .HasFilter("\"TargetReviewId\" IS NOT NULL");
+
+                    b.HasIndex(new[] { "TransportId", "IsDeleted", "Category", "Status" }, "IX_Reports_Transport_Category_Status")
+                        .HasFilter("\"TransportId\" IS NOT NULL");
 
                     b.ToTable("Reports");
                 });
@@ -1361,6 +1383,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("ModifiedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("NoShowCooldownUntilUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("NormalizedEmail")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
@@ -1555,14 +1580,28 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("RideShare.Domain.Entities.Review", "TargetReview")
+                        .WithMany()
+                        .HasForeignKey("TargetReviewId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("RideShare.Domain.Identity.User", "TargetUser")
                         .WithMany()
                         .HasForeignKey("TargetUserId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("RideShare.Domain.Entities.Transport", "Transport")
+                        .WithMany("Reports")
+                        .HasForeignKey("TransportId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Reporter");
 
+                    b.Navigation("TargetReview");
+
                     b.Navigation("TargetUser");
+
+                    b.Navigation("Transport");
                 });
 
             modelBuilder.Entity("RideShare.Domain.Entities.Review", b =>
@@ -1844,6 +1883,8 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Navigation("ChatMessages");
 
                     b.Navigation("DepartureReminderLogs");
+
+                    b.Navigation("Reports");
 
                     b.Navigation("Reviews");
 

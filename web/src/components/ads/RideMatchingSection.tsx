@@ -33,6 +33,7 @@ import ReportDialog from "../moderation/ReportDialog";
 import ReviewDialog from "../reviews/ReviewDialog";
 import TripShareDialog from "../trips/TripShareDialog";
 import CancelMatchDialog from "./CancelMatchDialog";
+import DisputeNoShowDialog from "./DisputeNoShowDialog";
 import {
   ActiveUserMatchCard,
   type ChatTarget,
@@ -131,6 +132,7 @@ const RideMatchingSection = ({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [cancelTargetId, setCancelTargetId] = useState<string | null>(null);
   const [noShowTargetId, setNoShowTargetId] = useState<string | null>(null);
+  const [disputeNoShowTargetId, setDisputeNoShowTargetId] = useState<string | null>(null);
   const [reportTarget, setReportTarget] = useState<ReportUserTarget | null>(null);
   const [reportSuccess, setReportSuccess] = useState(false);
   const [reviewTarget, setReviewTarget] = useState<{
@@ -219,6 +221,7 @@ const RideMatchingSection = ({
     setShowSubmitForm(false);
     setCancelTargetId(null);
     setNoShowTargetId(null);
+    setDisputeNoShowTargetId(null);
     setReportTarget(null);
     setReportSuccess(false);
     setReviewTarget(null);
@@ -365,6 +368,7 @@ const RideMatchingSection = ({
       onRequestCancel={setCancelTargetId}
       onComplete={(matchId) => void handleComplete(matchId)}
       onReportNoShow={setNoShowTargetId}
+      onDisputeNoShow={setDisputeNoShowTargetId}
       onReview={(m) => {
         const submitterName = m.submitter
           ? [m.submitter.firstName, m.submitter.lastName].filter(Boolean).join(" ") || null
@@ -713,6 +717,25 @@ const RideMatchingSection = ({
     }
   };
 
+  const handleConfirmDisputeNoShow = async (reason: string) => {
+    const token = tokenRef.current;
+    if (!disputeNoShowTargetId || !token) return;
+    setBusyId(disputeNoShowTargetId);
+    setActionErrors([]);
+    setActionMessage(null);
+    const res = await TransportService.disputeNoShow(disputeNoShowTargetId, token, reason);
+    setBusyId(null);
+    setDisputeNoShowTargetId(null);
+
+    if (res.ok) {
+      setActionMessage(t("matching.disputeNoShowSuccess"));
+      await loadMatches();
+      onMatchesChanged?.();
+    } else {
+      setActionErrors(res.messages ?? [t("matching.disputeNoShowFailed")]);
+    }
+  };
+
   return (
     <Box sx={{ mt: 3 }}>
       <Stack
@@ -935,6 +958,7 @@ const RideMatchingSection = ({
             onRequestCancel={setCancelTargetId}
             onComplete={(matchId) => void handleComplete(matchId)}
             onReportNoShow={setNoShowTargetId}
+            onDisputeNoShow={setDisputeNoShowTargetId}
             onReview={(m) => {
               setReviewSuccess(false);
               setReviewTarget({
@@ -1062,6 +1086,13 @@ const RideMatchingSection = ({
         busy={Boolean(busyId)}
         onClose={() => setNoShowTargetId(null)}
         onConfirm={handleConfirmNoShow}
+      />
+
+      <DisputeNoShowDialog
+        open={Boolean(disputeNoShowTargetId)}
+        busy={Boolean(busyId)}
+        onClose={() => setDisputeNoShowTargetId(null)}
+        onConfirm={handleConfirmDisputeNoShow}
       />
 
       <RideChatDrawer
