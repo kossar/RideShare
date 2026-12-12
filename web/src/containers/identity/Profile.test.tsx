@@ -29,6 +29,7 @@ describe("Profile page", () => {
             inAppEnabled: true,
           },
         ],
+        departureReminderMinutes: [1440, 60],
       },
     });
   });
@@ -763,6 +764,7 @@ describe("Profile page", () => {
             inAppEnabled: true,
           },
         ],
+        departureReminderMinutes: [1440, 60],
       },
     });
 

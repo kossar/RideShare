@@ -6581,6 +6581,259 @@
         ]
       }
     },
+    "/api/v1/Transports/{id}/calendar.ics": {
+      "get": {
+        "tags": [
+          "Transports"
+        ],
+        "summary": "Exports an accepted ride match as an RFC 5545 iCalendar (.ics) file for the authenticated participant.",
+        "operationId": "Transports_ExportCalendar",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/calendar": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/Transports/{id}/share-link": {
+      "post": {
+        "tags": [
+          "Transports"
+        ],
+        "summary": "Creates or returns an active revocable trip safety share link for a participant of an accepted ride match.",
+        "operationId": "Transports_CreateShareLink",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.TripShareLinkModel"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Transports"
+        ],
+        "summary": "Immediately revokes the authenticated participant's active trip safety share link for a ride match.",
+        "operationId": "Transports_RevokeShareLink",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/TripShares/{token}": {
+      "get": {
+        "tags": [
+          "TripShares"
+        ],
+        "summary": "Gets a sanitized, read-only trip safety summary for an active share token without exposing personal contact PII.",
+        "operationId": "TripShares_GetByToken",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.PublicTripShareModel"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/Users/{id}/public-profile": {
       "get": {
         "tags": [
@@ -8566,7 +8819,8 @@
               "ChatMessageReceived",
               "AlertMatched",
               "ReviewReminder",
-              "RideUpdated"
+              "RideUpdated",
+              "DepartureReminder"
             ],
             "type": "string"
           },
@@ -9587,7 +9841,8 @@
               "ChatMessageReceived",
               "AlertMatched",
               "ReviewReminder",
-              "RideUpdated"
+              "RideUpdated",
+              "DepartureReminder"
             ],
             "type": "string"
           },
@@ -9651,7 +9906,8 @@
               "ChatMessageReceived",
               "AlertMatched",
               "ReviewReminder",
-              "RideUpdated"
+              "RideUpdated",
+              "DepartureReminder"
             ],
             "type": "string"
           },
@@ -9686,7 +9942,8 @@
               "ChatMessageReceived",
               "AlertMatched",
               "ReviewReminder",
-              "RideUpdated"
+              "RideUpdated",
+              "DepartureReminder"
             ],
             "type": "string"
           },
@@ -9704,6 +9961,7 @@
       },
       "RideShare.Application.DTOs.Notification.NotificationPreferencesResponse": {
         "required": [
+          "departureReminderMinutes",
           "preferences"
         ],
         "type": "object",
@@ -9712,6 +9970,13 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RideShare.Application.DTOs.Notification.NotificationPreferenceModel"
+            }
+          },
+          "departureReminderMinutes": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
             }
           }
         },
@@ -9774,6 +10039,14 @@
             "items": {
               "$ref": "#/components/schemas/RideShare.Application.DTOs.Notification.NotificationPreferenceItemRequest"
             }
+          },
+          "departureReminderMinutes": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -10272,6 +10545,68 @@
         },
         "additionalProperties": false
       },
+      "RideShare.Application.DTOs.Transport.PublicTripShareModel": {
+        "required": [
+          "destinationCity",
+          "driverFirstName",
+          "expiresAtUtc",
+          "originCity",
+          "startAt",
+          "status",
+          "stopCities"
+        ],
+        "type": "object",
+        "properties": {
+          "originCity": {
+            "type": "string"
+          },
+          "destinationCity": {
+            "type": "string"
+          },
+          "stopCities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "startAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "enum": [
+              "Submitted",
+              "Accepted",
+              "Denied",
+              "Completed",
+              "Cancelled",
+              "NoShow",
+              "Expired"
+            ],
+            "type": "string"
+          },
+          "driverFirstName": {
+            "type": "string"
+          },
+          "vehicleMake": {
+            "type": "string",
+            "nullable": true
+          },
+          "vehicleModel": {
+            "type": "string",
+            "nullable": true
+          },
+          "vehiclePlate": {
+            "type": "string",
+            "nullable": true
+          },
+          "expiresAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
       "RideShare.Application.DTOs.Transport.ReportNoShowRequest": {
         "type": "object",
         "properties": {
@@ -10661,6 +10996,36 @@
             ],
             "type": "string",
             "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideShare.Application.DTOs.Transport.TripShareLinkModel": {
+        "required": [
+          "createdAtUtc",
+          "expiresAtUtc",
+          "sharePath",
+          "shareUrl",
+          "token"
+        ],
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "sharePath": {
+            "type": "string"
+          },
+          "shareUrl": {
+            "type": "string"
+          },
+          "expiresAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "additionalProperties": false

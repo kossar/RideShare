@@ -29,6 +29,8 @@ public class UnitOfWork : IUnitOfWork
         ChatMessages = new ChatMessageRepository(dbContext);
         Notifications = new NotificationRepository(dbContext);
         NotificationPreferences = new NotificationPreferenceRepository(dbContext);
+        DepartureReminderLogs = new DepartureReminderLogRepository(dbContext);
+        TripShares = new TripShareRepository(dbContext);
         UserDevices = new UserDeviceRepository(dbContext);
         Reviews = new ReviewRepository(dbContext);
         Reports = new ReportRepository(dbContext);
@@ -47,6 +49,8 @@ public class UnitOfWork : IUnitOfWork
     public IChatMessageRepository ChatMessages { get; }
     public INotificationRepository Notifications { get; }
     public INotificationPreferenceRepository NotificationPreferences { get; }
+    public IDepartureReminderLogRepository DepartureReminderLogs { get; }
+    public ITripShareRepository TripShares { get; }
     public IUserDeviceRepository UserDevices { get; }
     public IReviewRepository Reviews { get; }
     public IReportRepository Reports { get; }

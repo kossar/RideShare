@@ -197,6 +197,7 @@ describe("OpenAPI generated contract types", () => {
           inAppEnabled: true,
         },
       ],
+      departureReminderMinutes: [1440, 60],
     };
     const updatePrefsRequest: UpdateNotificationPreferencesRequest = {
       preferences: [

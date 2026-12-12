@@ -265,10 +265,12 @@ public partial class NotificationPreferencesAndDevicesTests : IClassFixture<Ride
             Preferences = [new NotificationPreferenceItemRequest { Type = "NotARealType", EmailEnabled = false, PushEnabled = true, InAppEnabled = true }]
         })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
-        // Default preferences have all 9 notification types enabled across all 3 channels
+        // Default preferences have all 10 notification types enabled across all 3 channels
         var initialPrefs = await (await passenger.GetAsync("api/v1/Notifications/preferences"))
             .Content.ReadFromJsonAsync<NotificationPreferencesResponse>();
-        initialPrefs!.Preferences.Should().HaveCount(9);
+        initialPrefs!.Preferences.Should().HaveCount(10);
+        initialPrefs.Preferences.Should().Contain(p => p.Type == nameof(ENotificationType.DepartureReminder));
+        initialPrefs.DepartureReminderMinutes.Should().Equal([1440, 60]);
         initialPrefs.Preferences.Should().AllSatisfy(p =>
         {
             p.EmailEnabled.Should().BeTrue();
@@ -872,6 +874,8 @@ public partial class NotificationPreferencesAndDevicesTests : IClassFixture<Ride
         public IChatMessageRepository ChatMessages => inner.ChatMessages;
         public INotificationRepository Notifications => inner.Notifications;
         public INotificationPreferenceRepository NotificationPreferences => inner.NotificationPreferences;
+        public IDepartureReminderLogRepository DepartureReminderLogs => inner.DepartureReminderLogs;
+        public ITripShareRepository TripShares => inner.TripShares;
         public IUserDeviceRepository UserDevices => inner.UserDevices;
         public IReviewRepository Reviews => inner.Reviews;
         public IReportRepository Reports => inner.Reports;

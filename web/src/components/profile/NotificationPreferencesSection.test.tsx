@@ -33,6 +33,7 @@ describe("NotificationPreferencesSection", () => {
             inAppEnabled: true,
           },
         ],
+        departureReminderMinutes: [1440, 60],
       },
     });
 
@@ -54,6 +55,7 @@ describe("NotificationPreferencesSection", () => {
             inAppEnabled: false,
           },
         ],
+        departureReminderMinutes: [1440, 60],
       },
     });
 
@@ -141,6 +143,7 @@ describe("NotificationPreferencesSection", () => {
               inAppEnabled: true,
             },
           ],
+          departureReminderMinutes: [1440, 60],
         },
       });
 
@@ -160,5 +163,83 @@ describe("NotificationPreferencesSection", () => {
 
     expect(await screen.findByText("Saved route alerts")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Save preferences/i })).toBeDisabled();
+  });
+
+  it("allows adding preset and custom pre-departure reminder lead times and saving them", async () => {
+    const user = userEvent.setup();
+    await i18n.changeLanguage("en");
+
+    vi.spyOn(NotificationService, "getPreferences").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        preferences: [
+          {
+            type: "DepartureReminder",
+            emailEnabled: true,
+            pushEnabled: true,
+            inAppEnabled: true,
+          },
+        ],
+        departureReminderMinutes: [1440, 60],
+      },
+    });
+
+    const updateSpy = vi.spyOn(NotificationService, "updatePreferences").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        preferences: [
+          {
+            type: "DepartureReminder",
+            emailEnabled: true,
+            pushEnabled: true,
+            inAppEnabled: true,
+          },
+        ],
+        departureReminderMinutes: [1440, 120, 60, 15],
+      },
+    });
+
+    render(
+      <AppContextProvider
+        value={{
+          auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
+          setState: vi.fn(),
+        }}
+      >
+        <NotificationPreferencesSection />
+      </AppContextProvider>
+    );
+
+    expect(await screen.findByText("Pre-departure reminders")).toBeInTheDocument();
+    expect(screen.getByText("Pre-departure reminder schedule")).toBeInTheDocument();
+
+    // Add 15 min preset chip (2 chips exist: active list + preset list; preset chip isn't active yet)
+    await user.click(screen.getByRole("button", { name: "15 minutes before" }));
+
+    // Add custom 2 hours reminder via form
+    await user.click(screen.getByRole("button", { name: /Add reminder/i }));
+
+    const saveBtn = screen.getByRole("button", { name: /Save preferences/i });
+    expect(saveBtn).toBeEnabled();
+    await user.click(saveBtn);
+
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith(
+        {
+          preferences: [
+            {
+              type: "DepartureReminder",
+              emailEnabled: true,
+              pushEnabled: true,
+              inAppEnabled: true,
+            },
+          ],
+          departureReminderMinutes: [1440, 120, 60, 15],
+        },
+        "jwt-123"
+      );
+    });
   });
 });

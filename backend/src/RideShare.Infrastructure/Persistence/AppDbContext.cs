@@ -34,6 +34,8 @@ public class AppDbContext : IdentityDbContext<
     public DbSet<UserBlock> UserBlocks { get; set; } = default!;
     public DbSet<RefreshToken> RefreshTokens { get; set; } = default!;
     public DbSet<UserNotificationPreference> UserNotificationPreferences { get; set; } = default!;
+    public DbSet<DepartureReminderLog> DepartureReminderLogs { get; set; } = default!;
+    public DbSet<TripShare> TripShares { get; set; } = default!;
     public DbSet<UserDevice> UserDevices { get; set; } = default!;
     public DbSet<IdempotencyRecord> IdempotencyRecords { get; set; } = default!;
 
@@ -73,6 +75,7 @@ public class AppDbContext : IdentityDbContext<
         builder.Entity<User>().Property(u => u.Email).HasMaxLength(128);
         builder.Entity<User>().Property(u => u.PhoneNumber).HasMaxLength(64);
         builder.Entity<User>().Property(u => u.PreferredLocale).HasMaxLength(16);
+        builder.Entity<User>().Property(u => u.DepartureReminderMinutes).HasMaxLength(128);
         builder.Entity<Role>().Property(r => r.DisplayName).HasMaxLength(64);
 
         // Transport
@@ -439,6 +442,58 @@ public class AppDbContext : IdentityDbContext<
             .HasIndex(p => new { p.UserId, p.NotificationType }, "IX_UserNotificationPreferences_Active_User_Type")
             .IsUnique()
             .HasFilter("\"IsDeleted\" = false");
+
+        // DepartureReminderLog
+        builder.Entity<DepartureReminderLog>()
+            .HasOne(l => l.Transport)
+            .WithMany(t => t.DepartureReminderLogs)
+            .HasForeignKey(l => l.TransportId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<DepartureReminderLog>()
+            .HasOne(l => l.User)
+            .WithMany()
+            .HasForeignKey(l => l.UserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<DepartureReminderLog>()
+            .HasIndex(
+                l => new { l.TransportId, l.UserId, l.LeadMinutes, l.ScheduledDepartureAtUtc },
+                "IX_DepartureReminderLogs_Unique_Dispatch")
+            .IsUnique()
+            .HasFilter("\"IsDeleted\" = false");
+
+        builder.Entity<DepartureReminderLog>()
+            .HasIndex(l => new { l.TransportId, l.IsDeleted }, "IX_DepartureReminderLogs_Transport_IsDeleted");
+
+        // TripShare
+        builder.Entity<TripShare>()
+            .HasOne(s => s.Transport)
+            .WithMany(t => t.TripShares)
+            .HasForeignKey(s => s.TransportId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<TripShare>()
+            .HasOne(s => s.CreatedByUser)
+            .WithMany()
+            .HasForeignKey(s => s.CreatedByUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<TripShare>().Property(s => s.Token).HasMaxLength(64).IsRequired();
+
+        builder.Entity<TripShare>()
+            .HasIndex(s => s.Token, "IX_TripShares_Token")
+            .IsUnique();
+
+        builder.Entity<TripShare>()
+            .HasIndex(
+                s => new { s.TransportId, s.CreatedByUserId, s.IsDeleted, s.RevokedAtUtc, s.ExpiresAtUtc },
+                "IX_TripShares_Transport_User_Active");
+
+        builder.Entity<TripShare>()
+            .HasIndex(
+                s => new { s.CreatedByUserId, s.IsDeleted, s.RevokedAtUtc },
+                "IX_TripShares_User_Active");
 
         // UserDevice
         builder.Entity<UserDevice>()

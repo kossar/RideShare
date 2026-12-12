@@ -37,6 +37,7 @@ export const CAccountExportData = "Account/ExportData";
 export const CTransportNeeds = "TransportNeeds";
 export const CTransportOffers = "TransportOffers";
 export const CTransports = "Transports";
+export const CTripShares = "TripShares";
 export const CTransportAds = "Transports/Latest?count=";
 export const CLocations = "Locations";
 export const CGeocode = "Locations/geocode";

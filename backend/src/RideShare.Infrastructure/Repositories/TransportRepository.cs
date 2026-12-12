@@ -2022,4 +2022,161 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 t.TransportNeed.IsAd))
             .ToListAsync(cancellationToken);
     }
+
+    public async Task<TransportCalendarExportInfo?> GetCalendarExportInfoAsync(
+        Guid transportId,
+        CancellationToken cancellationToken = default)
+    {
+        var row = await ReadOnlyQueryable
+            .Where(t => t.Id == transportId
+                        && t.TransportNeed != null && !t.TransportNeed.IsDeleted
+                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted)
+            .Select(t => new
+            {
+                t.Id,
+                t.Status,
+                NeedUserId = t.TransportNeed!.UserId,
+                OfferUserId = t.TransportOffer!.UserId,
+                TargetAdId = t.TransportNeed.IsAd ? t.TransportNeedId : t.TransportOfferId,
+                IsNeedAd = t.TransportNeed.IsAd,
+                OriginCity = t.TransportNeed.IsAd
+                    ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.City : string.Empty)
+                    : (t.TransportOffer.StartLocation != null ? t.TransportOffer.StartLocation.City : string.Empty),
+                OriginAddress = t.TransportNeed.IsAd
+                    ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.Address : null)
+                    : (t.TransportOffer.StartLocation != null ? t.TransportOffer.StartLocation.Address : null),
+                OriginLatitude = t.TransportNeed.IsAd
+                    ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.Latitude : null)
+                    : (t.TransportOffer.StartLocation != null ? t.TransportOffer.StartLocation.Latitude : null),
+                OriginLongitude = t.TransportNeed.IsAd
+                    ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.Longitude : null)
+                    : (t.TransportOffer.StartLocation != null ? t.TransportOffer.StartLocation.Longitude : null),
+                DestinationCity = t.TransportNeed.IsAd
+                    ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.City : string.Empty)
+                    : (t.TransportOffer.DestinationLocation != null ? t.TransportOffer.DestinationLocation.City : string.Empty),
+                DestinationAddress = t.TransportNeed.IsAd
+                    ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.Address : null)
+                    : (t.TransportOffer.DestinationLocation != null ? t.TransportOffer.DestinationLocation.Address : null),
+                DestinationLatitude = t.TransportNeed.IsAd
+                    ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.Latitude : null)
+                    : (t.TransportOffer.DestinationLocation != null ? t.TransportOffer.DestinationLocation.Latitude : null),
+                DestinationLongitude = t.TransportNeed.IsAd
+                    ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.Longitude : null)
+                    : (t.TransportOffer.DestinationLocation != null ? t.TransportOffer.DestinationLocation.Longitude : null),
+                StartAtUtc = t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt,
+                PassengerFullName = t.TransportNeed.User != null
+                    ? (t.TransportNeed.User.FirstName + " " + t.TransportNeed.User.LastName).Trim()
+                    : string.Empty,
+                DriverFullName = t.TransportOffer.User != null
+                    ? (t.TransportOffer.User.FirstName + " " + t.TransportOffer.User.LastName).Trim()
+                    : string.Empty,
+                VehicleMake = t.TransportOffer.Vehicle != null ? t.TransportOffer.Vehicle.Make : null,
+                VehicleModel = t.TransportOffer.Vehicle != null ? t.TransportOffer.Vehicle.Model : null,
+                VehicleNumber = t.TransportOffer.Vehicle != null ? t.TransportOffer.Vehicle.Number : null,
+                StopWaypoints = t.TransportOffer.StopLocations!
+                    .Where(st => !st.IsDeleted && st.Latitude != null && st.Longitude != null)
+                    .OrderBy(st => st.OrderIndex)
+                    .Select(st => new { Lat = st.Latitude!.Value, Lng = st.Longitude!.Value })
+                    .ToList()
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (row == null)
+        {
+            return null;
+        }
+
+        var vehicleParts = new[] { row.VehicleMake, row.VehicleModel }
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Select(s => s!.Trim())
+            .ToArray();
+        var vehicleTitle = string.Join(" ", vehicleParts);
+        var vehicleSummary = string.IsNullOrWhiteSpace(vehicleTitle)
+            ? (string.IsNullOrWhiteSpace(row.VehicleNumber) ? null : row.VehicleNumber.Trim())
+            : (string.IsNullOrWhiteSpace(row.VehicleNumber) ? vehicleTitle : $"{vehicleTitle} ({row.VehicleNumber.Trim()})");
+
+        return new TransportCalendarExportInfo(
+            row.Id,
+            row.Status,
+            row.NeedUserId,
+            row.OfferUserId,
+            row.TargetAdId,
+            row.IsNeedAd,
+            row.OriginCity,
+            row.OriginAddress,
+            row.OriginLatitude,
+            row.OriginLongitude,
+            row.DestinationCity,
+            row.DestinationAddress,
+            row.DestinationLatitude,
+            row.DestinationLongitude,
+            row.StartAtUtc,
+            row.PassengerFullName,
+            row.DriverFullName,
+            vehicleSummary,
+            row.IsNeedAd ? [] : row.StopWaypoints.Select(w => (w.Lat, w.Lng)).ToArray());
+    }
+
+    public Task<TransportShareAccessInfo?> GetShareAccessInfoAsync(
+        Guid transportId,
+        CancellationToken cancellationToken = default)
+    {
+        return ReadOnlyQueryable
+            .Where(t => t.Id == transportId
+                        && t.TransportNeed != null && !t.TransportNeed.IsDeleted
+                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted)
+            .Select(t => new TransportShareAccessInfo(
+                t.Id,
+                t.Status,
+                t.TransportNeed!.UserId,
+                t.TransportOffer!.UserId,
+                t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt))
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<DueDepartureReminderCandidate>> GetAcceptedRidesForDepartureRemindersAsync(
+        DateTime minStartAtUtc,
+        DateTime maxStartAtUtc,
+        int batchSize,
+        CancellationToken cancellationToken = default)
+    {
+        var nowOffset = new DateTimeOffset(DateTime.SpecifyKind(minStartAtUtc, DateTimeKind.Utc));
+        return await ReadOnlyQueryable
+            .Where(t => t.Status == ETransportStatus.Accepted
+                        && t.TransportNeed != null && !t.TransportNeed.IsDeleted
+                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted
+                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > minStartAtUtc
+                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= maxStartAtUtc)
+            .OrderBy(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
+            .ThenBy(t => t.Id)
+            .Take(batchSize)
+            .Select(t => new DueDepartureReminderCandidate(
+                t.Id,
+                t.TransportNeed!.IsAd ? t.TransportNeedId : t.TransportOfferId,
+                t.TransportNeed.IsAd,
+                t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt,
+                t.TransportNeed.IsAd
+                    ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.City : string.Empty)
+                    : (t.TransportOffer!.StartLocation != null ? t.TransportOffer.StartLocation.City : string.Empty),
+                t.TransportNeed.IsAd
+                    ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.City : string.Empty)
+                    : (t.TransportOffer!.DestinationLocation != null ? t.TransportOffer.DestinationLocation.City : string.Empty),
+                t.TransportNeed.UserId,
+                t.TransportNeed.User != null ? t.TransportNeed.User.Email : null,
+                t.TransportNeed.User != null ? (t.TransportNeed.User.FirstName + " " + t.TransportNeed.User.LastName).Trim() : string.Empty,
+                t.TransportNeed.User != null ? t.TransportNeed.User.PreferredLocale : null,
+                t.TransportNeed.User != null ? t.TransportNeed.User.DepartureReminderMinutes : null,
+                t.TransportNeed.User != null
+                    && !t.TransportNeed.User.IsDeleted
+                    && (t.TransportNeed.User.LockoutEnd == null || t.TransportNeed.User.LockoutEnd <= nowOffset),
+                t.TransportOffer!.UserId,
+                t.TransportOffer.User != null ? t.TransportOffer.User.Email : null,
+                t.TransportOffer.User != null ? (t.TransportOffer.User.FirstName + " " + t.TransportOffer.User.LastName).Trim() : string.Empty,
+                t.TransportOffer.User != null ? t.TransportOffer.User.PreferredLocale : null,
+                t.TransportOffer.User != null ? t.TransportOffer.User.DepartureReminderMinutes : null,
+                t.TransportOffer.User != null
+                    && !t.TransportOffer.User.IsDeleted
+                    && (t.TransportOffer.User.LockoutEnd == null || t.TransportOffer.User.LockoutEnd <= nowOffset)))
+            .ToListAsync(cancellationToken);
+    }
 }

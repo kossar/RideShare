@@ -42,6 +42,7 @@ const MySchedule = lazy(() => import("./containers/schedule/MySchedule"));
 const MessagesIndex = lazy(() => import("./containers/messages/MessagesIndex"));
 const AdminDashboard = lazy(() => import("./containers/admin/AdminDashboard"));
 const PublicProfile = lazy(() => import("./containers/users/PublicProfile"));
+const PublicTripShare = lazy(() => import("./containers/trips/PublicTripShare"));
 
 function App() {
   const { t } = useTranslation();
@@ -197,6 +198,8 @@ function App() {
                   />
                   <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
                   <Route path="/transportoffers" element={<TransportOffersIndex />} />
+
+                  <Route path="/trip/:token" element={<PublicTripShare />} />
 
                   <Route path="*" element={<Page404 />} />
                 </Routes>

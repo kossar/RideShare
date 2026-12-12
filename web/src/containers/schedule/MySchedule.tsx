@@ -2,6 +2,7 @@ import ChatIcon from "@mui/icons-material/ChatBubbleOutline";
 import DirectionsCarIcon from "@mui/icons-material/DirectionsCarOutlined";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import PhoneIcon from "@mui/icons-material/PhoneOutlined";
+import ShareIcon from "@mui/icons-material/ShareOutlined";
 import StarIcon from "@mui/icons-material/StarRounded";
 import {
   Alert,
@@ -43,6 +44,8 @@ import { getMatchStatusBadge, isMatchChatReadOnly } from "../../components/ads/M
 import ReportNoShowDialog from "../../components/ads/ReportNoShowDialog";
 import RideChatDrawer from "../../components/chat/RideChatDrawer";
 import ReviewDialog from "../../components/reviews/ReviewDialog";
+import AddToCalendarMenu from "../../components/trips/AddToCalendarMenu";
+import TripShareDialog from "../../components/trips/TripShareDialog";
 import { AppContext } from "../../context/AppContext";
 import { formatMatchedStopLabel } from "../../helpers/multiStopHelpers";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
@@ -141,6 +144,10 @@ const MySchedule = () => {
   const [moreMenuState, setMoreMenuState] = useState<{
     anchorEl: HTMLElement;
     item: ScheduleItemModel;
+  } | null>(null);
+  const [shareTarget, setShareTarget] = useState<{
+    transportId: string;
+    routeLabel: string;
   } | null>(null);
 
   const handleChatRead = useCallback((transportId: string) => {
@@ -526,6 +533,32 @@ const MySchedule = () => {
               {t("chat.openChat")}
             </Button>
           </Badge>
+        ) : null}
+        {item.status === "Accepted" && item.id && auth.token && item.startAt ? (
+          <>
+            <AddToCalendarMenu
+              transportId={item.id}
+              originCity={item.originCity}
+              originAddress={item.originAddress}
+              destinationCity={item.destinationCity}
+              startAt={item.startAt}
+              deepLinkPath={getDetailPath(item)}
+              jwt={auth.token}
+            />
+            <Button
+              variant="outlined"
+              size="small"
+              startIcon={<ShareIcon fontSize="small" />}
+              onClick={() =>
+                setShareTarget({
+                  transportId: item.id!,
+                  routeLabel: `${item.originCity} → ${item.destinationCity}`,
+                })
+              }
+            >
+              {t("trips.shareStatus")}
+            </Button>
+          </>
         ) : null}
         <Button
           component={RouterLink}
@@ -1096,6 +1129,13 @@ const MySchedule = () => {
               </MenuItem>
             ) : null}
           </Menu>
+          <TripShareDialog
+            open={Boolean(shareTarget)}
+            transportId={shareTarget?.transportId ?? null}
+            routeLabel={shareTarget?.routeLabel}
+            jwt={auth.token}
+            onClose={() => setShareTarget(null)}
+          />
         </>
       ) : null}
     </Container>

@@ -19,7 +19,8 @@ public enum NotificationContentKey
     ReviewReminder,
     MatchCancelledByCascade,
     RideDetailsUpdated,
-    InstantBookDriverConfirmed
+    InstantBookDriverConfirmed,
+    DepartureReminder
 }
 
 public sealed record NotificationTemplate(
@@ -43,6 +44,7 @@ public sealed record NotificationTemplate(
         NotificationContentKey.MatchCancelledByCascade => "notification.matchCancelledByCascade",
         NotificationContentKey.RideDetailsUpdated => "notification.rideDetailsUpdated",
         NotificationContentKey.InstantBookDriverConfirmed => "notification.instantBookDriverConfirmed",
+        NotificationContentKey.DepartureReminder => "notification.departureReminder",
         _ => "notification.generic"
     };
 
@@ -108,6 +110,7 @@ public static class NotificationLocalizer
             NotificationContentKey.InstantBookDriverConfirmed => isEstonian
                 ? ("Kiirbroneering kinnitatud", "Reisija broneeris automaatselt koha sinu sõidupakkumisel.")
                 : ("Instant booking confirmed", "A passenger instantly booked a seat on your ride offer."),
+            NotificationContentKey.DepartureReminder => RenderDepartureReminder(p, isEstonian),
             _ => (string.Empty, string.Empty)
         };
 
@@ -367,4 +370,87 @@ public static class NotificationLocalizer
         "intermediateStops" => isEstonian ? "vahepeatusi" : "intermediate stops",
         _ => key
     };
+
+    private static (string Title, string Body) RenderDepartureReminder(IReadOnlyDictionary<string, string> p, bool isEstonian)
+    {
+        var origin = p.GetValueOrDefault("originCity")?.Trim();
+        var dest = p.GetValueOrDefault("destinationCity")?.Trim();
+        var hasRoute = !string.IsNullOrWhiteSpace(origin) && !string.IsNullOrWhiteSpace(dest);
+        var routeLabel = hasRoute ? $"{origin} → {dest}" : (isEstonian ? "sinu sõit" : "your ride");
+        var counterpart = p.GetValueOrDefault("counterpartName")?.Trim();
+
+        var leadMinutes = 60;
+        if (p.TryGetValue("leadMinutes", out var rawLead)
+            && int.TryParse(rawLead, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedLead)
+            && parsedLead > 0)
+        {
+            leadMinutes = parsedLead;
+        }
+
+        var locale = isEstonian ? SupportedLocales.Estonian : SupportedLocales.EnglishUk;
+        var culture = SupportedLocales.GetCultureInfo(locale);
+        var formattedDate = string.Empty;
+        if (p.TryGetValue("startAtUtc", out var rawStartAt)
+            && DateTime.TryParse(rawStartAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var startAtUtc))
+        {
+            var tz = SupportedLocales.GetDisplayTimeZone(locale);
+            var localTime = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(startAtUtc, DateTimeKind.Utc), tz);
+            var tzOffset = tz.GetUtcOffset(localTime);
+            var offsetText = tzOffset == TimeSpan.Zero
+                ? "UTC"
+                : $"UTC{(tzOffset >= TimeSpan.Zero ? "+" : "-")}{tzOffset:hh\\:mm}";
+            var datePattern = isEstonian ? "dd.MM.yyyy HH:mm" : "yyyy-MM-dd HH:mm";
+            formattedDate = $"{localTime.ToString(datePattern, culture)} ({offsetText})";
+        }
+
+        var leadLabel = FormatLeadTime(leadMinutes, isEstonian);
+
+        if (isEstonian)
+        {
+            var title = $"Meeldetuletus ({leadLabel}): {routeLabel}";
+            var timePart = string.IsNullOrEmpty(formattedDate) ? string.Empty : $" ({formattedDate})";
+            var withPart = string.IsNullOrWhiteSpace(counterpart) ? string.Empty : $" Sõidukaaslane: {counterpart}.";
+            var body = $"Sinu sõit ({routeLabel}) väljub {leadLabel} pärast{timePart}.{withPart}";
+            return (title, body);
+        }
+        else
+        {
+            var title = $"Upcoming ride in {leadLabel}: {routeLabel}";
+            var timePart = string.IsNullOrEmpty(formattedDate) ? string.Empty : $" ({formattedDate})";
+            var withPart = string.IsNullOrWhiteSpace(counterpart) ? string.Empty : $" Ride companion: {counterpart}.";
+            var body = $"Your ride ({routeLabel}) departs in {leadLabel}{timePart}.{withPart}";
+            return (title, body);
+        }
+    }
+
+    private static string FormatLeadTime(int leadMinutes, bool isEstonian)
+    {
+        if (isEstonian)
+        {
+            if (leadMinutes >= 2880 && leadMinutes % 1440 == 0)
+            {
+                return $"{leadMinutes / 1440} päeva";
+            }
+
+            if (leadMinutes % 60 == 0)
+            {
+                return $"{leadMinutes / 60} tunni";
+            }
+
+            return $"{leadMinutes} minuti";
+        }
+
+        if (leadMinutes >= 2880 && leadMinutes % 1440 == 0)
+        {
+            return $"{leadMinutes / 1440} days";
+        }
+
+        if (leadMinutes % 60 == 0)
+        {
+            var hours = leadMinutes / 60;
+            return hours == 1 ? "1 hour" : $"{hours} hours";
+        }
+
+        return leadMinutes == 1 ? "1 minute" : $"{leadMinutes} minutes";
+    }
 }

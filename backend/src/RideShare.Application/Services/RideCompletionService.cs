@@ -186,6 +186,11 @@ public class RideCompletionService : IRideCompletionService
                 transitionedInBatch++;
                 totalCompleted++;
 
+                await ExpireTripSharesSafelyAsync(
+                    ride.TransportId,
+                    nowUtc + TripShareService.PostTerminalGracePeriod,
+                    cancellationToken);
+
                 await BroadcastMatchStatusChangedSafelyAsync(
                     [ride.PassengerUserId, ride.DriverUserId],
                     new MatchStatusChangedEvent(
@@ -353,6 +358,36 @@ public class RideCompletionService : IRideCompletionService
                 "Failed to broadcast realtime status change {Status} for transport {TransportId}.",
                 matchStatusChanged.Status,
                 matchStatusChanged.TransportId);
+        }
+    }
+
+    private async Task ExpireTripSharesSafelyAsync(
+        Guid transportId,
+        DateTime maxExpiresAtUtc,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var updated = await _unitOfWork.TripShares.ExpireActiveForTransportsAsync(
+                [transportId],
+                maxExpiresAtUtc,
+                cancellationToken);
+            if (updated > 0)
+            {
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _unitOfWork.ClearChangeTracker();
+            _logger.LogWarning(
+                ex,
+                "Failed to expire trip shares for completed transport {TransportId}.",
+                transportId);
         }
     }
 }

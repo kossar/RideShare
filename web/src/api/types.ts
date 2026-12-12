@@ -86,6 +86,10 @@ export type SendChatMessageRequest =
   ApiSchemas["RideShare.Application.DTOs.Transport.SendChatMessageRequest"];
 export type MatchStatusChangedEvent =
   ApiSchemas["RideShare.Application.DTOs.Transport.MatchStatusChangedEvent"];
+export type TripShareLinkModel =
+  ApiSchemas["RideShare.Application.DTOs.Transport.TripShareLinkModel"];
+export type PublicTripShareModel =
+  ApiSchemas["RideShare.Application.DTOs.Transport.PublicTripShareModel"];
 
 export type FaqItemModel = ApiSchemas["RideShare.Application.DTOs.Faq.FaqItemModel"];
 export type CreateUpdateFaqRequest =

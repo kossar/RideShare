@@ -1,0 +1,221 @@
+import DirectionsCarIcon from "@mui/icons-material/DirectionsCarOutlined";
+import PersonIcon from "@mui/icons-material/PersonOutline";
+import RouteIcon from "@mui/icons-material/RouteOutlined";
+import ScheduleIcon from "@mui/icons-material/ScheduleOutlined";
+import VerifiedUserIcon from "@mui/icons-material/VerifiedUserOutlined";
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  Chip,
+  Container,
+  Divider,
+  Skeleton,
+  Stack,
+  Typography,
+} from "@mui/material";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link as RouterLink, useParams } from "react-router-dom";
+import type { PublicTripShareModel } from "../../api/types";
+import { getMatchStatusBadge } from "../../components/ads/MatchCard";
+import { ToTextHelper } from "../../helpers/ToTextHelper";
+import { normalizeLanguage } from "../../i18n";
+import { TripShareService } from "../../services/TripShareService";
+
+const PublicTripShare = () => {
+  const { t, i18n } = useTranslation();
+  const lang = normalizeLanguage(i18n.language);
+  const { token } = useParams<{ token: string }>();
+
+  const [trip, setTrip] = useState<PublicTripShareModel | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const controllerRef = useRef<AbortController | null>(null);
+
+  const loadTrip = useCallback(async () => {
+    if (!token) {
+      setLoading(false);
+      setNotFound(true);
+      return;
+    }
+
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+
+    setLoading(true);
+    setNotFound(false);
+    setLoadError(null);
+
+    const res = await TripShareService.getByToken(token, controller.signal);
+    if (controller.signal.aborted || res.aborted) {
+      return;
+    }
+
+    if (res.ok && res.data) {
+      setTrip(res.data);
+    } else if (res.statusCode === 404) {
+      setNotFound(true);
+    } else {
+      setLoadError(res.messages?.filter(Boolean).join(" ") || t("trips.publicLoadFailed"));
+    }
+    setLoading(false);
+  }, [t, token]);
+
+  useEffect(() => {
+    void loadTrip();
+    return () => {
+      controllerRef.current?.abort();
+    };
+  }, [loadTrip]);
+
+  const statusBadge = trip ? getMatchStatusBadge(trip.status, t) : null;
+  const vehicleTitle = trip ? [trip.vehicleMake, trip.vehicleModel].filter(Boolean).join(" ") : "";
+
+  return (
+    <Container maxWidth="sm" sx={{ my: 4 }}>
+      {loading ? (
+        <Card>
+          <CardContent>
+            <Stack spacing={2}>
+              <Skeleton variant="text" height={36} width="70%" />
+              <Skeleton variant="rounded" height={88} />
+              <Skeleton variant="rounded" height={72} />
+            </Stack>
+          </CardContent>
+        </Card>
+      ) : notFound ? (
+        <Card variant="outlined">
+          <CardContent>
+            <Stack spacing={2}>
+              <Alert severity="warning">{t("trips.publicUnavailable")}</Alert>
+              <Typography variant="body2" color="text.secondary">
+                {t("trips.publicUnavailableHint")}
+              </Typography>
+              <Box>
+                <Button component={RouterLink} to="/" variant="contained" size="small">
+                  {t("nav.home")}
+                </Button>
+              </Box>
+            </Stack>
+          </CardContent>
+        </Card>
+      ) : loadError !== null || !trip ? (
+        <Alert
+          severity="error"
+          action={
+            <Button color="inherit" size="small" onClick={() => void loadTrip()}>
+              {t("common.retry")}
+            </Button>
+          }
+        >
+          {loadError || t("trips.publicLoadFailed")}
+        </Alert>
+      ) : (
+        <Card>
+          <CardHeader
+            sx={{
+              bgcolor: "primary.main",
+              color: "primary.contrastText",
+            }}
+            avatar={<VerifiedUserIcon />}
+            title={t("trips.publicTitle")}
+            titleTypographyProps={{ component: "h1", variant: "h5" }}
+            subheader={t("trips.publicSubtitle")}
+            subheaderTypographyProps={{ color: "inherit" }}
+            action={
+              statusBadge ? (
+                <Chip
+                  label={statusBadge.label}
+                  color={statusBadge.color}
+                  size="small"
+                  sx={{ mt: 1, mr: 1 }}
+                />
+              ) : null
+            }
+          />
+          <CardContent>
+            <Stack spacing={2.5}>
+              <Stack direction="row" spacing={1.5} alignItems="flex-start">
+                <RouteIcon color="primary" sx={{ mt: 0.25 }} />
+                <Box>
+                  <Typography variant="subtitle2" color="text.secondary">
+                    {t("trips.publicRouteLabel")}
+                  </Typography>
+                  <Typography variant="h6">
+                    {trip.originCity} &rarr; {trip.destinationCity}
+                  </Typography>
+                  {trip.stopCities && trip.stopCities.length > 0 ? (
+                    <Stack
+                      direction="row"
+                      spacing={0.75}
+                      flexWrap="wrap"
+                      useFlexGap
+                      sx={{ mt: 0.75 }}
+                    >
+                      {trip.stopCities.map((city, idx) => (
+                        <Chip key={`${city}-${idx}`} label={city} size="small" variant="outlined" />
+                      ))}
+                    </Stack>
+                  ) : null}
+                </Box>
+              </Stack>
+
+              <Stack direction="row" spacing={1.5} alignItems="flex-start">
+                <ScheduleIcon color="action" sx={{ mt: 0.25 }} />
+                <Box>
+                  <Typography variant="subtitle2" color="text.secondary">
+                    {t("trips.publicDepartureLabel")}
+                  </Typography>
+                  <Typography variant="body1">
+                    {ToTextHelper.dateToText(trip.startAt, lang)}
+                  </Typography>
+                </Box>
+              </Stack>
+
+              <Divider />
+
+              <Stack direction="row" spacing={1.5} alignItems="flex-start">
+                <PersonIcon color="action" sx={{ mt: 0.25 }} />
+                <Box>
+                  <Typography variant="subtitle2" color="text.secondary">
+                    {t("trips.publicDriverLabel")}
+                  </Typography>
+                  <Typography variant="body1">{trip.driverFirstName}</Typography>
+                </Box>
+              </Stack>
+
+              {vehicleTitle || trip.vehiclePlate ? (
+                <Stack direction="row" spacing={1.5} alignItems="flex-start">
+                  <DirectionsCarIcon color="action" sx={{ mt: 0.25 }} />
+                  <Box>
+                    <Typography variant="subtitle2" color="text.secondary">
+                      {t("trips.publicVehicleLabel")}
+                    </Typography>
+                    <Typography variant="body1">
+                      {vehicleTitle || t("common.vehicle")}
+                      {trip.vehiclePlate ? ` (${trip.vehiclePlate})` : ""}
+                    </Typography>
+                  </Box>
+                </Stack>
+              ) : null}
+
+              <Alert severity="info" variant="outlined">
+                {t("trips.publicSafetyFooter", {
+                  date: ToTextHelper.dateToText(trip.expiresAtUtc, lang),
+                })}
+              </Alert>
+            </Stack>
+          </CardContent>
+        </Card>
+      )}
+    </Container>
+  );
+};
+
+export default PublicTripShare;

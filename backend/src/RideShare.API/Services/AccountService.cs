@@ -856,6 +856,7 @@ internal sealed class AccountService : IAccountService
                 await _unitOfWork.UserBlocks.SoftDeleteByUserIdAsync(appUser.Id, now, ct);
                 await _unitOfWork.NotificationPreferences.SoftDeleteByUserIdAsync(appUser.Id, now, ct);
                 await _unitOfWork.UserDevices.SoftDeleteByUserIdAsync(appUser.Id, now, ct);
+                await _unitOfWork.TripShares.RevokeAllForUserAsync(appUser.Id, now, ct);
                 await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(appUser.Id, now, ct);
                 await _unitOfWork.SaveChangesAsync(ct);
 

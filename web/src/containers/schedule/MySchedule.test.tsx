@@ -1088,4 +1088,57 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
     });
     expect(countSpy).toHaveBeenCalledWith("jwt-123", "Driver", expect.any(AbortSignal));
   });
+
+  it("shows Add to Calendar and Share Trip Status controls only for Accepted rides", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(TransportService, "getSchedulePaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: sampleSchedule,
+        page: 1,
+        pageSize: 50,
+        totalCount: sampleSchedule.length,
+        totalPages: 1,
+      },
+    });
+    const shareSpy = vi.spyOn(TransportService, "createOrGetShareLink").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        token: "sched-tok-1",
+        sharePath: "/trip/sched-tok-1",
+        shareUrl: "https://rideshare.ee/trip/sched-tok-1",
+        expiresAtUtc: "2026-12-21T10:00:00Z",
+        createdAtUtc: "2026-12-19T10:00:00Z",
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <MySchedule />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const calButtons = await screen.findAllByRole("button", { name: /^Lisa kalendrisse$/i });
+    const shareButtons = screen.getAllByRole("button", { name: /^Jaga sõidu staatust$/i });
+    // Desktop + mobile view render for the single Accepted item (not for the Open item)
+    expect(calButtons).toHaveLength(2);
+    expect(shareButtons).toHaveLength(2);
+
+    await user.click(shareButtons[0]);
+    await waitFor(() => {
+      expect(shareSpy).toHaveBeenCalledWith("match-1", "jwt-123");
+    });
+    expect(await screen.findByRole("textbox", { name: /Sõidu turvalink/i })).toHaveValue(
+      `${window.location.origin}/trip/sched-tok-1`
+    );
+  });
 });

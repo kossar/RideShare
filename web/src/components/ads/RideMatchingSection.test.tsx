@@ -1654,4 +1654,61 @@ describe("RideMatchingSection", () => {
       confirmedHeading.compareDocumentPosition(historyHeading) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
   });
+
+  it("renders Add to Calendar and Share Trip Status actions on accepted matches", async () => {
+    const user = userEvent.setup();
+    const acceptedMatch: TransportMatchModel = {
+      ...submittedMatch,
+      id: "match-accepted-1",
+      status: "Accepted",
+      canCancel: true,
+    };
+
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: paged([acceptedMatch]),
+    });
+    const shareSpy = vi.spyOn(TransportService, "createOrGetShareLink").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        token: "ad-tok-1",
+        sharePath: "/trip/ad-tok-1",
+        shareUrl: "https://rideshare.ee/trip/ad-tok-1",
+        expiresAtUtc: "2026-12-21T10:00:00Z",
+        createdAtUtc: "2026-12-19T10:00:00Z",
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={false}
+          defaultCount={3}
+          defaultPrice={15}
+          startAt="2026-12-20T10:00:00Z"
+          routeInfo={{
+            originCity: "Tallinn",
+            destinationCity: "Tartu",
+            startAt: "2026-12-20T10:00:00Z",
+            deepLinkPath: "/transportoffers/offer-1",
+          }}
+          jwt="jwt-passenger"
+        />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByRole("button", { name: /^Lisa kalendrisse$/i })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Jaga sõidu staatust$/i }));
+
+    await waitFor(() => {
+      expect(shareSpy).toHaveBeenCalledWith("match-accepted-1", "jwt-passenger");
+    });
+    expect(await screen.findByRole("textbox", { name: /Sõidu turvalink/i })).toHaveValue(
+      `${window.location.origin}/trip/ad-tok-1`
+    );
+  });
 });

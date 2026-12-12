@@ -1,0 +1,98 @@
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using RideShare.Application.Interfaces;
+using RideShare.Domain.Entities;
+using RideShare.Infrastructure.Persistence;
+
+namespace RideShare.Infrastructure.Repositories;
+
+public class DepartureReminderLogRepository
+    : BaseRepository<DepartureReminderLog>, IDepartureReminderLogRepository
+{
+    public DepartureReminderLogRepository(AppDbContext dbContext) : base(dbContext)
+    {
+    }
+
+    public async Task<HashSet<(Guid TransportId, Guid UserId, int LeadMinutes, DateTime ScheduledDepartureAtUtc)>> GetSentKeysAsync(
+        IReadOnlyCollection<Guid> transportIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (transportIds.Count == 0)
+        {
+            return [];
+        }
+
+        var rows = await ReadOnlyQueryable
+            .Where(l => transportIds.Contains(l.TransportId))
+            .Select(l => new
+            {
+                l.TransportId,
+                l.UserId,
+                l.LeadMinutes,
+                l.ScheduledDepartureAtUtc
+            })
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .Select(r => (
+                r.TransportId,
+                r.UserId,
+                r.LeadMinutes,
+                DateTime.SpecifyKind(r.ScheduledDepartureAtUtc, DateTimeKind.Utc)))
+            .ToHashSet();
+    }
+
+    public async Task<bool> TryRecordSentAsync(
+        DepartureReminderLog log,
+        CancellationToken cancellationToken = default)
+    {
+        var scheduledUtc = DateTime.SpecifyKind(log.ScheduledDepartureAtUtc, DateTimeKind.Utc);
+        log.ScheduledDepartureAtUtc = scheduledUtc;
+
+        if (!DbContext.Database.IsRelational())
+        {
+            var exists = await ReadOnlyQueryable.AnyAsync(
+                l => l.TransportId == log.TransportId
+                     && l.UserId == log.UserId
+                     && l.LeadMinutes == log.LeadMinutes
+                     && l.ScheduledDepartureAtUtc == scheduledUtc,
+                cancellationToken);
+            if (exists)
+            {
+                return false;
+            }
+        }
+
+        DbSet.Add(log);
+        try
+        {
+            await DbContext.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            DbContext.Entry(log).State = EntityState.Detached;
+            return false;
+        }
+    }
+
+    public async Task DeleteByIdAsync(
+        Guid logId,
+        CancellationToken cancellationToken = default)
+    {
+        if (DbContext.Database.IsRelational())
+        {
+            await DbSet
+                .Where(l => l.Id == logId)
+                .ExecuteDeleteAsync(cancellationToken);
+            return;
+        }
+
+        var entity = await DbSet.FirstOrDefaultAsync(l => l.Id == logId, cancellationToken);
+        if (entity != null)
+        {
+            DbSet.Remove(entity);
+            await DbContext.SaveChangesAsync(cancellationToken);
+        }
+    }
+}

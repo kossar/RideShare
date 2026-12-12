@@ -81,6 +81,10 @@ public class MatchLifecycleService : IMatchLifecycleService
         }
 
         await _unitOfWork.Transports.CancelMatchesAsync(uniqueIds, safeReason, cancellationToken);
+        await _unitOfWork.TripShares.ExpireActiveForTransportsAsync(
+            uniqueIds,
+            now + TripShareService.PostTerminalGracePeriod,
+            cancellationToken);
         return new MatchCascadeResult(notifications, realtimeEvents);
     }
 
@@ -194,6 +198,10 @@ public class MatchLifecycleService : IMatchLifecycleService
         }
 
         await _unitOfWork.Transports.CancelMatchesAsync(uniqueIds, safeReason, cancellationToken);
+        await _unitOfWork.TripShares.ExpireActiveForTransportsAsync(
+            uniqueIds,
+            now + TripShareService.PostTerminalGracePeriod,
+            cancellationToken);
         return new MatchCascadeResult(notifications, realtimeEvents);
     }
 

@@ -1,5 +1,6 @@
 import ChatIcon from "@mui/icons-material/ChatBubbleOutline";
 import FlagIcon from "@mui/icons-material/FlagOutlined";
+import ShareIcon from "@mui/icons-material/ShareOutlined";
 import StarIcon from "@mui/icons-material/StarRounded";
 import {
   Alert,
@@ -23,6 +24,17 @@ import { normalizeLanguage } from "../../i18n";
 import RatingBadge from "../reviews/RatingBadge";
 import ReliabilityBadges from "../reviews/ReliabilityBadges";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
+import AddToCalendarMenu from "../trips/AddToCalendarMenu";
+
+export interface MatchRouteInfo {
+  originCity: string;
+  originAddress?: string | null;
+  destinationCity: string;
+  destinationAddress?: string | null;
+  startAt?: string | null;
+  estimatedMinutes?: number | null;
+  deepLinkPath?: string | null;
+}
 
 function formatPerSeatUnit(totalPrice: number, seats: number): number {
   return Math.round((totalPrice / seats) * 100) / 100;
@@ -77,6 +89,8 @@ export interface MatchCardProps {
   match: TransportMatchModel;
   isNeed: boolean;
   isBusy: boolean;
+  jwt?: string;
+  routeInfo?: MatchRouteInfo;
   onOpenChat: (target: ChatTarget) => void;
   onDecision: (matchId: string, action: "accept" | "decline") => void;
   onRequestCancel: (matchId: string) => void;
@@ -84,12 +98,15 @@ export interface MatchCardProps {
   onReportNoShow?: (matchId: string) => void;
   onReview?: (match: TransportMatchModel) => void;
   onReportUser?: (target: ReportUserTarget) => void;
+  onShareTrip?: (matchId: string) => void;
 }
 
 export const MatchCard = ({
   match,
   isNeed,
   isBusy,
+  jwt,
+  routeInfo,
   onOpenChat,
   onDecision,
   onRequestCancel,
@@ -97,6 +114,7 @@ export const MatchCard = ({
   onReportNoShow,
   onReview,
   onReportUser,
+  onShareTrip,
 }: MatchCardProps) => {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
@@ -291,6 +309,30 @@ export const MatchCard = ({
               </Button>
             </>
           ) : null}
+          {match.status === "Accepted" && match.id && jwt && routeInfo?.startAt ? (
+            <AddToCalendarMenu
+              transportId={match.id}
+              originCity={routeInfo.originCity}
+              originAddress={routeInfo.originAddress}
+              destinationCity={routeInfo.destinationCity}
+              destinationAddress={routeInfo.destinationAddress}
+              startAt={routeInfo.startAt}
+              estimatedMinutes={routeInfo.estimatedMinutes}
+              deepLinkPath={routeInfo.deepLinkPath}
+              jwt={jwt}
+            />
+          ) : null}
+          {match.status === "Accepted" && match.id && onShareTrip ? (
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<ShareIcon fontSize="small" />}
+              disabled={isBusy}
+              onClick={() => onShareTrip(match.id!)}
+            >
+              {t("trips.shareStatus")}
+            </Button>
+          ) : null}
           {!match.canDecide && match.canCancel && match.id ? (
             <Button
               size="small"
@@ -369,6 +411,8 @@ export interface ActiveUserMatchCardProps {
   match: TransportMatchModel;
   isNeed: boolean;
   isBusy: boolean;
+  jwt?: string;
+  routeInfo?: MatchRouteInfo;
   adOwnerUserId?: string;
   adOwnerName?: string | null;
   canRequestAgain?: boolean;
@@ -379,12 +423,15 @@ export interface ActiveUserMatchCardProps {
   onReview?: (match: TransportMatchModel) => void;
   onRequestAgain?: () => void;
   onReportUser?: (target: ReportUserTarget) => void;
+  onShareTrip?: (matchId: string) => void;
 }
 
 export const ActiveUserMatchCard = ({
   match,
   isNeed,
   isBusy,
+  jwt,
+  routeInfo,
   adOwnerUserId,
   adOwnerName,
   canRequestAgain = false,
@@ -395,6 +442,7 @@ export const ActiveUserMatchCard = ({
   onReview,
   onRequestAgain,
   onReportUser,
+  onShareTrip,
 }: ActiveUserMatchCardProps) => {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
@@ -481,6 +529,30 @@ export const ActiveUserMatchCard = ({
                 {t("chat.openChat")}
               </Button>
             </Badge>
+          ) : null}
+          {match.status === "Accepted" && match.id && jwt && routeInfo?.startAt ? (
+            <AddToCalendarMenu
+              transportId={match.id}
+              originCity={routeInfo.originCity}
+              originAddress={routeInfo.originAddress}
+              destinationCity={routeInfo.destinationCity}
+              destinationAddress={routeInfo.destinationAddress}
+              startAt={routeInfo.startAt}
+              estimatedMinutes={routeInfo.estimatedMinutes}
+              deepLinkPath={routeInfo.deepLinkPath}
+              jwt={jwt}
+            />
+          ) : null}
+          {match.status === "Accepted" && match.id && onShareTrip ? (
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<ShareIcon fontSize="small" />}
+              disabled={isBusy}
+              onClick={() => onShareTrip(match.id!)}
+            >
+              {t("trips.shareStatus")}
+            </Button>
           ) : null}
           {match.canCancel && match.id ? (
             <Button

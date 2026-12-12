@@ -31,12 +31,14 @@ import RideChatDrawer from "../chat/RideChatDrawer";
 import Errors from "../Errors";
 import ReportDialog from "../moderation/ReportDialog";
 import ReviewDialog from "../reviews/ReviewDialog";
+import TripShareDialog from "../trips/TripShareDialog";
 import CancelMatchDialog from "./CancelMatchDialog";
 import {
   ActiveUserMatchCard,
   type ChatTarget,
   isMatchChatReadOnly,
   MatchCard,
+  type MatchRouteInfo,
   type ReportUserTarget,
 } from "./MatchCard";
 import OfferForNeedForm from "./OfferForNeedForm";
@@ -55,6 +57,7 @@ export interface RideMatchingSectionProps {
   remainingSeats?: number;
   defaultPrice: number;
   startAt?: string | null;
+  routeInfo?: MatchRouteInfo;
   instantBookEnabled?: boolean;
   instantBookMinRating?: number | null;
   startLocation?: CreateUpdateLocationModel | null;
@@ -81,6 +84,7 @@ const RideMatchingSection = ({
   remainingSeats,
   defaultPrice,
   startAt,
+  routeInfo,
   instantBookEnabled = false,
   instantBookMinRating = null,
   startLocation = null,
@@ -137,6 +141,7 @@ const RideMatchingSection = ({
   const [reviewSuccess, setReviewSuccess] = useState(false);
   const [chatTarget, setChatTarget] = useState<ChatTarget | null>(null);
   const [broadcastDialogOpen, setBroadcastDialogOpen] = useState(false);
+  const [shareTransportId, setShareTransportId] = useState<string | null>(null);
   const requestIdRef = useRef(0);
   const tokenRef = useRef(jwt);
   tokenRef.current = jwt;
@@ -353,6 +358,8 @@ const RideMatchingSection = ({
       match={match}
       isNeed={isNeed}
       isBusy={busyId === match.id}
+      jwt={jwt}
+      routeInfo={routeInfo}
       onOpenChat={setChatTarget}
       onDecision={(matchId, action) => void handleDecision(matchId, action)}
       onRequestCancel={setCancelTargetId}
@@ -370,6 +377,7 @@ const RideMatchingSection = ({
         });
       }}
       onReportUser={setReportTarget}
+      onShareTrip={setShareTransportId}
     />
   );
 
@@ -918,6 +926,8 @@ const RideMatchingSection = ({
             match={activeUserMatch}
             isNeed={isNeed}
             isBusy={busyId === activeUserMatch.id}
+            jwt={jwt}
+            routeInfo={routeInfo}
             adOwnerUserId={adOwnerUserId}
             adOwnerName={adOwnerName}
             canRequestAgain={canResubmitPriorMatch && !showSubmitForm}
@@ -940,6 +950,7 @@ const RideMatchingSection = ({
               setShowSubmitForm(true);
             }}
             onReportUser={setReportTarget}
+            onShareTrip={setShareTransportId}
           />
           {activeUserMatch.status === "Cancelled" || activeUserMatch.status === "Denied" ? (
             isExpired ? (
@@ -1100,6 +1111,16 @@ const RideMatchingSection = ({
           onSent={handleBroadcastSent}
         />
       ) : null}
+
+      <TripShareDialog
+        open={Boolean(shareTransportId)}
+        transportId={shareTransportId}
+        routeLabel={
+          routeInfo ? `${routeInfo.originCity} → ${routeInfo.destinationCity}` : undefined
+        }
+        jwt={jwt}
+        onClose={() => setShareTransportId(null)}
+      />
     </Box>
   );
 };
