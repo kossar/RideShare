@@ -156,8 +156,10 @@ describe("OpenAPI generated contract types", () => {
       reporterId: "user-1",
       reporterName: "Alice",
       targetUserId: "user-2",
+      targetReviewIsDeleted: false,
       category: "Harassment",
       reason: "Abusive chat",
+      isDisputed: false,
       status: "Open",
       createdAt: "2026-12-08T00:00:00Z",
     };
@@ -242,6 +244,8 @@ describe("OpenAPI generated contract types", () => {
       canCancel: false,
       canComplete: false,
       canReportNoShow: false,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
       canReview: false,
       hasReviewed: false,
       unreadMessageCount: 0,
@@ -268,6 +272,8 @@ describe("OpenAPI generated contract types", () => {
       hasReviewed: false,
       canComplete: false,
       canReportNoShow: false,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
     };
     const matchEvent: MatchStatusChangedEvent = {
       transportId: "match-1",

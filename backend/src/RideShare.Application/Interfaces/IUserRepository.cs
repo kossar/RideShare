@@ -15,4 +15,15 @@ public interface IUserRepository
     Task<bool> IsActiveAsync(
         Guid userId,
         CancellationToken cancellationToken = default);
+
+    Task<DateTime?> GetNoShowCooldownUntilAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<DateTime?>(null);
+
+    Task SetNoShowCooldownUntilAsync(
+        Guid userId,
+        DateTime? cooldownUntilUtc,
+        CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
 }

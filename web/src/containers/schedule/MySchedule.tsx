@@ -40,6 +40,7 @@ import { useTranslation } from "react-i18next";
 import { Link as RouterLink, useSearchParams } from "react-router-dom";
 import type { ScheduleItemModel } from "../../api/types";
 import CancelMatchDialog from "../../components/ads/CancelMatchDialog";
+import DisputeNoShowDialog from "../../components/ads/DisputeNoShowDialog";
 import { getMatchStatusBadge, isMatchChatReadOnly } from "../../components/ads/MatchCard";
 import ReportNoShowDialog from "../../components/ads/ReportNoShowDialog";
 import RideChatDrawer from "../../components/chat/RideChatDrawer";
@@ -139,6 +140,8 @@ const MySchedule = () => {
   const [decidingId, setDecidingId] = useState<string | null>(null);
   const [noShowTargetId, setNoShowTargetId] = useState<string | null>(null);
   const [reportingNoShow, setReportingNoShow] = useState(false);
+  const [disputeNoShowTargetId, setDisputeNoShowTargetId] = useState<string | null>(null);
+  const [disputingNoShow, setDisputingNoShow] = useState(false);
   const [lifecycleSuccess, setLifecycleSuccess] = useState<string | null>(null);
   const [lifecycleError, setLifecycleError] = useState<string | null>(null);
   const [moreMenuState, setMoreMenuState] = useState<{
@@ -256,6 +259,25 @@ const MySchedule = () => {
       await loadSchedule();
     } else {
       setLifecycleError(res.messages?.filter(Boolean).join(" ") || t("matching.noShowFailed"));
+    }
+  };
+
+  const handleConfirmDisputeNoShow = async (reason: string) => {
+    if (!disputeNoShowTargetId || !auth.token) return;
+    setDisputingNoShow(true);
+    setLifecycleSuccess(null);
+    setLifecycleError(null);
+    const res = await TransportService.disputeNoShow(disputeNoShowTargetId, auth.token, reason);
+    setDisputingNoShow(false);
+    setDisputeNoShowTargetId(null);
+
+    if (res.ok) {
+      setLifecycleSuccess(t("matching.disputeNoShowSuccess"));
+      await loadSchedule();
+    } else {
+      setLifecycleError(
+        res.messages?.filter(Boolean).join(" ") || t("matching.disputeNoShowFailed")
+      );
     }
   };
 
@@ -445,7 +467,11 @@ const MySchedule = () => {
     const hasSecondaryActions =
       canCancelScheduleItem(item) || (item.canReportNoShow && Boolean(item.id));
     const isBusy =
-      decidingId === item.id || completingId === item.id || reportingNoShow || cancelling;
+      decidingId === item.id ||
+      completingId === item.id ||
+      reportingNoShow ||
+      disputingNoShow ||
+      cancelling;
 
     return (
       <Stack
@@ -507,6 +533,21 @@ const MySchedule = () => {
             onClick={() => void handleConfirmComplete(item.id!)}
           >
             {t("matching.confirmComplete")}
+          </Button>
+        ) : null}
+        {item.canDisputeNoShow && item.id ? (
+          <Button
+            variant="outlined"
+            color="warning"
+            size="small"
+            disabled={isBusy}
+            onClick={() => {
+              setLifecycleSuccess(null);
+              setLifecycleError(null);
+              setDisputeNoShowTargetId(item.id!);
+            }}
+          >
+            {t("matching.disputeNoShow")}
           </Button>
         ) : null}
         {item.status !== "Open" && item.id ? (
@@ -876,6 +917,14 @@ const MySchedule = () => {
                           useFlexGap
                         >
                           <Chip label={badge.label} color={badge.color} size="small" />
+                          {item.hasDisputedNoShow ? (
+                            <Chip
+                              label={t("matching.noShowDisputedBadge")}
+                              color="warning"
+                              size="small"
+                              variant="outlined"
+                            />
+                          ) : null}
                           {item.canReview ? (
                             <Chip
                               label={t("reviews.pendingBadge")}
@@ -895,6 +944,16 @@ const MySchedule = () => {
                           >
                             <strong>{t("matching.cancellationReasonLabel")}</strong>{" "}
                             {item.cancellationReason}
+                          </Typography>
+                        ) : null}
+                        {item.status === "NoShow" && item.noShowReason ? (
+                          <Typography
+                            variant="caption"
+                            color="text.secondary"
+                            display="block"
+                            sx={{ mt: 0.5 }}
+                          >
+                            <strong>{t("matching.noShowNoteLabel")}</strong> {item.noShowReason}
                           </Typography>
                         ) : null}
                       </TableCell>
@@ -945,6 +1004,14 @@ const MySchedule = () => {
                         }}
                       />
                       <Stack direction="row" spacing={0.75} alignItems="center">
+                        {item.hasDisputedNoShow ? (
+                          <Chip
+                            label={t("matching.noShowDisputedBadge")}
+                            color="warning"
+                            size="small"
+                            variant="outlined"
+                          />
+                        ) : null}
                         {item.canReview ? (
                           <Chip
                             label={t("reviews.pendingBadge")}
@@ -1026,6 +1093,11 @@ const MySchedule = () => {
                         {item.cancellationReason}
                       </Typography>
                     ) : null}
+                    {item.status === "NoShow" && item.noShowReason ? (
+                      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                        <strong>{t("matching.noShowNoteLabel")}</strong> {item.noShowReason}
+                      </Typography>
+                    ) : null}
                     {renderScheduleActions(item, true)}
                   </CardContent>
                 </Card>
@@ -1088,6 +1160,12 @@ const MySchedule = () => {
             busy={reportingNoShow}
             onClose={() => setNoShowTargetId(null)}
             onConfirm={handleConfirmNoShow}
+          />
+          <DisputeNoShowDialog
+            open={Boolean(disputeNoShowTargetId)}
+            busy={disputingNoShow}
+            onClose={() => setDisputeNoShowTargetId(null)}
+            onConfirm={handleConfirmDisputeNoShow}
           />
           <Menu
             anchorEl={moreMenuState?.anchorEl ?? null}

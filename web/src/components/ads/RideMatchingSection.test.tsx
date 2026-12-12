@@ -94,6 +94,8 @@ const submittedMatch: TransportMatchModel = {
   canCancel: true,
   canComplete: false,
   canReportNoShow: false,
+  canDisputeNoShow: false,
+  hasDisputedNoShow: false,
   canReview: false,
   hasReviewed: false,
   unreadMessageCount: 0,
@@ -758,6 +760,8 @@ describe("RideMatchingSection", () => {
       canCancel: false,
       canComplete: true,
       canReportNoShow: true,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
     };
     const expiredMatch: TransportMatchModel = {
       ...submittedMatch,
@@ -867,6 +871,8 @@ describe("RideMatchingSection", () => {
       canCancel: false,
       canComplete: true,
       canReportNoShow: true,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
     };
 
     const getSpy = vi
@@ -893,6 +899,8 @@ describe("RideMatchingSection", () => {
             noShowReason: "Juht ei ilmunud kokkulepitud kohta",
             canComplete: false,
             canReportNoShow: false,
+            canDisputeNoShow: false,
+            hasDisputedNoShow: false,
           },
         ]),
       });
@@ -917,6 +925,8 @@ describe("RideMatchingSection", () => {
         noShowReason: "Juht ei ilmunud kokkulepitud kohta",
         canComplete: false,
         canReportNoShow: false,
+        canDisputeNoShow: false,
+        hasDisputedNoShow: false,
       },
     });
 
@@ -1108,8 +1118,10 @@ describe("RideMatchingSection", () => {
         reporterName: "Driver",
         targetUserId: "user-2",
         targetUserName: "Kati Kask",
+        targetReviewIsDeleted: false,
         category: "UnsafeBehavior",
         reason: "Ohtlik käitumine sõidul",
+        isDisputed: false,
         status: "Open",
         createdAt: "2026-12-11T10:00:00Z",
       },
@@ -1710,5 +1722,63 @@ describe("RideMatchingSection", () => {
     expect(await screen.findByRole("textbox", { name: /Sõidu turvalink/i })).toHaveValue(
       `${window.location.origin}/trip/ad-tok-1`
     );
+  });
+
+  it("supports disputing a no-show from MatchCard and displays disputed badge", async () => {
+    const user = userEvent.setup();
+    const noShowMatch: TransportMatchModel = {
+      ...submittedMatch,
+      id: "m-noshow-dispute",
+      status: "NoShow",
+      noShowReason: "Driver did not arrive",
+      canDecide: false,
+      canCancel: false,
+      canDisputeNoShow: true,
+      hasDisputedNoShow: false,
+    };
+    const disputedMatch: TransportMatchModel = {
+      ...noShowMatch,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: true,
+    };
+
+    vi.spyOn(TransportService, "getForOffer")
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([noShowMatch]) })
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([disputedMatch]) });
+
+    const disputeSpy = vi.spyOn(TransportService, "disputeNoShow").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: disputedMatch,
+    });
+
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={true}
+          defaultCount={4}
+          defaultPrice={15}
+          jwt="jwt-driver"
+        />
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole("button", { name: /^Vaidlustan mitteilmumise$/i }));
+    await user.type(
+      await screen.findByPlaceholderText(/Selgita, mis juhtus/i),
+      "Ootasin peatuses 15 minutit"
+    );
+    await user.click(screen.getByRole("button", { name: /^Esita vaie$/i }));
+
+    await waitFor(() => {
+      expect(disputeSpy).toHaveBeenCalledWith(
+        "m-noshow-dispute",
+        "jwt-driver",
+        "Ootasin peatuses 15 minutit"
+      );
+    });
+    expect(await screen.findByText("Mitteilmumine vaidlustatud")).toBeInTheDocument();
   });
 });

@@ -45,6 +45,62 @@ public class ReviewServiceTests
             .Which.Should().BeSameAs(uow.ReviewRepo.AddedReviews[0]);
     }
 
+    [Fact]
+    public async Task CreateAsync_NoShowMatch_ReturnsConflict()
+    {
+        var transportId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var access = new TransportReviewAccessInfo(
+            transportId,
+            ETransportStatus.NoShow,
+            passengerId,
+            driverId,
+            DateTime.UtcNow.AddHours(-2));
+
+        var uow = new StubUnitOfWork(access);
+        var service = new ReviewService(uow);
+
+        var result = await service.CreateAsync(
+            new CreateReviewRequest { TransportId = transportId, Rating = 1, Comment = "No show" },
+            passengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        result.ErrorMessage.Should().Contain("no-show");
+        uow.ReviewRepo.AddedReviews.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CreateAsync_OlderThan14Days_ReturnsConflict()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
+        var transportId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var access = new TransportReviewAccessInfo(
+            transportId,
+            ETransportStatus.Completed,
+            passengerId,
+            driverId,
+            fixedNow.UtcDateTime.AddDays(-14).AddMinutes(-1));
+
+        var uow = new StubUnitOfWork(access);
+        var service = new ReviewService(uow, new FixedTimeProvider(fixedNow));
+
+        var result = await service.CreateAsync(
+            new CreateReviewRequest { TransportId = transportId, Rating = 5, Comment = "Late review" },
+            passengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        result.ErrorMessage.Should().Contain("14-day");
+        uow.ReviewRepo.AddedReviews.Should().BeEmpty();
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
+    }
+
     private sealed class StubUnitOfWork : IUnitOfWork
     {
         public StubUnitOfWork(TransportReviewAccessInfo access)

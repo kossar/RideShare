@@ -96,6 +96,7 @@ export interface MatchCardProps {
   onRequestCancel: (matchId: string) => void;
   onComplete?: (matchId: string) => void;
   onReportNoShow?: (matchId: string) => void;
+  onDisputeNoShow?: (matchId: string) => void;
   onReview?: (match: TransportMatchModel) => void;
   onReportUser?: (target: ReportUserTarget) => void;
   onShareTrip?: (matchId: string) => void;
@@ -112,6 +113,7 @@ export const MatchCard = ({
   onRequestCancel,
   onComplete,
   onReportNoShow,
+  onDisputeNoShow,
   onReview,
   onReportUser,
   onShareTrip,
@@ -366,6 +368,24 @@ export const MatchCard = ({
               {t("matching.reportNoShow")}
             </Button>
           ) : null}
+          {match.canDisputeNoShow && onDisputeNoShow && match.id ? (
+            <Button
+              size="small"
+              variant="outlined"
+              color="warning"
+              disabled={isBusy}
+              onClick={() => onDisputeNoShow(match.id!)}
+            >
+              {t("matching.disputeNoShow")}
+            </Button>
+          ) : match.hasDisputedNoShow ? (
+            <Chip
+              size="small"
+              color="warning"
+              variant="outlined"
+              label={t("matching.noShowDisputedBadge")}
+            />
+          ) : null}
           {match.canReview && onReview && match.id ? (
             <Button
               size="small"
@@ -420,6 +440,7 @@ export interface ActiveUserMatchCardProps {
   onRequestCancel: (matchId: string) => void;
   onComplete?: (matchId: string) => void;
   onReportNoShow?: (matchId: string) => void;
+  onDisputeNoShow?: (matchId: string) => void;
   onReview?: (match: TransportMatchModel) => void;
   onRequestAgain?: () => void;
   onReportUser?: (target: ReportUserTarget) => void;
@@ -439,6 +460,7 @@ export const ActiveUserMatchCard = ({
   onRequestCancel,
   onComplete,
   onReportNoShow,
+  onDisputeNoShow,
   onReview,
   onRequestAgain,
   onReportUser,
@@ -586,6 +608,24 @@ export const ActiveUserMatchCard = ({
             >
               {t("matching.reportNoShow")}
             </Button>
+          ) : null}
+          {match.canDisputeNoShow && onDisputeNoShow && match.id ? (
+            <Button
+              variant="outlined"
+              color="warning"
+              size="small"
+              disabled={isBusy}
+              onClick={() => onDisputeNoShow(match.id!)}
+            >
+              {t("matching.disputeNoShow")}
+            </Button>
+          ) : match.hasDisputedNoShow ? (
+            <Chip
+              size="small"
+              color="warning"
+              variant="outlined"
+              label={t("matching.noShowDisputedBadge")}
+            />
           ) : null}
           {match.canReview && onReview && match.id ? (
             <Button

@@ -7,6 +7,9 @@ namespace RideShare.Application.Interfaces;
 public interface IReviewRepository
 {
     Task<bool> ExistsAsync(Guid reviewerId, Guid transportId, CancellationToken cancellationToken = default);
+    Task<Review?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+        Task.FromResult<Review?>(null);
+    void Remove(Review review) { }
     Task<HashSet<Guid>> GetReviewerIdsForTransportAsync(Guid transportId, CancellationToken cancellationToken = default);
     Task<ReviewModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<UserRatingSummaryModel> GetSummaryForUserAsync(

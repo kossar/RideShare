@@ -72,6 +72,21 @@ public class TransportOfferService : ITransportOfferService
 
     public async Task<TransportOfferModel?> CreateAsync(CreateUpdateTransportOfferModel model, Guid userId, CancellationToken cancellationToken = default)
     {
+        var result = await CreateResultAsync(model, userId, cancellationToken);
+        return result.Outcome == ServiceOutcome.Success ? result.Data : null;
+    }
+
+    public async Task<ServiceResult<TransportOfferModel>> CreateResultAsync(CreateUpdateTransportOfferModel model, Guid userId, CancellationToken cancellationToken = default)
+    {
+        var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+        var cooldownUntil = await _unitOfWork.Users.GetNoShowCooldownUntilAsync(userId, cancellationToken);
+        if (NoShowPolicyHelper.IsCooldownActive(cooldownUntil, utcNow))
+        {
+            return ServiceResult.Forbidden<TransportOfferModel>(
+                NoShowPolicyHelper.FormatCooldownRestrictionMessage(cooldownUntil!.Value),
+                ApiErrorCodes.NoShowCooldown);
+        }
+
         var created = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             var locationCheck = await AdReferenceHelper.LockActiveLocationsAsync(
@@ -162,7 +177,7 @@ public class TransportOfferService : ITransportOfferService
 
         if (created.Dto == null)
         {
-            return null;
+            return ServiceResult.NotFound<TransportOfferModel>("Referenced location or vehicle was not found.");
         }
 
         if (model.IsAd && created.MatchOccurrences != null)
@@ -192,7 +207,7 @@ public class TransportOfferService : ITransportOfferService
             }
         }
 
-        return created.Dto;
+        return ServiceResult.Ok(created.Dto);
     }
 
     public async Task<ServiceResult<bool>> UpdateAsync(Guid id, UpdateTransportOfferRequest model, Guid userId, CancellationToken cancellationToken = default)

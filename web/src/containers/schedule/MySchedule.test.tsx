@@ -33,6 +33,8 @@ const sampleSchedule: ScheduleItemModel[] = [
     hasReviewed: false,
     canComplete: false,
     canReportNoShow: false,
+    canDisputeNoShow: false,
+    hasDisputedNoShow: false,
   },
   {
     id: "need-2",
@@ -54,6 +56,8 @@ const sampleSchedule: ScheduleItemModel[] = [
     hasReviewed: false,
     canComplete: false,
     canReportNoShow: false,
+    canDisputeNoShow: false,
+    hasDisputedNoShow: false,
   },
 ];
 
@@ -235,6 +239,8 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       hasReviewed: false,
       canComplete: false,
       canReportNoShow: false,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
     };
 
     const pagedSpy = vi
@@ -350,6 +356,8 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       hasReviewed: false,
       canComplete: false,
       canReportNoShow: false,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
     });
 
     const page1Items = Array.from({ length: 50 }, (_, i) => makeItem(i + 1));
@@ -434,6 +442,8 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       hasReviewed: false,
       canComplete: false,
       canReportNoShow: false,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
     };
 
     const pagedSpy = vi
@@ -479,6 +489,8 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         canCancel: false,
         canComplete: false,
         canReportNoShow: false,
+        canDisputeNoShow: false,
+        hasDisputedNoShow: false,
         canReview: false,
         hasReviewed: false,
         unreadMessageCount: 0,
@@ -542,6 +554,8 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       hasReviewed: false,
       canComplete: true,
       canReportNoShow: true,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
     };
     const expiredItem: ScheduleItemModel = {
       id: "match-exp-1",
@@ -564,6 +578,8 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       hasReviewed: false,
       canComplete: false,
       canReportNoShow: false,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
     };
     const noShowItem: ScheduleItemModel = {
       id: "match-ns-1",
@@ -586,6 +602,8 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       hasReviewed: false,
       canComplete: false,
       canReportNoShow: false,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
     };
 
     const pagedSpy = vi
@@ -611,6 +629,8 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
               status: "Completed",
               canComplete: false,
               canReportNoShow: true,
+              canDisputeNoShow: false,
+              hasDisputedNoShow: false,
               canReview: true,
             },
             expiredItem,
@@ -632,6 +652,8 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
               status: "NoShow",
               canComplete: false,
               canReportNoShow: false,
+              canDisputeNoShow: false,
+              hasDisputedNoShow: false,
               canReview: false,
             },
             expiredItem,
@@ -662,6 +684,8 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         canCancel: false,
         canComplete: false,
         canReportNoShow: false,
+        canDisputeNoShow: false,
+        hasDisputedNoShow: false,
         canReview: false,
         hasReviewed: false,
         unreadMessageCount: 0,
@@ -686,6 +710,8 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         canCancel: false,
         canComplete: false,
         canReportNoShow: false,
+        canDisputeNoShow: false,
+        hasDisputedNoShow: false,
         canReview: false,
         hasReviewed: false,
         unreadMessageCount: 0,
@@ -762,6 +788,8 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       hasReviewed: false,
       canComplete: false,
       canReportNoShow: false,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
     };
     const deniedItem: ScheduleItemModel = {
       id: "match-den-1",
@@ -785,6 +813,8 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       hasReviewed: false,
       canComplete: false,
       canReportNoShow: false,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
     };
     const needsReviewItem: ScheduleItemModel = {
       id: "match-nr-1",
@@ -807,6 +837,8 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       hasReviewed: false,
       canComplete: false,
       canReportNoShow: false,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
     };
 
     const pagedSpy = vi
@@ -921,6 +953,8 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       hasReviewed: false,
       canComplete: false,
       canReportNoShow: false,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
     };
 
     const countSpy = vi.spyOn(TransportService, "getScheduleNeedsActionCount").mockResolvedValue({
@@ -989,6 +1023,8 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         canCancel: true,
         canComplete: false,
         canReportNoShow: false,
+        canDisputeNoShow: false,
+        hasDisputedNoShow: false,
         canReview: false,
         hasReviewed: false,
         unreadMessageCount: 1,
@@ -1140,5 +1176,118 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
     expect(await screen.findByRole("textbox", { name: /Sõidu turvalink/i })).toHaveValue(
       `${window.location.origin}/trip/sched-tok-1`
     );
+  });
+
+  it("allows reported participant to dispute a no-show from MySchedule and shows disputed badge", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(TransportService, "getScheduleNeedsActionCount").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { count: 0 },
+    });
+    const noShowItem = {
+      id: "match-ns-disp",
+      targetAdId: "ad-ns-disp",
+      targetAdType: "Offer" as const,
+      role: "Driver" as const,
+      status: "NoShow" as const,
+      originCity: "Tallinn",
+      originAddress: "Viru 1",
+      destinationCity: "Tartu",
+      destinationAddress: "Raekoja 1",
+      startAt: "2026-12-01T10:00:00Z",
+      price: 12,
+      seatCount: 1,
+      counterpartUserId: "pax-1",
+      counterpartName: "Liina Lepp",
+      unreadMessageCount: 0,
+      canDecide: false,
+      canReview: false,
+      hasReviewed: false,
+      canComplete: false,
+      canReportNoShow: false,
+      canDisputeNoShow: true,
+      hasDisputedNoShow: false,
+    };
+    const disputedItem = {
+      ...noShowItem,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: true,
+    };
+
+    vi.spyOn(TransportService, "getSchedulePaged")
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: { items: [noShowItem], page: 1, pageSize: 50, totalCount: 1, totalPages: 1 },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: { items: [disputedItem], page: 1, pageSize: 50, totalCount: 1, totalPages: 1 },
+      });
+
+    const disputeSpy = vi.spyOn(TransportService, "disputeNoShow").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        id: "match-ns-disp",
+        transportNeedId: "n-1",
+        transportOfferId: "ad-ns-disp",
+        submitterUserId: "pax-1",
+        status: "NoShow",
+        createdAt: "2026-12-01T08:00:00Z",
+        personCount: 1,
+        availableSeatCount: 2,
+        price: 12,
+        contactUnlocked: false,
+        canDecide: false,
+        canCancel: false,
+        canComplete: false,
+        canReportNoShow: false,
+        canDisputeNoShow: false,
+        hasDisputedNoShow: true,
+        canReview: false,
+        hasReviewed: false,
+        unreadMessageCount: 0,
+        instantBookFallback: false,
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/my-schedule?tab=past"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Tõnis", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <MySchedule />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const disputeButtons = await screen.findAllByRole("button", {
+      name: /^Vaidlustan mitteilmumise$/i,
+    });
+    await user.click(disputeButtons[0]);
+
+    await user.type(
+      await screen.findByPlaceholderText(/Selgita, mis juhtus/i),
+      "Sõit toimus õigeaegselt"
+    );
+    await user.click(screen.getByRole("button", { name: /^Esita vaie$/i }));
+
+    await waitFor(() => {
+      expect(disputeSpy).toHaveBeenCalledWith(
+        "match-ns-disp",
+        "jwt-123",
+        "Sõit toimus õigeaegselt"
+      );
+    });
+    expect(
+      await screen.findByText(/Mitteilmumise vaie on moderaatoritele esitatud/i)
+    ).toBeInTheDocument();
+    expect((await screen.findAllByText("Mitteilmumine vaidlustatud")).length).toBeGreaterThan(0);
   });
 });

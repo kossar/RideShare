@@ -231,6 +231,67 @@ public class TransportServiceTests
         var dupResult = await alreadyNoShow.Service.ReportNoShowAsync(alreadyNoShow.Transport.Id, null, alreadyNoShow.DriverId);
         dupResult.Outcome.Should().Be(ServiceOutcome.Conflict);
         dupResult.ErrorCode.Should().Be("already_no_show");
+
+        var completed = CreateOfferMatchHarness(ETransportStatus.Completed, DateTime.UtcNow.AddHours(-2));
+        var completedResult = await completed.Service.ReportNoShowAsync(completed.Transport.Id, null, completed.PassengerId);
+        completedResult.Outcome.Should().Be(ServiceOutcome.Conflict);
+    }
+
+    [Fact]
+    public async Task DisputeNoShowAsync_EnforcesParticipantWindowAndDuplicateRules()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
+        var harness = CreateMatchHarness(
+            ETransportStatus.Accepted,
+            startAt: fixedNow.UtcDateTime.AddHours(-2),
+            isNeedAd: false,
+            timeProvider: new MutableTimeProvider(fixedNow));
+
+        var reportResult = await harness.Service.ReportNoShowAsync(
+            harness.Transport.Id,
+            new ReportNoShowRequest { Reason = "Did not arrive" },
+            harness.PassengerId);
+        reportResult.Outcome.Should().Be(ServiceOutcome.Success);
+
+        // Reporter cannot dispute their own no-show report -> Forbidden
+        var selfDispute = await harness.Service.DisputeNoShowAsync(
+            harness.Transport.Id,
+            new DisputeNoShowRequest { Reason = "Testing" },
+            harness.PassengerId);
+        selfDispute.Outcome.Should().Be(ServiceOutcome.Forbidden);
+
+        // Reported driver disputes within 48h -> Success, notifies reporter
+        var disputeResult = await harness.Service.DisputeNoShowAsync(
+            harness.Transport.Id,
+            new DisputeNoShowRequest { Reason = "  I waited at the agreed pickup stop  " },
+            harness.DriverId);
+        disputeResult.Outcome.Should().Be(ServiceOutcome.Success);
+        harness.UnitOfWork.ReportRepo.Added.Should().ContainSingle(r =>
+            r.TransportId == harness.Transport.Id
+            && r.DisputedByUserId == harness.DriverId
+            && r.DisputeReason == "I waited at the agreed pickup stop"
+            && r.DisputedAt.HasValue);
+
+        // Duplicate dispute -> Conflict
+        var dupDispute = await harness.Service.DisputeNoShowAsync(
+            harness.Transport.Id,
+            new DisputeNoShowRequest { Reason = "Second attempt" },
+            harness.DriverId);
+        dupDispute.Outcome.Should().Be(ServiceOutcome.Conflict);
+
+        // Expired 48h window -> Conflict
+        var expiredHarness = CreateMatchHarness(
+            ETransportStatus.NoShow,
+            startAt: fixedNow.UtcDateTime.AddHours(-60),
+            isNeedAd: false,
+            timeProvider: new MutableTimeProvider(fixedNow));
+        expiredHarness.Transport.NoShowReportedByUserId = expiredHarness.PassengerId;
+        expiredHarness.Transport.NoShowReportedAt = fixedNow.UtcDateTime.AddHours(-49);
+        var expiredDispute = await expiredHarness.Service.DisputeNoShowAsync(
+            expiredHarness.Transport.Id,
+            new DisputeNoShowRequest { Reason = "Too late" },
+            expiredHarness.DriverId);
+        expiredDispute.Outcome.Should().Be(ServiceOutcome.Conflict);
     }
 
     [Fact]
@@ -683,6 +744,7 @@ public class TransportServiceTests
         public StubReviewRepository ReviewRepo { get; } = new();
         public StubReportRepository ReportRepo { get; } = new();
         public StubUserBlockRepository UserBlockRepo { get; } = new();
+        public StubUserRepository UserRepo { get; } = new();
 
         public ILocationRepository Locations => throw new NotSupportedException();
         public IVehicleRepository Vehicles => throw new NotSupportedException();
@@ -701,7 +763,7 @@ public class TransportServiceTests
         public ISavedAlertRepository SavedAlerts => throw new NotSupportedException();
         public IUserBlockRepository UserBlocks => UserBlockRepo;
         public IRefreshTokenRepository RefreshTokens => throw new NotSupportedException();
-        public IUserRepository Users => throw new NotSupportedException();
+        public IUserRepository Users => UserRepo;
 
         public Schedule AddSchedule(Schedule schedule) => throw new NotSupportedException();
         public void Detach(object entity) { }
@@ -964,6 +1026,8 @@ public class TransportServiceTests
         public List<Report> Added { get; } = [];
         public Task<PagedResult<RideShare.Application.DTOs.Moderation.ReportModel>> GetAllAsync(EReportStatus? status, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, EReportCategory? category = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Report?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Report?> GetLatestNoShowReportByTransportIdAsync(Guid transportId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Added.LastOrDefault(r => !r.IsDeleted && r.TransportId == transportId && r.Category == EReportCategory.NoShow));
         public Task<RideShare.Application.DTOs.Moderation.ReportModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<PagedResult<RideShare.Application.DTOs.Moderation.AdminUserModel>> GetUsersAsync(string? search, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> ActiveUserExistsAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -989,6 +1053,15 @@ public class TransportServiceTests
         public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public UserBlock Add(UserBlock userBlock) => throw new NotSupportedException();
         public void Remove(UserBlock userBlock) => throw new NotSupportedException();
+    }
+
+    private sealed class StubUserRepository : IUserRepository
+    {
+        public Task<PublicUserBasicInfo?> GetPublicProfileInfoAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<PublicUserBasicInfo?>(null);
+
+        public Task<bool> IsActiveAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
     }
 
     private sealed class RecordingRealtimeNotifier : IRealtimeNotifier

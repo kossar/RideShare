@@ -13,6 +13,9 @@ public enum NotificationContentKey
     MatchDeclined,
     MatchCancelled,
     NoShowReported,
+    NoShowDisputed,
+    NoShowDismissed,
+    NoShowCooldownWarning,
     ChatMessageReceived,
     RideOfferExpired,
     RideRequestExpired,
@@ -37,6 +40,9 @@ public sealed record NotificationTemplate(
         NotificationContentKey.MatchDeclined => "notification.matchDeclined",
         NotificationContentKey.MatchCancelled => "notification.matchCancelled",
         NotificationContentKey.NoShowReported => "notification.noShowReported",
+        NotificationContentKey.NoShowDisputed => "notification.noShowDisputed",
+        NotificationContentKey.NoShowDismissed => "notification.noShowDismissed",
+        NotificationContentKey.NoShowCooldownWarning => "notification.noShowCooldownWarning",
         NotificationContentKey.ChatMessageReceived => "notification.chatMessageReceived",
         NotificationContentKey.RideOfferExpired => "notification.rideOfferExpired",
         NotificationContentKey.RideRequestExpired => "notification.rideRequestExpired",
@@ -101,6 +107,9 @@ public static class NotificationLocalizer
                 : ("Ride match declined", "Your ride request or offer was declined."),
             NotificationContentKey.MatchCancelled => RenderMatchCancelled(p, isEstonian),
             NotificationContentKey.NoShowReported => RenderNoShowReported(p, isEstonian),
+            NotificationContentKey.NoShowDisputed => RenderNoShowDisputed(p, isEstonian),
+            NotificationContentKey.NoShowDismissed => RenderNoShowDismissed(p, isEstonian),
+            NotificationContentKey.NoShowCooldownWarning => RenderNoShowCooldownWarning(p, isEstonian),
             NotificationContentKey.ChatMessageReceived => RenderChatMessage(p, isEstonian),
             NotificationContentKey.RideOfferExpired => RenderRideExpired(p, isEstonian, isOffer: true),
             NotificationContentKey.RideRequestExpired => RenderRideExpired(p, isEstonian, isOffer: false),
@@ -225,6 +234,59 @@ public static class NotificationLocalizer
             string.IsNullOrWhiteSpace(reason)
                 ? "Your ride companion reported a no-show for this ride."
                 : $"Your ride companion reported a no-show for this ride. Reason: {reason}");
+    }
+
+    private static (string Title, string Body) RenderNoShowDisputed(IReadOnlyDictionary<string, string> p, bool isEstonian)
+    {
+        var reason = p.GetValueOrDefault("reason");
+        if (isEstonian)
+        {
+            return (
+                "Mitteilmumise teade vaidlustati",
+                string.IsNullOrWhiteSpace(reason)
+                    ? "Teine osapool vaidlustas sinu mitteilmumise teate. Moderaator vaatab selle üle."
+                    : $"Teine osapool vaidlustas sinu mitteilmumise teate. Põhjus: {reason}");
+        }
+
+        return (
+            "No-show report disputed",
+            string.IsNullOrWhiteSpace(reason)
+                ? "The other participant disputed your no-show report. Moderation will review it."
+                : $"The other participant disputed your no-show report. Reason: {reason}");
+    }
+
+    private static (string Title, string Body) RenderNoShowDismissed(IReadOnlyDictionary<string, string> p, bool isEstonian)
+    {
+        var note = p.GetValueOrDefault("note");
+        if (isEstonian)
+        {
+            return (
+                "Mitteilmumise teade tühistati",
+                string.IsNullOrWhiteSpace(note)
+                    ? "Moderaator tühistas sinu vastu esitatud mitteilmumise teate ja taastas sõidu lõpetatud staatuse."
+                    : $"Moderaator tühistas sinu vastu esitatud mitteilmumise teate ja taastas sõidu lõpetatud staatuse. Märkus: {note}");
+        }
+
+        return (
+            "No-show report dismissed",
+            string.IsNullOrWhiteSpace(note)
+                ? "Moderation dismissed the no-show report against you and restored the ride to Completed."
+                : $"Moderation dismissed the no-show report against you and restored the ride to Completed. Note: {note}");
+    }
+
+    private static (string Title, string Body) RenderNoShowCooldownWarning(IReadOnlyDictionary<string, string> p, bool isEstonian)
+    {
+        var untilUtc = p.GetValueOrDefault("untilUtc") ?? string.Empty;
+        if (isEstonian)
+        {
+            return (
+                "Ajutine broneerimispiirang",
+                $"Sul on viimase 30 päeva jooksul kogunenud mitu kinnitatud mitteilmumist. Uute sõidupakkumiste ja kohasoovide loomine on ajutiselt peatatud kuni {untilUtc}.");
+        }
+
+        return (
+            "Temporary booking restriction",
+            $"You have accumulated multiple confirmed no-shows within the last 30 days. Creating new ride offers and seat requests is temporarily restricted until {untilUtc}.");
     }
 
     private static (string Title, string Body) RenderChatMessage(IReadOnlyDictionary<string, string> p, bool isEstonian)

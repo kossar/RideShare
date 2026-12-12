@@ -1,6 +1,7 @@
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import CalendarIcon from "@mui/icons-material/CalendarMonth";
 import CancelIcon from "@mui/icons-material/EventBusyOutlined";
+import FlagIcon from "@mui/icons-material/FlagOutlined";
 import RidesIcon from "@mui/icons-material/DirectionsCar";
 import ScheduleIcon from "@mui/icons-material/ScheduleRounded";
 import StarIcon from "@mui/icons-material/StarRounded";
@@ -26,6 +27,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
 import type { PublicUserProfileModel } from "../../api/types";
+import ReportDialog from "../../components/moderation/ReportDialog";
 import RatingBadge from "../../components/reviews/RatingBadge";
 import {
   formatCompletionRate,
@@ -33,6 +35,7 @@ import {
 } from "../../components/reviews/ReliabilityBadges";
 import VerifiedEmailBadge from "../../components/reviews/VerifiedEmailBadge";
 import { AppContext } from "../../context/AppContext";
+import { getUserIdFromToken } from "../../helpers/authStorage";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { UserService } from "../../services/UserService";
@@ -51,7 +54,10 @@ const PublicProfile = () => {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [reportReviewId, setReportReviewId] = useState<string | null>(null);
+  const [reportSuccess, setReportSuccess] = useState(false);
   const controllerRef = useRef<AbortController | null>(null);
+  const currentUserId = getUserIdFromToken(auth.token);
 
   useEffect(() => {
     setPage(1);
@@ -320,6 +326,12 @@ const PublicProfile = () => {
                 {t("publicProfile.reviewsTitle", { count: totalReviews })}
               </Typography>
 
+              {reportSuccess ? (
+                <Alert severity="success" onClose={() => setReportSuccess(false)} sx={{ mb: 2 }}>
+                  {t("moderation.submitSuccess")}
+                </Alert>
+              ) : null}
+
               {reviews.length === 0 ? (
                 <Typography variant="body2" color="text.secondary">
                   {t("publicProfile.noReviews")}
@@ -364,11 +376,27 @@ const PublicProfile = () => {
                               </Typography>
                             ) : null}
                           </Stack>
-                          <Typography variant="caption" color="text.secondary">
-                            {review.createdAt
-                              ? ToTextHelper.dateToText(review.createdAt, lang)
-                              : ""}
-                          </Typography>
+                          <Stack direction="row" spacing={1} alignItems="center">
+                            <Typography variant="caption" color="text.secondary">
+                              {review.createdAt
+                                ? ToTextHelper.dateToText(review.createdAt, lang)
+                                : ""}
+                            </Typography>
+                            {auth.token && review.id && review.reviewerId !== currentUserId ? (
+                              <Button
+                                size="small"
+                                color="error"
+                                variant="text"
+                                startIcon={<FlagIcon fontSize="small" />}
+                                onClick={() => {
+                                  setReportSuccess(false);
+                                  setReportReviewId(review.id!);
+                                }}
+                              >
+                                {t("moderation.reportReviewButton")}
+                              </Button>
+                            ) : null}
+                          </Stack>
                         </Stack>
                         {review.comment ? (
                           <Typography variant="body2" sx={{ whiteSpace: "pre-line" }}>
@@ -396,6 +424,15 @@ const PublicProfile = () => {
           </Card>
         </Stack>
       )}
+      {auth.token ? (
+        <ReportDialog
+          open={Boolean(reportReviewId)}
+          targetReviewId={reportReviewId}
+          jwt={auth.token}
+          onClose={() => setReportReviewId(null)}
+          onSubmitted={() => setReportSuccess(true)}
+        />
+      ) : null}
     </Container>
   );
 };

@@ -220,6 +220,39 @@ const AdminDashboard = () => {
     }
   };
 
+  const handleDeleteReview = async (report: ReportModel) => {
+    if (!report.targetReviewId) return;
+    setBusyId(report.id ?? report.targetReviewId);
+    setFeedback(null);
+    const res = await ModerationService.deleteReview(report.targetReviewId, jwt);
+    setBusyId(null);
+    if (res.ok) {
+      setFeedback({ type: "success", text: t("admin.actionSuccess") });
+      await loadReports();
+    } else {
+      setFeedback({
+        type: "error",
+        text: res.messages?.filter(Boolean).join(" ") || t("admin.actionFailed"),
+      });
+    }
+  };
+
+  const handleClearCooldown = async (userId: string) => {
+    setBusyId(userId);
+    setFeedback(null);
+    const res = await ModerationService.clearNoShowCooldown(userId, jwt);
+    setBusyId(null);
+    if (res.ok) {
+      setFeedback({ type: "success", text: t("admin.actionSuccess") });
+      await loadUsers();
+    } else {
+      setFeedback({
+        type: "error",
+        text: res.messages?.filter(Boolean).join(" ") || t("admin.actionFailed"),
+      });
+    }
+  };
+
   const handleToggleLock = async (userId: string, currentlyLocked: boolean) => {
     setBusyId(userId);
     setFeedback(null);
@@ -425,12 +458,58 @@ const AdminDashboard = () => {
                           })()}
                         </TableCell>
                         <TableCell sx={{ maxWidth: 320 }}>
-                          <Typography
-                            variant="body2"
-                            sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}
-                          >
-                            {report.reason}
-                          </Typography>
+                          <Stack spacing={0.5}>
+                            <Typography
+                              variant="body2"
+                              sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}
+                            >
+                              {report.reason}
+                            </Typography>
+                            {report.isDisputed ? (
+                              <Stack spacing={0.25}>
+                                <Box>
+                                  <Chip
+                                    size="small"
+                                    color="warning"
+                                    label={t("admin.disputedBadge")}
+                                  />
+                                </Box>
+                                {report.disputeReason ? (
+                                  <Typography
+                                    variant="caption"
+                                    color="text.secondary"
+                                    sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}
+                                  >
+                                    <strong>{t("admin.disputeReasonLabel")}</strong>{" "}
+                                    {report.disputeReason}
+                                  </Typography>
+                                ) : null}
+                              </Stack>
+                            ) : null}
+                            {report.targetReviewId ? (
+                              <Box>
+                                {report.targetReviewIsDeleted ? (
+                                  <Chip
+                                    size="small"
+                                    variant="outlined"
+                                    label={t("admin.reviewDeleted")}
+                                  />
+                                ) : (
+                                  <Typography
+                                    variant="caption"
+                                    color="text.secondary"
+                                    sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}
+                                  >
+                                    <strong>{t("admin.reportedReviewLabel")}</strong>{" "}
+                                    {report.targetReviewRating != null
+                                      ? `${report.targetReviewRating}★ `
+                                      : ""}
+                                    {report.targetReviewComment || ""}
+                                  </Typography>
+                                )}
+                              </Box>
+                            ) : null}
+                          </Stack>
                         </TableCell>
                         <TableCell>
                           <Chip
@@ -462,6 +541,17 @@ const AdminDashboard = () => {
                                 onClick={() => void handleHideAd(report)}
                               >
                                 {t("admin.hideAd")}
+                              </Button>
+                            ) : null}
+                            {report.targetReviewId && !report.targetReviewIsDeleted ? (
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                color="error"
+                                disabled={isBusy}
+                                onClick={() => void handleDeleteReview(report)}
+                              >
+                                {t("admin.deleteReview")}
                               </Button>
                             ) : null}
                             {report.targetUserId ? (
@@ -590,6 +680,17 @@ const AdminDashboard = () => {
                               label={t("publicProfile.noShowsBadge", { count: u.noShowCount })}
                             />
                           ) : null}
+                          {u.noShowCooldownUntilUtc &&
+                          new Date(u.noShowCooldownUntilUtc).getTime() > Date.now() ? (
+                            <Chip
+                              size="small"
+                              color="warning"
+                              variant="outlined"
+                              label={t("admin.cooldownActive", {
+                                date: ToTextHelper.dateToText(u.noShowCooldownUntilUtc, lang),
+                              })}
+                            />
+                          ) : null}
                         </Stack>
                       </TableCell>
                       <TableCell>{u.email}</TableCell>
@@ -601,17 +702,32 @@ const AdminDashboard = () => {
                         />
                       </TableCell>
                       <TableCell align="right">
-                        {!u.isAdmin && u.id ? (
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            color={u.isLockedOut ? "success" : "error"}
-                            disabled={busyId === u.id}
-                            onClick={() => void handleToggleLock(u.id!, Boolean(u.isLockedOut))}
-                          >
-                            {u.isLockedOut ? t("admin.unlockUser") : t("admin.lockUser")}
-                          </Button>
-                        ) : null}
+                        <Stack direction="row" spacing={1} justifyContent="flex-end">
+                          {u.id &&
+                          u.noShowCooldownUntilUtc &&
+                          new Date(u.noShowCooldownUntilUtc).getTime() > Date.now() ? (
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              color="warning"
+                              disabled={busyId === u.id}
+                              onClick={() => void handleClearCooldown(u.id!)}
+                            >
+                              {t("admin.clearCooldown")}
+                            </Button>
+                          ) : null}
+                          {!u.isAdmin && u.id ? (
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              color={u.isLockedOut ? "success" : "error"}
+                              disabled={busyId === u.id}
+                              onClick={() => void handleToggleLock(u.id!, Boolean(u.isLockedOut))}
+                            >
+                              {u.isLockedOut ? t("admin.unlockUser") : t("admin.lockUser")}
+                            </Button>
+                          ) : null}
+                        </Stack>
                       </TableCell>
                     </TableRow>
                   ))}

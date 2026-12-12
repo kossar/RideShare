@@ -1163,6 +1163,9 @@ internal sealed class AccountService : IAccountService
             AverageRating = averageRating,
             ReviewCount = reviewCount,
             UpcomingMatchCount = upcomingMatchCount,
+            NoShowCooldownUntilUtc = user.NoShowCooldownUntilUtc.HasValue && user.NoShowCooldownUntilUtc.Value > DateTime.UtcNow
+                ? user.NoShowCooldownUntilUtc
+                : null,
             Roles = roles,
             JwtResponse = jwtResponse
         };

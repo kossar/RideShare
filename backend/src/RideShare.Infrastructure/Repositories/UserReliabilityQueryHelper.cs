@@ -26,7 +26,8 @@ internal static class UserReliabilityQueryHelper
         Guid? CancelledByUserId,
         DateTime? CancelledAt,
         bool IsLateCancellation,
-        Guid? NoShowReportedByUserId);
+        Guid? NoShowReportedByUserId,
+        bool IsDisputedNoShow);
 
     private sealed class UserAccumulator
     {
@@ -118,7 +119,14 @@ internal static class UserReliabilityQueryHelper
                 t.CancelledByUserId,
                 t.CancelledAt,
                 t.IsLateCancellation,
-                t.NoShowReportedByUserId))
+                t.NoShowReportedByUserId,
+                t.Status == ETransportStatus.NoShow
+                    && t.Reports != null
+                    && t.Reports.Any(r =>
+                        !r.IsDeleted
+                        && r.Category == EReportCategory.NoShow
+                        && r.Status == EReportStatus.Open
+                        && r.DisputedAt != null)))
             .ToListAsync(cancellationToken);
 
         var accumulators = distinctIds.ToDictionary(id => id, _ => new UserAccumulator());
@@ -166,7 +174,7 @@ internal static class UserReliabilityQueryHelper
                 }
             }
 
-            if (row.Status == ETransportStatus.NoShow && row.NoShowReportedByUserId.HasValue)
+            if (row.Status == ETransportStatus.NoShow && row.NoShowReportedByUserId.HasValue && !row.IsDisputedNoShow)
             {
                 if (targetSet.Contains(row.NeedUserId) && row.NoShowReportedByUserId.Value != row.NeedUserId)
                 {

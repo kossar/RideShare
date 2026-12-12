@@ -1,4 +1,7 @@
 using System.Text;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Moderation;
 using RideShare.Application.DTOs.Transport;
@@ -15,15 +18,27 @@ public class ModerationService : IModerationService
     private readonly IUnitOfWork _unitOfWork;
     private readonly IMatchLifecycleService _matchLifecycleService;
     private readonly IRealtimeSessionRevoker _realtimeSessionRevoker;
+    private readonly INotificationService? _notificationService;
+    private readonly IRealtimeNotifier _realtimeNotifier;
+    private readonly TimeProvider _timeProvider;
+    private readonly ILogger<ModerationService> _logger;
 
     public ModerationService(
         IUnitOfWork unitOfWork,
         IMatchLifecycleService matchLifecycleService,
-        IRealtimeSessionRevoker? realtimeSessionRevoker = null)
+        IRealtimeSessionRevoker? realtimeSessionRevoker = null,
+        INotificationService? notificationService = null,
+        IRealtimeNotifier? realtimeNotifier = null,
+        TimeProvider? timeProvider = null,
+        ILogger<ModerationService>? logger = null)
     {
         _unitOfWork = unitOfWork;
         _matchLifecycleService = matchLifecycleService;
         _realtimeSessionRevoker = realtimeSessionRevoker ?? NullRealtimeSessionRevoker.Instance;
+        _notificationService = notificationService;
+        _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _logger = logger ?? NullLogger<ModerationService>.Instance;
     }
 
     public async Task<ServiceResult<ReportModel>> CreateReportAsync(
@@ -52,7 +67,27 @@ public class ModerationService : IModerationService
         Guid? resolvedTargetUserId = request.TargetUserId;
         string? normalizedAdType = null;
 
-        if (request.TargetAdId.HasValue)
+        if (request.TargetAdId.HasValue && request.TargetReviewId.HasValue)
+        {
+            return ServiceResult.BadRequest<ReportModel>("Cannot specify both a target listing and a target review.");
+        }
+
+        if (request.TargetReviewId.HasValue)
+        {
+            var review = await _unitOfWork.Reviews.GetByIdAsync(request.TargetReviewId.Value, cancellationToken);
+            if (review == null)
+            {
+                return ServiceResult.NotFound<ReportModel>("Target review not found.");
+            }
+
+            if (review.ReviewerId == reporterUserId)
+            {
+                return ServiceResult.BadRequest<ReportModel>("You cannot report your own review.");
+            }
+
+            resolvedTargetUserId = review.ReviewerId;
+        }
+        else if (request.TargetAdId.HasValue)
         {
             if (string.Equals(request.TargetAdType, "Need", StringComparison.OrdinalIgnoreCase))
             {
@@ -115,6 +150,7 @@ public class ModerationService : IModerationService
             TargetUserId = resolvedTargetUserId,
             TargetAdId = request.TargetAdId,
             TargetAdType = normalizedAdType,
+            TargetReviewId = request.TargetReviewId,
             Category = parsedCategory,
             Reason = sanitizedReason,
             Status = EReportStatus.Open
@@ -150,18 +186,22 @@ public class ModerationService : IModerationService
         return _unitOfWork.Reports.GetAllAsync(parsedStatus, normalizedPage, normalizedPageSize, parsedCategory, cancellationToken);
     }
 
+    private sealed record ResolveReportPostCommitInfo(
+        Guid ReportId,
+        Guid? NotifyUserId,
+        NotificationTemplate? NotifyTemplate,
+        Guid? RelatedTransportId,
+        Guid? CooldownUserId,
+        NotificationTemplate? CooldownTemplate,
+        MatchStatusChangedEvent? MatchStatusEvent,
+        IReadOnlyCollection<Guid>? BroadcastUserIds);
+
     public async Task<ServiceResult<ReportModel>> ResolveReportAsync(
         Guid reportId,
         ResolveReportRequest request,
         Guid adminUserId,
         CancellationToken cancellationToken = default)
     {
-        var report = await _unitOfWork.Reports.GetByIdAsync(reportId, cancellationToken);
-        if (report == null)
-        {
-            return ServiceResult.NotFound<ReportModel>("Report not found.");
-        }
-
         if (!Enum.TryParse<EReportStatus>(request.Status, ignoreCase: true, out var parsedStatus)
             || (parsedStatus != EReportStatus.Resolved && parsedStatus != EReportStatus.Dismissed))
         {
@@ -175,15 +215,239 @@ public class ModerationService : IModerationService
                 $"Resolution note cannot exceed {ResolveReportRequestValidator.MaxResolutionNoteLength} characters.");
         }
 
-        report.Status = parsedStatus;
-        report.ResolutionNote = note;
-        report.ResolvedByUserId = adminUserId;
-        report.ResolvedAt = DateTime.UtcNow;
+        var outcome = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var report = await _unitOfWork.Reports.GetByIdAsync(reportId, ct);
+            if (report == null)
+            {
+                return (
+                    Failure: ServiceResult.NotFound<ReportModel>("Report not found."),
+                    PostCommit: (ResolveReportPostCommitInfo?)null);
+            }
 
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+            var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+            var wasDisputed = report.DisputedAt.HasValue;
 
-        var dto = await _unitOfWork.Reports.GetDtoByIdAsync(report.Id, CancellationToken.None);
+            report.Status = parsedStatus;
+            report.ResolutionNote = note;
+            report.ResolvedByUserId = adminUserId;
+            report.ResolvedAt = utcNow;
+
+            Guid? notifyUserId = null;
+            NotificationTemplate? notifyTemplate = null;
+            Guid? relatedTransportId = null;
+            Guid? cooldownUserId = null;
+            NotificationTemplate? cooldownTemplate = null;
+            MatchStatusChangedEvent? matchStatusEvent = null;
+            IReadOnlyCollection<Guid>? broadcastUserIds = null;
+
+            if (report.Category == EReportCategory.NoShow && report.TransportId.HasValue)
+            {
+                var transport = await _unitOfWork.Transports.GetByIdForDecisionAsync(report.TransportId.Value, ct);
+                Guid? accusedUserId = transport != null
+                    && transport.NoShowReportedByUserId.HasValue
+                    && transport.TransportNeed != null
+                    && transport.TransportOffer != null
+                    ? (transport.NoShowReportedByUserId.Value == transport.TransportNeed.UserId
+                        ? transport.TransportOffer.UserId
+                        : transport.TransportNeed.UserId)
+                    : report.TargetUserId;
+
+                if (parsedStatus == EReportStatus.Dismissed)
+                {
+                    if (transport != null && transport.Status == ETransportStatus.NoShow)
+                    {
+                        var restored = await _unitOfWork.Transports.TryRestoreCompletedFromNoShowAsync(transport, utcNow, ct);
+                        if (restored && transport.TransportNeed != null && transport.TransportOffer != null)
+                        {
+                            broadcastUserIds = transport.TransportNeed.UserId == transport.TransportOffer.UserId
+                                ? [transport.TransportNeed.UserId]
+                                : [transport.TransportNeed.UserId, transport.TransportOffer.UserId];
+                            matchStatusEvent = new MatchStatusChangedEvent(
+                                transport.Id,
+                                transport.TransportNeedId,
+                                transport.TransportOfferId,
+                                ETransportStatus.Completed.ToString(),
+                                utcNow);
+                        }
+                    }
+
+                    await _unitOfWork.SaveChangesAsync(ct);
+
+                    if (accusedUserId.HasValue)
+                    {
+                        var remainingCount = await _unitOfWork.Transports.GetConfirmedNoShowCountInWindowAsync(
+                            accusedUserId.Value,
+                            utcNow - NoShowPolicyHelper.RollingWindow,
+                            ct);
+                        if (remainingCount < NoShowPolicyHelper.CooldownThreshold)
+                        {
+                            await _unitOfWork.Users.SetNoShowCooldownUntilAsync(accusedUserId.Value, null, ct);
+                        }
+
+                        notifyUserId = accusedUserId.Value;
+                        relatedTransportId = report.TransportId.Value;
+                        var noteParams = string.IsNullOrWhiteSpace(note)
+                            ? new Dictionary<string, string>()
+                            : new Dictionary<string, string> { ["note"] = note };
+                        notifyTemplate = new NotificationTemplate(NotificationContentKey.NoShowDismissed, noteParams);
+                    }
+                }
+                else
+                {
+                    await _unitOfWork.SaveChangesAsync(ct);
+
+                    if (accusedUserId.HasValue && (transport == null || transport.Status == ETransportStatus.NoShow))
+                    {
+                        var confirmedCount = await _unitOfWork.Transports.GetConfirmedNoShowCountInWindowAsync(
+                            accusedUserId.Value,
+                            utcNow - NoShowPolicyHelper.RollingWindow,
+                            ct);
+                        if (confirmedCount >= NoShowPolicyHelper.CooldownThreshold)
+                        {
+                            var existingCooldown = await _unitOfWork.Users.GetNoShowCooldownUntilAsync(accusedUserId.Value, ct);
+                            if (wasDisputed || !NoShowPolicyHelper.IsCooldownActive(existingCooldown, utcNow))
+                            {
+                                var cooldownUntil = utcNow + NoShowPolicyHelper.CooldownDuration;
+                                await _unitOfWork.Users.SetNoShowCooldownUntilAsync(accusedUserId.Value, cooldownUntil, ct);
+                                cooldownUserId = accusedUserId.Value;
+                                relatedTransportId = report.TransportId.Value;
+                                cooldownTemplate = new NotificationTemplate(
+                                    NotificationContentKey.NoShowCooldownWarning,
+                                    new Dictionary<string, string>
+                                    {
+                                        ["untilUtc"] = $"{cooldownUntil:yyyy-MM-dd HH:mm} UTC"
+                                    });
+                            }
+                        }
+                    }
+                }
+            }
+            else
+            {
+                await _unitOfWork.SaveChangesAsync(ct);
+            }
+
+            return (
+                Failure: (ServiceResult<ReportModel>?)null,
+                PostCommit: new ResolveReportPostCommitInfo(
+                    report.Id,
+                    notifyUserId,
+                    notifyTemplate,
+                    relatedTransportId,
+                    cooldownUserId,
+                    cooldownTemplate,
+                    matchStatusEvent,
+                    broadcastUserIds));
+        }, cancellationToken);
+
+        if (outcome.Failure != null)
+        {
+            return outcome.Failure;
+        }
+
+        var postCommit = outcome.PostCommit!;
+        if (_notificationService != null && postCommit.NotifyUserId.HasValue && postCommit.NotifyTemplate != null)
+        {
+            await NotifySafelyAsync(
+                postCommit.NotifyUserId.Value,
+                postCommit.NotifyTemplate,
+                "/my-schedule",
+                postCommit.RelatedTransportId);
+        }
+
+        if (_notificationService != null && postCommit.CooldownUserId.HasValue && postCommit.CooldownTemplate != null)
+        {
+            await NotifySafelyAsync(
+                postCommit.CooldownUserId.Value,
+                postCommit.CooldownTemplate,
+                "/my-schedule",
+                postCommit.RelatedTransportId);
+        }
+
+        if (postCommit.MatchStatusEvent != null && postCommit.BroadcastUserIds != null)
+        {
+            try
+            {
+                await _realtimeNotifier.NotifyMatchStatusChangedAsync(
+                    postCommit.BroadcastUserIds,
+                    postCommit.MatchStatusEvent,
+                    CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "Failed to broadcast realtime status change after resolving report {ReportId}.",
+                    postCommit.ReportId);
+            }
+        }
+
+        var dto = await _unitOfWork.Reports.GetDtoByIdAsync(postCommit.ReportId, CancellationToken.None);
         return ServiceResult.Ok(dto!);
+    }
+
+    private async Task NotifySafelyAsync(
+        Guid recipientUserId,
+        NotificationTemplate template,
+        string linkUrl,
+        Guid? relatedTransportId)
+    {
+        if (_notificationService == null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _notificationService.NotifyTemplatedAsync(
+                recipientUserId,
+                ENotificationType.RideUpdated,
+                template,
+                linkUrl,
+                relatedTransportId,
+                CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _unitOfWork.ClearChangeTracker();
+            _logger.LogWarning(
+                ex,
+                "Failed post-commit moderation notification for user {RecipientUserId}.",
+                recipientUserId);
+        }
+    }
+
+    public async Task<ServiceResult<bool>> DeleteReviewAsync(
+        Guid reviewId,
+        CancellationToken cancellationToken = default)
+    {
+        var review = await _unitOfWork.Reviews.GetByIdAsync(reviewId, cancellationToken);
+        if (review == null)
+        {
+            return ServiceResult.NotFound<bool>("Review not found.");
+        }
+
+        _unitOfWork.Reviews.Remove(review);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        return ServiceResult.Ok(true);
+    }
+
+    public async Task<ServiceResult<AdminUserModel>> ClearNoShowCooldownAsync(
+        Guid targetUserId,
+        CancellationToken cancellationToken = default)
+    {
+        if (!await _unitOfWork.Reports.ActiveUserExistsAsync(targetUserId, cancellationToken))
+        {
+            return ServiceResult.NotFound<AdminUserModel>("User not found.");
+        }
+
+        await _unitOfWork.Users.SetNoShowCooldownUntilAsync(targetUserId, null, cancellationToken);
+        return ServiceResult.Ok(new AdminUserModel
+        {
+            Id = targetUserId,
+            NoShowCooldownUntilUtc = null
+        });
     }
 
     public Task<ServiceResult<bool>> HideAdAsync(

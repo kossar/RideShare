@@ -41,4 +41,32 @@ public class UserRepository : IUserRepository
                      && (!u.LockoutEnabled || u.LockoutEnd == null || u.LockoutEnd <= nowOffset),
                 cancellationToken);
     }
+
+    public Task<DateTime?> GetNoShowCooldownUntilAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        return _dbContext.Users
+            .AsNoTracking()
+            .Where(u => u.Id == userId && !u.IsDeleted)
+            .Select(u => u.NoShowCooldownUntilUtc)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task SetNoShowCooldownUntilAsync(
+        Guid userId,
+        DateTime? cooldownUntilUtc,
+        CancellationToken cancellationToken = default)
+    {
+        var user = await _dbContext.Users
+            .FirstOrDefaultAsync(u => u.Id == userId && !u.IsDeleted, cancellationToken);
+        if (user == null)
+        {
+            return;
+        }
+
+        user.NoShowCooldownUntilUtc = cooldownUntilUtc;
+        user.ModifiedAt = DateTime.UtcNow;
+        await _dbContext.SaveChangesAsync(cancellationToken);
+    }
 }

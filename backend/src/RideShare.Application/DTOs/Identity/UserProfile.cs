@@ -13,6 +13,7 @@ public class UserProfile
     public double? AverageRating { get; set; }
     public int ReviewCount { get; set; }
     public int UpcomingMatchCount { get; set; }
+    public DateTime? NoShowCooldownUntilUtc { get; set; }
     public IReadOnlyList<string> Roles { get; set; } = Array.Empty<string>();
     public JwtResponse? JwtResponse { get; set; }
 }

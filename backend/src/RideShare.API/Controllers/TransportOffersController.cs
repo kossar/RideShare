@@ -137,17 +137,18 @@ public class TransportOffersController : ControllerBase
     [ProducesResponseType(typeof(TransportOfferModel), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<TransportOfferModel>> PostTransportOffer(CreateUpdateTransportOfferModel transportOffer, CancellationToken cancellationToken)
     {
-        var created = await _transportOfferService.CreateAsync(transportOffer, User.GetUserId()!.Value, cancellationToken);
-        if (created == null)
+        var result = await _transportOfferService.CreateResultAsync(transportOffer, User.GetUserId()!.Value, cancellationToken);
+        if (result.Outcome != ServiceOutcome.Success || result.Data == null)
         {
-            return this.ProblemResponse(StatusCodes.Status404NotFound, "Referenced location or vehicle was not found.");
+            return this.ToProblemActionResult(result);
         }
 
-        return CreatedAtAction(nameof(GetTransportOffer), new { id = created.Id }, created);
+        return CreatedAtAction(nameof(GetTransportOffer), new { id = result.Data.Id }, result.Data);
     }
 
     /// <summary>

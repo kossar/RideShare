@@ -33,6 +33,8 @@ public class TransportMatchModel
     public bool CanCancel { get; set; }
     public bool CanComplete { get; set; }
     public bool CanReportNoShow { get; set; }
+    public bool CanDisputeNoShow { get; set; }
+    public bool HasDisputedNoShow { get; set; }
     public bool CanReview { get; set; }
     public bool HasReviewed { get; set; }
     public int UnreadMessageCount { get; set; }

@@ -63,6 +63,8 @@ export type CancelTransportRequest =
   ApiSchemas["RideShare.Application.DTOs.Transport.CancelTransportRequest"];
 export type ReportNoShowRequest =
   ApiSchemas["RideShare.Application.DTOs.Transport.ReportNoShowRequest"];
+export type DisputeNoShowRequest =
+  ApiSchemas["RideShare.Application.DTOs.Transport.DisputeNoShowRequest"];
 export type ScheduleItemModel =
   ApiSchemas["RideShare.Application.DTOs.Transport.ScheduleItemModel"];
 export type ScheduleNeedsActionCountModel =

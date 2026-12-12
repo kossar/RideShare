@@ -10,5 +10,6 @@ public class AdminUserModel
     public bool IsLockedOut { get; set; }
     public bool IsAdmin { get; set; }
     public int NoShowCount { get; set; }
+    public DateTime? NoShowCooldownUntilUtc { get; set; }
     public DateTime CreatedAt { get; set; }
 }

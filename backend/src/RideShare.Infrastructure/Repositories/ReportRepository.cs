@@ -65,8 +65,16 @@ public class ReportRepository : IReportRepository
                     : null,
                 TargetAdId = r.TargetAdId,
                 TargetAdType = r.TargetAdType,
+                TransportId = r.TransportId,
+                TargetReviewId = r.TargetReviewId,
+                TargetReviewRating = r.TargetReview != null ? (int?)r.TargetReview.Rating : null,
+                TargetReviewComment = r.TargetReview != null ? r.TargetReview.Comment : null,
+                TargetReviewIsDeleted = r.TargetReview != null && r.TargetReview.IsDeleted,
                 Category = r.Category.ToString(),
                 Reason = r.Reason,
+                IsDisputed = r.DisputedAt != null,
+                DisputeReason = r.DisputeReason,
+                DisputedAt = r.DisputedAt,
                 Status = r.Status.ToString(),
                 ResolutionNote = r.ResolutionNote,
                 ResolvedAt = r.ResolvedAt,
@@ -89,6 +97,17 @@ public class ReportRepository : IReportRepository
             .FirstOrDefaultAsync(r => !r.IsDeleted && r.Id == id, cancellationToken);
     }
 
+    public Task<Report?> GetLatestNoShowReportByTransportIdAsync(Guid transportId, CancellationToken cancellationToken = default)
+    {
+        return _dbContext.Reports
+            .Where(r => !r.IsDeleted
+                        && r.TransportId == transportId
+                        && r.Category == EReportCategory.NoShow)
+            .OrderByDescending(r => r.CreatedAt)
+            .ThenByDescending(r => r.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
     public Task<ReportModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         return _dbContext.Reports
@@ -107,8 +126,16 @@ public class ReportRepository : IReportRepository
                     : null,
                 TargetAdId = r.TargetAdId,
                 TargetAdType = r.TargetAdType,
+                TransportId = r.TransportId,
+                TargetReviewId = r.TargetReviewId,
+                TargetReviewRating = r.TargetReview != null ? (int?)r.TargetReview.Rating : null,
+                TargetReviewComment = r.TargetReview != null ? r.TargetReview.Comment : null,
+                TargetReviewIsDeleted = r.TargetReview != null && r.TargetReview.IsDeleted,
                 Category = r.Category.ToString(),
                 Reason = r.Reason,
+                IsDisputed = r.DisputedAt != null,
+                DisputeReason = r.DisputeReason,
+                DisputedAt = r.DisputedAt,
                 Status = r.Status.ToString(),
                 ResolutionNote = r.ResolutionNote,
                 ResolvedAt = r.ResolvedAt,
@@ -126,6 +153,7 @@ public class ReportRepository : IReportRepository
         var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
         var skip = PaginationParams.CalculateSkip(normalizedPage, normalizedPageSize);
         var now = DateTimeOffset.UtcNow;
+        var utcNow = now.UtcDateTime;
         var query = _dbContext.Users
             .AsNoTracking()
             .Where(u => !u.IsDeleted);
@@ -168,7 +196,15 @@ public class ReportRepository : IReportRepository
                     && t.NoShowReportedByUserId != u.Id
                     && t.TransportNeed != null
                     && t.TransportOffer != null
-                    && (t.TransportNeed.UserId == u.Id || t.TransportOffer.UserId == u.Id)),
+                    && (t.TransportNeed.UserId == u.Id || t.TransportOffer.UserId == u.Id)
+                    && (t.Reports == null || !t.Reports.Any(r =>
+                        !r.IsDeleted
+                        && r.Category == EReportCategory.NoShow
+                        && r.Status == EReportStatus.Open
+                        && r.DisputedAt != null))),
+                NoShowCooldownUntilUtc = u.NoShowCooldownUntilUtc != null && u.NoShowCooldownUntilUtc > utcNow
+                    ? u.NoShowCooldownUntilUtc
+                    : null,
                 CreatedAt = u.CreatedAt
             })
             .ToListAsync(cancellationToken);

@@ -120,6 +120,27 @@ public class AdminController : ControllerBase
     }
 
     /// <summary>
+    /// Soft-deletes an abusive or retaliatory review.
+    /// </summary>
+    [HttpDelete("reviews/{id:guid}")]
+    [Produces("application/json")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeleteReview(Guid id, CancellationToken cancellationToken = default)
+    {
+        var result = await _moderationService.DeleteReviewAsync(id, cancellationToken);
+        if (result.Outcome != ServiceOutcome.Success)
+        {
+            return this.ToProblemActionResult(result);
+        }
+
+        _logger.LogInformation("Admin {AdminId} soft-deleted review {ReviewId}", User.GetUserId()!.Value, id);
+        return NoContent();
+    }
+
+    /// <summary>
     /// Lists paginated non-deleted user accounts for moderation.
     /// </summary>
     [HttpGet("users")]
@@ -263,6 +284,48 @@ public class AdminController : ControllerBase
             PhoneNumber = user.PhoneNumber,
             IsLockedOut = false,
             IsAdmin = isAdmin,
+            NoShowCooldownUntilUtc = user.NoShowCooldownUntilUtc,
+            CreatedAt = user.CreatedAt
+        });
+    }
+
+    /// <summary>
+    /// Clears an active repeat-offender no-show cooldown for a user account.
+    /// </summary>
+    [HttpPost("users/{id:guid}/clear-cooldown")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(AdminUserModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<AdminUserModel>> ClearNoShowCooldown(Guid id, CancellationToken cancellationToken = default)
+    {
+        var user = await _userManager.FindByIdAsync(id.ToString());
+        if (user == null || user.IsDeleted)
+        {
+            return this.ProblemResponse(StatusCodes.Status404NotFound, "User not found.");
+        }
+
+        var result = await _moderationService.ClearNoShowCooldownAsync(id, cancellationToken);
+        if (result.Outcome != ServiceOutcome.Success)
+        {
+            return this.ToProblemActionResult(result);
+        }
+
+        var isAdmin = await _userManager.IsInRoleAsync(user, "Admin");
+        var isLockedOut = user.LockoutEnabled && user.LockoutEnd.HasValue && user.LockoutEnd.Value > DateTimeOffset.UtcNow;
+        _logger.LogInformation("Admin {AdminId} cleared no-show cooldown for user {TargetUserId}", User.GetUserId()!.Value, user.Id);
+
+        return Ok(new AdminUserModel
+        {
+            Id = user.Id,
+            FirstName = user.FirstName,
+            LastName = user.LastName,
+            Email = user.Email ?? string.Empty,
+            PhoneNumber = user.PhoneNumber,
+            IsLockedOut = isLockedOut,
+            IsAdmin = isAdmin,
+            NoShowCooldownUntilUtc = null,
             CreatedAt = user.CreatedAt
         });
     }

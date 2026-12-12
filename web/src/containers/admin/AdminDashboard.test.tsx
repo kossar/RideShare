@@ -14,6 +14,8 @@ vi.mock("../../services/ModerationService", () => ({
     getReports: vi.fn(),
     resolveReport: vi.fn(),
     hideAd: vi.fn(),
+    deleteReview: vi.fn(),
+    clearNoShowCooldown: vi.fn(),
     getUsers: vi.fn(),
     lockUser: vi.fn(),
     unlockUser: vi.fn(),
@@ -49,8 +51,10 @@ describe("ReportDialog & AdminDashboard", () => {
         targetUserName: "Kurja Kasutaja",
         targetAdId: "ad-1",
         targetAdType: "Need",
+        targetReviewIsDeleted: false,
         category: "SpamScam",
         reason: "Sobimatu kuulutus",
+        isDisputed: false,
         status: "Open",
         createdAt: "2026-12-06T09:00:00Z",
       },
@@ -100,8 +104,10 @@ describe("ReportDialog & AdminDashboard", () => {
         reporterName: "Kertu Kask",
         targetUserId: "u-bad",
         targetUserName: "Kurja Kasutaja",
+        targetReviewIsDeleted: false,
         category: "Harassment",
         reason: "Korduv ahistamine",
+        isDisputed: false,
         status: "Open",
         createdAt: "2026-12-06T09:00:00Z",
       },
@@ -175,8 +181,10 @@ describe("ReportDialog & AdminDashboard", () => {
             targetUserName: "Kurja Kasutaja",
             targetAdId: "ad-bad",
             targetAdType: "Need",
+            targetReviewIsDeleted: false,
             category: "SpamScam",
             reason: "Spam listing",
+            isDisputed: false,
             status: "Open",
             createdAt: "2026-12-06T09:00:00Z",
           },
@@ -199,8 +207,10 @@ describe("ReportDialog & AdminDashboard", () => {
         targetUserName: "Kurja Kasutaja",
         targetAdId: "ad-bad",
         targetAdType: "Need",
+        targetReviewIsDeleted: false,
         category: "SpamScam",
         reason: "Spam listing",
+        isDisputed: false,
         status: "Resolved",
         createdAt: "2026-12-06T09:00:00Z",
       },
@@ -287,8 +297,10 @@ describe("ReportDialog & AdminDashboard", () => {
       id: "rep-1",
       reporterId: "u-1",
       reporterName: "Kertu Kask",
+      targetReviewIsDeleted: false,
       category: "Other",
       reason: "Page 1 report",
+      isDisputed: false,
       status: "Open",
       createdAt: "2026-12-06T09:00:00Z",
     };
@@ -296,8 +308,10 @@ describe("ReportDialog & AdminDashboard", () => {
       id: "rep-2",
       reporterId: "u-2",
       reporterName: "Mikk Mets",
+      targetReviewIsDeleted: false,
       category: "Harassment",
       reason: "Page 2 report",
+      isDisputed: false,
       status: "Open",
       createdAt: "2026-12-06T08:00:00Z",
     };
@@ -510,8 +524,10 @@ describe("ReportDialog & AdminDashboard", () => {
                   reporterName: "Kertu Kask",
                   targetUserId: "u-bad",
                   targetUserName: "Kurja Kasutaja",
+                  targetReviewIsDeleted: false,
                   category: "Harassment",
                   reason: "Harassment report",
+                  isDisputed: false,
                   status: "Open",
                   createdAt: "2026-12-06T09:00:00Z",
                 },
@@ -533,8 +549,10 @@ describe("ReportDialog & AdminDashboard", () => {
                 id: "rep-s",
                 reporterId: "u-1",
                 reporterName: "Kertu Kask",
+                targetReviewIsDeleted: false,
                 category: "SpamScam",
                 reason: "All report",
+                isDisputed: false,
                 status: "Open",
                 createdAt: "2026-12-06T09:00:00Z",
               },
@@ -574,5 +592,127 @@ describe("ReportDialog & AdminDashboard", () => {
       50,
       "Harassment"
     );
+  });
+
+  it("supports disputed no-show badges, deleting reported reviews, and clearing user cooldowns in AdminDashboard", async () => {
+    const adminJwt = makeFakeJwt({
+      "http://schemas.microsoft.com/ws/2008/06/identity/claims/role": "Admin",
+    });
+
+    vi.mocked(ModerationService.getReports).mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [
+          {
+            id: "rep-disp",
+            reporterId: "u-1",
+            reporterName: "Kertu Kask",
+            targetUserId: "u-2",
+            targetUserName: "Tõnis Tamm",
+            transportId: "tr-1",
+            targetReviewIsDeleted: false,
+            category: "NoShow",
+            reason: "No-show reported",
+            isDisputed: true,
+            disputeReason: "Driver was at pickup",
+            disputedAt: "2026-12-12T08:00:00Z",
+            status: "Open",
+            createdAt: "2026-12-12T07:00:00Z",
+          },
+          {
+            id: "rep-rev",
+            reporterId: "u-2",
+            reporterName: "Tõnis Tamm",
+            targetUserId: "u-1",
+            targetUserName: "Kertu Kask",
+            targetReviewId: "rev-99",
+            targetReviewRating: 1,
+            targetReviewComment: "Unfair retaliatory comment",
+            targetReviewIsDeleted: false,
+            category: "Harassment",
+            reason: "Retaliatory review",
+            isDisputed: false,
+            status: "Open",
+            createdAt: "2026-12-12T09:00:00Z",
+          },
+        ],
+        page: 1,
+        pageSize: 50,
+        totalCount: 2,
+        totalPages: 1,
+        hasMore: false,
+      },
+    });
+    vi.mocked(ModerationService.deleteReview).mockResolvedValue({ ok: true, statusCode: 204 });
+    vi.mocked(ModerationService.getUsers).mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [
+          {
+            id: "u-2",
+            firstName: "Tõnis",
+            lastName: "Tamm",
+            email: "tonis@rideshare.ee",
+            isLockedOut: false,
+            isAdmin: false,
+            noShowCount: 2,
+            noShowCooldownUntilUtc: "2099-01-01T12:00:00Z",
+            createdAt: "2026-01-01T00:00:00Z",
+          },
+        ],
+        page: 1,
+        pageSize: 50,
+        totalCount: 1,
+        totalPages: 1,
+        hasMore: false,
+      },
+    });
+    vi.mocked(ModerationService.clearNoShowCooldown).mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        id: "u-2",
+        firstName: "Tõnis",
+        lastName: "Tamm",
+        email: "tonis@rideshare.ee",
+        isLockedOut: false,
+        isAdmin: false,
+        noShowCount: 2,
+        noShowCooldownUntilUtc: null,
+        createdAt: "2026-01-01T00:00:00Z",
+      },
+    });
+
+    const user = userEvent.setup();
+    render(
+      <AppContextProvider
+        value={{
+          auth: { token: adminJwt, firstname: "Admin", lastname: "Mod" },
+          setState: vi.fn(),
+        }}
+      >
+        <MemoryRouter>
+          <AdminDashboard />
+        </MemoryRouter>
+      </AppContextProvider>
+    );
+
+    expect(await screen.findByText("Vaidlustatud")).toBeInTheDocument();
+    expect(screen.getByText(/Driver was at pickup/i)).toBeInTheDocument();
+    expect(screen.getByText(/Unfair retaliatory comment/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Kustuta arvustus$/i }));
+    await waitFor(() => {
+      expect(ModerationService.deleteReview).toHaveBeenCalledWith("rev-99", adminJwt);
+    });
+
+    await user.click(screen.getByRole("tab", { name: /Kasutajad/i }));
+    expect(await screen.findByText(/Piirang kuni/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Eemalda piirang$/i }));
+    await waitFor(() => {
+      expect(ModerationService.clearNoShowCooldown).toHaveBeenCalledWith("u-2", adminJwt);
+    });
   });
 });
