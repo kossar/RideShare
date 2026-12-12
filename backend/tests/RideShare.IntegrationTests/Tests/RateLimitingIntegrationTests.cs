@@ -280,6 +280,55 @@ public class RateLimitingIntegrationTests : IClassFixture<RideShareWebApplicatio
         await AssertRateLimitedResponseAsync(limitedOffer);
     }
 
+    [Fact]
+    public async Task AuthEndpoints_WithBearerTokensFromSameIp_ShareIpPartitionAndReturn429()
+    {
+        using var factory = CreateRateLimitedFactory(
+            configureServices: null,
+            ("RateLimiting:AuthPermitLimit", "2"),
+            ("RateLimiting:AuthWindowSeconds", "60"));
+
+        var (userA, _) = await CreateAuthenticatedClientAsync(factory, "auth-rl-a");
+        var (userB, _) = await CreateAuthenticatedClientAsync(factory, "auth-rl-b");
+        using var anon = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var _a = userA;
+        using var _b = userB;
+
+        var loginPayload = new Login
+        {
+            Email = "nobody@rideshare.ee",
+            Password = "WrongPassword1!"
+        };
+
+        // Anonymous request + Bearer-authenticated request from the same IP must share the Login IP bucket
+        (await anon.PostAsJsonAsync("api/v1/Account/Login", loginPayload)).StatusCode
+            .Should().Be(HttpStatusCode.Unauthorized);
+        (await userA.PostAsJsonAsync("api/v1/Account/Login", loginPayload)).StatusCode
+            .Should().Be(HttpStatusCode.Unauthorized);
+
+        var limitedLogin = await userB.PostAsJsonAsync("api/v1/Account/Login", loginPayload);
+        await AssertRateLimitedResponseAsync(limitedLogin);
+
+        // Explicit [AllowAnonymous] auth endpoint must also ignore rotating Bearer tokens for partitioning
+        var forgotPayload = new ForgotPasswordRequest { Email = "nobody@rideshare.ee" };
+        (await userA.PostAsJsonAsync("api/v1/Account/ForgotPassword", forgotPayload)).StatusCode
+            .Should().Be(HttpStatusCode.OK);
+        (await userB.PostAsJsonAsync("api/v1/Account/ForgotPassword", forgotPayload)).StatusCode
+            .Should().Be(HttpStatusCode.OK);
+
+        var limitedForgot = await anon.PostAsJsonAsync("api/v1/Account/ForgotPassword", forgotPayload);
+        await AssertRateLimitedResponseAsync(limitedForgot);
+
+        // A different client IP keeps its own independent auth bucket even with the same Bearer token
+        using var otherIpReq = new HttpRequestMessage(HttpMethod.Post, "api/v1/Account/ForgotPassword")
+        {
+            Content = JsonContent.Create(forgotPayload)
+        };
+        otherIpReq.Headers.Authorization = userA.DefaultRequestHeaders.Authorization;
+        otherIpReq.Headers.TryAddWithoutValidation("X-Forwarded-For", "203.0.113.55");
+        (await anon.SendAsync(otherIpReq)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
     private sealed class StubGeocodingService : IGeocodingService
     {
         public Task<IReadOnlyList<GeocodeSuggestionModel>> SearchAsync(
