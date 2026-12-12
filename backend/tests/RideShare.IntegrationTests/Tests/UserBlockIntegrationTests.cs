@@ -15,6 +15,7 @@ using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Domain.Entities;
+using RideShare.Domain.Enums;
 using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
 using Xunit;
@@ -458,5 +459,195 @@ public class UserBlockIntegrationTests : IClassFixture<RideShareWebApplicationFa
 
         (await alice.PostAsync($"api/v1/Transports/{match2.Id}/accept", null))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    private static async Task<TransportOfferModel> CreateTestOfferAsync(HttpClient client, string originCity, string destCity, int daysAhead = 4)
+    {
+        var resp = await client.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = originCity, Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = destCity, Address = "Riia 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "555AAA" },
+            AvailableSeatCount = 3,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(daysAhead)
+        });
+        resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        return (await resp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+    }
+
+    private static async Task<TransportNeedModel> CreateTestNeedAsync(HttpClient client, string originCity, string destCity, int daysAhead = 3)
+    {
+        var resp = await client.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = originCity, Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = destCity, Address = "Raekoja 1" },
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(daysAhead)
+        });
+        resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        return (await resp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+    }
+
+    [Fact]
+    public async Task BlockingUser_ReturnsNotFoundOnListingDetailsBilaterally_AndUnblockingRestoresAccess()
+    {
+        var (alice, _) = await CreateAuthenticatedUserAsync("blk-det-a", "Alice", "Oja");
+        var (bob, bobId) = await CreateAuthenticatedUserAsync("blk-det-b", "Bob", "Kivi");
+        var (carol, _) = await CreateAuthenticatedUserAsync("blk-det-c", "Carol", "Mets");
+        using var anon = CreateClient();
+        using var _a = alice;
+        using var _b = bob;
+        using var _c = carol;
+
+        var aliceOffer = await CreateTestOfferAsync(alice, "Tallinn", "Tartu");
+        var aliceNeed = await CreateTestNeedAsync(alice, "Tallinn", "Pärnu");
+        var bobOffer = await CreateTestOfferAsync(bob, "Tartu", "Tallinn");
+        var bobNeed = await CreateTestNeedAsync(bob, "Pärnu", "Tallinn");
+
+        // Bob has a pending (Submitted) request on aliceOffer, which does not grant post-block access
+        (await bob.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{aliceOffer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            Price = 12m
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Before blocking: both parties can view each other's listing details
+        (await alice.GetAsync($"api/v1/TransportOffers/{bobOffer.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await alice.GetAsync($"api/v1/TransportNeeds/{bobNeed.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await bob.GetAsync($"api/v1/TransportOffers/{aliceOffer.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await bob.GetAsync($"api/v1/TransportNeeds/{aliceNeed.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Alice blocks Bob -> bilateral 404 on direct detail endpoints
+        (await alice.PostAsJsonAsync("api/v1/Account/Blocks", new CreateUserBlockRequest { BlockedUserId = bobId }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Blocker (Alice) gets 404 for Bob's listings
+        (await alice.GetAsync($"api/v1/TransportOffers/{bobOffer.Id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await alice.GetAsync($"api/v1/TransportNeeds/{bobNeed.Id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // Blocked user (Bob) gets 404 for Alice's listings (including aliceOffer whose pending match was cancelled)
+        (await bob.GetAsync($"api/v1/TransportOffers/{aliceOffer.Id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await bob.GetAsync($"api/v1/TransportNeeds/{aliceNeed.Id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // Listing owners retain access to their own listings
+        (await alice.GetAsync($"api/v1/TransportOffers/{aliceOffer.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await alice.GetAsync($"api/v1/TransportNeeds/{aliceNeed.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await bob.GetAsync($"api/v1/TransportOffers/{bobOffer.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await bob.GetAsync($"api/v1/TransportNeeds/{bobNeed.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Unrelated authenticated user and anonymous caller still see all public listings
+        (await carol.GetAsync($"api/v1/TransportOffers/{aliceOffer.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await carol.GetAsync($"api/v1/TransportNeeds/{bobNeed.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await anon.GetAsync($"api/v1/TransportOffers/{bobOffer.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await anon.GetAsync($"api/v1/TransportNeeds/{aliceNeed.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Unblocking restores detail access for both users
+        (await alice.DeleteAsync($"api/v1/Account/Blocks/{bobId}"))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await alice.GetAsync($"api/v1/TransportOffers/{bobOffer.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await alice.GetAsync($"api/v1/TransportNeeds/{bobNeed.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await bob.GetAsync($"api/v1/TransportOffers/{aliceOffer.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await bob.GetAsync($"api/v1/TransportNeeds/{aliceNeed.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task BlockingUser_PreservesListingDetailAccess_WhenAcceptedOrCompletedMatchExists()
+    {
+        var (alice, aliceId) = await CreateAuthenticatedUserAsync("blk-mat-a", "Alice", "Kask");
+        var (bob, bobId) = await CreateAuthenticatedUserAsync("blk-mat-b", "Bob", "Saar");
+        using var _a = alice;
+        using var _b = bob;
+
+        var acceptedOffer = await CreateTestOfferAsync(alice, "Tallinn", "Tartu", daysAhead: 3);
+        var completedOffer = await CreateTestOfferAsync(alice, "Tallinn", "Narva", daysAhead: 4);
+        var unmatchedOffer = await CreateTestOfferAsync(alice, "Tallinn", "Pärnu", daysAhead: 5);
+
+        var acceptedNeed = await CreateTestNeedAsync(alice, "Tartu", "Tallinn", daysAhead: 3);
+        var completedNeed = await CreateTestNeedAsync(alice, "Narva", "Tallinn", daysAhead: 4);
+        var unmatchedNeed = await CreateTestNeedAsync(alice, "Pärnu", "Tallinn", daysAhead: 5);
+
+        // Create and accept matches on acceptedOffer, completedOffer, acceptedNeed, completedNeed
+        var reqAcceptedResp = await bob.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{acceptedOffer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            Price = 12m
+        });
+        reqAcceptedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offerAcceptedMatch = (await reqAcceptedResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await alice.PostAsync($"api/v1/Transports/{offerAcceptedMatch.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var reqCompletedResp = await bob.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{completedOffer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            Price = 12m
+        });
+        reqCompletedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offerCompletedMatch = (await reqCompletedResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await alice.PostAsync($"api/v1/Transports/{offerCompletedMatch.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var offAcceptedResp = await bob.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{acceptedNeed.Id}", new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "111BBB" },
+            AvailableSeatCount = 3,
+            Price = 10m
+        });
+        offAcceptedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var needAcceptedMatch = (await offAcceptedResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await alice.PostAsync($"api/v1/Transports/{needAcceptedMatch.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var offCompletedResp = await bob.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{completedNeed.Id}", new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "111BBB" },
+            AvailableSeatCount = 3,
+            Price = 10m
+        });
+        offCompletedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var needCompletedMatch = (await offCompletedResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await alice.PostAsync($"api/v1/Transports/{needCompletedMatch.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var t1 = db.Transports.Single(t => t.Id == offerCompletedMatch.Id);
+            var t2 = db.Transports.Single(t => t.Id == needCompletedMatch.Id);
+            t1.Status = ETransportStatus.Completed;
+            t2.Status = ETransportStatus.Completed;
+            await db.SaveChangesAsync();
+        }
+
+        // Direction 1: Owner (Alice) blocks matched user (Bob)
+        (await alice.PostAsJsonAsync("api/v1/Account/Blocks", new CreateUserBlockRequest { BlockedUserId = bobId }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        (await bob.GetAsync($"api/v1/TransportOffers/{acceptedOffer.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await bob.GetAsync($"api/v1/TransportOffers/{completedOffer.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await bob.GetAsync($"api/v1/TransportNeeds/{acceptedNeed.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await bob.GetAsync($"api/v1/TransportNeeds/{completedNeed.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await bob.GetAsync($"api/v1/TransportOffers/{unmatchedOffer.Id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await bob.GetAsync($"api/v1/TransportNeeds/{unmatchedNeed.Id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // Direction 2: Unblock, then matched user (Bob) blocks owner (Alice)
+        (await alice.DeleteAsync($"api/v1/Account/Blocks/{bobId}"))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await bob.PostAsJsonAsync("api/v1/Account/Blocks", new CreateUserBlockRequest { BlockedUserId = aliceId }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        (await bob.GetAsync($"api/v1/TransportOffers/{acceptedOffer.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await bob.GetAsync($"api/v1/TransportOffers/{completedOffer.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await bob.GetAsync($"api/v1/TransportNeeds/{acceptedNeed.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await bob.GetAsync($"api/v1/TransportNeeds/{completedNeed.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await bob.GetAsync($"api/v1/TransportOffers/{unmatchedOffer.Id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await bob.GetAsync($"api/v1/TransportNeeds/{unmatchedNeed.Id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // Owner (Alice) retains access to all of her listings even when blocked by Bob
+        (await alice.GetAsync($"api/v1/TransportOffers/{unmatchedOffer.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await alice.GetAsync($"api/v1/TransportNeeds/{unmatchedNeed.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 }

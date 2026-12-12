@@ -416,6 +416,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                          && (!tn.User.LockoutEnabled || tn.User.LockoutEnd == null || tn.User.LockoutEnd <= nowOffset))
             .Select(tn => new
             {
+                tn.UserId,
                 IsOwner = hasViewer && tn.UserId == viewerId,
                 ContactUnlocked = hasViewer && (
                     (tn.IsAd && tn.UserId == viewerId)
@@ -427,6 +428,14 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
             .FirstOrDefaultAsync(cancellationToken);
 
         if (access == null)
+        {
+            return null;
+        }
+
+        if (hasViewer
+            && !access.IsOwner
+            && !access.ContactUnlocked
+            && await TransportAdQueryHelper.HasBilateralBlockAsync(DbContext, viewerId, access.UserId, cancellationToken))
         {
             return null;
         }
