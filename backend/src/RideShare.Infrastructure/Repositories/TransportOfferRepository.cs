@@ -758,6 +758,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                          && (!to.User.LockoutEnabled || to.User.LockoutEnd == null || to.User.LockoutEnd <= nowOffset))
             .Select(to => new
             {
+                to.UserId,
                 IsOwner = hasViewer && to.UserId == viewerId,
                 ContactUnlocked = hasViewer && (
                     (to.IsAd && to.UserId == viewerId)
@@ -769,6 +770,14 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             .FirstOrDefaultAsync(cancellationToken);
 
         if (access == null)
+        {
+            return null;
+        }
+
+        if (hasViewer
+            && !access.IsOwner
+            && !access.ContactUnlocked
+            && await TransportAdQueryHelper.HasBilateralBlockAsync(DbContext, viewerId, access.UserId, cancellationToken))
         {
             return null;
         }

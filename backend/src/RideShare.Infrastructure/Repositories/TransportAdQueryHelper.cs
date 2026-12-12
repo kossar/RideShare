@@ -334,6 +334,21 @@ internal static class TransportAdQueryHelper
         return query;
     }
 
+    public static Task<bool> HasBilateralBlockAsync(
+        AppDbContext dbContext,
+        Guid userAId,
+        Guid userBId,
+        CancellationToken cancellationToken = default)
+    {
+        return dbContext.UserBlocks
+            .AsNoTracking()
+            .AnyAsync(
+                b => !b.IsDeleted
+                     && ((b.BlockerId == userAId && b.BlockedUserId == userBId)
+                         || (b.BlockerId == userBId && b.BlockedUserId == userAId)),
+                cancellationToken);
+    }
+
     public static async Task PopulateOwnerAdActionCountsAsync(
         AppDbContext dbContext,
         IReadOnlyList<TransportAdListModel> items,
