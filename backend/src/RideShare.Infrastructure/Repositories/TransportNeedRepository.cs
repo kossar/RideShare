@@ -416,8 +416,9 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                          && (!tn.User.LockoutEnabled || tn.User.LockoutEnd == null || tn.User.LockoutEnd <= nowOffset))
             .Select(tn => new
             {
+                IsOwner = hasViewer && tn.UserId == viewerId,
                 ContactUnlocked = hasViewer && (
-                    tn.UserId == viewerId
+                    (tn.IsAd && tn.UserId == viewerId)
                     || (tn.Transports != null && tn.Transports.Any(t =>
                         !t.IsDeleted
                         && t.UserId == viewerId
@@ -430,6 +431,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
             return null;
         }
 
+        var isOwner = access.IsOwner;
         var contactUnlocked = access.ContactUnlocked;
 
         var dto = await ReadOnlyQueryable
@@ -446,7 +448,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                 StartLocationId = tn.StartLocationId,
                 DestinationLocationId = tn.DestinationLocationId,
                 CreatedAt = tn.CreatedAt,
-                IsOwner = hasViewer && tn.UserId == viewerId,
+                IsOwner = isOwner,
                 ContactUnlocked = contactUnlocked,
                 ActiveMatchCount = hasViewer && tn.UserId == viewerId && tn.Transports != null
                     ? tn.Transports.Count(t => !t.IsDeleted
