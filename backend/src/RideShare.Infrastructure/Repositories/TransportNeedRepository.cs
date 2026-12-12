@@ -583,7 +583,20 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
             $"SELECT 1 FROM \"TransportNeed\" WHERE \"Id\" = {need.Id} FOR UPDATE",
             cancellationToken);
 
-        await DbContext.Entry(need).ReloadAsync(cancellationToken);
+        var entry = DbContext.Entry(need);
+        var reloadStart = entry.Reference(n => n.StartLocation).IsLoaded;
+        var reloadDest = entry.Reference(n => n.DestinationLocation).IsLoaded;
+
+        await entry.ReloadAsync(cancellationToken);
+        if (reloadStart)
+        {
+            await ReloadReferenceAsync(need, n => n.StartLocation, n => n.StartLocationId, cancellationToken);
+        }
+
+        if (reloadDest)
+        {
+            await ReloadReferenceAsync(need, n => n.DestinationLocation, n => n.DestinationLocationId, cancellationToken);
+        }
     }
 
     public Task<TransportNeed?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
