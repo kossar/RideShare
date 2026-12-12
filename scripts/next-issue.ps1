@@ -13,25 +13,44 @@ param(
 $ErrorActionPreference = "Stop"
 
 # 1. Check open non-Dependabot PRs
-$openPrsRaw = gh pr list -R $Repo --state open --json number,title,headRefName,author,statusCheckRollup
-$openPrs = ($openPrsRaw | ConvertFrom-Json) | Where-Object { $_.author.login -ne "app/dependabot" }
+$openPrsRaw = gh pr list -R $Repo --state open --json number,title,headRefName,baseRefName,author,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup
+$openPrs = @((($openPrsRaw | ConvertFrom-Json) | Where-Object { $_.author.login -ne "app/dependabot" }))
 
-if ($openPrs -and $openPrs.Count -gt 0) {
-    $pr = $openPrs[0]
-    $failed = @($pr.statusCheckRollup | Where-Object { $_.conclusion -eq "FAILURE" -or $_.conclusion -eq "ERROR" })
-    $action = if ($failed.Count -gt 0) { "FIX_PR" } else { "WAIT_FOR_MERGE" }
-    $result = [ordered]@{
-        action = $action
-        prNumber = $pr.number
-        prTitle = $pr.title
-        branch = $pr.headRefName
-        failedChecks = $failed.Count
+if ($openPrs.Count -gt 0) {
+    $evaluated = foreach ($pr in $openPrs) {
+        $failed = @($pr.statusCheckRollup | Where-Object { $_.conclusion -eq "FAILURE" -or $_.conclusion -eq "ERROR" })
+        $hasConflict = ($pr.mergeable -eq "CONFLICTING" -or $pr.mergeStateStatus -eq "DIRTY")
+        $changesRequested = ($pr.reviewDecision -eq "CHANGES_REQUESTED")
+        $reasons = @()
+        if ($hasConflict) { $reasons += "merge_conflicts" }
+        if ($failed.Count -gt 0) { $reasons += "failed_checks" }
+        if ($changesRequested) { $reasons += "changes_requested" }
+
+        [ordered]@{
+            action = if ($reasons.Count -gt 0) { "FIX_PR" } else { "WAIT_FOR_MERGE" }
+            prNumber = $pr.number
+            prTitle = $pr.title
+            branch = $pr.headRefName
+            baseBranch = $pr.baseRefName
+            mergeable = $pr.mergeable
+            mergeStateStatus = $pr.mergeStateStatus
+            reviewDecision = $pr.reviewDecision
+            failedChecks = $failed.Count
+            reasons = $reasons
+        }
     }
-    if ($Json) { $result | ConvertTo-Json -Depth 4; exit 0 }
-    Write-Host "ACTION: $action" -ForegroundColor Yellow
-    Write-Host "  PR #$($pr.number): $($pr.title) ($($pr.headRefName))"
-    if ($failed.Count -gt 0) {
-        Write-Host "  Failed checks: $($failed.Count)" -ForegroundColor Red
+
+    # Prioritize any PR that requires fixes over PRs simply awaiting merge
+    $selected = @($evaluated | Where-Object { $_.action -eq "FIX_PR" }) | Select-Object -First 1
+    if (-not $selected) {
+        $selected = $evaluated | Select-Object -First 1
+    }
+
+    if ($Json) { $selected | ConvertTo-Json -Depth 4; exit 0 }
+    Write-Host "ACTION: $($selected.action)" -ForegroundColor Yellow
+    Write-Host "  PR #$($selected.prNumber): $($selected.prTitle) ($($selected.branch) -> $($selected.baseBranch))"
+    if ($selected.reasons.Count -gt 0) {
+        Write-Host "  Reasons: $($selected.reasons -join ', ')" -ForegroundColor Red
     }
     exit 0
 }
