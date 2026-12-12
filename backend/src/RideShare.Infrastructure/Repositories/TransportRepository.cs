@@ -1670,26 +1670,89 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .ToListAsync(cancellationToken);
     }
 
-    public async Task CancelMatchesAsync(
+    public async Task<IReadOnlySet<Guid>> CancelMatchesAsync(
         IReadOnlyCollection<Guid> transportIds,
+        IReadOnlyCollection<ETransportStatus> allowedStatuses,
         string cancellationReason,
         CancellationToken cancellationToken = default)
     {
-        if (transportIds.Count == 0)
+        var uniqueIds = transportIds
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .OrderBy(id => id)
+            .ToArray();
+        var statusList = allowedStatuses
+            .Distinct()
+            .ToArray();
+        if (uniqueIds.Length == 0 || statusList.Length == 0)
         {
-            return;
+            return new HashSet<Guid>();
         }
 
-        var entities = await Queryable
-            .Where(t => transportIds.Contains(t.Id)
-                        && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted))
-            .ToListAsync(cancellationToken);
-
-        foreach (var entity in entities)
+        if (!DbContext.Database.IsRelational())
         {
-            entity.Status = ETransportStatus.Cancelled;
-            entity.CancellationReason = cancellationReason;
+            var entities = await Queryable
+                .Where(t => uniqueIds.Contains(t.Id) && statusList.Contains(t.Status))
+                .ToListAsync(cancellationToken);
+
+            var cancelledIds = new HashSet<Guid>(entities.Count);
+            foreach (var entity in entities)
+            {
+                entity.Status = ETransportStatus.Cancelled;
+                entity.CancellationReason = cancellationReason;
+                cancelledIds.Add(entity.Id);
+            }
+
+            return cancelledIds;
         }
+
+        List<Guid> targetIds;
+        if (DbContext.Database.IsNpgsql())
+        {
+            var statusInts = statusList.Select(s => (int)s).ToArray();
+            targetIds = await DbContext.Database
+                .SqlQuery<Guid>(
+                    $"""
+                    SELECT "Id" AS "Value"
+                    FROM "Transports"
+                    WHERE "Id" = ANY({uniqueIds})
+                      AND NOT "IsDeleted"
+                      AND "Status" = ANY({statusInts})
+                    ORDER BY "Id"
+                    FOR UPDATE
+                    """)
+                .ToListAsync(cancellationToken);
+        }
+        else
+        {
+            targetIds = await DbSet
+                .Where(t => uniqueIds.Contains(t.Id) && !t.IsDeleted && statusList.Contains(t.Status))
+                .OrderBy(t => t.Id)
+                .Select(t => t.Id)
+                .ToListAsync(cancellationToken);
+        }
+
+        if (targetIds.Count == 0)
+        {
+            return new HashSet<Guid>();
+        }
+
+        var modifiedAtUtc = DateTime.UtcNow;
+        var updated = await DbSet
+            .Where(t => targetIds.Contains(t.Id) && !t.IsDeleted && statusList.Contains(t.Status))
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(t => t.Status, ETransportStatus.Cancelled)
+                    .SetProperty(t => t.CancellationReason, cancellationReason)
+                    .SetProperty(t => t.ModifiedAt, modifiedAtUtc),
+                cancellationToken);
+
+        if (updated > 0)
+        {
+            _mutationState?.RecordWrite();
+        }
+
+        return targetIds.ToHashSet();
     }
 
     public async Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetSubmittedMatchInfosBetweenUsersAsync(

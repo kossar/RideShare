@@ -544,6 +544,12 @@ public class TransportService : ITransportService
                 }
 
                 var counterpartUserId = transport.UserId;
+                if (!await _unitOfWork.Users.IsActiveAsync(counterpartUserId, ct))
+                {
+                    return ServiceResult.Conflict<TransportMatchModel>(
+                        "Cannot accept a match because the submitter account is no longer active.");
+                }
+
                 if (await _unitOfWork.UserBlocks.IsBlockedAsync(counterpartUserId, actingUserId, ct))
                 {
                     return ServiceResult.Forbidden<TransportMatchModel>(
