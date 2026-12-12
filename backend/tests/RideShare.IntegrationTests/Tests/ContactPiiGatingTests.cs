@@ -409,4 +409,287 @@ public class ContactPiiGatingTests : IClassFixture<RideShareWebApplicationFactor
         ownerMatchesCancelled[0].Submitter!.PhoneNumber.Should().BeNull();
         ownerMatchesCancelled[0].Vehicle!.Number.Should().BeNull();
     }
+
+    [Fact]
+    public async Task CounterOfferDetailEndpoint_GatesExactAddresses_UntilAcceptedOrCompleted_PreservingVehicleDetails()
+    {
+        using var passengerClient = CreateClient();
+        using var driver1Client = CreateClient();
+        using var driver2Client = CreateClient();
+        using var driver3Client = CreateClient();
+
+        var passengerToken = await RegisterAsync(passengerClient, $"cnt-off-p-{Guid.NewGuid():N}@rideshare.ee", "+372 5333 0001", "Liis", "Lepp");
+        var driver1Token = await RegisterAsync(driver1Client, $"cnt-off-d1-{Guid.NewGuid():N}@rideshare.ee", "+372 5333 0002", "Toomas", "Kivi");
+        var driver2Token = await RegisterAsync(driver2Client, $"cnt-off-d2-{Guid.NewGuid():N}@rideshare.ee", "+372 5333 0003", "Mart", "Kask");
+        var driver3Token = await RegisterAsync(driver3Client, $"cnt-off-d3-{Guid.NewGuid():N}@rideshare.ee", "+372 5333 0004", "Jaan", "Tamm");
+
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+        driver1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driver1Token);
+        driver2Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driver2Token);
+        driver3Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driver3Token);
+
+        var needResp = await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Pärnu",
+                Address = "Private Pickup 7"
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Private Dropoff 11"
+            },
+            PersonCount = 1,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need = await needResp.Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        // Driver 1: Submitted -> Accepted -> Completed
+        var match1Resp = await driver1Client.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{need!.Id}",
+            new OfferForNeedRequest
+            {
+                Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Color = "Blue", Number = "777DRV" },
+                AvailableSeatCount = 3,
+                Price = 12m
+            });
+        match1Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var match1 = await match1Resp.Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        // Driver 2: Submitted -> Denied
+        var match2Resp = await driver2Client.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{need.Id}",
+            new OfferForNeedRequest
+            {
+                Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "888DRV" },
+                AvailableSeatCount = 2,
+                Price = 12m
+            });
+        match2Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var match2 = await match2Resp.Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        // Driver 3: Submitted -> Cancelled
+        var match3Resp = await driver3Client.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{need.Id}",
+            new OfferForNeedRequest
+            {
+                Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "999DRV" },
+                AvailableSeatCount = 2,
+                Price = 12m
+            });
+        match3Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var match3 = await match3Resp.Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        // 1. Submitted: 200 OK, exact addresses gated to null, own vehicle details preserved
+        var submittedResp = await driver1Client.GetAsync($"api/v1/TransportOffers/{match1!.TransportOfferId}");
+        submittedResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var submittedDto = await submittedResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+        submittedDto!.IsOwner.Should().BeTrue();
+        submittedDto.IsAd.Should().BeFalse();
+        submittedDto.ContactUnlocked.Should().BeFalse();
+        submittedDto.StartLocation!.City.Should().Be("Pärnu");
+        submittedDto.StartLocation.Address.Should().BeNull();
+        submittedDto.DestinationLocation!.City.Should().Be("Tallinn");
+        submittedDto.DestinationLocation.Address.Should().BeNull();
+        submittedDto.Vehicle!.Make.Should().Be("Volvo");
+        submittedDto.Vehicle.Model.Should().Be("V60");
+        submittedDto.Vehicle.Color.Should().Be("Blue");
+        submittedDto.Vehicle.Number.Should().Be("777DRV");
+
+        // 2. Denied: exact addresses remain null, own vehicle details preserved
+        (await passengerClient.PostAsync($"api/v1/Transports/{match2!.Id}/decline", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var deniedResp = await driver2Client.GetAsync($"api/v1/TransportOffers/{match2.TransportOfferId}");
+        deniedResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var deniedDto = await deniedResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+        deniedDto!.ContactUnlocked.Should().BeFalse();
+        deniedDto.StartLocation!.Address.Should().BeNull();
+        deniedDto.DestinationLocation!.Address.Should().BeNull();
+        deniedDto.Vehicle!.Make.Should().Be("Skoda");
+        deniedDto.Vehicle.Number.Should().Be("888DRV");
+
+        // 3. Accepted then Cancelled: unlocks on accept, re-gates to null on cancel while preserving vehicle details
+        (await passengerClient.PostAsync($"api/v1/Transports/{match3!.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        (await driver3Client.PostAsync($"api/v1/Transports/{match3.Id}/cancel", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var cancelledResp = await driver3Client.GetAsync($"api/v1/TransportOffers/{match3.TransportOfferId}");
+        cancelledResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var cancelledDto = await cancelledResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+        cancelledDto!.ContactUnlocked.Should().BeFalse();
+        cancelledDto.StartLocation!.Address.Should().BeNull();
+        cancelledDto.DestinationLocation!.Address.Should().BeNull();
+        cancelledDto.Vehicle!.Make.Should().Be("VW");
+        cancelledDto.Vehicle.Number.Should().Be("999DRV");
+
+        // 4. Accepted: exact addresses unlock
+        (await passengerClient.PostAsync($"api/v1/Transports/{match1.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var acceptedResp = await driver1Client.GetAsync($"api/v1/TransportOffers/{match1.TransportOfferId}");
+        acceptedResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var acceptedDto = await acceptedResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+        acceptedDto!.ContactUnlocked.Should().BeTrue();
+        acceptedDto.StartLocation!.Address.Should().Be("Private Pickup 7");
+        acceptedDto.DestinationLocation!.Address.Should().Be("Private Dropoff 11");
+        acceptedDto.Vehicle!.Number.Should().Be("777DRV");
+
+        // 5. Completed: exact addresses stay unlocked
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var entity = await db.Transports.SingleAsync(t => t.Id == match1.Id);
+            entity.Status = ETransportStatus.Completed;
+            await db.SaveChangesAsync();
+        }
+
+        var completedResp = await driver1Client.GetAsync($"api/v1/TransportOffers/{match1.TransportOfferId}");
+        completedResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var completedDto = await completedResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+        completedDto!.ContactUnlocked.Should().BeTrue();
+        completedDto.StartLocation!.Address.Should().Be("Private Pickup 7");
+        completedDto.DestinationLocation!.Address.Should().Be("Private Dropoff 11");
+        completedDto.Vehicle!.Number.Should().Be("777DRV");
+    }
+
+    [Fact]
+    public async Task CounterNeedDetailEndpoint_GatesExactAddresses_UntilAcceptedOrCompleted()
+    {
+        using var driverClient = CreateClient();
+        using var passenger1Client = CreateClient();
+        using var passenger2Client = CreateClient();
+        using var passenger3Client = CreateClient();
+
+        var driverToken = await RegisterAsync(driverClient, $"cnt-need-d-{Guid.NewGuid():N}@rideshare.ee", "+372 5444 0001", "Jaan", "Tamm");
+        var p1Token = await RegisterAsync(passenger1Client, $"cnt-need-p1-{Guid.NewGuid():N}@rideshare.ee", "+372 5444 0002", "Kati", "Kask");
+        var p2Token = await RegisterAsync(passenger2Client, $"cnt-need-p2-{Guid.NewGuid():N}@rideshare.ee", "+372 5444 0003", "Mati", "Mets");
+        var p3Token = await RegisterAsync(passenger3Client, $"cnt-need-p3-{Guid.NewGuid():N}@rideshare.ee", "+372 5444 0004", "Mari", "Lepp");
+
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passenger1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p1Token);
+        passenger2Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p2Token);
+        passenger3Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p3Token);
+
+        var offerResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                Province = "Harjumaa",
+                City = "Tallinn",
+                Address = "Secret Driver Street 42"
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                Province = "Tartumaa",
+                City = "Tartu",
+                Address = "Secret Dropoff Alley 9"
+            },
+            Vehicle = new CreateUpdateVehicleModel
+            {
+                Make = "Skoda",
+                Model = "Octavia",
+                Number = "999SEC"
+            },
+            AvailableSeatCount = 4,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        // Passenger 1: Submitted -> Accepted -> Completed
+        var match1Resp = await passenger1Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer!.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m });
+        match1Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var match1 = await match1Resp.Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        // Passenger 2: Submitted -> Denied
+        var match2Resp = await passenger2Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m });
+        match2Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var match2 = await match2Resp.Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        // Passenger 3: Submitted -> Accepted -> Cancelled (verifies re-gating on cancellation)
+        var match3Resp = await passenger3Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m });
+        match3Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var match3 = await match3Resp.Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        // 1. Submitted: 200 OK, exact addresses gated to null
+        var submittedResp = await passenger1Client.GetAsync($"api/v1/TransportNeeds/{match1!.TransportNeedId}");
+        submittedResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var submittedDto = await submittedResp.Content.ReadFromJsonAsync<TransportNeedModel>();
+        submittedDto!.IsOwner.Should().BeTrue();
+        submittedDto.IsAd.Should().BeFalse();
+        submittedDto.ContactUnlocked.Should().BeFalse();
+        submittedDto.StartLocation!.City.Should().Be("Tallinn");
+        submittedDto.StartLocation.Address.Should().BeNull();
+        submittedDto.DestinationLocation!.City.Should().Be("Tartu");
+        submittedDto.DestinationLocation.Address.Should().BeNull();
+
+        // 2. Denied: exact addresses remain null
+        (await driverClient.PostAsync($"api/v1/Transports/{match2!.Id}/decline", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var deniedResp = await passenger2Client.GetAsync($"api/v1/TransportNeeds/{match2.TransportNeedId}");
+        deniedResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var deniedDto = await deniedResp.Content.ReadFromJsonAsync<TransportNeedModel>();
+        deniedDto!.ContactUnlocked.Should().BeFalse();
+        deniedDto.StartLocation!.Address.Should().BeNull();
+        deniedDto.DestinationLocation!.Address.Should().BeNull();
+
+        // 3. Accepted then Cancelled: unlocks on accept, re-gates to null on cancel
+        (await driverClient.PostAsync($"api/v1/Transports/{match3!.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        (await passenger3Client.PostAsync($"api/v1/Transports/{match3.Id}/cancel", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var cancelledResp = await passenger3Client.GetAsync($"api/v1/TransportNeeds/{match3.TransportNeedId}");
+        cancelledResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var cancelledDto = await cancelledResp.Content.ReadFromJsonAsync<TransportNeedModel>();
+        cancelledDto!.ContactUnlocked.Should().BeFalse();
+        cancelledDto.StartLocation!.Address.Should().BeNull();
+        cancelledDto.DestinationLocation!.Address.Should().BeNull();
+
+        // 4. Accepted: exact addresses unlock
+        (await driverClient.PostAsync($"api/v1/Transports/{match1.Id}/accept", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var acceptedResp = await passenger1Client.GetAsync($"api/v1/TransportNeeds/{match1.TransportNeedId}");
+        acceptedResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var acceptedDto = await acceptedResp.Content.ReadFromJsonAsync<TransportNeedModel>();
+        acceptedDto!.ContactUnlocked.Should().BeTrue();
+        acceptedDto.StartLocation!.Address.Should().Be("Secret Driver Street 42");
+        acceptedDto.DestinationLocation!.Address.Should().Be("Secret Dropoff Alley 9");
+
+        // 5. Completed: exact addresses stay unlocked
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var entity = await db.Transports.SingleAsync(t => t.Id == match1.Id);
+            entity.Status = ETransportStatus.Completed;
+            await db.SaveChangesAsync();
+        }
+
+        var completedResp = await passenger1Client.GetAsync($"api/v1/TransportNeeds/{match1.TransportNeedId}");
+        completedResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var completedDto = await completedResp.Content.ReadFromJsonAsync<TransportNeedModel>();
+        completedDto!.ContactUnlocked.Should().BeTrue();
+        completedDto.StartLocation!.Address.Should().Be("Secret Driver Street 42");
+        completedDto.DestinationLocation!.Address.Should().Be("Secret Dropoff Alley 9");
+    }
 }

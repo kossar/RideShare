@@ -758,8 +758,9 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                          && (!to.User.LockoutEnabled || to.User.LockoutEnd == null || to.User.LockoutEnd <= nowOffset))
             .Select(to => new
             {
+                IsOwner = hasViewer && to.UserId == viewerId,
                 ContactUnlocked = hasViewer && (
-                    to.UserId == viewerId
+                    (to.IsAd && to.UserId == viewerId)
                     || (to.Transports != null && to.Transports.Any(t =>
                         !t.IsDeleted
                         && t.UserId == viewerId
@@ -772,7 +773,9 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             return null;
         }
 
+        var isOwner = access.IsOwner;
         var contactUnlocked = access.ContactUnlocked;
+        var vehicleNumberUnlocked = contactUnlocked || isOwner;
 
         var dto = await ReadOnlyQueryable
             .Where(to => to.Id == id
@@ -789,7 +792,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                 DestinationLocationId = to.DestinationLocationId,
                 VehicleId = to.VehicleId,
                 CreatedAt = to.CreatedAt,
-                IsOwner = hasViewer && to.UserId == viewerId,
+                IsOwner = isOwner,
                 ContactUnlocked = contactUnlocked,
                 Poster = to.User == null
                     ? null
@@ -896,7 +899,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                         Model = to.Vehicle.Model,
                         Color = to.Vehicle.Color,
                         DefaultSeatCount = to.Vehicle.DefaultSeatCount,
-                        Number = contactUnlocked ? to.Vehicle.Number : null
+                        Number = vehicleNumberUnlocked ? to.Vehicle.Number : null
                     }
             })
             .FirstOrDefaultAsync(cancellationToken);
