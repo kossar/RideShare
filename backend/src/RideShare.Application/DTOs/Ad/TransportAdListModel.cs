@@ -23,9 +23,12 @@ public class TransportAdListModel
     public Guid? ScheduleId { get; set; }
     public string? ScheduleName { get; set; }
     public bool UserCanView { get; set; }
+    public string? PosterFirstName { get; set; }
     public bool PosterEmailConfirmed { get; set; }
     public double? PosterAverageRating { get; set; }
     public int PosterReviewCount { get; set; }
+    public string? VehicleMake { get; set; }
+    public string? VehicleModel { get; set; }
 
     [OpenApiStringEnum(typeof(ELuggageSize))]
     public string? LuggageSize { get; set; }

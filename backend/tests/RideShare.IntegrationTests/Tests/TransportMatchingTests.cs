@@ -199,10 +199,12 @@ public class TransportMatchingTests : IClassFixture<RideShareWebApplicationFacto
         var p1Resp = await passenger1Client.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest { PersonCount = 2, Description = "Kahekesi" });
         p1Resp.StatusCode.Should().Be(HttpStatusCode.Created);
         var m1 = await p1Resp.Content.ReadFromJsonAsync<TransportMatchModel>();
+        m1!.Price.Should().Be(20m);
 
-        var p2Resp = await passenger2Client.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest { PersonCount = 2, Description = "Ka kahekesi" });
+        var p2Resp = await passenger2Client.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest { PersonCount = 2, Price = 18m, Description = "Ka kahekesi" });
         p2Resp.StatusCode.Should().Be(HttpStatusCode.Created);
         var m2 = await p2Resp.Content.ReadFromJsonAsync<TransportMatchModel>();
+        m2!.Price.Should().Be(18m);
 
         // Driver accepts passenger 1 (uses all 2 seats)
         (await driverClient.PostAsync($"api/v1/Transports/{m1!.Id}/accept", null)).StatusCode
@@ -387,12 +389,16 @@ public class TransportMatchingTests : IClassFixture<RideShareWebApplicationFacto
             .Content.ReadFromJsonAsync<TransportOfferModel>();
         afterTwo!.RemainingSeatCount.Should().Be(0);
 
-        // Public list still exposes offer with RemainingSeatCount = 0 so UI can mark it Full, while minSeats=1 hides it
-        var unfiltered = await (await p3Client.GetAsync($"api/v1/TransportOffers?originCity={originCity}"))
+        // Default public list excludes full offers (RemainingSeatCount == 0), while includeFull=true exposes them
+        var defaultOffersWhileFull = await (await p3Client.GetAsync($"api/v1/TransportOffers?originCity={originCity}"))
             .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
-        unfiltered!.Items.Should().ContainSingle(x => x.Id == offer.Id && x.RemainingSeatCount == 0);
+        defaultOffersWhileFull!.Items.Should().BeEmpty();
 
-        var minSeats1WhileFull = await (await p3Client.GetAsync($"api/v1/TransportOffers?originCity={originCity}&minSeats=1"))
+        var includeFullWhileFull = await (await p3Client.GetAsync($"api/v1/TransportOffers?originCity={originCity}&includeFull=true"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        includeFullWhileFull!.Items.Should().ContainSingle(x => x.Id == offer.Id && x.RemainingSeatCount == 0);
+
+        var minSeats1WhileFull = await (await p3Client.GetAsync($"api/v1/TransportOffers?originCity={originCity}&includeFull=true&minSeats=1"))
             .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
         minSeats1WhileFull!.Items.Should().BeEmpty();
 

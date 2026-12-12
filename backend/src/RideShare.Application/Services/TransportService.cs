@@ -306,7 +306,7 @@ public class TransportService : ITransportService
                     StartLocationId = offer.StartLocationId,
                     DestinationLocationId = offer.DestinationLocationId,
                     PersonCount = request.PersonCount,
-                    Price = request.Price ?? offer.Price,
+                    Price = request.Price ?? (offer.Price * request.PersonCount),
                     IsAd = false,
                     Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
                     StartAt = offer.StartAt

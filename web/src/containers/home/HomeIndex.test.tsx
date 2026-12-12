@@ -313,4 +313,27 @@ describe("CardContainer remaining seats & Full badge", () => {
     });
     expect(screen.getByText("Instant Book")).toBeInTheDocument();
   });
+
+  it("displays per-seat price label, driver first name, vehicle summary, and estimated route metrics on CardContainer", async () => {
+    renderCard({
+      ...baseOfferAd,
+      posterFirstName: "Jaan",
+      vehicleMake: "Skoda",
+      vehicleModel: "Octavia",
+      startLatitude: 59.437,
+      startLongitude: 24.7536,
+      destinationLatitude: 58.378,
+      destinationLongitude: 26.729,
+    });
+
+    expect(screen.getByText("Hind koha kohta:")).toBeInTheDocument();
+    expect(screen.getByText("Jaan")).toBeInTheDocument();
+    expect(screen.getByText("Skoda Octavia")).toBeInTheDocument();
+    expect(screen.getByText(/~\d+ km · ~2 h \d+ min/)).toBeInTheDocument();
+
+    await act(async () => {
+      await setAppLanguage("en");
+    });
+    expect(screen.getByText("Price per seat:")).toBeInTheDocument();
+  });
 });

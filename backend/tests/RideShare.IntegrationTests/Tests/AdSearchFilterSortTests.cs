@@ -217,6 +217,82 @@ public class AdSearchFilterSortTests : IClassFixture<RideShareWebApplicationFact
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    [Fact]
+    public async Task TransportOffers_LuggageFilterMatchesAtLeastRequestedSize_AndExcludesFullOffersByDefault()
+    {
+        using var driverClient = CreateClient();
+        using var passengerClient = CreateClient();
+        var driverToken = await RegisterAsync(driverClient, $"lug-drv-{Guid.NewGuid():N}@rideshare.ee");
+        var passengerToken = await RegisterAsync(passengerClient, $"lug-pas-{Guid.NewGuid():N}@rideshare.ee");
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        var originCity = $"Parnu-{tag}";
+        var destCity = $"Tartu-{tag}";
+        var startAt = DateTime.UtcNow.AddDays(3);
+
+        await CreateOfferAsync(driverClient, originCity, destCity, 8m, 2, startAt, "None");
+        await CreateOfferAsync(driverClient, originCity, destCity, 10m, 2, startAt.AddHours(1), "Small");
+        await CreateOfferAsync(driverClient, originCity, destCity, 12m, 2, startAt.AddHours(2), "Medium");
+        await CreateOfferAsync(driverClient, originCity, destCity, 14m, 2, startAt.AddHours(3), "Large");
+        await CreateOfferAsync(driverClient, originCity, destCity, 9m, 2, startAt.AddHours(4), null);
+
+        // Create a 1-seat offer and book it completely so RemainingSeatCount == 0
+        var fullOfferResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = originCity, Address = "A 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = destCity, Address = "B 2" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "555FUL" },
+            AvailableSeatCount = 1,
+            Price = 11m,
+            IsAd = true,
+            StartAt = startAt.AddHours(5),
+            LuggageSize = "Large"
+        });
+        fullOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var fullOffer = (await fullOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var matchResp = await passengerClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{fullOffer.Id}",
+            new RideShare.Application.DTOs.Transport.RequestForOfferRequest { PersonCount = 1 });
+        matchResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var match = (await matchResp.Content.ReadFromJsonAsync<RideShare.Application.DTOs.Transport.TransportMatchModel>())!;
+        (await driverClient.PostAsync($"api/v1/Transports/{match.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Default browse excludes the full offer (returns 5 open offers)
+        var defaultResults = await (await passengerClient.GetAsync($"api/v1/TransportOffers?originCity={originCity}"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        defaultResults!.TotalCount.Should().Be(5);
+        defaultResults.Items.Should().NotContain(x => x.Id == fullOffer.Id);
+
+        // includeFull=true includes the full offer (returns 6 offers)
+        var withFullResults = await (await passengerClient.GetAsync($"api/v1/TransportOffers?originCity={originCity}&includeFull=true"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        withFullResults!.TotalCount.Should().Be(6);
+        withFullResults.Items.Should().ContainSingle(x => x.Id == fullOffer.Id && x.RemainingSeatCount == 0);
+
+        // luggageSize=Small matches Small, Medium, Large (excludes None, null, and full Large by default)
+        var smallLuggage = await (await passengerClient.GetAsync($"api/v1/TransportOffers?originCity={originCity}&luggageSize=Small"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        smallLuggage!.Items.Select(x => x.LuggageSize).Should().BeEquivalentTo(["Small", "Medium", "Large"]);
+
+        // luggageSize=Medium matches Medium and Large
+        var mediumLuggage = await (await passengerClient.GetAsync($"api/v1/TransportOffers?originCity={originCity}&luggageSize=Medium"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        mediumLuggage!.Items.Select(x => x.LuggageSize).Should().BeEquivalentTo(["Medium", "Large"]);
+
+        // luggageSize=None matches None, Small, Medium, Large (excludes null)
+        var noneLuggage = await (await passengerClient.GetAsync($"api/v1/TransportOffers?originCity={originCity}&luggageSize=None"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        noneLuggage!.Items.Select(x => x.LuggageSize).Should().BeEquivalentTo(["None", "Small", "Medium", "Large"]);
+
+        // luggageSize=Large with includeFull=true includes both open and full Large offers
+        var largeWithFull = await (await passengerClient.GetAsync($"api/v1/TransportOffers?originCity={originCity}&luggageSize=Large&includeFull=true"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        largeWithFull!.TotalCount.Should().Be(2);
+    }
+
     private static async Task CreateOfferAsync(
         HttpClient client,
         string originCity,

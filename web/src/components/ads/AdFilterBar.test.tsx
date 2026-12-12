@@ -36,6 +36,7 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
       smokingAllowed: "",
       flexiblePickup: "",
       instantBookOnly: "",
+      includeFull: "",
       sortBy: "priceAsc",
       page: 2,
     });
@@ -381,5 +382,54 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
 
     const activeFiltersGroup = screen.getByLabelText("Aktiivsed filtrid");
     expect(within(activeFiltersGroup).getByText("Kiirbroneerimine")).toBeInTheDocument();
+  });
+
+  it("toggles includeFull filter on offers and syncs URL/query param", async () => {
+    const user = userEvent.setup();
+    const getPagedSpy = vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [],
+        page: 1,
+        pageSize: 10,
+        totalCount: 1,
+        totalPages: 1,
+      },
+    });
+
+    const parsedIncludeFull = parseAdFiltersFromSearchParams(
+      new URLSearchParams("includeFull=true")
+    );
+    expect(parsedIncludeFull.includeFull).toBe("true");
+    expect(buildAdListEndpoint(CTransportOffers, parsedIncludeFull, 10)).toContain(
+      "includeFull=true"
+    );
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: null, firstname: "", lastname: "" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers" element={<TransportOffersIndex />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const toggleChip = await screen.findByRole("button", { name: /Kaasa täis sõidud/i });
+    await user.click(toggleChip);
+
+    await waitFor(() => {
+      const lastCallUrl = getPagedSpy.mock.calls[getPagedSpy.mock.calls.length - 1][0];
+      expect(lastCallUrl).toContain("includeFull=true");
+    });
+
+    const activeFiltersGroup = screen.getByLabelText("Aktiivsed filtrid");
+    expect(within(activeFiltersGroup).getByText("Kaasa arvatud täis sõidud")).toBeInTheDocument();
   });
 });

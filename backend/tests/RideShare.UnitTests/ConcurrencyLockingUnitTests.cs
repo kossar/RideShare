@@ -267,6 +267,44 @@ public class ConcurrencyLockingUnitTests
     }
 
     [Fact]
+    public async Task RequestForOfferAsync_WhenPriceOmitted_DefaultsToPersonCountTimesOfferPrice_AndPreservesCustomPrice()
+    {
+        var driverId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var offer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = driverId,
+            IsAd = true,
+            AvailableSeatCount = 4,
+            Price = 12.50m,
+            StartAt = DateTime.UtcNow.AddDays(2)
+        };
+
+        var uowDefault = new LockingTestUnitOfWork { OfferRepo = { Offer = offer } };
+        var serviceDefault = new TransportService(uowDefault, new NoOpNotificationService());
+        var defaultResult = await serviceDefault.RequestForOfferAsync(
+            offer.Id,
+            new RequestForOfferRequest { PersonCount = 3, Price = null },
+            passengerId);
+
+        defaultResult.Outcome.Should().Be(ServiceOutcome.Success);
+        uowDefault.TransportRepo.AddedTransport!.TransportNeed!.PersonCount.Should().Be(3);
+        uowDefault.TransportRepo.AddedTransport.TransportNeed.Price.Should().Be(37.50m);
+
+        var uowCustom = new LockingTestUnitOfWork { OfferRepo = { Offer = offer } };
+        var serviceCustom = new TransportService(uowCustom, new NoOpNotificationService());
+        var customResult = await serviceCustom.RequestForOfferAsync(
+            offer.Id,
+            new RequestForOfferRequest { PersonCount = 3, Price = 30m },
+            passengerId);
+
+        customResult.Outcome.Should().Be(ServiceOutcome.Success);
+        uowCustom.TransportRepo.AddedTransport!.TransportNeed!.PersonCount.Should().Be(3);
+        uowCustom.TransportRepo.AddedTransport.TransportNeed.Price.Should().Be(30m);
+    }
+
+    [Fact]
     public async Task TransportOfferService_CreateAsync_WhenLockedLocationBecomesDeleted_ReturnsNullWithoutSaving()
     {
         var userId = Guid.NewGuid();

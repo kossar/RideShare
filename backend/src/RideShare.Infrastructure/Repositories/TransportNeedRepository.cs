@@ -308,6 +308,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
             ScheduleId = tn.ScheduleId,
             ScheduleName = tn.Schedule != null && !tn.Schedule.IsDeleted ? tn.Schedule.Name : null,
             UserCanView = canView,
+            PosterFirstName = tn.User != null ? tn.User.FirstName : null,
             PosterEmailConfirmed = tn.User != null && tn.User.EmailConfirmed,
             PosterReviewCount = tn.User != null
                 ? tn.User.ReviewsReceived!.Count(r => !r.IsDeleted)
