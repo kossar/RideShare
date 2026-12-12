@@ -151,5 +151,12 @@ describe("AddToCalendarMenu and TripShareDialog", () => {
     expect(await screen.findByRole("textbox", { name: /Sõidu turvalink/i })).toHaveValue(
       `${window.location.origin}/trip/tok-active-2`
     );
+
+    expect(screen.getByRole("button", { name: /^Sulge$/i })).toBeInTheDocument();
+
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    expect(screen.getByRole("button", { name: /^Close$/i })).toBeInTheDocument();
   });
 });
