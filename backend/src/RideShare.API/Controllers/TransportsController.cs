@@ -251,45 +251,78 @@ public class TransportsController : ControllerBase
     }
 
     /// <summary>
-    /// Gets a paginated view of the authenticated user's schedule (own open listings and matched rides; pass includePast=true to include past accepted/completed matches).
+    /// Gets a paginated view of the authenticated user's schedule (own open listings and matched rides; supports optional timeframe, status, and needsReview filters).
     /// </summary>
     [HttpGet("schedule")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(PagedResult<ScheduleItemModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<PagedResult<ScheduleItemModel>>> GetSchedule(
         [FromQuery] int page = PaginationParams.DefaultPage,
         [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
         [FromQuery] bool includePast = false,
+        [FromQuery][OpenApiStringEnum("upcoming", "past", "all")] string? timeframe = null,
+        [FromQuery][OpenApiStringEnum("Open", "Submitted", "Accepted", "Denied", "Completed", "Cancelled", "NoShow", "Expired", "CancelledOrDenied")] string? status = null,
+        [FromQuery] bool needsReview = false,
         CancellationToken cancellationToken = default)
     {
-        var items = await _transportService.GetSchedulePagedAsync(
-            User.GetUserId()!.Value,
-            page,
-            pageSize,
-            includePast,
-            cancellationToken);
-        return Ok(items);
+        return await ExecuteScheduleQueryAsync(page, pageSize, includePast, timeframe, status, needsReview, cancellationToken);
     }
 
     /// <summary>
-    /// Gets a paginated view of the authenticated user's schedule (upcoming listings/matches followed by past rides when includePast=true).
+    /// Gets a paginated view of the authenticated user's schedule (supports optional timeframe, status, and needsReview filters).
     /// </summary>
     [HttpGet("schedule/paged")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(PagedResult<ScheduleItemModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<PagedResult<ScheduleItemModel>>> GetSchedulePaged(
         [FromQuery] int page = PaginationParams.DefaultPage,
         [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
         [FromQuery] bool includePast = false,
+        [FromQuery][OpenApiStringEnum("upcoming", "past", "all")] string? timeframe = null,
+        [FromQuery][OpenApiStringEnum("Open", "Submitted", "Accepted", "Denied", "Completed", "Cancelled", "NoShow", "Expired", "CancelledOrDenied")] string? status = null,
+        [FromQuery] bool needsReview = false,
         CancellationToken cancellationToken = default)
     {
+        return await ExecuteScheduleQueryAsync(page, pageSize, includePast, timeframe, status, needsReview, cancellationToken);
+    }
+
+    private async Task<ActionResult<PagedResult<ScheduleItemModel>>> ExecuteScheduleQueryAsync(
+        int page,
+        int pageSize,
+        bool includePast,
+        string? timeframe,
+        string? status,
+        bool needsReview,
+        CancellationToken cancellationToken)
+    {
+        if (!TryParseOptionalNamed<ScheduleTimeframeFilter>(timeframe, out var parsedTimeframe))
+        {
+            return this.ValidationProblemResponse(
+                "Timeframe must be one of: upcoming, past, all.",
+                field: "timeframe",
+                errorCode: ApiErrorCodes.ValidationFailed);
+        }
+
+        if (!TryParseOptionalNamed<ScheduleStatusFilter>(status, out var parsedStatus))
+        {
+            return this.ValidationProblemResponse(
+                "Status must be one of: Open, Submitted, Accepted, Denied, Completed, Cancelled, NoShow, Expired, CancelledOrDenied.",
+                field: "status",
+                errorCode: ApiErrorCodes.ValidationFailed);
+        }
+
         var items = await _transportService.GetSchedulePagedAsync(
             User.GetUserId()!.Value,
             page,
             pageSize,
             includePast,
+            parsedTimeframe,
+            parsedStatus,
+            needsReview,
             cancellationToken);
         return Ok(items);
     }
@@ -410,17 +443,21 @@ public class TransportsController : ControllerBase
         return ToCreatedOrError(result);
     }
 
-    private static bool TryParseOptionalStatus(string? status, out ETransportStatus? parsed)
+    private static bool TryParseOptionalStatus(string? status, out ETransportStatus? parsed) =>
+        TryParseOptionalNamed(status, out parsed);
+
+    private static bool TryParseOptionalNamed<TEnum>(string? value, out TEnum? parsed)
+        where TEnum : struct, Enum
     {
-        if (string.IsNullOrWhiteSpace(status))
+        if (string.IsNullOrWhiteSpace(value))
         {
             parsed = null;
             return true;
         }
 
-        if (EnumParsingHelper.TryParseNamed<ETransportStatus>(status, out var value))
+        if (EnumParsingHelper.TryParseNamed<TEnum>(value, out var parsedValue))
         {
-            parsed = value;
+            parsed = parsedValue;
             return true;
         }
 

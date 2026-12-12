@@ -395,6 +395,12 @@ const AdDetailView = ({
             adOwnerUserId={ad.userId}
             adOwnerName={posterName || null}
             isOwner={Boolean(ad.isOwner)}
+            isExpired={isExpired}
+            routeLabel={
+              ad.startLocation?.city && ad.destinationLocation?.city
+                ? `${ad.startLocation.city} → ${ad.destinationLocation.city}`
+                : undefined
+            }
             defaultCount={count}
             remainingSeats={remainingSeatCount}
             defaultPrice={ad.price ?? 0}

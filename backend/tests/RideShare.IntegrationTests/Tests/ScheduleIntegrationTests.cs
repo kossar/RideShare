@@ -293,4 +293,169 @@ public class ScheduleIntegrationTests : IClassFixture<RideShareWebApplicationFac
         page2.Items.Select(i => i.Id).Should().BeEquivalentTo(pastMatchIds);
         page2.Items.Should().OnlyContain(i => i.CanReview);
     }
+
+    [Fact]
+    public async Task Schedule_SupportsTimeframeStatusAndNeedsReviewFilters_WithCancelledDeniedAndCancellationReason()
+    {
+        using var driverClient = CreateClient();
+        using var passengerClient = CreateClient();
+
+        var driverToken = await RegisterAsync(driverClient, $"sched-flt-drv-{Guid.NewGuid():N}@rideshare.ee", "Jaan", "Tamm");
+        var passengerToken = await RegisterAsync(passengerClient, $"sched-flt-pas-{Guid.NewGuid():N}@rideshare.ee", "Kati", "Kask");
+
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+
+        // 1. Upcoming accepted ride
+        var upcomingOffer = await (await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111AAA" },
+            AvailableSeatCount = 3,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var upcomingMatch = await (await passengerClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{upcomingOffer!.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await driverClient.PostAsync($"api/v1/Transports/{upcomingMatch!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 2. Cancelled match with reason
+        var cancelledOffer = await (await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 2" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "222BBB" },
+            AvailableSeatCount = 2,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(4)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var cancelledMatch = await (await passengerClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{cancelledOffer!.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/{cancelledMatch!.Id}/cancel",
+            new CancelTransportRequest { Reason = "Plaanid muutusid" })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 3. Denied match
+        var deniedOffer = await (await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Narva", Address = "Kesk 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Kesk 2" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "333CCC" },
+            AvailableSeatCount = 2,
+            Price = 18m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(5)
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        var deniedMatch = await (await passengerClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{deniedOffer!.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await driverClient.PostAsync($"api/v1/Transports/{deniedMatch!.Id}/decline", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 4. Two past completed rides: one reviewed by passenger, one unreviewed
+        var pastNeed1 = await (await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Viljandi", Address = "Lossi 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Turu 1" },
+            PersonCount = 1,
+            Price = 11m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddHours(2)
+        })).Content.ReadFromJsonAsync<TransportNeedModel>();
+        var pastMatchReviewed = await (await driverClient.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{pastNeed1!.Id}", new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "444DDD" },
+            AvailableSeatCount = 2,
+            Price = 11m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await passengerClient.PostAsync($"api/v1/Transports/{pastMatchReviewed!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var pastNeed2 = await (await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Haapsalu", Address = "Posti 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Estonia 1" },
+            PersonCount = 1,
+            Price = 14m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddHours(3)
+        })).Content.ReadFromJsonAsync<TransportNeedModel>();
+        var pastMatchUnreviewed = await (await driverClient.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{pastNeed2!.Id}", new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel { Make = "BMW", Model = "320", Number = "555EEE" },
+            AvailableSeatCount = 2,
+            Price = 14m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await passengerClient.PostAsync($"api/v1/Transports/{pastMatchUnreviewed!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var n1 = await db.TransportNeed.SingleAsync(n => n.Id == pastNeed1.Id);
+            var n2 = await db.TransportNeed.SingleAsync(n => n.Id == pastNeed2.Id);
+            n1.StartAt = DateTime.UtcNow.AddHours(-5);
+            n2.StartAt = DateTime.UtcNow.AddHours(-3);
+            await db.SaveChangesAsync();
+        }
+
+        (await passengerClient.PostAsync($"api/v1/Transports/{pastMatchReviewed.Id}/complete", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await passengerClient.PostAsync($"api/v1/Transports/{pastMatchUnreviewed.Id}/complete", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await passengerClient.PostAsJsonAsync("api/v1/Reviews", new
+        {
+            transportId = pastMatchReviewed.Id,
+            rating = 5,
+            comment = "Great trip!"
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // timeframe=upcoming excludes past, cancelled, denied
+        var upcoming = await (await passengerClient.GetAsync("api/v1/Transports/schedule?timeframe=upcoming"))
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        upcoming!.Items.Should().ContainSingle(i => i.Id == upcomingMatch.Id);
+
+        // timeframe=past returns only past matches
+        var past = await (await passengerClient.GetAsync("api/v1/Transports/schedule/paged?timeframe=past"))
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        past!.Items.Select(i => i.Id).Should().BeEquivalentTo(new[] { pastMatchReviewed.Id, pastMatchUnreviewed.Id });
+
+        // status=Cancelled returns cancelled match with cancellationReason
+        var cancelledOnly = await (await passengerClient.GetAsync("api/v1/Transports/schedule?status=Cancelled"))
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        cancelledOnly!.Items.Should().ContainSingle();
+        cancelledOnly.Items[0].Id.Should().Be(cancelledMatch.Id);
+        cancelledOnly.Items[0].Status.Should().Be("Cancelled");
+        cancelledOnly.Items[0].CancellationReason.Should().Be("Plaanid muutusid");
+        cancelledOnly.Items[0].Price.Should().Be(12m);
+        cancelledOnly.Items[0].SeatCount.Should().Be(1);
+
+        // status=Denied returns denied match with null cancellationReason
+        var deniedOnly = await (await passengerClient.GetAsync("api/v1/Transports/schedule?status=Denied"))
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        deniedOnly!.Items.Should().ContainSingle();
+        deniedOnly.Items[0].Id.Should().Be(deniedMatch.Id);
+        deniedOnly.Items[0].Status.Should().Be("Denied");
+        deniedOnly.Items[0].CancellationReason.Should().BeNull();
+
+        // status=CancelledOrDenied on /schedule/paged returns both
+        var cancelledOrDenied = await (await passengerClient.GetAsync("api/v1/Transports/schedule/paged?timeframe=all&status=CancelledOrDenied"))
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        cancelledOrDenied!.Items.Select(i => i.Id).Should().BeEquivalentTo(new[] { cancelledMatch.Id, deniedMatch.Id });
+
+        // needsReview=true returns only the unreviewed past ride
+        var needsReview = await (await passengerClient.GetAsync("api/v1/Transports/schedule/paged?timeframe=past&needsReview=true"))
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        needsReview!.Items.Should().ContainSingle();
+        needsReview.Items[0].Id.Should().Be(pastMatchUnreviewed.Id);
+        needsReview.Items[0].CanReview.Should().BeTrue();
+        needsReview.Items[0].HasReviewed.Should().BeFalse();
+
+        // Invalid timeframe or status -> 400 ValidationProblemDetails
+        (await passengerClient.GetAsync("api/v1/Transports/schedule?timeframe=invalid")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await passengerClient.GetAsync("api/v1/Transports/schedule/paged?status=InvalidStatus")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
 }

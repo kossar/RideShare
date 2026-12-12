@@ -524,7 +524,11 @@
     "instantBookFallbackEmailNotVerified": "Your request was sent for manual driver approval because Instant Book requires a verified email address.",
     "instantBookFallbackMinRatingNotMet": "Your request was sent for manual driver approval because Instant Book requires a minimum passenger rating of {{rating}}★.",
     "instantBookFallbackBoth": "Your request was sent for manual driver approval because Instant Book requires a verified email address and a minimum passenger rating of {{rating}}★.",
-    "instantBookFallbackGeneric": "Your request did not meet the driver's Instant Book requirements and was sent for manual approval."
+    "instantBookFallbackGeneric": "Your request did not meet the driver's Instant Book requirements and was sent for manual approval.",
+    "expiredOfferNotice": "This ride has already departed and is no longer accepting seat requests.",
+    "expiredNeedNotice": "This ride request has already departed and is no longer accepting offers.",
+    "requestAgain": "Request again",
+    "offerAgain": "Offer again"
   },
   "schedule": {
     "title": "My schedule",
@@ -547,7 +551,16 @@
     "viewFullSchedule": "View full schedule",
     "pendingReviewsBanner_one": "You have {{count}} completed ride waiting for your review.",
     "pendingReviewsBanner_other": "You have {{count}} completed rides waiting for your review.",
-    "paginationAria": "Schedule pagination"
+    "paginationAria": "Schedule pagination",
+    "tabsLabel": "Schedule filter",
+    "tabUpcoming": "Upcoming",
+    "tabPast": "Past",
+    "tabCancelledDeclined": "Cancelled / Declined",
+    "tabNeedsReview": "Needs review",
+    "colSeatsPrice": "Seats / Price",
+    "emptyPast": "You do not have any past rides yet.",
+    "emptyCancelledDeclined": "You have no cancelled or declined ride requests.",
+    "emptyNeedsReview": "You have no rides waiting for your review."
   },
   "myAds": {
     "title": "My listings",

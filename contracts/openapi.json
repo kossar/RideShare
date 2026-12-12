@@ -5450,7 +5450,7 @@
         "tags": [
           "Transports"
         ],
-        "summary": "Gets a paginated view of the authenticated user's schedule (own open listings and matched rides; pass includePast=true to include past accepted/completed matches).",
+        "summary": "Gets a paginated view of the authenticated user's schedule (own open listings and matched rides; supports optional timeframe, status, and needsReview filters).",
         "operationId": "Transports_GetSchedule",
         "parameters": [
           {
@@ -5478,6 +5478,44 @@
               "type": "boolean",
               "default": false
             }
+          },
+          {
+            "name": "timeframe",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "upcoming",
+                "past",
+                "all"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "Open",
+                "Submitted",
+                "Accepted",
+                "Denied",
+                "Completed",
+                "Cancelled",
+                "NoShow",
+                "Expired",
+                "CancelledOrDenied"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "needsReview",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           }
         ],
         "responses": {
@@ -5487,6 +5525,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.PagedResult_ScheduleItemModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
@@ -5514,7 +5562,7 @@
         "tags": [
           "Transports"
         ],
-        "summary": "Gets a paginated view of the authenticated user's schedule (upcoming listings/matches followed by past rides when includePast=true).",
+        "summary": "Gets a paginated view of the authenticated user's schedule (supports optional timeframe, status, and needsReview filters).",
         "operationId": "Transports_GetSchedulePaged",
         "parameters": [
           {
@@ -5542,6 +5590,44 @@
               "type": "boolean",
               "default": false
             }
+          },
+          {
+            "name": "timeframe",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "upcoming",
+                "past",
+                "all"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "Open",
+                "Submitted",
+                "Accepted",
+                "Denied",
+                "Completed",
+                "Cancelled",
+                "NoShow",
+                "Expired",
+                "CancelledOrDenied"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "needsReview",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           }
         ],
         "responses": {
@@ -5551,6 +5637,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.PagedResult_ScheduleItemModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
@@ -9489,6 +9585,10 @@
             "type": "string",
             "nullable": true
           },
+          "cancellationReason": {
+            "type": "string",
+            "nullable": true
+          },
           "unreadMessageCount": {
             "type": "integer",
             "format": "int32"
@@ -9527,8 +9627,10 @@
           "canComplete",
           "canDecide",
           "canReportNoShow",
+          "canReview",
           "contactUnlocked",
           "createdAt",
+          "hasReviewed",
           "id",
           "instantBookFallback",
           "personCount",
@@ -9626,6 +9728,12 @@
             "type": "boolean"
           },
           "canReportNoShow": {
+            "type": "boolean"
+          },
+          "canReview": {
+            "type": "boolean"
+          },
+          "hasReviewed": {
             "type": "boolean"
           },
           "unreadMessageCount": {

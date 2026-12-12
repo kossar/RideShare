@@ -986,7 +986,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets a paginated view of the authenticated user's schedule (own open listings and matched rides; pass includePast=true to include past accepted/completed matches). */
+        /** Gets a paginated view of the authenticated user's schedule (own open listings and matched rides; supports optional timeframe, status, and needsReview filters). */
         get: operations["Transports_GetSchedule"];
         put?: never;
         post?: never;
@@ -1003,7 +1003,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets a paginated view of the authenticated user's schedule (upcoming listings/matches followed by past rides when includePast=true). */
+        /** Gets a paginated view of the authenticated user's schedule (supports optional timeframe, status, and needsReview filters). */
         get: operations["Transports_GetSchedulePaged"];
         put?: never;
         post?: never;
@@ -2034,6 +2034,7 @@ export interface components {
             /** Format: uuid */
             counterpartUserId?: string | null;
             counterpartName?: string | null;
+            cancellationReason?: string | null;
             /** Format: int32 */
             unreadMessageCount: number;
             canReview: boolean;
@@ -2073,6 +2074,8 @@ export interface components {
             canCancel: boolean;
             canComplete: boolean;
             canReportNoShow: boolean;
+            canReview: boolean;
+            hasReviewed: boolean;
             /** Format: int32 */
             unreadMessageCount: number;
             instantBookFallback: boolean;
@@ -5989,6 +5992,9 @@ export interface operations {
                 page?: number;
                 pageSize?: number;
                 includePast?: boolean;
+                timeframe?: "upcoming" | "past" | "all";
+                status?: "Open" | "Submitted" | "Accepted" | "Denied" | "Completed" | "Cancelled" | "NoShow" | "Expired" | "CancelledOrDenied";
+                needsReview?: boolean;
             };
             header?: never;
             path?: never;
@@ -6003,6 +6009,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_ScheduleItemModel"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
                 };
             };
             /** @description Unauthorized */
@@ -6022,6 +6037,9 @@ export interface operations {
                 page?: number;
                 pageSize?: number;
                 includePast?: boolean;
+                timeframe?: "upcoming" | "past" | "all";
+                status?: "Open" | "Submitted" | "Accepted" | "Denied" | "Completed" | "Cancelled" | "NoShow" | "Expired" | "CancelledOrDenied";
+                needsReview?: boolean;
             };
             header?: never;
             path?: never;
@@ -6036,6 +6054,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_ScheduleItemModel"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
                 };
             };
             /** @description Unauthorized */

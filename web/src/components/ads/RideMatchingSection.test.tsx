@@ -6,6 +6,7 @@ import type { NotificationModel, TransportMatchModel } from "../../api/types";
 import type { MatchStatusChangedEvent } from "../../services/RealtimeService";
 import { BaseService } from "../../services/BaseService";
 import { ModerationService } from "../../services/ModerationService";
+import { ReviewService } from "../../services/ReviewService";
 import { TransportService } from "../../services/TransportService";
 import RideMatchingSection from "./RideMatchingSection";
 
@@ -89,6 +90,8 @@ const submittedMatch: TransportMatchModel = {
   canCancel: true,
   canComplete: false,
   canReportNoShow: false,
+  canReview: false,
+  hasReviewed: false,
   unreadMessageCount: 0,
   instantBookFallback: false,
 };
@@ -1258,5 +1261,218 @@ describe("RideMatchingSection", () => {
       );
     });
     expect(await screen.findByText("Teade saadetud 2 kinnitatud reisijale.")).toBeInTheDocument();
+  });
+
+  it("renders Cancelled and Denied match outcomes for non-owners with cancellationReason, read-only chat with counterpartName, and Request again action", async () => {
+    const user = userEvent.setup();
+    const cancelledMatch: TransportMatchModel = {
+      ...submittedMatch,
+      id: "match-cancelled-1",
+      status: "Cancelled",
+      cancellationReason: "Auto läks remonti",
+      canCancel: false,
+    };
+    const deniedMatch: TransportMatchModel = {
+      ...submittedMatch,
+      id: "match-denied-1",
+      status: "Denied",
+      canCancel: false,
+    };
+
+    vi.spyOn(TransportService, "getMessages").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], hasMore: false },
+    });
+
+    const getForOfferSpy = vi
+      .spyOn(TransportService, "getForOffer")
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([cancelledMatch]) })
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([submittedMatch]) });
+
+    const reqSpy = vi
+      .spyOn(TransportService, "requestForOffer")
+      .mockResolvedValue({ ok: true, statusCode: 201, data: submittedMatch });
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          adOwnerUserId="driver-1"
+          adOwnerName="Jaan Juht"
+          isOwner={false}
+          isExpired={false}
+          defaultCount={3}
+          remainingSeats={2}
+          defaultPrice={15}
+          jwt="jwt-passenger"
+        />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/^Tühistatud$/i)).toBeInTheDocument();
+    expect(screen.getByText(/Auto läks remonti/i)).toBeInTheDocument();
+
+    // Read-only chat drawer opens with populated counterpartName
+    await user.click(screen.getByRole("button", { name: /^Vestlus$/i }));
+    expect(await screen.findByText("Vestlus: Jaan Juht")).toBeInTheDocument();
+    expect(
+      screen.getByText(/See sobivus on suletud — uusi sõnumeid ei saa enam saata\./i)
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Sulge vestlus/i }));
+
+    // Request again opens RequestForOfferForm and submits new request
+    await user.click(screen.getByRole("button", { name: /^Esita soov uuesti$/i }));
+    await user.click(screen.getByRole("button", { name: /^Saada soov$/i }));
+
+    await waitFor(() => {
+      expect(reqSpy).toHaveBeenCalledWith(
+        "offer-1",
+        expect.objectContaining({ personCount: 1, price: 15 }),
+        "jwt-passenger"
+      );
+      expect(getForOfferSpy).toHaveBeenCalledTimes(2);
+    });
+    expect(await screen.findByText(/^Ootel$/i)).toBeInTheDocument();
+    unmount();
+
+    // Denied match on expired or full offer hides Request again and shows notice
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: paged([deniedMatch]),
+    });
+
+    const expiredDenied = render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          adOwnerUserId="driver-1"
+          adOwnerName="Jaan Juht"
+          isOwner={false}
+          isExpired={true}
+          defaultCount={3}
+          remainingSeats={2}
+          defaultPrice={15}
+          jwt="jwt-passenger"
+        />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/^Keeldutud$/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Esita soov uuesti$/i })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/See sõit on juba väljunud ega võta enam kohasoove vastu\./i)
+    ).toBeInTheDocument();
+    expiredDenied.unmount();
+
+    // Future full offer with Denied match hides Request again and shows full notice
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          adOwnerUserId="driver-1"
+          adOwnerName="Jaan Juht"
+          isOwner={false}
+          isExpired={false}
+          defaultCount={3}
+          remainingSeats={0}
+          defaultPrice={15}
+          jwt="jwt-passenger"
+        />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/^Keeldutud$/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Esita soov uuesti$/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/See sõidupakkumine on hetkel täis\./i)).toBeInTheDocument();
+  });
+
+  it("hides new offer/request form when isExpired is true and surfaces inline ReviewDialog on Completed match", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(TransportService, "getForNeed").mockResolvedValueOnce({
+      ok: true,
+      statusCode: 200,
+      data: paged([]),
+    });
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="need"
+          adId="need-1"
+          isOwner={false}
+          isExpired={true}
+          defaultCount={2}
+          defaultPrice={10}
+          jwt="jwt-driver"
+        />
+      </MemoryRouter>
+    );
+
+    expect(
+      await screen.findByText(/See sõidusoov on juba aegunud ega võta enam pakkumisi vastu\./i)
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Tee pakkumine$/i })).not.toBeInTheDocument();
+    unmount();
+
+    const completedUnreviewed: TransportMatchModel = {
+      ...submittedMatch,
+      id: "match-completed-1",
+      status: "Completed",
+      canCancel: false,
+      canReview: true,
+      hasReviewed: false,
+    };
+
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: paged([completedUnreviewed]),
+    });
+    const reviewSpy = vi.spyOn(ReviewService, "create").mockResolvedValue({
+      ok: true,
+      statusCode: 201,
+      data: {
+        id: "rev-2",
+        transportId: "match-completed-1",
+        reviewerId: "user-2",
+        reviewerName: "Kati Kask",
+        revieweeId: "driver-1",
+        rating: 5,
+        createdAt: "2026-12-12T00:00:00Z",
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          adOwnerUserId="driver-1"
+          adOwnerName="Jaan Juht"
+          routeLabel="Tallinn → Tartu"
+          isOwner={false}
+          isExpired={true}
+          defaultCount={3}
+          defaultPrice={15}
+          jwt="jwt-passenger"
+        />
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole("button", { name: /^Hinda sõitu$/i }));
+    await user.click(await screen.findByRole("button", { name: /Saada hinnang/i }));
+
+    await waitFor(() => {
+      expect(reviewSpy).toHaveBeenCalledWith(
+        { transportId: "match-completed-1", rating: 5, comment: null },
+        "jwt-passenger"
+      );
+    });
+    expect(await screen.findByText(/^Hinnatud$/i)).toBeInTheDocument();
   });
 });

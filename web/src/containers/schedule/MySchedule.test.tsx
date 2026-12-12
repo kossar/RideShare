@@ -361,7 +361,9 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
 
     expect(await screen.findAllByText(/City51 → Tartu/i)).not.toHaveLength(0);
     expect(screen.getByText("Kuvatakse 8 / 58")).toBeInTheDocument();
-    expect(pagedSpy).toHaveBeenCalledWith("jwt-123", 2, 50, true, expect.any(AbortSignal));
+    expect(pagedSpy).toHaveBeenCalledWith("jwt-123", 2, 50, false, expect.any(AbortSignal), {
+      timeframe: "upcoming",
+    });
   });
 
   it("allows cancelling an accepted ride from MySchedule with <24h warning and optional reason", async () => {
@@ -431,6 +433,8 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         canCancel: false,
         canComplete: false,
         canReportNoShow: false,
+        canReview: false,
+        hasReviewed: false,
         unreadMessageCount: 0,
         instantBookFallback: false,
         cancellationReason: "Sõit jäi ära",
@@ -605,6 +609,8 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         canCancel: false,
         canComplete: false,
         canReportNoShow: false,
+        canReview: false,
+        hasReviewed: false,
         unreadMessageCount: 0,
         instantBookFallback: false,
       },
@@ -627,6 +633,8 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         canCancel: false,
         canComplete: false,
         canReportNoShow: false,
+        canReview: false,
+        hasReviewed: false,
         unreadMessageCount: 0,
         instantBookFallback: false,
       },
@@ -674,5 +682,157 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       expect(pagedSpy).toHaveBeenCalledTimes(3);
     });
     expect(await screen.findByText(/Mitteilmumine on registreeritud\./i)).toBeInTheDocument();
+  });
+
+  it("exposes Upcoming, Past, Cancelled/Declined, and Needs Review tabs and renders price, seatCount, and cancellationReason", async () => {
+    const user = userEvent.setup();
+    const cancelledItem: ScheduleItemModel = {
+      id: "match-canc-1",
+      targetAdId: "offer-canc-1",
+      targetAdType: "Offer",
+      role: "Passenger",
+      status: "Cancelled",
+      originCity: "Pärnu",
+      originAddress: "",
+      destinationCity: "Tallinn",
+      startAt: "2026-12-22T10:00:00Z",
+      price: 18,
+      seatCount: 2,
+      counterpartUserId: "user-drv",
+      counterpartName: "Jaan Tamm",
+      cancellationReason: "Sõiduk läks katki",
+      unreadMessageCount: 0,
+      canReview: false,
+      hasReviewed: false,
+      canComplete: false,
+      canReportNoShow: false,
+    };
+    const deniedItem: ScheduleItemModel = {
+      id: "match-den-1",
+      targetAdId: "offer-den-1",
+      targetAdType: "Offer",
+      role: "Passenger",
+      status: "Denied",
+      originCity: "Narva",
+      originAddress: "",
+      destinationCity: "Tartu",
+      startAt: "2026-12-23T11:00:00Z",
+      price: 22,
+      seatCount: 1,
+      counterpartUserId: "user-drv2",
+      counterpartName: "Mari Mets",
+      cancellationReason: null,
+      unreadMessageCount: 0,
+      canReview: false,
+      hasReviewed: false,
+      canComplete: false,
+      canReportNoShow: false,
+    };
+    const needsReviewItem: ScheduleItemModel = {
+      id: "match-nr-1",
+      targetAdId: "offer-nr-1",
+      targetAdType: "Offer",
+      role: "Passenger",
+      status: "Completed",
+      originCity: "Tartu",
+      originAddress: "",
+      destinationCity: "Tallinn",
+      startAt: "2026-12-01T11:00:00Z",
+      price: 15,
+      seatCount: 1,
+      counterpartUserId: "user-drv3",
+      counterpartName: "Peeter Paat",
+      unreadMessageCount: 0,
+      canReview: true,
+      hasReviewed: false,
+      canComplete: false,
+      canReportNoShow: false,
+    };
+
+    const pagedSpy = vi
+      .spyOn(TransportService, "getSchedulePaged")
+      .mockImplementation(async (_jwt, _page, _pageSize, _includePast, _signal, options) => {
+        if (options?.status === "CancelledOrDenied") {
+          return {
+            ok: true,
+            statusCode: 200,
+            data: {
+              items: [cancelledItem, deniedItem],
+              page: 1,
+              pageSize: 50,
+              totalCount: 2,
+              totalPages: 1,
+            },
+          };
+        }
+        if (options?.needsReview) {
+          return {
+            ok: true,
+            statusCode: 200,
+            data: { items: [needsReviewItem], page: 1, pageSize: 50, totalCount: 1, totalPages: 1 },
+          };
+        }
+        if (options?.timeframe === "past") {
+          return {
+            ok: true,
+            statusCode: 200,
+            data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+          };
+        }
+        return {
+          ok: true,
+          statusCode: 200,
+          data: { items: sampleSchedule, page: 1, pageSize: 50, totalCount: 2, totalPages: 1 },
+        };
+      });
+
+    render(
+      <MemoryRouter initialEntries={["/my-schedule"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Kati", lastname: "Kask" },
+            setState: vi.fn(),
+          }}
+        >
+          <MySchedule />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findAllByText(/2 kohta • 15 €/i)).not.toHaveLength(0);
+    expect(pagedSpy).toHaveBeenCalledWith("jwt-123", 1, 50, false, expect.any(AbortSignal), {
+      timeframe: "upcoming",
+    });
+
+    // Switch to Cancelled / Declined tab
+    await user.click(screen.getByRole("tab", { name: /Tühistatud \/ Keeldutud/i }));
+    await waitFor(() => {
+      expect(pagedSpy).toHaveBeenCalledWith("jwt-123", 1, 50, true, expect.any(AbortSignal), {
+        timeframe: "all",
+        status: "CancelledOrDenied",
+      });
+    });
+    expect(await screen.findAllByText(/Sõiduk läks katki/i)).not.toHaveLength(0);
+    expect(screen.getAllByText(/2 kohta • 18 €/i)).not.toHaveLength(0);
+    expect(screen.getAllByText(/Keeldutud/i)).not.toHaveLength(0);
+
+    // Switch to Needs review tab
+    await user.click(screen.getByRole("tab", { name: /Ootab hinnangut/i }));
+    await waitFor(() => {
+      expect(pagedSpy).toHaveBeenCalledWith("jwt-123", 1, 50, true, expect.any(AbortSignal), {
+        timeframe: "past",
+        needsReview: true,
+      });
+    });
+    expect(await screen.findAllByText(/Tartu → Tallinn/i)).not.toHaveLength(0);
+
+    // Switch to Past tab -> shows empty past message
+    await user.click(screen.getByRole("tab", { name: /Möödunud/i }));
+    await waitFor(() => {
+      expect(pagedSpy).toHaveBeenCalledWith("jwt-123", 1, 50, true, expect.any(AbortSignal), {
+        timeframe: "past",
+      });
+    });
+    expect(await screen.findByText(/Sul ei ole veel ühtegi möödunud sõitu\./i)).toBeInTheDocument();
   });
 });

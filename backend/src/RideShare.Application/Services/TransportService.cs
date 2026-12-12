@@ -1122,10 +1122,21 @@ public class TransportService : ITransportService
         int page = PaginationParams.DefaultPage,
         int pageSize = PaginationParams.DefaultPageSize,
         bool includePast = false,
+        ScheduleTimeframeFilter? timeframe = null,
+        ScheduleStatusFilter? status = null,
+        bool needsReview = false,
         CancellationToken cancellationToken = default)
     {
         var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
-        return _unitOfWork.Transports.GetSchedulePagedAsync(userId, normalizedPage, normalizedPageSize, includePast, cancellationToken);
+        return _unitOfWork.Transports.GetSchedulePagedAsync(
+            userId,
+            normalizedPage,
+            normalizedPageSize,
+            includePast,
+            timeframe,
+            status,
+            needsReview,
+            cancellationToken);
     }
 
     private async Task NotifyTemplatedSafelyAsync(

@@ -1,5 +1,6 @@
 import ChatIcon from "@mui/icons-material/ChatBubbleOutline";
 import FlagIcon from "@mui/icons-material/FlagOutlined";
+import StarIcon from "@mui/icons-material/StarRounded";
 import {
   Alert,
   Badge,
@@ -72,6 +73,7 @@ export interface MatchCardProps {
   onRequestCancel: (matchId: string) => void;
   onComplete?: (matchId: string) => void;
   onReportNoShow?: (matchId: string) => void;
+  onReview?: (match: TransportMatchModel) => void;
   onReportUser?: (target: ReportUserTarget) => void;
 }
 
@@ -84,6 +86,7 @@ export const MatchCard = ({
   onRequestCancel,
   onComplete,
   onReportNoShow,
+  onReview,
   onReportUser,
 }: MatchCardProps) => {
   const { t } = useTranslation();
@@ -265,6 +268,20 @@ export const MatchCard = ({
               {t("matching.reportNoShow")}
             </Button>
           ) : null}
+          {match.canReview && onReview && match.id ? (
+            <Button
+              size="small"
+              variant="contained"
+              color="warning"
+              startIcon={<StarIcon fontSize="small" />}
+              disabled={isBusy}
+              onClick={() => onReview(match)}
+            >
+              {t("reviews.rateRide")}
+            </Button>
+          ) : match.hasReviewed ? (
+            <Chip size="small" color="success" variant="outlined" label={t("reviews.reviewed")} />
+          ) : null}
           {onReportUser && match.submitterUserId ? (
             <Button
               size="small"
@@ -298,10 +315,13 @@ export interface ActiveUserMatchCardProps {
   isBusy: boolean;
   adOwnerUserId?: string;
   adOwnerName?: string | null;
+  canRequestAgain?: boolean;
   onOpenChat: (target: ChatTarget) => void;
   onRequestCancel: (matchId: string) => void;
   onComplete?: (matchId: string) => void;
   onReportNoShow?: (matchId: string) => void;
+  onReview?: (match: TransportMatchModel) => void;
+  onRequestAgain?: () => void;
   onReportUser?: (target: ReportUserTarget) => void;
 }
 
@@ -311,10 +331,13 @@ export const ActiveUserMatchCard = ({
   isBusy,
   adOwnerUserId,
   adOwnerName,
+  canRequestAgain = false,
   onOpenChat,
   onRequestCancel,
   onComplete,
   onReportNoShow,
+  onReview,
+  onRequestAgain,
   onReportUser,
 }: ActiveUserMatchCardProps) => {
   const { t } = useTranslation();
@@ -344,6 +367,11 @@ export const ActiveUserMatchCard = ({
           <Alert severity="info" sx={{ mb: 1.5 }}>
             {t("matching.contactPrivacyNotice")}
           </Alert>
+        ) : null}
+        {match.status === "Cancelled" && match.cancellationReason ? (
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+            <strong>{t("matching.cancellationReasonLabel")}</strong> {match.cancellationReason}
+          </Typography>
         ) : null}
         {match.status === "NoShow" && match.noShowReason ? (
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
@@ -406,6 +434,25 @@ export const ActiveUserMatchCard = ({
               onClick={() => onReportNoShow(match.id!)}
             >
               {t("matching.reportNoShow")}
+            </Button>
+          ) : null}
+          {match.canReview && onReview && match.id ? (
+            <Button
+              variant="contained"
+              color="warning"
+              size="small"
+              startIcon={<StarIcon fontSize="small" />}
+              disabled={isBusy}
+              onClick={() => onReview(match)}
+            >
+              {t("reviews.rateRide")}
+            </Button>
+          ) : match.hasReviewed ? (
+            <Chip size="small" color="success" variant="outlined" label={t("reviews.reviewed")} />
+          ) : null}
+          {canRequestAgain && onRequestAgain ? (
+            <Button variant="contained" size="small" disabled={isBusy} onClick={onRequestAgain}>
+              {isNeed ? t("matching.offerAgain") : t("matching.requestAgain")}
             </Button>
           ) : null}
           {onReportUser && adOwnerUserId ? (

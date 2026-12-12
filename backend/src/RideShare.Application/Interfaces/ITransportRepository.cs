@@ -122,6 +122,9 @@ public interface ITransportRepository
         int page,
         int pageSize,
         bool includePast = false,
+        ScheduleTimeframeFilter? timeframe = null,
+        ScheduleStatusFilter? status = null,
+        bool needsReview = false,
         CancellationToken cancellationToken = default);
 
     Task<ConversationsResponse> GetConversationsPagedAsync(

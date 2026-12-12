@@ -17,6 +17,21 @@ import { notifyUnreadMessagesChanged } from "../helpers/chatEvents";
 import { IFetchResponse } from "../types/IFetchResponse";
 import { BaseService, type IPagedResult } from "./BaseService";
 
+export interface ScheduleQueryOptions {
+  timeframe?: "upcoming" | "past" | "all";
+  status?:
+    | "Open"
+    | "Submitted"
+    | "Accepted"
+    | "Denied"
+    | "Completed"
+    | "Cancelled"
+    | "NoShow"
+    | "Expired"
+    | "CancelledOrDenied";
+  needsReview?: boolean;
+}
+
 export abstract class TransportService {
   static async getById(id: string, jwt: string): Promise<IFetchResponse<TransportMatchModel>> {
     return BaseService.getResource<TransportMatchModel>(`${CTransports}/${id}`, jwt);
@@ -121,10 +136,28 @@ export abstract class TransportService {
     page = 1,
     pageSize = 50,
     includePast = false,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options?: ScheduleQueryOptions
   ): Promise<IFetchResponse<IPagedResult<ScheduleItemModel>>> {
-    const query = `page=${page}&pageSize=${pageSize}&includePast=${includePast ? "true" : "false"}`;
-    return BaseService.getPaged<ScheduleItemModel>(`${CTransports}/schedule?${query}`, jwt, signal);
+    const params = new URLSearchParams({
+      page: String(page),
+      pageSize: String(pageSize),
+      includePast: includePast ? "true" : "false",
+    });
+    if (options?.timeframe) {
+      params.set("timeframe", options.timeframe);
+    }
+    if (options?.status) {
+      params.set("status", options.status);
+    }
+    if (options?.needsReview) {
+      params.set("needsReview", "true");
+    }
+    return BaseService.getPaged<ScheduleItemModel>(
+      `${CTransports}/schedule?${params.toString()}`,
+      jwt,
+      signal
+    );
   }
 
   static async getSchedulePaged(
@@ -132,11 +165,25 @@ export abstract class TransportService {
     page = 1,
     pageSize = 50,
     includePast = true,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options?: ScheduleQueryOptions
   ): Promise<IFetchResponse<IPagedResult<ScheduleItemModel>>> {
-    const query = `page=${page}&pageSize=${pageSize}&includePast=${includePast ? "true" : "false"}`;
+    const params = new URLSearchParams({
+      page: String(page),
+      pageSize: String(pageSize),
+      includePast: includePast ? "true" : "false",
+    });
+    if (options?.timeframe) {
+      params.set("timeframe", options.timeframe);
+    }
+    if (options?.status) {
+      params.set("status", options.status);
+    }
+    if (options?.needsReview) {
+      params.set("needsReview", "true");
+    }
     return BaseService.getPaged<ScheduleItemModel>(
-      `${CTransports}/schedule/paged?${query}`,
+      `${CTransports}/schedule/paged?${params.toString()}`,
       jwt,
       signal
     );

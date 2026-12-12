@@ -89,4 +89,34 @@ describe("TransportService & ModerationService contract calls", () => {
       "jwt-admin"
     );
   });
+
+  it("forwards timeframe, status, and needsReview filters in getSchedule and getSchedulePaged", async () => {
+    const getPagedSpy = vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+    });
+
+    await TransportService.getSchedule("jwt-1", 1, 20, false, undefined, {
+      timeframe: "all",
+      status: "CancelledOrDenied",
+    });
+    await TransportService.getSchedulePaged("jwt-2", 2, 25, true, undefined, {
+      timeframe: "past",
+      needsReview: true,
+    });
+
+    expect(getPagedSpy).toHaveBeenNthCalledWith(
+      1,
+      `${CTransports}/schedule?page=1&pageSize=20&includePast=false&timeframe=all&status=CancelledOrDenied`,
+      "jwt-1",
+      undefined
+    );
+    expect(getPagedSpy).toHaveBeenNthCalledWith(
+      2,
+      `${CTransports}/schedule/paged?page=2&pageSize=25&includePast=true&timeframe=past&needsReview=true`,
+      "jwt-2",
+      undefined
+    );
+  });
 });
