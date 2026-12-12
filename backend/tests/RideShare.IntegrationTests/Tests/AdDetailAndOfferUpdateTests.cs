@@ -1,8 +1,10 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.TransportNeed;
@@ -428,5 +430,66 @@ public class AdDetailAndOfferUpdateTests : IClassFixture<RideShareWebApplication
         updatedNeed.ScheduleId.Should().BeNull();
         updatedNeed.CreatedAt.Should().BeCloseTo(need.CreatedAt, TimeSpan.FromSeconds(1));
         updatedNeed.IsOwner.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task PutLocation_AllowsOmittedOrNullBodyId_AndRejectsMismatchedBodyId()
+    {
+        using var client = CreateClient();
+        var token = await RegisterAsync(client, $"put-loc-{Guid.NewGuid():N}@rideshare.ee", "+372 5111 2224", "Mati", "Maasikas");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        var createResp = await client.PostAsJsonAsync("api/v1/Locations", new CreateUpdateLocationModel
+        {
+            Country = "Estonia",
+            City = "Tallinn",
+            Address = "Viru 1"
+        });
+        createResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var created = await createResp.Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+        created.Should().NotBeNull();
+        created!.Id.Should().NotBeNull();
+
+        // 1. Omitted id succeeds with 204 No Content
+        var putOmittedResp = await client.PutAsJsonAsync($"api/v1/Locations/{created.Id}", new
+        {
+            country = "Estonia",
+            city = "Tartu",
+            address = "Riia 10"
+        });
+        putOmittedResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var afterOmitted = await (await client.GetAsync($"api/v1/Locations/{created.Id}"))
+            .Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+        afterOmitted!.City.Should().Be("Tartu");
+        afterOmitted.Address.Should().Be("Riia 10");
+
+        // 2. Explicit id: null succeeds with 204 No Content
+        var putNullResp = await client.PutAsJsonAsync($"api/v1/Locations/{created.Id}", new CreateUpdateLocationModel
+        {
+            Id = null,
+            Country = "Estonia",
+            City = "Pärnu",
+            Address = "Rüütli 5"
+        });
+        putNullResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var afterNull = await (await client.GetAsync($"api/v1/Locations/{created.Id}"))
+            .Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+        afterNull!.City.Should().Be("Pärnu");
+        afterNull.Address.Should().Be("Rüütli 5");
+
+        // 3. Mismatched non-null id returns 400 ValidationProblemDetails with route_body_id_mismatch
+        var putMismatchResp = await client.PutAsJsonAsync($"api/v1/Locations/{created.Id}", new CreateUpdateLocationModel
+        {
+            Id = Guid.NewGuid(),
+            Country = "Estonia",
+            City = "Narva",
+            Address = "Pushkin 1"
+        });
+        putMismatchResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var problemJson = await putMismatchResp.Content.ReadFromJsonAsync<JsonElement>();
+        problemJson.GetProperty("code").GetString().Should().Be(ApiErrorCodes.RouteBodyIdMismatch);
+        problemJson.GetProperty("errors").TryGetProperty("id", out _).Should().BeTrue();
     }
 }
