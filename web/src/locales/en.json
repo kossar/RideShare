@@ -441,6 +441,25 @@
       "moveUp": "Move stop up",
       "moveDown": "Move stop down",
       "removeStop": "Remove stop"
+    },
+    "instantBook": {
+      "badge": "Instant Book",
+      "filterToggle": "Instant Book only",
+      "filterChip": "Instant Book",
+      "sectionTitle": "Instant Booking",
+      "toggleLabel": "Enable Instant Book (auto-accept)",
+      "toggleHint": "Eligible passengers are confirmed automatically without manual approval when seats are available.",
+      "verifiedOnlyLabel": "Require verified email",
+      "minRatingLabel": "Minimum passenger rating",
+      "anyRating": "Any rating",
+      "ratingOption": "{{rating}}+ stars",
+      "summaryEnabled": "Enabled",
+      "summaryDisabled": "Disabled (manual approval)",
+      "guardrailsSummary": "Requirements: {{rules}}",
+      "guardrailNoRequirements": "Open to all passengers",
+      "detailDescription": "Your seat is confirmed immediately without waiting for driver approval.",
+      "detailGuardrails": "Driver requirements for instant confirmation: {{rules}}",
+      "minRatingShort": "Min rating {{rating}}★"
     }
   },
   "matching": {
@@ -498,7 +517,14 @@
     "signInToRequest": "Sign in to request a seat",
     "signInToOffer": "Sign in to make an offer",
     "signInToRequestHint": "Sign in to request a seat and unlock driver contact details once accepted.",
-    "signInToOfferHint": "Sign in to make an offer and unlock passenger contact details once accepted."
+    "signInToOfferHint": "Sign in to make an offer and unlock passenger contact details once accepted.",
+    "instantBookButton": "Instant Book",
+    "instantBookSend": "Book instantly",
+    "instantBookedSuccess": "Seat confirmed instantly! Contact details and chat are now unlocked.",
+    "instantBookFallbackEmailNotVerified": "Your request was sent for manual driver approval because Instant Book requires a verified email address.",
+    "instantBookFallbackMinRatingNotMet": "Your request was sent for manual driver approval because Instant Book requires a minimum passenger rating of {{rating}}★.",
+    "instantBookFallbackBoth": "Your request was sent for manual driver approval because Instant Book requires a verified email address and a minimum passenger rating of {{rating}}★.",
+    "instantBookFallbackGeneric": "Your request did not meet the driver's Instant Book requirements and was sent for manual approval."
   },
   "schedule": {
     "title": "My schedule",

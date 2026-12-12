@@ -40,6 +40,8 @@ export interface RideMatchingSectionProps {
   remainingSeats?: number;
   defaultPrice: number;
   startAt?: string | null;
+  instantBookEnabled?: boolean;
+  instantBookMinRating?: number | null;
   jwt: string;
   onMatchesChanged?: () => void;
   onActiveMatchCountChange?: (count: number) => void;
@@ -55,6 +57,8 @@ const RideMatchingSection = ({
   remainingSeats,
   defaultPrice,
   startAt,
+  instantBookEnabled = false,
+  instantBookMinRating = null,
   jwt,
   onMatchesChanged,
   onActiveMatchCountChange,
@@ -72,6 +76,7 @@ const RideMatchingSection = ({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionErrors, setActionErrors] = useState<string[]>([]);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
   const [showSubmitForm, setShowSubmitForm] = useState(false);
   const [savedVehicles, setSavedVehicles] = useState<VehicleModel[]>([]);
   const [selectedVehicleId, setSelectedVehicleId] = useState("");
@@ -158,6 +163,7 @@ const RideMatchingSection = ({
     setChatTarget(null);
     setActionErrors([]);
     setActionMessage(null);
+    setFallbackNotice(null);
     void loadMatches();
   }, [loadMatches]);
 
@@ -375,11 +381,26 @@ const RideMatchingSection = ({
     }
   };
 
+  const resolveInstantBookFallbackMessage = (reason?: string | null): string => {
+    const ratingValue = instantBookMinRating ?? "";
+    switch (reason) {
+      case "EmailNotVerified":
+        return t("matching.instantBookFallbackEmailNotVerified");
+      case "MinRatingNotMet":
+        return t("matching.instantBookFallbackMinRatingNotMet", { rating: ratingValue });
+      case "EmailNotVerifiedAndMinRatingNotMet":
+        return t("matching.instantBookFallbackBoth", { rating: ratingValue });
+      default:
+        return t("matching.instantBookFallbackGeneric");
+    }
+  };
+
   const handleSubmitRequest = async (values: RequestFormValues) => {
     const token = tokenRef.current;
     if (!token) return;
     setActionErrors([]);
     setActionMessage(null);
+    setFallbackNotice(null);
     const res = await TransportService.requestForOffer(
       adId,
       {
@@ -391,7 +412,13 @@ const RideMatchingSection = ({
     );
     if (res.ok) {
       setShowSubmitForm(false);
-      setActionMessage(t("matching.requestSubmitted"));
+      if (res.data?.status === "Accepted") {
+        setActionMessage(t("matching.instantBookedSuccess"));
+      } else if (res.data?.instantBookFallback) {
+        setFallbackNotice(resolveInstantBookFallbackMessage(res.data.instantBookFallbackReason));
+      } else {
+        setActionMessage(t("matching.requestSubmitted"));
+      }
       await loadMatches();
       onMatchesChanged?.();
     } else {
@@ -518,6 +545,12 @@ const RideMatchingSection = ({
         </Alert>
       ) : null}
 
+      {fallbackNotice ? (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          {fallbackNotice}
+        </Alert>
+      ) : null}
+
       {reportSuccess ? (
         <Alert severity="success" onClose={() => setReportSuccess(false)} sx={{ mb: 2 }}>
           {t("moderation.submitSuccess")}
@@ -590,8 +623,16 @@ const RideMatchingSection = ({
       ) : isOfferFull ? (
         <Alert severity="info">{t("matching.offerFullNotice")}</Alert>
       ) : !showSubmitForm ? (
-        <Button variant="contained" onClick={() => setShowSubmitForm(true)}>
-          {isNeed ? t("matching.makeOffer") : t("matching.submitRequest")}
+        <Button
+          variant="contained"
+          color={instantBookEnabled && !isNeed ? "success" : "primary"}
+          onClick={() => setShowSubmitForm(true)}
+        >
+          {isNeed
+            ? t("matching.makeOffer")
+            : instantBookEnabled
+              ? t("matching.instantBookButton")
+              : t("matching.submitRequest")}
         </Button>
       ) : isNeed ? (
         <OfferForNeedForm
@@ -607,6 +648,7 @@ const RideMatchingSection = ({
         <RequestForOfferForm
           defaultCount={maxRequestSeats}
           defaultPrice={defaultPrice}
+          instantBookEnabled={instantBookEnabled}
           onSubmit={handleSubmitRequest}
           onCancel={() => setShowSubmitForm(false)}
         />

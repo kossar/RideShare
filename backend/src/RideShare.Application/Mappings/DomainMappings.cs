@@ -188,7 +188,10 @@ public static class DomainMappings
         LuggageSize = entity.LuggageSize?.ToString(),
         PetsAllowed = entity.PetsAllowed,
         SmokingAllowed = entity.SmokingAllowed,
-        FlexiblePickup = entity.FlexiblePickup
+        FlexiblePickup = entity.FlexiblePickup,
+        InstantBookEnabled = entity.InstantBookEnabled,
+        InstantBookVerifiedOnly = entity.InstantBookVerifiedOnly,
+        InstantBookMinRating = entity.InstantBookMinRating
     };
 
     public static TransportOffer ToEntity(this CreateUpdateTransportOfferModel dto, Guid userId) => new()
@@ -209,7 +212,10 @@ public static class DomainMappings
         LuggageSize = RidePreferenceHelper.ParseNullableLuggageSize(dto.LuggageSize),
         PetsAllowed = dto.PetsAllowed,
         SmokingAllowed = dto.SmokingAllowed,
-        FlexiblePickup = dto.FlexiblePickup
+        FlexiblePickup = dto.FlexiblePickup,
+        InstantBookEnabled = dto.InstantBookEnabled,
+        InstantBookVerifiedOnly = dto.InstantBookEnabled && dto.InstantBookVerifiedOnly,
+        InstantBookMinRating = dto.InstantBookEnabled ? dto.InstantBookMinRating : null
     };
 
     public static TransportOffer ToEntity(this TransportOfferModel dto, Guid userId) => new()
@@ -228,6 +234,9 @@ public static class DomainMappings
         LuggageSize = RidePreferenceHelper.ParseNullableLuggageSize(dto.LuggageSize),
         PetsAllowed = dto.PetsAllowed,
         SmokingAllowed = dto.SmokingAllowed,
-        FlexiblePickup = dto.FlexiblePickup
+        FlexiblePickup = dto.FlexiblePickup,
+        InstantBookEnabled = dto.InstantBookEnabled,
+        InstantBookVerifiedOnly = dto.InstantBookEnabled && dto.InstantBookVerifiedOnly,
+        InstantBookMinRating = dto.InstantBookEnabled ? dto.InstantBookMinRating : null
     };
 }

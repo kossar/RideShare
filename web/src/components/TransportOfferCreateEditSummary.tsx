@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ToTextHelper } from "../helpers/ToTextHelper";
 import { normalizeLanguage } from "../i18n";
 import type { TransportOfferDraft } from "../types/adWizardTypes";
+import { formatInstantBookGuardrailsSummary } from "./ads/InstantBookBadge";
 import RidePreferenceChips, { hasRidePreferences } from "./ads/RidePreferenceChips";
 import SummaryLine from "./SummaryLine";
 
@@ -15,6 +16,11 @@ const TransportOfferCreateEditSummary = (props: {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
   const extraDates = props.recurrenceDates ?? [];
+  const instantBookRules = formatInstantBookGuardrailsSummary(
+    Boolean(props.transportOffer.instantBookVerifiedOnly),
+    props.transportOffer.instantBookMinRating,
+    t
+  );
 
   return (
     <List
@@ -79,6 +85,21 @@ const TransportOfferCreateEditSummary = (props: {
       <SummaryLine
         itemName={`${t("ads.fields.comment")}:`}
         mainText={props.transportOffer.description}
+      />
+      <SummaryLine
+        itemName={`${t("ads.instantBook.sectionTitle")}:`}
+        mainText={
+          props.transportOffer.instantBookEnabled
+            ? t("ads.instantBook.summaryEnabled")
+            : t("ads.instantBook.summaryDisabled")
+        }
+        subText={
+          props.transportOffer.instantBookEnabled
+            ? instantBookRules
+              ? t("ads.instantBook.guardrailsSummary", { rules: instantBookRules })
+              : t("ads.instantBook.guardrailNoRequirements")
+            : undefined
+        }
       />
       {hasRidePreferences(props.transportOffer) ? (
         <ListItem>

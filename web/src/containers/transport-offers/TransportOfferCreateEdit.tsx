@@ -402,6 +402,13 @@ const TransportOfferCreateEdit = () => {
         petsAllowed: transportOffer.petsAllowed ?? null,
         smokingAllowed: transportOffer.smokingAllowed ?? null,
         flexiblePickup: transportOffer.flexiblePickup ?? null,
+        instantBookEnabled: Boolean(transportOffer.instantBookEnabled),
+        instantBookVerifiedOnly: Boolean(
+          transportOffer.instantBookEnabled && transportOffer.instantBookVerifiedOnly
+        ),
+        instantBookMinRating: transportOffer.instantBookEnabled
+          ? (transportOffer.instantBookMinRating ?? null)
+          : null,
         recurrenceDates: recurrenceDates.length > 0 ? recurrenceDates : null,
         scheduleName:
           recurrenceDates.length > 0 && scheduleName.trim() ? scheduleName.trim() : null,
@@ -453,6 +460,13 @@ const TransportOfferCreateEdit = () => {
         petsAllowed: transportOffer.petsAllowed ?? null,
         smokingAllowed: transportOffer.smokingAllowed ?? null,
         flexiblePickup: transportOffer.flexiblePickup ?? null,
+        instantBookEnabled: Boolean(transportOffer.instantBookEnabled),
+        instantBookVerifiedOnly: Boolean(
+          transportOffer.instantBookEnabled && transportOffer.instantBookVerifiedOnly
+        ),
+        instantBookMinRating: transportOffer.instantBookEnabled
+          ? (transportOffer.instantBookMinRating ?? null)
+          : null,
         recurrenceDates: null,
         scheduleName: null,
       };

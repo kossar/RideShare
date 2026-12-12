@@ -438,4 +438,37 @@ public class ValidatorTests
         validOffer.AvailableSeatCount = 0;
         offerValidator.Validate(validOffer).IsValid.Should().BeFalse();
     }
+
+    [Fact]
+    public void TransportOfferValidator_EnforcesInstantBookMinRatingBounds()
+    {
+        var validator = new CreateUpdateTransportOfferModelValidator();
+        var baseModel = new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 1" },
+            Vehicle = new CreateUpdateVehicleModel { Number = "123ABC" },
+            AvailableSeatCount = 3,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(2),
+            InstantBookEnabled = true,
+            InstantBookVerifiedOnly = true,
+            InstantBookMinRating = 4.5m
+        };
+
+        validator.Validate(baseModel).IsValid.Should().BeTrue();
+
+        baseModel.InstantBookMinRating = 1.0m;
+        validator.Validate(baseModel).IsValid.Should().BeTrue();
+
+        baseModel.InstantBookMinRating = 5.0m;
+        validator.Validate(baseModel).IsValid.Should().BeTrue();
+
+        baseModel.InstantBookMinRating = 0.9m;
+        validator.Validate(baseModel).IsValid.Should().BeFalse();
+
+        baseModel.InstantBookMinRating = 5.1m;
+        validator.Validate(baseModel).IsValid.Should().BeFalse();
+    }
 }

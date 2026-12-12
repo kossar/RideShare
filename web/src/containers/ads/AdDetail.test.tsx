@@ -68,6 +68,8 @@ const baseOffer: TransportOfferModel = {
   isAd: true,
   description: "Mugav auto",
   startAt: "2026-12-20T12:00:00Z",
+  instantBookEnabled: false,
+  instantBookVerifiedOnly: false,
 };
 
 describe("AdDetail page", () => {
@@ -368,6 +370,7 @@ describe("AdDetail page", () => {
       canComplete: false,
       canReportNoShow: false,
       unreadMessageCount: 0,
+      instantBookFallback: false,
     };
 
     const getSpy = vi
@@ -761,6 +764,7 @@ describe("AdDetail page", () => {
       canComplete: false,
       canReportNoShow: false,
       unreadMessageCount: 0,
+      instantBookFallback: false,
     };
     const ownerOfferWithMatch: TransportOfferModel = {
       ...baseOffer,

@@ -121,6 +121,8 @@ describe("RidePreferencesFields, RidePreferenceChips, and CardContainer", () => 
       userCanView: true,
       posterEmailConfirmed: true,
       posterReviewCount: 0,
+      instantBookEnabled: false,
+      instantBookVerifiedOnly: false,
     };
 
     const { rerender } = render(

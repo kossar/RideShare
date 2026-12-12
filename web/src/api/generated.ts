@@ -1214,6 +1214,10 @@ export interface components {
             petsAllowed?: boolean | null;
             smokingAllowed?: boolean | null;
             flexiblePickup?: boolean | null;
+            instantBookEnabled: boolean;
+            instantBookVerifiedOnly: boolean;
+            /** Format: double */
+            instantBookMinRating?: number | null;
         };
         "RideShare.Application.DTOs.Alert.CreateSavedAlertRequest": {
             /** @enum {string} */
@@ -1597,6 +1601,10 @@ export interface components {
             petsAllowed?: boolean | null;
             smokingAllowed?: boolean | null;
             flexiblePickup?: boolean | null;
+            instantBookEnabled: boolean;
+            instantBookVerifiedOnly: boolean;
+            /** Format: double */
+            instantBookMinRating?: number | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -2067,6 +2075,9 @@ export interface components {
             canReportNoShow: boolean;
             /** Format: int32 */
             unreadMessageCount: number;
+            instantBookFallback: boolean;
+            /** @enum {string|null} */
+            instantBookFallbackReason?: "EmailNotVerified" | "MinRatingNotMet" | "EmailNotVerifiedAndMinRatingNotMet" | null;
         };
         "RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel": {
             /** Format: uuid */
@@ -2173,6 +2184,10 @@ export interface components {
             petsAllowed?: boolean | null;
             smokingAllowed?: boolean | null;
             flexiblePickup?: boolean | null;
+            instantBookEnabled: boolean;
+            instantBookVerifiedOnly: boolean;
+            /** Format: double */
+            instantBookMinRating?: number | null;
             recurrenceDates?: string[] | null;
             scheduleName?: string | null;
         };
@@ -2214,6 +2229,10 @@ export interface components {
             petsAllowed?: boolean | null;
             smokingAllowed?: boolean | null;
             flexiblePickup?: boolean | null;
+            instantBookEnabled: boolean;
+            instantBookVerifiedOnly: boolean;
+            /** Format: double */
+            instantBookMinRating?: number | null;
             recurrenceDates?: string[] | null;
             scheduleName?: string | null;
             /** Format: uuid */
@@ -2257,6 +2276,10 @@ export interface components {
             petsAllowed?: boolean | null;
             smokingAllowed?: boolean | null;
             flexiblePickup?: boolean | null;
+            instantBookEnabled: boolean;
+            instantBookVerifiedOnly: boolean;
+            /** Format: double */
+            instantBookMinRating?: number | null;
         };
         "RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel": {
             /** Format: uuid */
@@ -4595,6 +4618,7 @@ export interface operations {
                 PetsAllowed?: boolean;
                 SmokingAllowed?: boolean;
                 FlexiblePickup?: boolean;
+                InstantBookOnly?: boolean;
             };
             header?: never;
             path?: never;
@@ -4933,6 +4957,7 @@ export interface operations {
                 PetsAllowed?: boolean;
                 SmokingAllowed?: boolean;
                 FlexiblePickup?: boolean;
+                InstantBookOnly?: boolean;
             };
             header?: never;
             path?: never;

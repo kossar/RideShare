@@ -35,6 +35,7 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
       petsAllowed: "",
       smokingAllowed: "",
       flexiblePickup: "",
+      instantBookOnly: "",
       sortBy: "priceAsc",
       page: 2,
     });
@@ -331,5 +332,54 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
         "Login Target: /transportoffers?originCity=Tallinn&fromDate=2026-12-15"
       )
     ).toBeInTheDocument();
+  });
+
+  it("toggles instantBookOnly filter on offers and syncs URL/query param", async () => {
+    const user = userEvent.setup();
+    const getPagedSpy = vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [],
+        page: 1,
+        pageSize: 10,
+        totalCount: 1,
+        totalPages: 1,
+      },
+    });
+
+    const parsedInstant = parseAdFiltersFromSearchParams(
+      new URLSearchParams("instantBookOnly=true")
+    );
+    expect(parsedInstant.instantBookOnly).toBe("true");
+    expect(buildAdListEndpoint(CTransportOffers, parsedInstant, 10)).toContain(
+      "instantBookOnly=true"
+    );
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: null, firstname: "", lastname: "" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers" element={<TransportOffersIndex />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const toggleChip = await screen.findByRole("button", { name: /Ainult kiirbroneeritavad/i });
+    await user.click(toggleChip);
+
+    await waitFor(() => {
+      const lastCallUrl = getPagedSpy.mock.calls[getPagedSpy.mock.calls.length - 1][0];
+      expect(lastCallUrl).toContain("instantBookOnly=true");
+    });
+
+    const activeFiltersGroup = screen.getByLabelText("Aktiivsed filtrid");
+    expect(within(activeFiltersGroup).getByText("Kiirbroneerimine")).toBeInTheDocument();
   });
 });

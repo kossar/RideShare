@@ -18,7 +18,8 @@ public enum NotificationContentKey
     RideRequestExpired,
     ReviewReminder,
     MatchCancelledByCascade,
-    RideDetailsUpdated
+    RideDetailsUpdated,
+    InstantBookDriverConfirmed
 }
 
 public sealed record NotificationTemplate(
@@ -41,6 +42,7 @@ public sealed record NotificationTemplate(
         NotificationContentKey.ReviewReminder => "notification.reviewReminder",
         NotificationContentKey.MatchCancelledByCascade => "notification.matchCancelledByCascade",
         NotificationContentKey.RideDetailsUpdated => "notification.rideDetailsUpdated",
+        NotificationContentKey.InstantBookDriverConfirmed => "notification.instantBookDriverConfirmed",
         _ => "notification.generic"
     };
 
@@ -103,6 +105,9 @@ public static class NotificationLocalizer
             NotificationContentKey.ReviewReminder => RenderReviewReminder(p, isEstonian),
             NotificationContentKey.MatchCancelledByCascade => RenderCascadeCancelled(p, isEstonian),
             NotificationContentKey.RideDetailsUpdated => RenderRideDetailsUpdated(p, isEstonian),
+            NotificationContentKey.InstantBookDriverConfirmed => isEstonian
+                ? ("Kiirbroneering kinnitatud", "Reisija broneeris automaatselt koha sinu sõidupakkumisel.")
+                : ("Instant booking confirmed", "A passenger instantly booked a seat on your ride offer."),
             _ => (string.Empty, string.Empty)
         };
 

@@ -1,4 +1,5 @@
 import BlockIcon from "@mui/icons-material/BlockOutlined";
+import BoltRoundedIcon from "@mui/icons-material/BoltRounded";
 import FlagIcon from "@mui/icons-material/FlagOutlined";
 import {
   Alert,
@@ -25,6 +26,7 @@ import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import RatingBadge from "../reviews/RatingBadge";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
+import InstantBookBadge, { formatInstantBookGuardrailsSummary } from "./InstantBookBadge";
 import RideMatchingSection from "./RideMatchingSection";
 import RidePreferenceChips, { hasRidePreferences } from "./RidePreferenceChips";
 
@@ -87,6 +89,13 @@ const AdDetailView = ({
       )
     : [];
   const remainingSeatCount = !isNeed ? (ad as TransportOfferModel).remainingSeatCount : undefined;
+  const offerModel = !isNeed ? (ad as TransportOfferModel) : null;
+  const instantBookEnabled = Boolean(offerModel?.instantBookEnabled);
+  const instantBookVerifiedOnly = Boolean(offerModel?.instantBookVerifiedOnly);
+  const instantBookMinRating = offerModel?.instantBookMinRating ?? null;
+  const instantBookRules = instantBookEnabled
+    ? formatInstantBookGuardrailsSummary(instantBookVerifiedOnly, instantBookMinRating, t)
+    : "";
   const hasRemaining = !isNeed && typeof remainingSeatCount === "number";
   const hasRouteCoords = hasValidRouteCoordinates(
     ad.startLocation?.latitude,
@@ -223,6 +232,31 @@ const AdDetailView = ({
               {t("ads.preferences.detailTitle")}
             </Typography>
             <RidePreferenceChips preferences={ad} size="medium" />
+          </Grid>
+        ) : null}
+
+        {instantBookEnabled ? (
+          <Grid item xs={12}>
+            <Alert
+              severity="success"
+              variant="outlined"
+              icon={<BoltRoundedIcon fontSize="small" />}
+            >
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                <InstantBookBadge size="small" />
+                <Typography variant="body2">{t("ads.instantBook.detailDescription")}</Typography>
+              </Stack>
+              {instantBookRules ? (
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  display="block"
+                  sx={{ mt: 0.5 }}
+                >
+                  {t("ads.instantBook.detailGuardrails", { rules: instantBookRules })}
+                </Typography>
+              ) : null}
+            </Alert>
           </Grid>
         ) : null}
       </Grid>
@@ -365,6 +399,8 @@ const AdDetailView = ({
             remainingSeats={remainingSeatCount}
             defaultPrice={ad.price ?? 0}
             startAt={ad.startAt}
+            instantBookEnabled={instantBookEnabled}
+            instantBookMinRating={instantBookMinRating}
             jwt={jwt}
             onMatchesChanged={onMatchesChanged}
             onActiveMatchCountChange={onActiveMatchCountChange}

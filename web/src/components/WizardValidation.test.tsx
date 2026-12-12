@@ -173,4 +173,66 @@ describe("Wizard Step 3 validation display & AddStepper double-submit guard", ()
       })
     );
   });
+
+  it("allows toggling Instant Booking and guardrails in TransportOfferMainCreateEdit", async () => {
+    const user = userEvent.setup();
+    let currentOffer = CreateInitialObjects.initTransportOffer();
+    const setOffer = vi.fn((next) => {
+      currentOffer = next;
+    });
+
+    const { rerender } = render(
+      <TransportOfferMainCreateEdit
+        transportOffer={currentOffer}
+        setTransportOffer={setOffer}
+        errors={{
+          availableSeatCountError: false,
+          availableSeatCountErrorText: "",
+          startAtError: false,
+          startAtErrorText: "",
+          anyError: false,
+        }}
+      />
+    );
+
+    await user.click(screen.getByRole("switch", { name: /Luba kiirbroneerimine/i }));
+    expect(setOffer).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        instantBookEnabled: true,
+        instantBookVerifiedOnly: false,
+        instantBookMinRating: null,
+      })
+    );
+
+    rerender(
+      <TransportOfferMainCreateEdit
+        transportOffer={currentOffer}
+        setTransportOffer={setOffer}
+        errors={{
+          availableSeatCountError: false,
+          availableSeatCountErrorText: "",
+          startAtError: false,
+          startAtErrorText: "",
+          anyError: false,
+        }}
+      />
+    );
+
+    await user.click(screen.getByRole("checkbox", { name: /Nõua kinnitatud e-posti/i }));
+    expect(setOffer).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        instantBookEnabled: true,
+        instantBookVerifiedOnly: true,
+      })
+    );
+
+    await user.click(screen.getByRole("combobox", { name: /Reisija minimaalne hinne/i }));
+    await user.click(await screen.findByRole("option", { name: "4.5+ tähte" }));
+    expect(setOffer).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        instantBookEnabled: true,
+        instantBookMinRating: 4.5,
+      })
+    );
+  });
 });

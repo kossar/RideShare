@@ -185,6 +185,88 @@ public class ConcurrencyLockingUnitTests
     }
 
     [Fact]
+    public async Task RequestForOfferAsync_InstantBook_WhenLockedOfferReducesSeatsBelowRequested_ReturnsConflictWithoutSaving()
+    {
+        var driverId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var offer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = driverId,
+            IsAd = true,
+            AvailableSeatCount = 2,
+            Price = 15m,
+            StartAt = DateTime.UtcNow.AddDays(2),
+            InstantBookEnabled = true,
+            InstantBookVerifiedOnly = true,
+            InstantBookMinRating = 4.0m
+        };
+
+        var uow = new LockingTestUnitOfWork
+        {
+            OfferRepo =
+            {
+                Offer = offer,
+                OnLock = o => o.AvailableSeatCount = 1
+            },
+            TransportRepo = { AcceptedSeatsForOffer = 1 },
+            UserRepo = { EmailConfirmed = true },
+            ReviewRepo = { AverageRating = 4.8, ReviewCount = 3 }
+        };
+
+        var service = new TransportService(uow, new NoOpNotificationService());
+        var result = await service.RequestForOfferAsync(
+            offer.Id,
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m },
+            passengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        uow.TransactionCount.Should().Be(1);
+        uow.OfferRepo.LockCalls.Should().Be(1);
+        uow.SaveChangesCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task RequestForOfferAsync_InstantBook_WhenEligibleUnderLock_CreatesAcceptedMatchAndSendsMatchAccepted()
+    {
+        var driverId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var offer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = driverId,
+            IsAd = true,
+            AvailableSeatCount = 3,
+            Price = 15m,
+            StartAt = DateTime.UtcNow.AddDays(2),
+            InstantBookEnabled = true,
+            InstantBookVerifiedOnly = true,
+            InstantBookMinRating = 4.5m
+        };
+
+        var uow = new LockingTestUnitOfWork
+        {
+            OfferRepo = { Offer = offer },
+            TransportRepo = { AcceptedSeatsForOffer = 1 },
+            UserRepo = { EmailConfirmed = true },
+            ReviewRepo = { AverageRating = 4.5, ReviewCount = 2 }
+        };
+        var notifications = new RecordingNotificationService();
+
+        var service = new TransportService(uow, notifications);
+        var result = await service.RequestForOfferAsync(
+            offer.Id,
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m },
+            passengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        result.Data!.Status.Should().Be("Accepted");
+        result.Data.InstantBookFallback.Should().BeFalse();
+        uow.TransportRepo.AddedTransport!.Status.Should().Be(ETransportStatus.Accepted);
+        notifications.Recipients.Should().BeEquivalentTo([(passengerId, ENotificationType.MatchAccepted), (driverId, ENotificationType.MatchAccepted)]);
+    }
+
+    [Fact]
     public async Task TransportOfferService_CreateAsync_WhenLockedLocationBecomesDeleted_ReturnsNullWithoutSaving()
     {
         var userId = Guid.NewGuid();
@@ -764,6 +846,7 @@ public class ConcurrencyLockingUnitTests
         public StubTransportOfferRepository OfferRepo { get; } = new();
         public StubTransportRepository TransportRepo { get; } = new();
         public StubUserRepository UserRepo { get; } = new();
+        public StubReviewRepository ReviewRepo { get; } = new();
         public StubUserBlockRepository UserBlockRepo { get; } = new();
 
         public ILocationRepository Locations => LocationRepo;
@@ -775,7 +858,7 @@ public class ConcurrencyLockingUnitTests
         public INotificationRepository Notifications => throw new NotSupportedException();
         public INotificationPreferenceRepository NotificationPreferences => throw new NotSupportedException();
         public IUserDeviceRepository UserDevices => throw new NotSupportedException();
-        public IReviewRepository Reviews => throw new NotSupportedException();
+        public IReviewRepository Reviews => ReviewRepo;
         public IReportRepository Reports => throw new NotSupportedException();
         public IFaqRepository Faqs => throw new NotSupportedException();
         public ISavedAlertRepository SavedAlerts => throw new NotSupportedException();
@@ -972,11 +1055,32 @@ public class ConcurrencyLockingUnitTests
             return Task.FromResult<IReadOnlyList<ActiveMatchCascadeInfo>>([]);
         }
 
-        public Transport Add(Transport transport) => transport;
+        public Transport? AddedTransport { get; private set; }
+
+        public Transport Add(Transport transport)
+        {
+            AddedTransport = transport;
+            return transport;
+        }
 
         public Task<PagedResult<TransportMatchModel>> GetMatchesForNeedAsync(Guid needId, Guid? onlySubmitterUserId, Guid viewerUserId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, ETransportStatus? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<PagedResult<TransportMatchModel>> GetMatchesForOfferAsync(Guid offerId, Guid? onlySubmitterUserId, Guid viewerUserId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, ETransportStatus? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<TransportMatchModel?> GetMatchDtoByIdAsync(Guid id, Guid viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportMatchModel?> GetMatchDtoByIdAsync(Guid id, Guid viewerUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<TransportMatchModel?>(AddedTransport == null
+                ? null
+                : new TransportMatchModel
+                {
+                    Id = AddedTransport.Id,
+                    TransportNeedId = AddedTransport.TransportNeedId,
+                    TransportOfferId = AddedTransport.TransportOfferId,
+                    SubmitterUserId = AddedTransport.UserId,
+                    Status = AddedTransport.Status.ToString(),
+                    CreatedAt = DateTime.UtcNow,
+                    PersonCount = AddedTransport.TransportNeed?.PersonCount ?? 1,
+                    AvailableSeatCount = 3,
+                    Price = AddedTransport.TransportNeed?.Price ?? 15m,
+                    ContactUnlocked = AddedTransport.Status == ETransportStatus.Accepted
+                });
         public Task<Transport?> GetByIdForDecisionAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task LockParentListingForDecisionAsync(Transport transport, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> TryTransitionDecisionStatusAsync(Transport transport, ETransportStatus expectedStatus, ETransportStatus newStatus, string? cancellationReason = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -1010,8 +1114,43 @@ public class ConcurrencyLockingUnitTests
 
     private sealed class StubUserRepository : IUserRepository
     {
-        public Task<PublicUserBasicInfo?> GetPublicProfileInfoAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public bool EmailConfirmed { get; set; } = true;
+
+        public Task<PublicUserBasicInfo?> GetPublicProfileInfoAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<PublicUserBasicInfo?>(new PublicUserBasicInfo(userId, "Pas", DateTime.UtcNow.AddDays(-10), EmailConfirmed));
+
         public Task<bool> IsActiveAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(true);
+    }
+
+    private sealed class StubReviewRepository : IReviewRepository
+    {
+        public double? AverageRating { get; set; }
+        public int ReviewCount { get; set; }
+
+        public Task<bool> ExistsAsync(Guid reviewerId, Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<HashSet<Guid>> GetReviewerIdsForTransportAsync(Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<RideShare.Application.DTOs.Review.ReviewModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<RideShare.Application.DTOs.Review.UserRatingSummaryModel> GetSummaryForUserAsync(Guid revieweeUserId, int page, int pageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<RideShare.Application.DTOs.Review.ReviewModel>> GetPagedForUserAsync(Guid revieweeUserId, int page, int pageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<(double? AverageRating, int ReviewCount)> GetRatingStatsForUserAsync(Guid revieweeUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult((AverageRating, ReviewCount));
+        public Review Add(Review review) => throw new NotSupportedException();
+    }
+
+    private sealed class RecordingNotificationService : INotificationService
+    {
+        public List<(Guid UserId, ENotificationType Type)> Recipients { get; } = [];
+        public Task<NotificationsResponse> GetForUserAsync(Guid userId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, bool unreadOnly = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ServiceResult<NotificationModel>> MarkAsReadAsync(Guid notificationId, Guid actingUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<MarkAllReadResponse> MarkAllAsReadAsync(Guid actingUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<NotificationPreferencesResponse> GetPreferencesAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<NotificationPreferencesResponse> UpdatePreferencesAsync(Guid userId, UpdateNotificationPreferencesRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task NotifyAsync(Guid recipientUserId, ENotificationType type, string title, string body, string? linkUrl = null, Guid? relatedTransportId = null, CancellationToken cancellationToken = default)
+        {
+            Recipients.Add((recipientUserId, type));
+            return Task.CompletedTask;
+        }
+        public Task NotifyManyAsync(ENotificationType type, IReadOnlyList<NotificationRecipientPayload> recipients, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     private sealed class StubUserBlockRepository : IUserBlockRepository

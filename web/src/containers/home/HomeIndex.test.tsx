@@ -221,6 +221,8 @@ describe("CardContainer remaining seats & Full badge", () => {
     userCanView: true,
     posterEmailConfirmed: true,
     posterReviewCount: 0,
+    instantBookEnabled: false,
+    instantBookVerifiedOnly: false,
   };
 
   afterEach(async () => {
@@ -299,5 +301,16 @@ describe("CardContainer remaining seats & Full badge", () => {
 
     const viewLink = screen.getByRole("link", { name: "Vaata" });
     expect(viewLink).toHaveAttribute("href", "/transportoffers/offer-1");
+  });
+
+  it("displays Instant Book badge on offer cards when instantBookEnabled is true", async () => {
+    renderCard({ ...baseOfferAd, instantBookEnabled: true });
+
+    expect(screen.getByText("Kiirbroneerimine")).toBeInTheDocument();
+
+    await act(async () => {
+      await setAppLanguage("en");
+    });
+    expect(screen.getByText("Instant Book")).toBeInTheDocument();
   });
 });

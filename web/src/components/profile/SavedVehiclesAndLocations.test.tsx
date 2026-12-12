@@ -272,6 +272,7 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
         canComplete: false,
         canReportNoShow: false,
         unreadMessageCount: 0,
+        instantBookFallback: false,
       },
     });
 
