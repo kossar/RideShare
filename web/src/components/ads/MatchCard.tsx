@@ -19,6 +19,10 @@ import type { TransportMatchModel } from "../../api/types";
 import RatingBadge from "../reviews/RatingBadge";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
 
+function formatPerSeatUnit(totalPrice: number, seats: number): number {
+  return Math.round((totalPrice / seats) * 100) / 100;
+}
+
 export interface ChatTarget {
   transportId: string;
   counterpartUserId?: string | null;
@@ -156,7 +160,13 @@ export const MatchCard = ({
               {isNeed ? t("matching.availableSeatsLabel") : t("matching.requestedSeatsLabel")}
             </strong>{" "}
             {isNeed ? match.availableSeatCount : match.personCount} &bull;{" "}
-            <strong>{t("ads.fields.price")}:</strong> {match.price ?? 0} €
+            <strong>{isNeed ? `${t("ads.fields.price")}:` : t("matching.totalPriceLabel")}</strong>{" "}
+            {match.price ?? 0} €
+            {!isNeed && (match.personCount ?? 0) > 1 && (match.price ?? 0) > 0
+              ? ` ${t("matching.perSeatBreakdown", {
+                  price: formatPerSeatUnit(match.price ?? 0, match.personCount ?? 1),
+                })}`
+              : null}
           </Typography>
           {isNeed && match.vehicle ? (
             <Typography variant="body2">
@@ -361,7 +371,13 @@ export const ActiveUserMatchCard = ({
         <Typography variant="body2" sx={{ mb: 1.5 }}>
           <strong>{isNeed ? t("matching.seatsLabel") : t("matching.peopleLabel")}</strong>{" "}
           {isNeed ? match.availableSeatCount : match.personCount} &bull;{" "}
-          <strong>{t("ads.fields.price")}:</strong> {match.price ?? 0} €
+          <strong>{isNeed ? `${t("ads.fields.price")}:` : t("matching.totalPriceLabel")}</strong>{" "}
+          {match.price ?? 0} €
+          {!isNeed && (match.personCount ?? 0) > 1 && (match.price ?? 0) > 0
+            ? ` ${t("matching.perSeatBreakdown", {
+                price: formatPerSeatUnit(match.price ?? 0, match.personCount ?? 1),
+              })}`
+            : null}
         </Typography>
         {!match.contactUnlocked && match.status === "Submitted" ? (
           <Alert severity="info" sx={{ mb: 1.5 }}>

@@ -197,10 +197,12 @@ const AdDetailView = ({
 
         <Grid item xs={12} sm={4}>
           <Typography variant="subtitle2" color="text.secondary">
-            {t("ads.fields.price")}
+            {isNeed ? t("ads.fields.price") : t("ads.fields.pricePerSeat")}
           </Typography>
           <Typography variant="h6" color="primary.main">
-            {ad.price ?? 0} €
+            {isNeed
+              ? `${ad.price ?? 0} €`
+              : t("ads.fields.pricePerSeatValue", { price: ad.price ?? 0 })}
           </Typography>
         </Grid>
 

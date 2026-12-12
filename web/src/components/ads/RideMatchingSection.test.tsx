@@ -1475,4 +1475,118 @@ describe("RideMatchingSection", () => {
     });
     expect(await screen.findByText(/^Hinnatud$/i)).toBeInTheDocument();
   });
+
+  it("auto-computes multi-seat total price in RequestForOfferForm, preserves custom counter-offers, and labels totals on MatchCard", async () => {
+    const user = userEvent.setup();
+    const multiSeatMatch: TransportMatchModel = {
+      ...submittedMatch,
+      personCount: 2,
+      price: 30,
+      canDecide: true,
+    };
+    vi.spyOn(TransportService, "getForOffer")
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([]) })
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([multiSeatMatch]) });
+    const reqSpy = vi
+      .spyOn(TransportService, "requestForOffer")
+      .mockResolvedValue({ ok: true, statusCode: 201, data: multiSeatMatch });
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={false}
+          defaultCount={4}
+          defaultPrice={15}
+          jwt="jwt-passenger"
+        />
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole("button", { name: /^Esita soov$/i }));
+
+    const seatsInput = screen.getByLabelText(/Inimeste arv/i);
+    const priceInput = screen.getByLabelText(/Pakutav koguhind/i);
+    expect(priceInput).toHaveValue(15);
+    expect(screen.getByText(/Kuulutuse hind: 15 € \/ koht × 1 = 15 € kokku/i)).toBeInTheDocument();
+
+    await user.clear(seatsInput);
+    await user.type(seatsInput, "2");
+    expect(priceInput).toHaveValue(30);
+    expect(screen.getByText(/Kuulutuse hind: 15 € \/ koht × 2 = 30 € kokku/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Saada soov$/i }));
+    await waitFor(() => {
+      expect(reqSpy).toHaveBeenCalledWith(
+        "offer-1",
+        expect.objectContaining({ personCount: 2, price: 30 }),
+        "jwt-passenger"
+      );
+    });
+
+    // ActiveUserMatchCard displays seat count, total price, and per-seat breakdown
+    expect(await screen.findByText(/Koguhind:/i)).toBeInTheDocument();
+    expect(screen.getByText(/30 € \(15 € \/ koht\)/i)).toBeInTheDocument();
+    unmount();
+
+    // Custom counter-offer price is preserved if seat count changes afterward, and owner MatchCard labels total price
+    vi.spyOn(TransportService, "getForOffer")
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([]) })
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([multiSeatMatch]) });
+
+    const { unmount: unmountCustom } = render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={false}
+          defaultCount={4}
+          defaultPrice={15}
+          jwt="jwt-passenger-2"
+        />
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole("button", { name: /^Esita soov$/i }));
+    const customPriceInput = screen.getByLabelText(/Pakutav koguhind/i);
+    await user.clear(customPriceInput);
+    await user.type(customPriceInput, "25");
+
+    const customSeatsInput = screen.getByLabelText(/Inimeste arv/i);
+    await user.clear(customSeatsInput);
+    await user.type(customSeatsInput, "3");
+    expect(customPriceInput).toHaveValue(25);
+
+    await user.click(screen.getByRole("button", { name: /^Saada soov$/i }));
+    await waitFor(() => {
+      expect(reqSpy).toHaveBeenLastCalledWith(
+        "offer-1",
+        expect.objectContaining({ personCount: 3, price: 25 }),
+        "jwt-passenger-2"
+      );
+    });
+    unmountCustom();
+
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValueOnce({
+      ok: true,
+      statusCode: 200,
+      data: paged([multiSeatMatch]),
+    });
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={true}
+          defaultCount={4}
+          defaultPrice={15}
+          jwt="jwt-driver"
+        />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/Koguhind:/i)).toBeInTheDocument();
+    expect(screen.getByText(/30 € \(15 € \/ koht\)/i)).toBeInTheDocument();
+  });
 });

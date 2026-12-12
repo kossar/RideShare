@@ -1,11 +1,19 @@
 import ArrowForwardRoundedIcon from "@mui/icons-material/ArrowForwardRounded";
 import DirectionsCarRoundedIcon from "@mui/icons-material/DirectionsCarRounded";
+import PersonOutlineRoundedIcon from "@mui/icons-material/PersonOutlineRounded";
 import PersonSearchRoundedIcon from "@mui/icons-material/PersonSearchRounded";
+import RouteRoundedIcon from "@mui/icons-material/RouteRounded";
 import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
 import { Box, Button, Card, CardContent, Chip, Divider, Stack, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
 import type { TransportAdListModel } from "../../api/types";
+import {
+  estimateRouteMetrics,
+  formatDistanceKm,
+  formatRouteDuration,
+  hasValidRouteCoordinates,
+} from "../../helpers/routeMetrics";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import RatingBadge from "../reviews/RatingBadge";
@@ -45,6 +53,46 @@ const CardContainer = (props: ITransportAdCardProps) => {
       ? ToTextHelper.dateToText(props.transportAd.createdAt, lang)
       : "-",
   });
+
+  const hasRouteCoords = hasValidRouteCoordinates(
+    props.transportAd.startLatitude,
+    props.transportAd.startLongitude,
+    props.transportAd.destinationLatitude,
+    props.transportAd.destinationLongitude
+  );
+  const routeEstimateText = hasRouteCoords
+    ? (() => {
+        const waypoints = [...(props.transportAd.stopLocations ?? [])]
+          .sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0))
+          .filter(
+            (s) =>
+              typeof s.latitude === "number" &&
+              typeof s.longitude === "number" &&
+              Number.isFinite(s.latitude) &&
+              Number.isFinite(s.longitude)
+          )
+          .map((s) => ({ latitude: s.latitude as number, longitude: s.longitude as number }));
+        const metrics = estimateRouteMetrics(
+          props.transportAd.startLatitude!,
+          props.transportAd.startLongitude!,
+          props.transportAd.destinationLatitude!,
+          props.transportAd.destinationLongitude!,
+          waypoints
+        );
+        return t("ads.card.routeEstimate", {
+          distance: formatDistanceKm(metrics.estimatedDrivingKm),
+          duration: formatRouteDuration(metrics.estimatedMinutes, t),
+        });
+      })()
+    : null;
+
+  const posterFirstName = props.transportAd.posterFirstName?.trim() || null;
+  const vehicleLabel = !isNeed
+    ? [props.transportAd.vehicleMake, props.transportAd.vehicleModel]
+        .map((v) => v?.trim())
+        .filter(Boolean)
+        .join(" ") || null
+    : null;
 
   return (
     <Card
@@ -131,6 +179,50 @@ const CardContainer = (props: ITransportAdCardProps) => {
               </Typography>
             </Stack>
 
+            {routeEstimateText ? (
+              <Stack
+                direction="row"
+                alignItems="center"
+                spacing={0.75}
+                color="text.secondary"
+                sx={{ mt: 0.5 }}
+              >
+                <RouteRoundedIcon fontSize="small" aria-hidden="true" />
+                <Typography variant="body2" color="text.secondary">
+                  {routeEstimateText}
+                </Typography>
+              </Stack>
+            ) : null}
+
+            {posterFirstName || vehicleLabel ? (
+              <Stack
+                direction="row"
+                alignItems="center"
+                spacing={1.5}
+                flexWrap="wrap"
+                useFlexGap
+                color="text.secondary"
+                sx={{ mt: 0.75 }}
+              >
+                {posterFirstName ? (
+                  <Stack direction="row" alignItems="center" spacing={0.5}>
+                    <PersonOutlineRoundedIcon fontSize="small" aria-hidden="true" />
+                    <Typography variant="body2" color="text.secondary">
+                      {posterFirstName}
+                    </Typography>
+                  </Stack>
+                ) : null}
+                {vehicleLabel ? (
+                  <Stack direction="row" alignItems="center" spacing={0.5}>
+                    <DirectionsCarRoundedIcon fontSize="small" aria-hidden="true" />
+                    <Typography variant="body2" color="text.secondary">
+                      {vehicleLabel}
+                    </Typography>
+                  </Stack>
+                ) : null}
+              </Stack>
+            ) : null}
+
             {hasRidePreferences(props.transportAd) ? (
               <Box sx={{ mt: 1 }}>
                 <RidePreferenceChips preferences={props.transportAd} size="small" />
@@ -149,7 +241,7 @@ const CardContainer = (props: ITransportAdCardProps) => {
           >
             <Box textAlign={{ xs: "left", sm: "right" }}>
               <Typography variant="caption" color="text.secondary" display="block">
-                {t("ads.card.price")}
+                {isNeed ? t("ads.card.price") : t("ads.card.pricePerSeat")}
               </Typography>
               <Typography variant="h5" component="p" fontWeight={800} color={accentColor}>
                 {props.transportAd.price ?? 0} €
@@ -167,6 +259,7 @@ const CardContainer = (props: ITransportAdCardProps) => {
                   ? `/transportneeds/${props.transportAd.id}`
                   : `/transportoffers/${props.transportAd.id}`
               }
+              onClick={(e) => e.stopPropagation()}
               sx={{ px: 3 }}
             >
               {t("common.view")}

@@ -222,6 +222,10 @@ const TransportAdsIndex = ({ type }: TransportAdsIndexProps) => {
                   hovered={hoveredAdId === ad.id}
                   onSelect={() => {
                     if (!ad.id) return;
+                    if (!isDesktop && mobileView === "list") {
+                      navigate(`${basePath}/${ad.id}`);
+                      return;
+                    }
                     setSelectedAdId(ad.id);
                     setFocusTick((n) => n + 1);
                   }}

@@ -3342,6 +3342,13 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "IncludeFull",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -3936,6 +3943,13 @@
           },
           {
             "name": "InstantBookOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "IncludeFull",
             "in": "query",
             "schema": {
               "type": "boolean"
@@ -6696,6 +6710,10 @@
           "userCanView": {
             "type": "boolean"
           },
+          "posterFirstName": {
+            "type": "string",
+            "nullable": true
+          },
           "posterEmailConfirmed": {
             "type": "boolean"
           },
@@ -6707,6 +6725,14 @@
           "posterReviewCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "vehicleMake": {
+            "type": "string",
+            "nullable": true
+          },
+          "vehicleModel": {
+            "type": "string",
+            "nullable": true
           },
           "luggageSize": {
             "enum": [

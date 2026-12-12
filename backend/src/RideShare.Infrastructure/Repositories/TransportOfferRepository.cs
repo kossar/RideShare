@@ -203,26 +203,27 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                 query = query.Where(to => to.Price <= maxPrice);
             }
 
-            if (filter.MinSeats.HasValue)
-            {
-                var minSeats = filter.MinSeats.Value;
-                query = query.Where(to =>
-                    to.AvailableSeatCount - (to.Transports != null
-                        ? to.Transports
-                            .Where(t => !t.IsDeleted
-                                        && t.Status == ETransportStatus.Accepted
-                                        && t.TransportNeed != null
-                                        && !t.TransportNeed.IsDeleted)
-                            .Sum(t => t.TransportNeed!.PersonCount)
-                        : 0) >= minSeats);
-            }
-
-            query = TransportAdQueryHelper.ApplyPreferenceFilters(query, filter);
+            query = TransportAdQueryHelper.ApplyPreferenceFilters(query, filter, matchMinimumLuggage: true);
 
             if (filter.InstantBookOnly == true)
             {
                 query = query.Where(to => to.InstantBookEnabled);
             }
+        }
+
+        var effectiveMinSeats = filter?.MinSeats ?? (filter?.IncludeFull == true ? (int?)null : 1);
+        if (effectiveMinSeats.HasValue)
+        {
+            var minSeats = effectiveMinSeats.Value;
+            query = query.Where(to =>
+                to.AvailableSeatCount - (to.Transports != null
+                    ? to.Transports
+                        .Where(t => !t.IsDeleted
+                                    && t.Status == ETransportStatus.Accepted
+                                    && t.TransportNeed != null
+                                    && !t.TransportNeed.IsDeleted)
+                        .Sum(t => t.TransportNeed!.PersonCount)
+                    : 0) >= minSeats);
         }
 
         return (filter?.SortBy?.Trim().ToLowerInvariant()) switch
@@ -363,6 +364,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             ScheduleId = to.ScheduleId,
             ScheduleName = to.Schedule != null && !to.Schedule.IsDeleted ? to.Schedule.Name : null,
             UserCanView = canView,
+            PosterFirstName = to.User != null ? to.User.FirstName : null,
             PosterEmailConfirmed = to.User != null && to.User.EmailConfirmed,
             PosterReviewCount = to.User != null
                 ? to.User.ReviewsReceived!.Count(r => !r.IsDeleted)
@@ -370,6 +372,8 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             PosterAverageRating = to.User != null
                 ? to.User.ReviewsReceived!.Where(r => !r.IsDeleted).Average(r => (double?)r.Rating)
                 : null,
+            VehicleMake = to.Vehicle != null ? to.Vehicle.Make : null,
+            VehicleModel = to.Vehicle != null ? to.Vehicle.Model : null,
             LuggageSize = to.LuggageSize == null
                 ? null
                 : to.LuggageSize == ELuggageSize.None

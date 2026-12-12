@@ -1204,11 +1204,14 @@ export interface components {
             scheduleId?: string | null;
             scheduleName?: string | null;
             userCanView: boolean;
+            posterFirstName?: string | null;
             posterEmailConfirmed: boolean;
             /** Format: double */
             posterAverageRating?: number | null;
             /** Format: int32 */
             posterReviewCount: number;
+            vehicleMake?: string | null;
+            vehicleModel?: string | null;
             /** @enum {string|null} */
             luggageSize?: "None" | "Small" | "Medium" | "Large" | null;
             petsAllowed?: boolean | null;
@@ -4622,6 +4625,7 @@ export interface operations {
                 SmokingAllowed?: boolean;
                 FlexiblePickup?: boolean;
                 InstantBookOnly?: boolean;
+                IncludeFull?: boolean;
             };
             header?: never;
             path?: never;
@@ -4961,6 +4965,7 @@ export interface operations {
                 SmokingAllowed?: boolean;
                 FlexiblePickup?: boolean;
                 InstantBookOnly?: boolean;
+                IncludeFull?: boolean;
             };
             header?: never;
             path?: never;

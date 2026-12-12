@@ -54,6 +54,14 @@ public class AdListQueryProjectionTests : IClassFixture<RideShareWebApplicationF
             "ToListModel should not over-fetch Transports.CancellationReason");
         sql.Should().NotContain("\"Comment\"",
             "ToListModel should not over-fetch Reviews.Comment");
+        sql.Should().NotContain("\"Number\"",
+            "ToListModel must not expose Vehicle.Number license plate");
+        sql.Should().NotContain("\"Email\"",
+            "ToListModel must not expose poster Email PII");
+        sql.Should().NotContain("\"PhoneNumber\"",
+            "ToListModel must not expose poster PhoneNumber PII");
+        sql.Should().NotContain("\"LastName\"",
+            "ToListModel must not expose poster LastName PII");
 
         var stopJoinCount = Regex.Count(sql, "\"TransportOfferStops\"");
         stopJoinCount.Should().Be(1, "StopLocations should be projected in a single filtered subquery without an extra table join");
@@ -72,6 +80,12 @@ public class AdListQueryProjectionTests : IClassFixture<RideShareWebApplicationF
             "Poster review metrics should use correlated scalar subqueries without joining Reviews");
         sql.Should().NotContain("\"Comment\"",
             "ToListModel should not over-fetch Reviews.Comment");
+        sql.Should().NotContain("\"Email\"",
+            "ToListModel must not expose poster Email PII");
+        sql.Should().NotContain("\"PhoneNumber\"",
+            "ToListModel must not expose poster PhoneNumber PII");
+        sql.Should().NotContain("\"LastName\"",
+            "ToListModel must not expose poster LastName PII");
     }
 
     [Fact]
@@ -278,6 +292,9 @@ public class AdListQueryProjectionTests : IClassFixture<RideShareWebApplicationF
         dto.IsTransportNeed.Should().BeFalse();
         dto.PersonSeatCount.Should().Be(4);
         dto.RemainingSeatCount.Should().Be(2);
+        dto.PosterFirstName.Should().Be("Marek");
+        dto.VehicleMake.Should().Be("Volvo");
+        dto.VehicleModel.Should().Be("V60");
         dto.PosterReviewCount.Should().Be(2);
         dto.PosterAverageRating.Should().Be(4.5);
         dto.StopLocations.Should().NotBeNull();
@@ -294,6 +311,9 @@ public class AdListQueryProjectionTests : IClassFixture<RideShareWebApplicationF
         dto.IsTransportNeed.Should().BeFalse();
         dto.PersonSeatCount.Should().Be(3);
         dto.RemainingSeatCount.Should().Be(3);
+        dto.PosterFirstName.Should().Be("Anna");
+        dto.VehicleMake.Should().Be("Skoda");
+        dto.VehicleModel.Should().Be("Octavia");
         dto.PosterReviewCount.Should().Be(0);
         dto.PosterAverageRating.Should().BeNull();
         dto.StopLocations.Should().NotBeNull();
@@ -304,6 +324,9 @@ public class AdListQueryProjectionTests : IClassFixture<RideShareWebApplicationF
     {
         dto.IsTransportNeed.Should().BeTrue();
         dto.PersonSeatCount.Should().Be(2);
+        dto.PosterFirstName.Should().Be("Kati");
+        dto.VehicleMake.Should().BeNull();
+        dto.VehicleModel.Should().BeNull();
         dto.PosterReviewCount.Should().Be(1);
         dto.PosterAverageRating.Should().Be(4.0);
     }

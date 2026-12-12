@@ -1,9 +1,13 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Box, Button, CircularProgress, Grid, Stack, TextField } from "@mui/material";
+import { Box, Button, CircularProgress, Grid, Stack, TextField, Typography } from "@mui/material";
 import { useEffect, useMemo, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { createRequestFormSchema, type RequestFormValues } from "../../validation/schemas";
+
+function roundCurrency(value: number): number {
+  return Math.round(value * 100) / 100;
+}
 
 export interface RequestForOfferFormProps {
   defaultCount: number;
@@ -21,6 +25,7 @@ const RequestForOfferForm = ({
   onCancel,
 }: RequestForOfferFormProps) => {
   const { t, i18n } = useTranslation();
+  const priceEditedManuallyRef = useRef(false);
 
   const schema = useMemo(
     () => createRequestFormSchema(Math.max(1, defaultCount), t),
@@ -31,7 +36,9 @@ const RequestForOfferForm = ({
     register,
     handleSubmit,
     reset,
+    setValue,
     trigger,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<RequestFormValues>({
     resolver: zodResolver(schema),
@@ -41,6 +48,10 @@ const RequestForOfferForm = ({
       description: "",
     },
   });
+
+  const watchedPersonCount = watch("personCount");
+  const displaySeatCount =
+    Number.isInteger(watchedPersonCount) && watchedPersonCount >= 1 ? watchedPersonCount : 1;
 
   const errorsRef = useRef(errors);
   errorsRef.current = errors;
@@ -52,12 +63,30 @@ const RequestForOfferForm = ({
   }, [i18n.language, trigger]);
 
   useEffect(() => {
+    priceEditedManuallyRef.current = false;
     reset({
       personCount: 1,
       price: defaultPrice,
       description: "",
     });
   }, [defaultPrice, reset]);
+
+  const personCountRegistration = register("personCount", {
+    valueAsNumber: true,
+    onChange: (event) => {
+      const nextCount = Number(event.target.value);
+      if (!priceEditedManuallyRef.current && Number.isInteger(nextCount) && nextCount >= 1) {
+        setValue("price", roundCurrency(nextCount * defaultPrice), { shouldValidate: true });
+      }
+    },
+  });
+
+  const priceRegistration = register("price", {
+    valueAsNumber: true,
+    onChange: () => {
+      priceEditedManuallyRef.current = true;
+    },
+  });
 
   return (
     <Box
@@ -76,21 +105,30 @@ const RequestForOfferForm = ({
             size="small"
             error={Boolean(errors.personCount)}
             helperText={errors.personCount?.message}
-            {...register("personCount", { valueAsNumber: true })}
+            {...personCountRegistration}
           />
         </Grid>
         <Grid item xs={12} sm={6}>
           <TextField
             required
             type="number"
-            label={t("matching.offeredPriceEur")}
+            label={t("matching.totalOfferedPriceEur")}
             inputProps={{ step: "0.01" }}
             fullWidth
             size="small"
             error={Boolean(errors.price)}
             helperText={errors.price?.message}
-            {...register("price", { valueAsNumber: true })}
+            {...priceRegistration}
           />
+        </Grid>
+        <Grid item xs={12}>
+          <Typography variant="body2" color="text.secondary">
+            {t("matching.listedPriceBreakdown", {
+              unitPrice: defaultPrice,
+              count: displaySeatCount,
+              total: roundCurrency(displaySeatCount * defaultPrice),
+            })}
+          </Typography>
         </Grid>
         <Grid item xs={12}>
           <TextField

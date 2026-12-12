@@ -131,6 +131,8 @@ describe("AdDetail page", () => {
 
     expect(await screen.findByText(/Viru 1, Tallinn, Estonia/i)).toBeInTheDocument();
     expect(screen.getByText(/Raekoja 1, Tartu, Estonia/i)).toBeInTheDocument();
+    expect(screen.getByText("Hind koha kohta")).toBeInTheDocument();
+    expect(screen.getByText("15 € / koht")).toBeInTheDocument();
     expect(screen.getByText(/Skoda Octavia \(123ABC\)/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Jaan Tamm" })).toHaveAttribute(
       "href",

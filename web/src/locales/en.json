@@ -290,7 +290,9 @@
       "startLocation": "Origin:",
       "destinationLocation": "Destination:",
       "startAt": "Departure:",
-      "price": "Price:"
+      "price": "Price:",
+      "pricePerSeat": "Price per seat:",
+      "routeEstimate": "~{{distance}} · {{duration}}"
     },
     "filter": {
       "moreFilters": "More filters",
@@ -323,7 +325,9 @@
       "alertRequiresCity": "Enter an origin or destination city first to save a route alert.",
       "alertSaveFailed": "Failed to save route alert.",
       "preferencesTitle": "Ride preferences",
-      "anyOption": "Any"
+      "anyOption": "Any",
+      "includeFullToggle": "Include full rides",
+      "includeFullChip": "Includes full rides"
     },
     "map": {
       "ariaLabel": "Rides map",
@@ -393,6 +397,8 @@
       "availableSeatCount": "Available seats",
       "availableSeatsShort": "Available seats",
       "price": "Price",
+      "pricePerSeat": "Price per seat",
+      "pricePerSeatValue": "{{price}} € / seat",
       "priceEur": "Price (€)",
       "maxPrice": "Max price",
       "startAt": "Departure time",
@@ -492,6 +498,10 @@
     "sendOffer": "Send offer",
     "sendRequest": "Send request",
     "offeredPriceEur": "Offered price (€)",
+    "totalOfferedPriceEur": "Total offered price (€)",
+    "listedPriceBreakdown": "Listed rate: {{unitPrice}} € / seat × {{count}} = {{total}} € total",
+    "totalPriceLabel": "Total price:",
+    "perSeatBreakdown": "({{price}} € / seat)",
     "cancelDialogTitle": "Confirm cancellation",
     "cancelDialogDescription": "Are you sure you want to cancel this request?",
     "cancelConfirm": "Cancel request",

@@ -290,7 +290,9 @@
       "startLocation": "Alguskoht:",
       "destinationLocation": "Sihtkoht:",
       "startAt": "Algusaeg:",
-      "price": "Hind:"
+      "price": "Hind:",
+      "pricePerSeat": "Hind koha kohta:",
+      "routeEstimate": "~{{distance}} · {{duration}}"
     },
     "filter": {
       "moreFilters": "Rohkem filtreid",
@@ -323,7 +325,9 @@
       "alertRequiresCity": "Sisesta teavituse salvestamiseks vähemalt algus- või sihtkoht.",
       "alertSaveFailed": "Teavituse salvestamine ebaõnnestus.",
       "preferencesTitle": "Sõidu eelistused",
-      "anyOption": "Kõik"
+      "anyOption": "Kõik",
+      "includeFullToggle": "Kaasa täis sõidud",
+      "includeFullChip": "Kaasa arvatud täis sõidud"
     },
     "map": {
       "ariaLabel": "Sõitude kaart",
@@ -393,6 +397,8 @@
       "availableSeatCount": "Vabade kohtade arv",
       "availableSeatsShort": "Vabu kohti",
       "price": "Hind",
+      "pricePerSeat": "Hind koha kohta",
+      "pricePerSeatValue": "{{price}} € / koht",
       "priceEur": "Hind (€)",
       "maxPrice": "Piirhind",
       "startAt": "Algusaeg",
@@ -492,6 +498,10 @@
     "sendOffer": "Saada pakkumine",
     "sendRequest": "Saada soov",
     "offeredPriceEur": "Pakutav hind (€)",
+    "totalOfferedPriceEur": "Pakutav koguhind (€)",
+    "listedPriceBreakdown": "Kuulutuse hind: {{unitPrice}} € / koht × {{count}} = {{total}} € kokku",
+    "totalPriceLabel": "Koguhind:",
+    "perSeatBreakdown": "({{price}} € / koht)",
     "cancelDialogTitle": "Kinnita tühistamine",
     "cancelDialogDescription": "Kas oled kindel, et soovid selle taotluse tühistada?",
     "cancelConfirm": "Tühista taotlus",

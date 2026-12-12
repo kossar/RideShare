@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TransportAdListModel } from "../../api/types";
 import { AppContextProvider } from "../../context/AppContext";
@@ -55,8 +55,32 @@ const ride2: TransportAdListModel = {
 };
 
 describe("RideMapView and corridor filter URL sync", () => {
+  const originalMatchMedia = window.matchMedia;
+
+  function mockMatchMedia(matches: boolean) {
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      configurable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+  }
+
   afterEach(() => {
     window.localStorage.removeItem(THEME_STORAGE_KEY);
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      configurable: true,
+      value: originalMatchMedia,
+    });
     cleanup();
     vi.restoreAllMocks();
   });
@@ -143,6 +167,7 @@ describe("RideMapView and corridor filter URL sync", () => {
   });
 
   it("syncs hovering and clicking listing cards in TransportAdsIndex with RideMapView", async () => {
+    mockMatchMedia(true);
     const user = userEvent.setup();
     vi.spyOn(BaseService, "getPaged").mockResolvedValue({
       ok: true,
@@ -177,7 +202,7 @@ describe("RideMapView and corridor filter URL sync", () => {
     // Hovering a card displays its route summary on the map
     await user.hover(tallinnHeading);
     expect(await screen.findByText("Tallinn → Tartu")).toBeInTheDocument();
-    expect(screen.getByText(/~2 h \d+ min/)).toBeInTheDocument();
+    expect(screen.getByText(/~\d+ km \(otse \d+ km\) · ~2 h \d+ min/)).toBeInTheDocument();
 
     // Unhovering clears the hover preview when nothing is selected
     await user.unhover(tallinnHeading);
@@ -188,6 +213,44 @@ describe("RideMapView and corridor filter URL sync", () => {
     expect(tallinnHeading.closest("[data-selected='true']")).toBeTruthy();
     expect(screen.getByText("Tallinn → Tartu")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Kuva kõik" })).toBeInTheDocument();
+  });
+
+  it("navigates directly to listing detail when tapping a card on mobile list view", async () => {
+    mockMatchMedia(false);
+    const user = userEvent.setup();
+    vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [ride1, ride2],
+        page: 1,
+        pageSize: 10,
+        totalCount: 2,
+        totalPages: 1,
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers"]}>
+        <AppThemeProvider>
+          <AppContextProvider
+            value={{
+              auth: { token: "jwt-token", firstname: "Mari", lastname: "Tamm" },
+              setState: vi.fn(),
+            }}
+          >
+            <Routes>
+              <Route path="/transportoffers" element={<TransportAdsIndex type="offer" />} />
+              <Route path="/transportoffers/ride-2" element={<div>Offer Detail ride-2</div>} />
+            </Routes>
+          </AppContextProvider>
+        </AppThemeProvider>
+      </MemoryRouter>
+    );
+
+    const tallinnHeading = await screen.findByText("Tallinn");
+    await user.click(tallinnHeading);
+    expect(await screen.findByText("Offer Detail ride-2")).toBeInTheDocument();
   });
 
   it("round-trips corridor filter parameters through URLSearchParams and API endpoint", () => {
