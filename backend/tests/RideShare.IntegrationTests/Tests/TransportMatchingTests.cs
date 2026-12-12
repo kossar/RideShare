@@ -645,6 +645,83 @@ public class TransportMatchingTests : IClassFixture<RideShareWebApplicationFacto
         (await bystanderClient.GetAsync($"api/v1/Transports/{match.Id}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
+    [Fact]
+    public async Task GetForOffer_ProjectsCanReviewAndHasReviewedFlagsAcrossReviewLifecycle()
+    {
+        using var driverClient = CreateClient();
+        using var passengerClient = CreateClient();
+
+        var driverToken = await RegisterAsync(driverClient, $"rev-drv-{Guid.NewGuid():N}@rideshare.ee", "+372 5511 0001", "Jaan", "Tamm");
+        var passengerToken = await RegisterAsync(passengerClient, $"rev-pas-{Guid.NewGuid():N}@rideshare.ee", "+372 5511 0002", "Kati", "Kask");
+
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+
+        var offerResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "777REV" },
+            AvailableSeatCount = 3,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddHours(2)
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var matchResp = await passengerClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 1 });
+        matchResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var match = (await matchResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        (await driverClient.PostAsync($"api/v1/Transports/{match.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Before departure, CanReview is false
+        var beforeDeparture = await passengerClient.GetFromJsonAsync<PagedResult<TransportMatchModel>>(
+            $"api/v1/Transports/for-offer/{offer.Id}");
+        beforeDeparture!.Items.Should().ContainSingle();
+        beforeDeparture.Items[0].CanReview.Should().BeFalse();
+        beforeDeparture.Items[0].HasReviewed.Should().BeFalse();
+
+        // Move departure to the past and complete ride
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var entity = await db.TransportOffer.SingleAsync(o => o.Id == offer.Id);
+            entity.StartAt = DateTime.UtcNow.AddHours(-2);
+            await db.SaveChangesAsync();
+        }
+
+        (await passengerClient.PostAsync($"api/v1/Transports/{match.Id}/complete", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var afterComplete = await passengerClient.GetFromJsonAsync<PagedResult<TransportMatchModel>>(
+            $"api/v1/Transports/for-offer/{offer.Id}");
+        afterComplete!.Items.Should().ContainSingle();
+        afterComplete.Items[0].Status.Should().Be("Completed");
+        afterComplete.Items[0].CanReview.Should().BeTrue();
+        afterComplete.Items[0].HasReviewed.Should().BeFalse();
+
+        // Submit review as passenger -> CanReview becomes false, HasReviewed becomes true for passenger (still true for driver)
+        (await passengerClient.PostAsJsonAsync("api/v1/Reviews", new
+        {
+            transportId = match.Id,
+            rating = 5,
+            comment = "Sujuv sõit"
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var afterReviewPassenger = await passengerClient.GetFromJsonAsync<PagedResult<TransportMatchModel>>(
+            $"api/v1/Transports/for-offer/{offer.Id}");
+        afterReviewPassenger!.Items[0].CanReview.Should().BeFalse();
+        afterReviewPassenger.Items[0].HasReviewed.Should().BeTrue();
+
+        var afterReviewDriver = await driverClient.GetFromJsonAsync<PagedResult<TransportMatchModel>>(
+            $"api/v1/Transports/for-offer/{offer.Id}");
+        afterReviewDriver!.Items[0].CanReview.Should().BeTrue();
+        afterReviewDriver.Items[0].HasReviewed.Should().BeFalse();
+    }
+
     private sealed class MutableTimeProvider : TimeProvider
     {
         private DateTimeOffset _utcNow = DateTimeOffset.UtcNow;

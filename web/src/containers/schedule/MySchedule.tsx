@@ -3,6 +3,7 @@ import StarIcon from "@mui/icons-material/StarRounded";
 import {
   Alert,
   Badge,
+  Box,
   Button,
   Card,
   CardContent,
@@ -13,12 +14,14 @@ import {
   Paper,
   Skeleton,
   Stack,
+  Tab,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
   TableRow,
+  Tabs,
   Typography,
 } from "@mui/material";
 import { alpha } from "@mui/material/styles";
@@ -38,6 +41,8 @@ import { TransportService } from "../../services/TransportService";
 
 const PAGE_SIZE = 50;
 
+type ScheduleTab = "upcoming" | "past" | "cancelledDeclined" | "needsReview";
+
 function getDetailPath(item: ScheduleItemModel): string {
   return item.targetAdType === "Need"
     ? `/transportneeds/${item.targetAdId}`
@@ -51,8 +56,21 @@ const MySchedule = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const searchParamsRef = useRef(searchParams);
   searchParamsRef.current = searchParams;
+  const setSearchParamsRef = useRef(setSearchParams);
+  setSearchParamsRef.current = setSearchParams;
   const rawPage = Number.parseInt(searchParams.get("page") ?? "1", 10);
   const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
+  const tabParam = searchParams.get("tab");
+  const reviewTransportId = searchParams.get("reviewTransportId");
+  const activeTab: ScheduleTab =
+    tabParam === "past" ||
+    tabParam === "cancelledDeclined" ||
+    tabParam === "needsReview" ||
+    tabParam === "upcoming"
+      ? tabParam
+      : reviewTransportId
+        ? "needsReview"
+        : "upcoming";
 
   const [items, setItems] = useState<ScheduleItemModel[]>([]);
   const [totalPages, setTotalPages] = useState(1);
@@ -187,12 +205,28 @@ const MySchedule = () => {
 
     setLoading(true);
     setLoadError(null);
+    const queryConfig =
+      activeTab === "past"
+        ? { includePast: true, options: { timeframe: "past" as const } }
+        : activeTab === "cancelledDeclined"
+          ? {
+              includePast: true,
+              options: { timeframe: "all" as const, status: "CancelledOrDenied" as const },
+            }
+          : activeTab === "needsReview"
+            ? {
+                includePast: true,
+                options: { timeframe: "past" as const, needsReview: true },
+              }
+            : { includePast: false, options: { timeframe: "upcoming" as const } };
+
     const result = await TransportService.getSchedulePaged(
       auth.token,
       page,
       PAGE_SIZE,
-      true,
-      controller.signal
+      queryConfig.includePast,
+      controller.signal,
+      queryConfig.options
     );
     if (controller.signal.aborted || result.aborted) {
       return;
@@ -206,7 +240,7 @@ const MySchedule = () => {
         } else {
           nextParams.set("page", String(result.data.totalPages));
         }
-        setSearchParams(nextParams, { replace: true });
+        setSearchParamsRef.current(nextParams, { replace: true });
         return;
       }
       setItems(result.data.items);
@@ -216,7 +250,7 @@ const MySchedule = () => {
       setLoadError(result.messages?.filter(Boolean).join(" ") || "");
     }
     setLoading(false);
-  }, [auth.token, page, setSearchParams]);
+  }, [activeTab, auth.token, page]);
 
   useEffect(() => {
     void loadSchedule();
@@ -224,8 +258,6 @@ const MySchedule = () => {
       scheduleControllerRef.current?.abort();
     };
   }, [loadSchedule, connectivityRetryTick]);
-
-  const reviewTransportId = searchParams.get("reviewTransportId");
 
   useEffect(() => {
     if (loading || !reviewTransportId) {
@@ -243,8 +275,11 @@ const MySchedule = () => {
 
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete("reviewTransportId");
+    if (activeTab !== "upcoming" && !nextParams.get("tab")) {
+      nextParams.set("tab", activeTab);
+    }
     setSearchParams(nextParams, { replace: true });
-  }, [items, loading, reviewTransportId, searchParams, setSearchParams]);
+  }, [activeTab, items, loading, reviewTransportId, searchParams, setSearchParams]);
 
   const pendingReviews = useMemo(
     () => items.filter((item) => item.canReview && Boolean(item.id)),
@@ -261,6 +296,26 @@ const MySchedule = () => {
     setSearchParams(nextParams);
   };
 
+  const handleTabChange = (_event: React.SyntheticEvent, nextTab: ScheduleTab) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextTab === "upcoming") {
+      nextParams.delete("tab");
+    } else {
+      nextParams.set("tab", nextTab);
+    }
+    nextParams.delete("page");
+    setSearchParams(nextParams);
+  };
+
+  const emptyStateMessage =
+    activeTab === "past"
+      ? t("schedule.emptyPast")
+      : activeTab === "cancelledDeclined"
+        ? t("schedule.emptyCancelledDeclined")
+        : activeTab === "needsReview"
+          ? t("schedule.emptyNeedsReview")
+          : t("schedule.emptyState");
+
   return (
     <Container maxWidth="lg" sx={{ my: 4 }}>
       <Stack
@@ -268,7 +323,7 @@ const MySchedule = () => {
         justifyContent="space-between"
         alignItems={{ xs: "flex-start", sm: "center" }}
         spacing={2}
-        sx={{ mb: 3 }}
+        sx={{ mb: 2 }}
       >
         <Typography variant="h4" component="h1">
           {t("schedule.title")}
@@ -286,6 +341,21 @@ const MySchedule = () => {
           />
         </Stack>
       </Stack>
+
+      <Box sx={{ borderBottom: 1, borderColor: "divider", mb: 3 }}>
+        <Tabs
+          value={activeTab}
+          onChange={handleTabChange}
+          aria-label={t("schedule.tabsLabel")}
+          variant="scrollable"
+          scrollButtons="auto"
+        >
+          <Tab value="upcoming" label={t("schedule.tabUpcoming")} />
+          <Tab value="past" label={t("schedule.tabPast")} />
+          <Tab value="cancelledDeclined" label={t("schedule.tabCancelledDeclined")} />
+          <Tab value="needsReview" label={t("schedule.tabNeedsReview")} />
+        </Tabs>
+      </Box>
 
       {reviewSuccess ? (
         <Alert severity="success" onClose={() => setReviewSuccess(false)} sx={{ mb: 2 }}>
@@ -377,7 +447,7 @@ const MySchedule = () => {
         <Card variant="outlined">
           <CardContent>
             <Typography variant="body1" color="text.secondary" gutterBottom>
-              {t("schedule.emptyState")}
+              {emptyStateMessage}
             </Typography>
             <Stack direction="row" spacing={2} sx={{ mt: 2 }}>
               <Button component={RouterLink} to="/transportoffers" variant="contained" size="small">
@@ -400,6 +470,7 @@ const MySchedule = () => {
                   <TableCell>{t("schedule.colRoute")}</TableCell>
                   <TableCell>{t("schedule.colStartAt")}</TableCell>
                   <TableCell>{t("schedule.colCounterpart")}</TableCell>
+                  <TableCell>{t("schedule.colSeatsPrice")}</TableCell>
                   <TableCell>{t("schedule.colStatus")}</TableCell>
                   <TableCell align="right">{t("schedule.colAction")}</TableCell>
                 </TableRow>
@@ -466,6 +537,12 @@ const MySchedule = () => {
                         )}
                       </TableCell>
                       <TableCell>
+                        <Typography variant="body2" noWrap>
+                          {item.seatCount} {t("common.seat", { count: item.seatCount })} &bull;{" "}
+                          {item.price ?? 0} €
+                        </Typography>
+                      </TableCell>
+                      <TableCell>
                         <Stack
                           direction="row"
                           spacing={0.75}
@@ -484,6 +561,17 @@ const MySchedule = () => {
                             />
                           ) : null}
                         </Stack>
+                        {item.status === "Cancelled" && item.cancellationReason ? (
+                          <Typography
+                            variant="caption"
+                            color="text.secondary"
+                            display="block"
+                            sx={{ mt: 0.5 }}
+                          >
+                            <strong>{t("matching.cancellationReasonLabel")}</strong>{" "}
+                            {item.cancellationReason}
+                          </Typography>
+                        ) : null}
                       </TableCell>
                       <TableCell align="right">
                         <Stack
@@ -687,6 +775,16 @@ const MySchedule = () => {
                         t("schedule.waitingForCounterpart")
                       )}
                     </Typography>
+                    <Typography variant="body2">
+                      <strong>{t("schedule.colSeatsPrice")}:</strong> {item.seatCount}{" "}
+                      {t("common.seat", { count: item.seatCount })} &bull; {item.price ?? 0} €
+                    </Typography>
+                    {item.status === "Cancelled" && item.cancellationReason ? (
+                      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                        <strong>{t("matching.cancellationReasonLabel")}</strong>{" "}
+                        {item.cancellationReason}
+                      </Typography>
+                    ) : null}
                     <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1.5 }}>
                       {item.canReview && item.id ? (
                         <Button

@@ -71,5 +71,8 @@ public interface ITransportService
         int page = PaginationParams.DefaultPage,
         int pageSize = PaginationParams.DefaultPageSize,
         bool includePast = false,
+        ScheduleTimeframeFilter? timeframe = null,
+        ScheduleStatusFilter? status = null,
+        bool needsReview = false,
         CancellationToken cancellationToken = default);
 }

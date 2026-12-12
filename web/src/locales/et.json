@@ -524,7 +524,11 @@
     "instantBookFallbackEmailNotVerified": "Sinu taotlus saadeti juhile käsitsi kinnitamiseks, kuna kiirbroneerimine eeldab kinnitatud e-posti aadressi.",
     "instantBookFallbackMinRatingNotMet": "Sinu taotlus saadeti juhile käsitsi kinnitamiseks, kuna kiirbroneerimine eeldab reisija keskmist hinnet vähemalt {{rating}}★.",
     "instantBookFallbackBoth": "Sinu taotlus saadeti juhile käsitsi kinnitamiseks, kuna kiirbroneerimine eeldab kinnitatud e-posti aadressi ja hinnet vähemalt {{rating}}★.",
-    "instantBookFallbackGeneric": "Sinu taotlus ei vastanud juhi kiirbroneerimise tingimustele ja saadeti käsitsi kinnitamiseks."
+    "instantBookFallbackGeneric": "Sinu taotlus ei vastanud juhi kiirbroneerimise tingimustele ja saadeti käsitsi kinnitamiseks.",
+    "expiredOfferNotice": "See sõit on juba väljunud ega võta enam kohasoove vastu.",
+    "expiredNeedNotice": "See sõidusoov on juba aegunud ega võta enam pakkumisi vastu.",
+    "requestAgain": "Esita soov uuesti",
+    "offerAgain": "Tee pakkumine uuesti"
   },
   "schedule": {
     "title": "Minu plaan",
@@ -547,7 +551,16 @@
     "viewFullSchedule": "Vaata kogu plaani",
     "pendingReviewsBanner_one": "Sul on {{count}} lõpetatud sõit, mis ootab sinu hinnangut.",
     "pendingReviewsBanner_other": "Sul on {{count}} lõpetatud sõitu, mis ootavad sinu hinnangut.",
-    "paginationAria": "Plaani leheküljed"
+    "paginationAria": "Plaani leheküljed",
+    "tabsLabel": "Plaani filter",
+    "tabUpcoming": "Eelseisvad",
+    "tabPast": "Möödunud",
+    "tabCancelledDeclined": "Tühistatud / Keeldutud",
+    "tabNeedsReview": "Ootab hinnangut",
+    "colSeatsPrice": "Kohad / Hind",
+    "emptyPast": "Sul ei ole veel ühtegi möödunud sõitu.",
+    "emptyCancelledDeclined": "Sul ei ole ühtegi tühistatud ega tagasilükatud sõidutaotlust.",
+    "emptyNeedsReview": "Sul ei ole ühtegi hindamist ootavat sõitu."
   },
   "myAds": {
     "title": "Minu kuulutused",

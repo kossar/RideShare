@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor, waitForElementToBeRemoved } from "@testing-library/react";
+import {
+  act,
+  render,
+  screen,
+  waitFor,
+  waitForElementToBeRemoved,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
@@ -11,6 +18,7 @@ import { AppThemeProvider, THEME_STORAGE_KEY } from "../../context/ThemeContext"
 import { setAppLanguage } from "../../i18n";
 import { BaseService } from "../../services/BaseService";
 import { AccountService } from "../../services/AccountService";
+import { ReviewService } from "../../services/ReviewService";
 import { TransportService } from "../../services/TransportService";
 import AdDetail from "./AdDetail";
 
@@ -369,6 +377,8 @@ describe("AdDetail page", () => {
       canCancel: true,
       canComplete: false,
       canReportNoShow: false,
+      canReview: false,
+      hasReviewed: false,
       unreadMessageCount: 0,
       instantBookFallback: false,
     };
@@ -763,6 +773,8 @@ describe("AdDetail page", () => {
       canCancel: true,
       canComplete: false,
       canReportNoShow: false,
+      canReview: false,
+      hasReviewed: false,
       unreadMessageCount: 0,
       instantBookFallback: false,
     };
@@ -1077,4 +1089,131 @@ describe("AdDetail page", () => {
     await user.click(signInCta);
     expect(await screen.findByText("Login From: /transportoffers/offer-123")).toBeInTheDocument();
   });
+
+  it("hides seat-request form with expired notice on departed offers", async () => {
+    const expiredOffer: TransportOfferModel = {
+      ...baseOffer,
+      isOwner: false,
+      startAt: "2020-01-01T10:00:00Z",
+    };
+
+    vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: expiredOffer,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-passenger", firstname: "Mari", lastname: "Kask" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(
+      await screen.findByText(/See sõit on juba väljunud ega võta enam kohasoove vastu\./i)
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Esita soov$/i })).not.toBeInTheDocument();
+  });
+
+  it("shows inline ReviewDialog on completed unreviewed rides on AdDetail", async () => {
+    const user = userEvent.setup();
+    const expiredOffer: TransportOfferModel = {
+      ...baseOffer,
+      isOwner: false,
+      startAt: "2020-01-01T10:00:00Z",
+    };
+
+    vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: expiredOffer,
+    });
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [
+          {
+            id: "match-comp-1",
+            transportNeedId: "need-1",
+            transportOfferId: "offer-123",
+            submitterUserId: "user-2",
+            status: "Completed",
+            createdAt: "2020-01-01T08:00:00Z",
+            personCount: 1,
+            availableSeatCount: 3,
+            price: 15,
+            contactUnlocked: true,
+            canDecide: false,
+            canCancel: false,
+            canComplete: false,
+            canReportNoShow: false,
+            canReview: true,
+            hasReviewed: false,
+            unreadMessageCount: 0,
+            instantBookFallback: false,
+          },
+        ],
+        page: 1,
+        pageSize: 50,
+        totalCount: 1,
+        totalPages: 1,
+        hasMore: false,
+      },
+    });
+    const reviewSpy = vi.spyOn(ReviewService, "create").mockResolvedValue({
+      ok: true,
+      statusCode: 201,
+      data: {
+        id: "rev-1",
+        transportId: "match-comp-1",
+        reviewerId: "user-2",
+        reviewerName: "Mari Kask",
+        revieweeId: "user-1",
+        rating: 5,
+        createdAt: "2026-12-12T00:00:00Z",
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-passenger", firstname: "Mari", lastname: "Kask" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/^Lõpetatud$/i)).toBeInTheDocument();
+    await user.click(screen.getByText(/^Hinda sõitu$/i));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Jaan Tamm");
+    expect(dialog).toHaveTextContent("Tallinn → Tartu");
+
+    await user.click(within(dialog).getByRole("button", { name: /Saada hinnang/i }));
+    await waitFor(() => {
+      expect(reviewSpy).toHaveBeenCalledWith(
+        { transportId: "match-comp-1", rating: 5, comment: null },
+        "jwt-passenger"
+      );
+    });
+    expect(await screen.findByText(/Aitäh! Sinu hinnang on salvestatud\./i)).toBeInTheDocument();
+    expect(screen.getByText(/^Hinnatud$/i)).toBeInTheDocument();
+  }, 30000);
 });

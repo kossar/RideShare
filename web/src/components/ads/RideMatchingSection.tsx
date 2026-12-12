@@ -18,6 +18,7 @@ import BroadcastMessageDialog from "../chat/BroadcastMessageDialog";
 import RideChatDrawer from "../chat/RideChatDrawer";
 import Errors from "../Errors";
 import ReportDialog from "../moderation/ReportDialog";
+import ReviewDialog from "../reviews/ReviewDialog";
 import CancelMatchDialog from "./CancelMatchDialog";
 import {
   ActiveUserMatchCard,
@@ -36,6 +37,8 @@ export interface RideMatchingSectionProps {
   adOwnerUserId?: string;
   adOwnerName?: string | null;
   isOwner: boolean;
+  isExpired?: boolean;
+  routeLabel?: string;
   defaultCount: number;
   remainingSeats?: number;
   defaultPrice: number;
@@ -53,6 +56,8 @@ const RideMatchingSection = ({
   adOwnerUserId,
   adOwnerName,
   isOwner,
+  isExpired = false,
+  routeLabel,
   defaultCount,
   remainingSeats,
   defaultPrice,
@@ -85,6 +90,12 @@ const RideMatchingSection = ({
   const [noShowTargetId, setNoShowTargetId] = useState<string | null>(null);
   const [reportTarget, setReportTarget] = useState<ReportUserTarget | null>(null);
   const [reportSuccess, setReportSuccess] = useState(false);
+  const [reviewTarget, setReviewTarget] = useState<{
+    transportId: string;
+    counterpartName?: string | null;
+    routeLabel?: string | null;
+  } | null>(null);
+  const [reviewSuccess, setReviewSuccess] = useState(false);
   const [chatTarget, setChatTarget] = useState<ChatTarget | null>(null);
   const [broadcastDialogOpen, setBroadcastDialogOpen] = useState(false);
   const requestIdRef = useRef(0);
@@ -160,6 +171,8 @@ const RideMatchingSection = ({
     setNoShowTargetId(null);
     setReportTarget(null);
     setReportSuccess(false);
+    setReviewTarget(null);
+    setReviewSuccess(false);
     setChatTarget(null);
     setActionErrors([]);
     setActionMessage(null);
@@ -253,10 +266,16 @@ const RideMatchingSection = ({
   const activeUserMatch = useMemo(
     () =>
       matches.find((m) => m.status === "Submitted" || m.status === "Accepted") ??
-      matches.find(
-        (m) => m.status === "Completed" || m.status === "NoShow" || m.status === "Expired"
-      ),
+      matches[0] ??
+      null,
     [matches]
+  );
+
+  const canResubmitPriorMatch = Boolean(
+    activeUserMatch &&
+    (activeUserMatch.status === "Cancelled" || activeUserMatch.status === "Denied") &&
+    !isExpired &&
+    !isOfferFull
   );
 
   const cancelTarget = useMemo(
@@ -557,6 +576,12 @@ const RideMatchingSection = ({
         </Alert>
       ) : null}
 
+      {reviewSuccess ? (
+        <Alert severity="success" onClose={() => setReviewSuccess(false)} sx={{ mb: 2 }}>
+          {t("reviews.submitSuccess")}
+        </Alert>
+      ) : null}
+
       {actionErrors.length > 0 ? <Errors messages={actionErrors} /> : null}
 
       {loading ? (
@@ -592,6 +617,18 @@ const RideMatchingSection = ({
                 onRequestCancel={setCancelTargetId}
                 onComplete={(matchId) => void handleComplete(matchId)}
                 onReportNoShow={setNoShowTargetId}
+                onReview={(m) => {
+                  const submitterName = m.submitter
+                    ? [m.submitter.firstName, m.submitter.lastName].filter(Boolean).join(" ") ||
+                      null
+                    : null;
+                  setReviewSuccess(false);
+                  setReviewTarget({
+                    transportId: m.id!,
+                    counterpartName: submitterName,
+                    routeLabel: routeLabel ?? null,
+                  });
+                }}
                 onReportUser={setReportTarget}
               />
             ))}
@@ -608,18 +645,72 @@ const RideMatchingSection = ({
           </Stack>
         )
       ) : activeUserMatch ? (
-        <ActiveUserMatchCard
-          match={activeUserMatch}
-          isNeed={isNeed}
-          isBusy={busyId === activeUserMatch.id}
-          adOwnerUserId={adOwnerUserId}
-          adOwnerName={adOwnerName}
-          onOpenChat={setChatTarget}
-          onRequestCancel={setCancelTargetId}
-          onComplete={(matchId) => void handleComplete(matchId)}
-          onReportNoShow={setNoShowTargetId}
-          onReportUser={setReportTarget}
-        />
+        <Box>
+          <ActiveUserMatchCard
+            match={activeUserMatch}
+            isNeed={isNeed}
+            isBusy={busyId === activeUserMatch.id}
+            adOwnerUserId={adOwnerUserId}
+            adOwnerName={adOwnerName}
+            canRequestAgain={canResubmitPriorMatch && !showSubmitForm}
+            onOpenChat={setChatTarget}
+            onRequestCancel={setCancelTargetId}
+            onComplete={(matchId) => void handleComplete(matchId)}
+            onReportNoShow={setNoShowTargetId}
+            onReview={(m) => {
+              setReviewSuccess(false);
+              setReviewTarget({
+                transportId: m.id!,
+                counterpartName: adOwnerName ?? null,
+                routeLabel: routeLabel ?? null,
+              });
+            }}
+            onRequestAgain={() => {
+              setActionErrors([]);
+              setActionMessage(null);
+              setFallbackNotice(null);
+              setShowSubmitForm(true);
+            }}
+            onReportUser={setReportTarget}
+          />
+          {activeUserMatch.status === "Cancelled" || activeUserMatch.status === "Denied" ? (
+            isExpired ? (
+              <Alert severity="info" sx={{ mt: 1.5 }}>
+                {isNeed ? t("matching.expiredNeedNotice") : t("matching.expiredOfferNotice")}
+              </Alert>
+            ) : isOfferFull ? (
+              <Alert severity="info" sx={{ mt: 1.5 }}>
+                {t("matching.offerFullNotice")}
+              </Alert>
+            ) : showSubmitForm ? (
+              <Box sx={{ mt: 2 }}>
+                {isNeed ? (
+                  <OfferForNeedForm
+                    defaultCount={defaultCount}
+                    defaultPrice={defaultPrice}
+                    savedVehicles={savedVehicles}
+                    selectedVehicleId={selectedVehicleId}
+                    onSelectVehicle={setSelectedVehicleId}
+                    onSubmit={handleSubmitOffer}
+                    onCancel={() => setShowSubmitForm(false)}
+                  />
+                ) : (
+                  <RequestForOfferForm
+                    defaultCount={maxRequestSeats}
+                    defaultPrice={defaultPrice}
+                    instantBookEnabled={instantBookEnabled}
+                    onSubmit={handleSubmitRequest}
+                    onCancel={() => setShowSubmitForm(false)}
+                  />
+                )}
+              </Box>
+            ) : null
+          ) : null}
+        </Box>
+      ) : isExpired ? (
+        <Alert severity="info">
+          {isNeed ? t("matching.expiredNeedNotice") : t("matching.expiredOfferNotice")}
+        </Alert>
       ) : isOfferFull ? (
         <Alert severity="info">{t("matching.offerFullNotice")}</Alert>
       ) : !showSubmitForm ? (
@@ -688,6 +779,23 @@ const RideMatchingSection = ({
         jwt={jwt}
         onClose={() => setReportTarget(null)}
         onSubmitted={() => setReportSuccess(true)}
+      />
+
+      <ReviewDialog
+        open={Boolean(reviewTarget)}
+        transportId={reviewTarget?.transportId ?? null}
+        counterpartName={reviewTarget?.counterpartName}
+        routeLabel={reviewTarget?.routeLabel}
+        jwt={jwt}
+        onClose={() => setReviewTarget(null)}
+        onSubmitted={(transportId) => {
+          setReviewSuccess(true);
+          setMatches((prev) =>
+            prev.map((m) =>
+              m.id === transportId ? { ...m, canReview: false, hasReviewed: true } : m
+            )
+          );
+        }}
       />
 
       {!isNeed && isOwner ? (
