@@ -173,8 +173,7 @@ public class UserDeviceRepository : BaseRepository<UserDevice>, IUserDeviceRepos
 
         foreach (var device in devices)
         {
-            device.IsDeleted = true;
-            device.DeletedAt = deletedAtUtc;
+            device.SoftDelete(deletedAtUtc);
         }
 
         return devices.Count;

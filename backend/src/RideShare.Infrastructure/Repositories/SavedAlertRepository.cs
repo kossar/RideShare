@@ -306,9 +306,8 @@ public class SavedAlertRepository : BaseRepository<SavedAlert>, ISavedAlertRepos
 
         foreach (var alert in alerts)
         {
-            alert.IsDeleted = true;
+            alert.SoftDelete(deletedAtUtc);
             alert.IsActive = false;
-            alert.DeletedAt = deletedAtUtc;
         }
 
         return alerts.Count;

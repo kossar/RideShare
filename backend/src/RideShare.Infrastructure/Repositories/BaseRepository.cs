@@ -45,8 +45,7 @@ public abstract class BaseRepository<TEntity> where TEntity : DomainEntity
             DbSet.Attach(entity);
         }
 
-        entity.IsDeleted = true;
-        entity.DeletedAt = DateTime.UtcNow;
+        entity.SoftDelete(DateTime.UtcNow);
     }
 
     public void RemoveRange(IEnumerable<TEntity> entities)

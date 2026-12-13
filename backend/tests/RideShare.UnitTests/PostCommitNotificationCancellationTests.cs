@@ -604,8 +604,8 @@ public class PostCommitNotificationCancellationTests
         public Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(need?.Id == id);
         public TransportNeed Add(TransportNeed transportNeed) => transportNeed;
         public void Update(TransportNeed transportNeed) { }
-        public void Remove(TransportNeed transportNeed) => transportNeed.IsDeleted = true;
-        public void RemoveRange(IEnumerable<TransportNeed> transportNeeds) { foreach (var item in transportNeeds) item.IsDeleted = true; }
+        public void Remove(TransportNeed transportNeed) => transportNeed.SoftDelete(DateTime.UtcNow);
+        public void RemoveRange(IEnumerable<TransportNeed> transportNeeds) { foreach (var item in transportNeeds) item.SoftDelete(DateTime.UtcNow); }
     }
 
     private sealed class StubTransportOfferRepository(TransportOffer? offer) : ITransportOfferRepository
@@ -629,8 +629,8 @@ public class PostCommitNotificationCancellationTests
         public Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(offer?.Id == id);
         public TransportOffer Add(TransportOffer transportOffer) => transportOffer;
         public void Update(TransportOffer transportOffer) { }
-        public void Remove(TransportOffer transportOffer) => transportOffer.IsDeleted = true;
-        public void RemoveRange(IEnumerable<TransportOffer> transportOffers) { foreach (var item in transportOffers) item.IsDeleted = true; }
+        public void Remove(TransportOffer transportOffer) => transportOffer.SoftDelete(DateTime.UtcNow);
+        public void RemoveRange(IEnumerable<TransportOffer> transportOffers) { foreach (var item in transportOffers) item.SoftDelete(DateTime.UtcNow); }
         public void RemoveStopLocations(IEnumerable<TransportOfferStop> stopLocations) { }
     }
 

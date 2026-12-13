@@ -462,9 +462,9 @@ public class MatchCascadeAndGuardrailsTests : IClassFixture<RideShareWebApplicat
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var t1 = await db.Transports.SingleAsync(t => t.Id == completedMatch.Id);
-            t1.Status = ETransportStatus.Completed;
+            t1.Complete();
             var t2 = await db.Transports.SingleAsync(t => t.Id == noShowMatch.Id);
-            t2.Status = ETransportStatus.NoShow;
+            t2.ReportNoShow(noShowNeed.UserId, baseNow);
             await db.SaveChangesAsync();
         }
 

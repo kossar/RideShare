@@ -206,23 +206,25 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 return false;
             }
 
-            transport.Status = newStatus;
-            if (respondedAtUtc.HasValue)
+            switch (newStatus)
             {
-                transport.RespondedAt = respondedAtUtc.Value;
-            }
-
-            if (wasAccepted.HasValue)
-            {
-                transport.WasAccepted = wasAccepted.Value;
-            }
-
-            if (newStatus == ETransportStatus.Cancelled)
-            {
-                transport.CancellationReason = cancellationReason;
-                transport.CancelledByUserId = cancelledByUserId;
-                transport.CancelledAt = cancelledAtUtc;
-                transport.IsLateCancellation = isLateCancellation ?? false;
+                case ETransportStatus.Accepted:
+                    transport.Accept(respondedAtUtc ?? _timeProvider.GetUtcNow().UtcDateTime);
+                    break;
+                case ETransportStatus.Denied:
+                    transport.Decline(respondedAtUtc ?? _timeProvider.GetUtcNow().UtcDateTime);
+                    break;
+                case ETransportStatus.Cancelled:
+                    transport.Cancel(cancellationReason, cancelledByUserId, cancelledAtUtc, isLateCancellation ?? false);
+                    break;
+                case ETransportStatus.Completed:
+                    transport.Complete();
+                    break;
+                case ETransportStatus.Expired:
+                    transport.Expire();
+                    break;
+                default:
+                    throw new InvalidOperationException($"Unsupported decision status transition to '{newStatus}'.");
             }
 
             await DbContext.SaveChangesAsync(cancellationToken);
@@ -337,8 +339,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 return false;
             }
 
-            transport.Status = ETransportStatus.Completed;
-            transport.ReviewRemindersClaimedUntilUtc = reviewRemindersClaimedUntilUtc;
+            transport.Complete(reviewRemindersClaimedUntilUtc);
             await DbContext.SaveChangesAsync(cancellationToken);
             return true;
         }
@@ -1276,11 +1277,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             transportId,
             () => Queryable.FirstOrDefaultAsync(t => t.Id == transportId && t.Status == ETransportStatus.Accepted, cancellationToken),
             entity => entity.Status == ETransportStatus.Accepted,
-            entity =>
-            {
-                entity.Status = ETransportStatus.Completed;
-                entity.ReviewRemindersClaimedUntilUtc = reviewRemindersClaimedUntilUtc;
-            },
+            entity => entity.Complete(reviewRemindersClaimedUntilUtc),
             cancellationToken);
     }
 
@@ -1338,7 +1335,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             entity => entity.Status == ETransportStatus.Completed
                       && entity.ReviewRemindersProcessedAt == null
                       && (entity.ReviewRemindersClaimedUntilUtc == null || entity.ReviewRemindersClaimedUntilUtc <= utcNow),
-            entity => entity.ReviewRemindersClaimedUntilUtc = leaseUntilUtc,
+            entity => entity.TryClaimReviewReminders(utcNow, leaseUntilUtc),
             cancellationToken);
     }
 
@@ -1362,7 +1359,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 t => t.Id == transportId && t.ReviewRemindersProcessedAt == null && t.ReviewRemindersClaimedUntilUtc != null,
                 cancellationToken),
             entity => entity.ReviewRemindersProcessedAt == null && entity.ReviewRemindersClaimedUntilUtc != null,
-            entity => entity.ReviewRemindersClaimedUntilUtc = null,
+            entity => entity.ReleaseReviewRemindersClaim(),
             cancellationToken);
     }
 
@@ -1387,11 +1384,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             transportId,
             () => Queryable.FirstOrDefaultAsync(t => t.Id == transportId && t.ReviewRemindersProcessedAt == null, cancellationToken),
             entity => entity.ReviewRemindersProcessedAt == null,
-            entity =>
-            {
-                entity.ReviewRemindersProcessedAt = processedAtUtc;
-                entity.ReviewRemindersClaimedUntilUtc = null;
-            },
+            entity => entity.MarkReviewRemindersProcessed(processedAtUtc),
             cancellationToken);
     }
 
@@ -1410,10 +1403,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 return false;
             }
 
-            transport.Status = ETransportStatus.NoShow;
-            transport.NoShowReportedByUserId = reportedByUserId;
-            transport.NoShowReportedAt = reportedAtUtc;
-            transport.NoShowReason = reason;
+            transport.ReportNoShow(reportedByUserId, reportedAtUtc, reason);
             await DbContext.SaveChangesAsync(cancellationToken);
             return true;
         }
@@ -1498,7 +1488,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             return false;
         }
 
-        entity.Status = ETransportStatus.Expired;
+        entity.Expire();
         await DbContext.SaveChangesAsync(cancellationToken);
         return true;
     }
@@ -1571,10 +1561,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 return false;
             }
 
-            transport.Status = ETransportStatus.Completed;
-            transport.NoShowReportedByUserId = null;
-            transport.NoShowReportedAt = null;
-            transport.NoShowReason = null;
+            transport.RestoreCompletedFromNoShow();
             await DbContext.SaveChangesAsync(cancellationToken);
             return true;
         }
@@ -1802,8 +1789,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             var cancelledIds = new HashSet<Guid>(entities.Count);
             foreach (var entity in entities)
             {
-                entity.Status = ETransportStatus.Cancelled;
-                entity.CancellationReason = cancellationReason;
+                entity.Cancel(cancellationReason);
                 cancelledIds.Add(entity.Id);
             }
 

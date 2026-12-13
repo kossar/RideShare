@@ -252,7 +252,7 @@ public class ContactPiiGatingTests : IClassFixture<RideShareWebApplicationFactor
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var entity = await db.Transports.SingleAsync(t => t.Id == submittedMatch.Id);
-            entity.Status = ETransportStatus.Completed;
+            entity.Complete();
             await db.SaveChangesAsync();
         }
 
@@ -547,7 +547,7 @@ public class ContactPiiGatingTests : IClassFixture<RideShareWebApplicationFactor
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var entity = await db.Transports.SingleAsync(t => t.Id == match1.Id);
-            entity.Status = ETransportStatus.Completed;
+            entity.Complete();
             await db.SaveChangesAsync();
         }
 
@@ -681,7 +681,7 @@ public class ContactPiiGatingTests : IClassFixture<RideShareWebApplicationFactor
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var entity = await db.Transports.SingleAsync(t => t.Id == match1.Id);
-            entity.Status = ETransportStatus.Completed;
+            entity.Complete();
             await db.SaveChangesAsync();
         }
 

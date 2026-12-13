@@ -228,6 +228,13 @@ public class ModerationAndAdminIntegrationTests : IClassFixture<RideShareWebAppl
         resolved!.Status.Should().Be("Resolved");
         resolved.ResolvedAt.Should().NotBeNull();
 
+        // Re-resolving or dismissing an already resolved report returns 409 Conflict
+        (await adminClient.PostAsJsonAsync($"api/v1/Admin/reports/{report.Id}/resolve", new ResolveReportRequest
+        {
+            Status = "Dismissed",
+            ResolutionNote = "Attempt to flip resolved report"
+        })).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
         // Admin lists users and locks the abusive account
         var users = await (await adminClient.GetAsync($"api/v1/Admin/users?search={Uri.EscapeDataString(abusiveEmail)}"))
             .Content.ReadFromJsonAsync<PagedResult<AdminUserModel>>();

@@ -126,10 +126,10 @@ public class ReliabilityScorecardTests : IClassFixture<RideShareWebApplicationFa
             o.StartAt = DateTime.UtcNow.AddHours(-4);
             var t1 = await db.Transports.SingleAsync(t => t.Id == req1.Id);
             var t2 = await db.Transports.SingleAsync(t => t.Id == req2.Id);
-            t1.Status = ETransportStatus.Completed;
-            t1.RespondedAt = t1.CreatedAt.AddMinutes(10);
-            t2.Status = ETransportStatus.Completed;
-            t2.RespondedAt = t2.CreatedAt.AddMinutes(30);
+            t1.Complete();
+            db.Entry(t1).Property(x => x.RespondedAt).CurrentValue = t1.CreatedAt.AddMinutes(10);
+            t2.Complete();
+            db.Entry(t2).Property(x => x.RespondedAt).CurrentValue = t2.CreatedAt.AddMinutes(30);
             await db.SaveChangesAsync();
         }
 
@@ -165,7 +165,7 @@ public class ReliabilityScorecardTests : IClassFixture<RideShareWebApplicationFa
             var o = await db.TransportOffer.SingleAsync(x => x.Id == otherOffer.Id);
             o.StartAt = DateTime.UtcNow.AddHours(-2);
             var t = await db.Transports.SingleAsync(x => x.Id == pasReq.Id);
-            t.Status = ETransportStatus.Completed;
+            t.Complete();
             await db.SaveChangesAsync();
         }
 
@@ -273,14 +273,14 @@ public class ReliabilityScorecardTests : IClassFixture<RideShareWebApplicationFa
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var oldTransport = await db.Transports.SingleAsync(t => t.Id == oldMatch.Id);
-            oldTransport.CancelledAt = DateTime.UtcNow.AddDays(-95);
-            oldTransport.IsLateCancellation = false;
+            db.Entry(oldTransport).Property(x => x.CancelledAt).CurrentValue = DateTime.UtcNow.AddDays(-95);
+            db.Entry(oldTransport).Property(x => x.IsLateCancellation).CurrentValue = false;
 
             // Normalize RespondedAt on lateMatch & oldMatch so median response latency remains deterministic (10, 30, 0, 0 -> median 5)
             // Let's set all 4 RespondedAt explicitly: 10, 20, 30, 40 -> median = 25
             var lateTr = await db.Transports.SingleAsync(t => t.Id == lateMatch.Id);
-            lateTr.RespondedAt = lateTr.CreatedAt.AddMinutes(20);
-            oldTransport.RespondedAt = oldTransport.CreatedAt.AddMinutes(40);
+            db.Entry(lateTr).Property(x => x.RespondedAt).CurrentValue = lateTr.CreatedAt.AddMinutes(20);
+            db.Entry(oldTransport).Property(x => x.RespondedAt).CurrentValue = oldTransport.CreatedAt.AddMinutes(40);
 
             var cascadedTr = await db.Transports.SingleAsync(t => t.Id == cascadeMatch.Id);
             cascadedTr.Status.Should().Be(ETransportStatus.Cancelled);

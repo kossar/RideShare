@@ -615,8 +615,8 @@ public class UserBlockIntegrationTests : IClassFixture<RideShareWebApplicationFa
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var t1 = db.Transports.Single(t => t.Id == offerCompletedMatch.Id);
             var t2 = db.Transports.Single(t => t.Id == needCompletedMatch.Id);
-            t1.Status = ETransportStatus.Completed;
-            t2.Status = ETransportStatus.Completed;
+            t1.Complete();
+            t2.Complete();
             await db.SaveChangesAsync();
         }
 

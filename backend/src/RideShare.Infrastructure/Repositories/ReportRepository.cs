@@ -64,7 +64,11 @@ public class ReportRepository : IReportRepository
                     ? (r.TargetUser.FirstName + " " + r.TargetUser.LastName).Trim()
                     : null,
                 TargetAdId = r.TargetAdId,
-                TargetAdType = r.TargetAdType,
+                TargetAdType = r.TargetAdType == EReportTargetAdType.Need
+                    ? "Need"
+                    : r.TargetAdType == EReportTargetAdType.Offer
+                        ? "Offer"
+                        : null,
                 TransportId = r.TransportId,
                 TargetReviewId = r.TargetReviewId,
                 TargetReviewRating = r.TargetReview != null ? (int?)r.TargetReview.Rating : null,
@@ -125,7 +129,11 @@ public class ReportRepository : IReportRepository
                     ? (r.TargetUser.FirstName + " " + r.TargetUser.LastName).Trim()
                     : null,
                 TargetAdId = r.TargetAdId,
-                TargetAdType = r.TargetAdType,
+                TargetAdType = r.TargetAdType == EReportTargetAdType.Need
+                    ? "Need"
+                    : r.TargetAdType == EReportTargetAdType.Offer
+                        ? "Offer"
+                        : null,
                 TransportId = r.TransportId,
                 TargetReviewId = r.TargetReviewId,
                 TargetReviewRating = r.TargetReview != null ? (int?)r.TargetReview.Rating : null,

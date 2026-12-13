@@ -151,11 +151,8 @@ public class DeviceService : IDeviceService
         device.LastSeenAt = nowUtc;
     }
 
-    private static void SoftDeleteDevice(UserDevice device)
-    {
-        device.IsDeleted = true;
-        device.DeletedAt = DateTime.UtcNow;
-    }
+    private static void SoftDeleteDevice(UserDevice device) =>
+        device.SoftDelete(DateTime.UtcNow);
 
     private static UserDeviceModel ToModel(UserDevice device) => new()
     {

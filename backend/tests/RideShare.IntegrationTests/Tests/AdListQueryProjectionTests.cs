@@ -187,15 +187,15 @@ public class AdListQueryProjectionTests : IClassFixture<RideShareWebApplicationF
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            db.TransportOfferStops.Add(new TransportOfferStop
+            var deletedStop = new TransportOfferStop
             {
                 TransportOfferId = offerWithDetails.Id,
                 OrderIndex = 2,
                 City = "DeletedStop",
-                Address = "Secret 99",
-                IsDeleted = true,
-                DeletedAt = DateTime.UtcNow
-            });
+                Address = "Secret 99"
+            };
+            deletedStop.SoftDelete(DateTime.UtcNow);
+            db.TransportOfferStops.Add(deletedStop);
             await db.SaveChangesAsync();
         }
 
@@ -380,8 +380,8 @@ public class AdListQueryProjectionTests : IClassFixture<RideShareWebApplicationF
             entity.StartAt = DateTime.UtcNow.AddHours(-4);
             var t1 = await db.Transports.SingleAsync(t => t.Id == match1.Id);
             var t2 = await db.Transports.SingleAsync(t => t.Id == match2.Id);
-            t1.Status = ETransportStatus.Completed;
-            t2.Status = ETransportStatus.Completed;
+            t1.Complete();
+            t2.Complete();
             await db.SaveChangesAsync();
         }
 
@@ -423,26 +423,27 @@ public class AdListQueryProjectionTests : IClassFixture<RideShareWebApplicationF
             var passengerId = match1.SubmitterUserId;
             var reviewer2Id = match2.SubmitterUserId;
 
-            db.Reviews.Add(new Review
+            var deletedDriverReview = new Review
             {
                 ReviewerId = reviewer2Id,
                 RevieweeId = driverId,
                 TransportId = match2.Id,
                 Rating = 1,
-                Comment = "Deleted driver review",
-                IsDeleted = true,
-                DeletedAt = DateTime.UtcNow
-            });
-            db.Reviews.Add(new Review
+                Comment = "Deleted driver review"
+            };
+            deletedDriverReview.SoftDelete(DateTime.UtcNow);
+            db.Reviews.Add(deletedDriverReview);
+
+            var deletedPassengerReview = new Review
             {
                 ReviewerId = driverId,
                 RevieweeId = passengerId,
                 TransportId = match1.Id,
                 Rating = 1,
-                Comment = "Deleted passenger review",
-                IsDeleted = true,
-                DeletedAt = DateTime.UtcNow
-            });
+                Comment = "Deleted passenger review"
+            };
+            deletedPassengerReview.SoftDelete(DateTime.UtcNow);
+            db.Reviews.Add(deletedPassengerReview);
             await db.SaveChangesAsync();
         }
     }
