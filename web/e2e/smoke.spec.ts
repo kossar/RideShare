@@ -125,6 +125,53 @@ async function mockApiAndTiles(page: Page) {
       });
       return;
     }
+    if (url.includes("/Users/user-offer-1/public-profile")) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          id: "user-offer-1",
+          firstName: "Jaan",
+          memberSince: "2025-11-15T10:00:00Z",
+          emailConfirmed: true,
+          completedRidesCount: 8,
+          driverCompletedRidesCount: 6,
+          passengerCompletedRidesCount: 2,
+          acceptedCancellationCount: 0,
+          lateCancellationCount: 0,
+          reliableCompletionRatePercent: 100,
+          medianResponseMinutes: 12,
+          noShowCount: 0,
+          averageRating: 4.9,
+          reviewCount: 1,
+          recentReviews: {
+            items: [
+              {
+                id: "rev-e2e-1",
+                transportId: "tr-e2e-rev-1",
+                reviewerId: "pas-e2e-1",
+                reviewerName: "Liis",
+                revieweeId: "user-offer-1",
+                revieweeRole: "Driver",
+                originCity: "Tallinn",
+                destinationCity: "Tartu",
+                rating: 5,
+                comment: "Väga täpne juht!",
+                isPublished: true,
+                publishedAt: "2026-12-01T12:00:00Z",
+                createdAt: "2026-12-01T12:00:00Z",
+              },
+            ],
+            page: 1,
+            pageSize: 10,
+            totalCount: 1,
+            totalPages: 1,
+            hasMore: false,
+          },
+        }),
+      });
+      return;
+    }
     if (url.includes("/Faq")) {
       await route.fulfill({
         status: 200,
@@ -222,10 +269,22 @@ test.describe("RideShare browser click-through smoke suite", () => {
     await expect(page.getByText("Tallinn → Tartu")).toBeVisible();
     await page.getByRole("button", { name: "Lülitu heledale režiimile" }).click();
 
-    // Guest can open public ride detail preview and see sign-in CTA
+    // Guest can open public ride detail preview, inspect inline trust & reviews, open public profile, and see sign-in CTA
     await page.getByRole("link", { name: "Vaata" }).first().click();
     await expect(page.getByText("Skoda Octavia")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Jaan" })).toHaveAttribute(
+      "href",
+      "/users/user-offer-1"
+    );
     await expect(page.getByRole("link", { name: "Logi sisse, et kohta küsida" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Usaldus ja hinnangud" }).click();
+    await expect(page.getByText("Väga täpne juht!")).toBeVisible();
+    await expect(page.getByText("15.11.2025")).toBeVisible();
+
+    await page.getByRole("link", { name: "Vaata kogu profiili" }).click();
+    await expect(page.getByRole("heading", { name: "Jaan" })).toBeVisible();
+    await expect(page.getByText("Väga täpne juht!")).toBeVisible();
 
     // FAQ
     await page.getByRole("link", { name: "KKK" }).click();

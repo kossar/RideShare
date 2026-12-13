@@ -1,5 +1,7 @@
 import BlockIcon from "@mui/icons-material/BlockOutlined";
 import BoltRoundedIcon from "@mui/icons-material/BoltRounded";
+import ExpandLessIcon from "@mui/icons-material/ExpandLess";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import FlagIcon from "@mui/icons-material/FlagOutlined";
 import {
   Alert,
@@ -30,6 +32,7 @@ import RatingBadge from "../reviews/RatingBadge";
 import ReliabilityBadges from "../reviews/ReliabilityBadges";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
 import InstantBookBadge, { formatInstantBookGuardrailsSummary } from "./InstantBookBadge";
+import PosterTrustPreview from "./PosterTrustPreview";
 import RideMatchingSection from "./RideMatchingSection";
 import RidePreferenceChips, { hasRidePreferences } from "./RidePreferenceChips";
 
@@ -123,12 +126,14 @@ const AdDetailView = ({
   const [selectedPickupStopId, setSelectedPickupStopId] = useState<string | null>(null);
   const [selectedDropoffStopId, setSelectedDropoffStopId] = useState<string | null>(null);
   const [timelineTrigger, setTimelineTrigger] = useState(0);
+  const [trustExpanded, setTrustExpanded] = useState(false);
 
   useEffect(() => {
     setSelectedPickupStopId(null);
     setSelectedDropoffStopId(null);
     setTimelineTrigger(0);
-  }, [ad.id]);
+    setTrustExpanded(false);
+  }, [ad.id, ad.userId]);
 
   const cumulativePrices = useMemo(
     () =>
@@ -509,7 +514,7 @@ const AdDetailView = ({
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
               <Typography variant="body1">
                 <strong>{t("ads.detail.name")}:</strong>{" "}
-                {jwt && ad.userId && posterName ? (
+                {ad.userId && posterName ? (
                   <Link component={RouterLink} to={`/users/${ad.userId}`} underline="hover">
                     {posterName}
                   </Link>
@@ -531,6 +536,23 @@ const AdDetailView = ({
               reliableCompletionRatePercent={ad.poster.reliableCompletionRatePercent}
               medianResponseMinutes={ad.poster.medianResponseMinutes}
             />
+            {ad.userId ? (
+              <Box sx={{ pt: 0.5 }}>
+                <Button
+                  size="small"
+                  variant="text"
+                  onClick={() => setTrustExpanded((prev) => !prev)}
+                  endIcon={trustExpanded ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+                  aria-expanded={trustExpanded}
+                  sx={{ px: 0 }}
+                >
+                  {trustExpanded
+                    ? t("ads.detail.trustPreviewHide")
+                    : t("ads.detail.trustPreviewShow")}
+                </Button>
+                <PosterTrustPreview userId={ad.userId} jwt={jwt} expanded={trustExpanded} />
+              </Box>
+            ) : null}
             {isContactUnlocked ? (
               <>
                 {ad.poster.email ? (

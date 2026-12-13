@@ -446,7 +446,11 @@
       "deletedSuccess": "Listing has been deleted.",
       "copyLink": "Copy link",
       "linkCopied": "Listing link copied to clipboard.",
-      "copyLinkFailed": "Failed to copy link."
+      "copyLinkFailed": "Failed to copy link.",
+      "trustPreviewShow": "Trust & reviews",
+      "trustPreviewHide": "Hide trust & reviews",
+      "trustPreviewLoadFailed": "Failed to load trust details.",
+      "trustPreviewUnavailable": "User profile not found."
     },
     "fields": {
       "startLocation": "Origin",
@@ -1078,6 +1082,8 @@
     "loadFailed": "Failed to load user profile.",
     "notFound": "User profile not found.",
     "paginationAria": "Reviews pagination",
+    "noShowCountLabel": "No-shows",
+    "viewFullProfile": "View full profile",
     "noShowsBadge_one": "{{count}} no-show reported",
     "noShowsBadge_other": "{{count}} no-shows reported"
   },

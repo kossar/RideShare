@@ -200,14 +200,26 @@ public class ReviewService : IReviewService
         }
     }
 
-    public Task<UserRatingSummaryModel> GetForUserAsync(
+    public async Task<ServiceResult<UserRatingSummaryModel>> GetForUserAsync(
         Guid userId,
         int page = PaginationParams.DefaultPage,
         int pageSize = PaginationParams.DefaultPageSize,
+        Guid? viewerUserId = null,
         CancellationToken cancellationToken = default)
     {
+        if (userId == Guid.Empty || !await _unitOfWork.Users.IsActiveAsync(userId, cancellationToken))
+        {
+            return ServiceResult.NotFound<UserRatingSummaryModel>("User not found.");
+        }
+
         var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
-        return _unitOfWork.Reviews.GetSummaryForUserAsync(userId, normalizedPage, normalizedPageSize, cancellationToken);
+        var summary = await _unitOfWork.Reviews.GetSummaryForUserAsync(
+            userId,
+            normalizedPage,
+            normalizedPageSize,
+            includeReviewerLastName: viewerUserId.HasValue,
+            cancellationToken);
+        return ServiceResult.Ok(summary);
     }
 
     public Task<(double? AverageRating, int ReviewCount)> GetRatingStatsForUserAsync(

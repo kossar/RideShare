@@ -7,19 +7,24 @@ namespace RideShare.Infrastructure.Repositories;
 public class UserRepository : IUserRepository
 {
     private readonly AppDbContext _dbContext;
+    private readonly TimeProvider _timeProvider;
 
-    public UserRepository(AppDbContext dbContext)
+    public UserRepository(AppDbContext dbContext, TimeProvider? timeProvider = null)
     {
         _dbContext = dbContext;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public Task<PublicUserBasicInfo?> GetPublicProfileInfoAsync(
         Guid userId,
         CancellationToken cancellationToken = default)
     {
+        var nowOffset = _timeProvider.GetUtcNow();
         return _dbContext.Users
             .AsNoTracking()
-            .Where(u => u.Id == userId && !u.IsDeleted)
+            .Where(u => u.Id == userId
+                        && !u.IsDeleted
+                        && (!u.LockoutEnabled || u.LockoutEnd == null || u.LockoutEnd <= nowOffset))
             .Select(u => new PublicUserBasicInfo(
                 u.Id,
                 u.FirstName,
@@ -32,7 +37,7 @@ public class UserRepository : IUserRepository
         Guid userId,
         CancellationToken cancellationToken = default)
     {
-        var nowOffset = DateTimeOffset.UtcNow;
+        var nowOffset = _timeProvider.GetUtcNow();
         return _dbContext.Users
             .AsNoTracking()
             .AnyAsync(

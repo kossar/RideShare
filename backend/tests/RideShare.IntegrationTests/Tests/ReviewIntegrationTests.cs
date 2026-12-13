@@ -245,12 +245,27 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
         driverReview!.IsPublished.Should().BeTrue();
         driverReview.PublishedAt.Should().NotBeNull();
 
-        // Public user rating summary endpoint reflects driver's rating
+        // Public user rating summary endpoint reflects driver's rating and masks reviewer LastName anonymously
+        var anonSummaryResp = await anon.GetAsync($"api/v1/Reviews/user/{passengerReview.RevieweeId}");
+        anonSummaryResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var anonSummaryRaw = await anonSummaryResp.Content.ReadAsStringAsync();
+        anonSummaryRaw.Should().NotContain("Lepp");
+        anonSummaryRaw.Should().NotContain("Tamm");
+        anonSummaryRaw.Should().NotContain("@rideshare.ee");
+        anonSummaryRaw.Should().NotContain("phoneNumber", "anonymous reviews endpoint must never expose phone numbers");
+
         var driverSummary = await (await anon.GetAsync($"api/v1/Reviews/user/{passengerReview.RevieweeId}"))
             .Content.ReadFromJsonAsync<UserRatingSummaryModel>();
         driverSummary!.AverageRating.Should().Be(5.0);
         driverSummary.ReviewCount.Should().Be(1);
-        driverSummary.RecentReviews.Should().ContainSingle(r => r.Comment == "Suurepärane juht!");
+        driverSummary.RecentReviews.Should().ContainSingle(r =>
+            r.Comment == "Suurepärane juht!" && r.ReviewerName == "Liis");
+
+        // Authenticated caller retains full reviewer name
+        var authDriverSummary = await (await driver.GetAsync($"api/v1/Reviews/user/{passengerReview.RevieweeId}"))
+            .Content.ReadFromJsonAsync<UserRatingSummaryModel>();
+        authDriverSummary!.RecentReviews.Should().ContainSingle(r =>
+            r.Comment == "Suurepärane juht!" && r.ReviewerName == "Liis Lepp");
 
         // Driver profile reflects AverageRating=5.0 and ReviewCount=1
         var driverProfile = await (await driver.GetAsync("api/v1/Account/Profile"))
@@ -647,5 +662,51 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
         afterExpirySummary!.ReviewCount.Should().Be(2);
         afterExpirySummary.AverageRating.Should().Be(4.0);
         afterExpirySummary.RecentReviews.Should().Contain(r => r.Id == soloReview.Id && r.IsPublished && r.PublishedAt != null);
+    }
+
+    [Fact]
+    public async Task Reviews_GetForUser_ReturnsNotFoundForMissingDeletedOrLockedUser()
+    {
+        using var anon = CreateClient();
+        using var targetClient = CreateClient();
+        var targetToken = await RegisterAsync(
+            targetClient,
+            $"rev-deleted-{Guid.NewGuid():N}@rideshare.ee",
+            "Peeter",
+            "Puu");
+        targetClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", targetToken);
+
+        Guid targetUserId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            targetUserId = db.Users.Single(u => u.FirstName == "Peeter" && u.LastName == "Puu").Id;
+        }
+
+        // Missing user -> 404
+        (await anon.GetAsync($"api/v1/Reviews/user/{Guid.NewGuid()}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // Locked user -> 404
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var user = await db.Users.SingleAsync(u => u.Id == targetUserId);
+            user.LockoutEnabled = true;
+            user.LockoutEnd = DateTimeOffset.MaxValue;
+            await db.SaveChangesAsync();
+        }
+        (await anon.GetAsync($"api/v1/Reviews/user/{targetUserId}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // Unlock then soft-delete -> 404
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var user = await db.Users.SingleAsync(u => u.Id == targetUserId);
+            user.LockoutEnd = null;
+            await db.SaveChangesAsync();
+        }
+        (await anon.GetAsync($"api/v1/Reviews/user/{targetUserId}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await targetClient.DeleteAsync("api/v1/Account/Profile")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await anon.GetAsync($"api/v1/Reviews/user/{targetUserId}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 }

@@ -98,6 +98,37 @@ public class ReviewServiceTests
     }
 
     [Fact]
+    public async Task GetForUserAsync_ReturnsNotFoundForEmptyOrInactiveUser_AndMasksReviewerLastNameForAnonymousCallers()
+    {
+        var activeUserId = Guid.NewGuid();
+        var access = new TransportReviewAccessInfo(
+            Guid.NewGuid(),
+            ETransportStatus.Completed,
+            Guid.NewGuid(),
+            activeUserId,
+            DateTime.UtcNow.AddHours(-2));
+        var uow = new StubUnitOfWork(access)
+        {
+            ActiveUserIds = [activeUserId]
+        };
+        var service = new ReviewService(uow);
+
+        var emptyResult = await service.GetForUserAsync(Guid.Empty);
+        emptyResult.Outcome.Should().Be(ServiceOutcome.NotFound);
+
+        var inactiveResult = await service.GetForUserAsync(Guid.NewGuid());
+        inactiveResult.Outcome.Should().Be(ServiceOutcome.NotFound);
+
+        var anonResult = await service.GetForUserAsync(activeUserId, viewerUserId: null);
+        anonResult.Outcome.Should().Be(ServiceOutcome.Success);
+        uow.ReviewRepo.LastIncludeReviewerLastName.Should().BeFalse();
+
+        var authResult = await service.GetForUserAsync(activeUserId, viewerUserId: Guid.NewGuid());
+        authResult.Outcome.Should().Be(ServiceOutcome.Success);
+        uow.ReviewRepo.LastIncludeReviewerLastName.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task CreateAsync_FirstReview_SavesUnpublishedAndNotifiesCounterpart()
     {
         var fixedNow = new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
@@ -251,6 +282,7 @@ public class ReviewServiceTests
 
         public StubTransportRepository TransportRepo { get; }
         public StubReviewRepository ReviewRepo { get; } = new();
+        public HashSet<Guid> ActiveUserIds { get; set; } = [];
         public List<object> DetachedEntities { get; } = [];
         public int ClearChangeTrackerCalls { get; private set; }
 
@@ -271,7 +303,7 @@ public class ReviewServiceTests
         public ISavedAlertRepository SavedAlerts => throw new NotSupportedException();
         public IUserBlockRepository UserBlocks => throw new NotSupportedException();
         public IRefreshTokenRepository RefreshTokens => throw new NotSupportedException();
-        public IUserRepository Users => throw new NotSupportedException();
+        public IUserRepository Users => new StubUserRepository(ActiveUserIds);
 
         public Schedule AddSchedule(Schedule schedule) => throw new NotSupportedException();
         public void Detach(object entity) => DetachedEntities.Add(entity);
@@ -312,6 +344,7 @@ public class ReviewServiceTests
     {
         public List<Review> AddedReviews { get; } = [];
         public List<Review> PersistedReviews { get; } = [];
+        public bool? LastIncludeReviewerLastName { get; private set; }
 
         public Task<bool> ExistsAsync(Guid reviewerId, Guid transportId, CancellationToken cancellationToken = default) =>
             Task.FromResult(PersistedReviews.Any(r => !r.IsDeleted && r.ReviewerId == reviewerId && r.TransportId == transportId));
@@ -342,10 +375,17 @@ public class ReviewServiceTests
                 });
         }
 
-        public Task<UserRatingSummaryModel> GetSummaryForUserAsync(Guid revieweeUserId, int page, int pageSize, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
+        public Task<UserRatingSummaryModel> GetSummaryForUserAsync(Guid revieweeUserId, int page, int pageSize, bool includeReviewerLastName = false, CancellationToken cancellationToken = default)
+        {
+            LastIncludeReviewerLastName = includeReviewerLastName;
+            return Task.FromResult(new UserRatingSummaryModel
+            {
+                Page = page,
+                PageSize = pageSize
+            });
+        }
 
-        public Task<PagedResult<ReviewModel>> GetPagedForUserAsync(Guid revieweeUserId, int page, int pageSize, CancellationToken cancellationToken = default) =>
+        public Task<PagedResult<ReviewModel>> GetPagedForUserAsync(Guid revieweeUserId, int page, int pageSize, bool includeReviewerLastName = false, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
         public Task<(double? AverageRating, int ReviewCount)> GetRatingStatsForUserAsync(Guid revieweeUserId, CancellationToken cancellationToken = default) =>
@@ -356,6 +396,15 @@ public class ReviewServiceTests
             AddedReviews.Add(review);
             return review;
         }
+    }
+
+    private sealed class StubUserRepository(HashSet<Guid> activeUserIds) : IUserRepository
+    {
+        public Task<PublicUserBasicInfo?> GetPublicProfileInfoAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<bool> IsActiveAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(activeUserIds.Contains(userId));
     }
 
     private sealed class StubTransportRepository : ITransportRepository

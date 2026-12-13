@@ -41,7 +41,7 @@ public class UnitOfWork : IUnitOfWork
         SavedAlerts = new SavedAlertRepository(dbContext);
         UserBlocks = new UserBlockRepository(dbContext);
         RefreshTokens = new RefreshTokenRepository(dbContext);
-        Users = new UserRepository(dbContext);
+        Users = new UserRepository(dbContext, timeProvider);
     }
 
     public ILocationRepository Locations { get; }

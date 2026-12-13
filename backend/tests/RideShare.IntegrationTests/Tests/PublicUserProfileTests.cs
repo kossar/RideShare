@@ -66,7 +66,7 @@ public class PublicUserProfileTests : IClassFixture<RideShareWebApplicationFacto
     }
 
     [Fact]
-    public async Task GetPublicProfile_RequiresAuth_AndReturnsNotFoundForMissingOrDeletedUser()
+    public async Task GetPublicProfile_AllowsAnonymousAccess_AndReturnsNotFoundForMissingDeletedOrLockedUser()
     {
         using var factory = _factory.WithWebHostBuilder(b =>
             b.UseSetting("test_database_name", Guid.NewGuid().ToString()));
@@ -87,20 +87,48 @@ public class PublicUserProfileTests : IClassFixture<RideShareWebApplicationFacto
             "+372 5550 9999");
         using var _d = deletedTarget;
 
-        // 1. Unauthenticated -> 401
-        var unauthResp = await anon.GetAsync($"api/v1/Users/{deletedUserId}/public-profile");
-        unauthResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        var (lockedTarget, lockedUserId) = await CreateUserClientAsync(
+            factory,
+            $"locked-{Guid.NewGuid():N}@rideshare.ee",
+            "Lukus",
+            "Kasutaja",
+            "+372 5550 7777");
+        using var _l = lockedTarget;
 
-        // 2. Unknown user -> 404
+        // 1. Active user is accessible anonymously without PII
+        var anonActiveResp = await anon.GetAsync($"api/v1/Users/{deletedUserId}/public-profile");
+        anonActiveResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var anonActiveJson = await anonActiveResp.Content.ReadAsStringAsync();
+        anonActiveJson.Should().Contain("Saladus");
+        anonActiveJson.Should().NotContain("Isik");
+        anonActiveJson.Should().NotContain("+372 5550 9999");
+        anonActiveJson.Should().NotContain("@rideshare.ee");
+
+        // 2. Unknown user -> 404 (both anonymous and authenticated)
+        var anonMissingResp = await anon.GetAsync($"api/v1/Users/{Guid.NewGuid()}/public-profile");
+        anonMissingResp.StatusCode.Should().Be(HttpStatusCode.NotFound);
         var missingResp = await viewer.GetAsync($"api/v1/Users/{Guid.NewGuid()}/public-profile");
         missingResp.StatusCode.Should().Be(HttpStatusCode.NotFound);
 
-        // 3. Soft-deleted user -> 404 (never exposed)
+        // 3. Soft-deleted user -> 404 (both anonymous and authenticated)
         var deleteResp = await deletedTarget.DeleteAsync("api/v1/Account/Profile");
         deleteResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        var deletedResp = await viewer.GetAsync($"api/v1/Users/{deletedUserId}/public-profile");
-        deletedResp.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await anon.GetAsync($"api/v1/Users/{deletedUserId}/public-profile")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await viewer.GetAsync($"api/v1/Users/{deletedUserId}/public-profile")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // 4. Locked-out user -> 404 (both anonymous and authenticated)
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var lockedUser = await db.Users.SingleAsync(u => u.Id == lockedUserId);
+            lockedUser.LockoutEnabled = true;
+            lockedUser.LockoutEnd = DateTimeOffset.MaxValue;
+            await db.SaveChangesAsync();
+        }
+
+        (await anon.GetAsync($"api/v1/Users/{lockedUserId}/public-profile")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await viewer.GetAsync($"api/v1/Users/{lockedUserId}/public-profile")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -257,7 +285,7 @@ public class PublicUserProfileTests : IClassFixture<RideShareWebApplicationFacto
             Comment = "Hea reisija"
         })).StatusCode.Should().Be(HttpStatusCode.Created);
 
-        // Inspect raw JSON for privacy boundary enforcement
+        // Inspect raw JSON for privacy boundary enforcement (authenticated caller keeps reviewer full names)
         var page1Resp = await passenger1.GetAsync($"api/v1/Users/{driverId}/public-profile?page=1&pageSize=1");
         page1Resp.StatusCode.Should().Be(HttpStatusCode.OK);
         var rawJson = await page1Resp.Content.ReadAsStringAsync();
@@ -288,6 +316,24 @@ public class PublicUserProfileTests : IClassFixture<RideShareWebApplicationFacto
         profilePage1.RecentReviews.TotalPages.Should().Be(2);
         profilePage1.RecentReviews.Items.Should().HaveCount(1);
         profilePage1.RecentReviews.Items[0].Comment.Should().Be("Sõbralik ja täpne");
+        profilePage1.RecentReviews.Items[0].ReviewerName.Should().Be("Rasmus Rand");
+
+        // Anonymous caller receives FirstName-only reviewer names and never sees any LastName, Email, or PhoneNumber
+        using var anon = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var anonResp = await anon.GetAsync($"api/v1/Users/{driverId}/public-profile?page=1&pageSize=10");
+        anonResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var anonRawJson = await anonResp.Content.ReadAsStringAsync();
+        anonRawJson.Should().NotContain(targetEmail);
+        anonRawJson.Should().NotContain(targetPhone);
+        anonRawJson.Should().NotContain(targetLastName);
+        anonRawJson.Should().NotContain("Lepp");
+        anonRawJson.Should().NotContain("Rand");
+
+        var anonProfile = JsonSerializer.Deserialize<PublicUserProfileModel>(
+            anonRawJson,
+            CaseInsensitiveJsonOptions);
+        anonProfile!.RecentReviews.Items.Select(r => r.ReviewerName)
+            .Should().BeEquivalentTo(["Rasmus", "Liis"]);
 
         // Second page returns the older review; oversized pageSize is clamped
         var page2Resp = await passenger1.GetAsync($"api/v1/Users/{driverId}/public-profile?page=2&pageSize=1");

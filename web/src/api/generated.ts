@@ -709,7 +709,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets a user's average rating, review count, and paginated reviews. */
+        /** Gets a user's average rating, review count, and paginated reviews (reviewer last names are omitted for anonymous callers). */
         get: operations["Reviews_GetForUser"];
         put?: never;
         post?: never;
@@ -1279,7 +1279,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets a non-PII public trust profile and paginated reviews for an active user. */
+        /** Gets a non-PII public trust profile and paginated reviews for an active user (reviewer last names are omitted for anonymous callers). */
         get: operations["Users_GetPublicProfile"];
         put?: never;
         post?: never;
@@ -5322,6 +5322,15 @@ export interface operations {
                     "application/json": components["schemas"]["RideShare.Application.DTOs.Review.UserRatingSummaryModel"];
                 };
             };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
         };
     };
     TransportNeeds_GetTransportNeeds: {
@@ -7656,15 +7665,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.PublicUserProfileModel"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
                 };
             };
             /** @description Not Found */

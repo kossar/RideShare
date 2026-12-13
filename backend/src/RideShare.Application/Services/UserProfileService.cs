@@ -22,6 +22,7 @@ public class UserProfileService : IUserProfileService
         Guid userId,
         int page = PaginationParams.DefaultPage,
         int pageSize = PaginationParams.DefaultPageSize,
+        Guid? viewerUserId = null,
         CancellationToken cancellationToken = default)
     {
         if (userId == Guid.Empty)
@@ -54,6 +55,7 @@ public class UserProfileService : IUserProfileService
                 userId,
                 normalizedPage,
                 normalizedPageSize,
+                includeReviewerLastName: viewerUserId.HasValue,
                 cancellationToken)
             : new PagedResult<ReviewModel>
             {
