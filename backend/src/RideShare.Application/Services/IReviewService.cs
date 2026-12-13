@@ -11,10 +11,11 @@ public interface IReviewService
         Guid reviewerUserId,
         CancellationToken cancellationToken = default);
 
-    Task<UserRatingSummaryModel> GetForUserAsync(
+    Task<ServiceResult<UserRatingSummaryModel>> GetForUserAsync(
         Guid userId,
         int page = PaginationParams.DefaultPage,
         int pageSize = PaginationParams.DefaultPageSize,
+        Guid? viewerUserId = null,
         CancellationToken cancellationToken = default);
 
     Task<(double? AverageRating, int ReviewCount)> GetRatingStatsForUserAsync(

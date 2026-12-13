@@ -6,7 +6,7 @@ import { BaseService } from "./BaseService";
 export abstract class UserService {
   static async getPublicProfile(
     userId: string,
-    jwt: string,
+    jwt?: string | null,
     page = 1,
     pageSize = 10,
     signal?: AbortSignal

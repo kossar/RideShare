@@ -3505,7 +3505,7 @@
         "tags": [
           "Reviews"
         ],
-        "summary": "Gets a user's average rating, review count, and paginated reviews.",
+        "summary": "Gets a user's average rating, review count, and paginated reviews (reviewer last names are omitted for anonymous callers).",
         "operationId": "Reviews_GetForUser",
         "parameters": [
           {
@@ -3543,6 +3543,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RideShare.Application.DTOs.Review.UserRatingSummaryModel"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
                 }
               }
             }
@@ -7358,7 +7368,7 @@
         "tags": [
           "Users"
         ],
-        "summary": "Gets a non-PII public trust profile and paginated reviews for an active user.",
+        "summary": "Gets a non-PII public trust profile and paginated reviews for an active user (reviewer last names are omitted for anonymous callers).",
         "operationId": "Users_GetPublicProfile",
         "parameters": [
           {
@@ -7400,16 +7410,6 @@
               }
             }
           },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
-                }
-              }
-            }
-          },
           "404": {
             "description": "Not Found",
             "content": {
@@ -7420,12 +7420,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "Bearer": [ ]
-          }
-        ]
+        }
       }
     },
     "/api/v1/Vehicles": {

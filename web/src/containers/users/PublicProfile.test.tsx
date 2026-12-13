@@ -4,9 +4,11 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { vi } from "vitest";
 import type { PublicUserProfileModel } from "../../api/types";
 import { AppContextProvider } from "../../context/AppContext";
+import { EMPTY_AUTH } from "../../helpers/authStorage";
 import { setAppLanguage } from "../../i18n";
 import { ModerationService } from "../../services/ModerationService";
 import { UserService } from "../../services/UserService";
+import type { IAuth } from "../../types/IAuth";
 import PublicProfile from "./PublicProfile";
 
 const sampleProfile: PublicUserProfileModel = {
@@ -65,12 +67,15 @@ const sampleProfile: PublicUserProfileModel = {
   },
 };
 
-function renderPublicProfile(initialEntry = "/users/user-42") {
+function renderPublicProfile(
+  initialEntry = "/users/user-42",
+  auth: IAuth = { token: "jwt-123", firstname: "Mari", lastname: "Tamm" }
+) {
   return render(
     <MemoryRouter initialEntries={[initialEntry]}>
       <AppContextProvider
         value={{
-          auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
+          auth,
           setState: vi.fn(),
         }}
       >
@@ -304,5 +309,33 @@ describe("PublicProfile page", () => {
     expect(
       await screen.findByText(/Sinu teade on administraatoritele edastatud/i)
     ).toBeInTheDocument();
+  });
+
+  it("renders public profile for anonymous visitors without requiring login and hides report buttons", async () => {
+    const anonProfile: PublicUserProfileModel = {
+      ...sampleProfile,
+      recentReviews: {
+        ...sampleProfile.recentReviews!,
+        items: [
+          {
+            ...sampleProfile.recentReviews!.items![0],
+            reviewerName: "Liis",
+          },
+        ],
+      },
+    };
+    const spy = vi.spyOn(UserService, "getPublicProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: anonProfile,
+    });
+
+    renderPublicProfile("/users/user-42", EMPTY_AUTH);
+
+    expect(await screen.findByRole("heading", { name: "Marten" })).toBeInTheDocument();
+    expect(spy).toHaveBeenCalledWith("user-42", null, 1, 10, expect.any(AbortSignal));
+    expect(screen.getByText("Liis")).toBeInTheDocument();
+    expect(screen.queryByText("Liis Lepp")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Teata arvustusest$/i })).not.toBeInTheDocument();
   });
 });

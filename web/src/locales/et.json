@@ -446,7 +446,11 @@
       "deletedSuccess": "Kuulutus on kustutatud.",
       "copyLink": "Kopeeri link",
       "linkCopied": "Kuulutuse link on lõikelauale kopeeritud.",
-      "copyLinkFailed": "Lingi kopeerimine ebaõnnestus."
+      "copyLinkFailed": "Lingi kopeerimine ebaõnnestus.",
+      "trustPreviewShow": "Usaldus ja hinnangud",
+      "trustPreviewHide": "Peida usaldus ja hinnangud",
+      "trustPreviewLoadFailed": "Usaldusandmete laadimine ebaõnnestus.",
+      "trustPreviewUnavailable": "Kasutaja profiili ei leitud."
     },
     "fields": {
       "startLocation": "Alguskoht",
@@ -1078,6 +1082,8 @@
     "loadFailed": "Kasutaja profiili laadimine ebaõnnestus.",
     "notFound": "Kasutaja profiili ei leitud.",
     "paginationAria": "Hinnangute leheküljed",
+    "noShowCountLabel": "Mitteilmumisi",
+    "viewFullProfile": "Vaata kogu profiili",
     "noShowsBadge_one": "{{count}} mitteilmumine",
     "noShowsBadge_other": "{{count}} mitteilmumist"
   },

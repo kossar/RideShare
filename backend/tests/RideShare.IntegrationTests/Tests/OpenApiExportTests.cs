@@ -100,7 +100,8 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
             "GET /api/v1/TransportOffers",
             "GET /api/v1/TransportOffers/{id}",
             "GET /api/v1/Transports/Latest",
-            "GET /api/v1/TripShares/{token}"
+            "GET /api/v1/TripShares/{token}",
+            "GET /api/v1/Users/{id}/public-profile"
         };
 
         var operationIds = new HashSet<string>(StringComparer.Ordinal);

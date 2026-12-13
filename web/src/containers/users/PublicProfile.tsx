@@ -18,7 +18,6 @@ import {
   Divider,
   Grid,
   Pagination,
-  Rating,
   Skeleton,
   Stack,
   Typography,
@@ -29,6 +28,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import type { PublicUserProfileModel } from "../../api/types";
 import ReportDialog from "../../components/moderation/ReportDialog";
 import RatingBadge from "../../components/reviews/RatingBadge";
+import ReviewCard from "../../components/reviews/ReviewCard";
 import {
   formatCompletionRate,
   formatResponseSpeedValue,
@@ -64,8 +64,9 @@ const PublicProfile = () => {
   }, [id]);
 
   const loadProfile = useCallback(async () => {
-    if (!id || !auth.token) {
+    if (!id) {
       setLoading(false);
+      setNotFound(true);
       return;
     }
 
@@ -339,72 +340,27 @@ const PublicProfile = () => {
               ) : (
                 <Stack spacing={2}>
                   {reviews.map((review) => (
-                    <Card key={review.id} variant="outlined">
-                      <CardContent>
-                        <Stack
-                          direction={{ xs: "column", sm: "row" }}
-                          justifyContent="space-between"
-                          alignItems={{ xs: "flex-start", sm: "center" }}
-                          spacing={1}
-                          sx={{ mb: review.comment ? 1 : 0 }}
-                        >
-                          <Stack
-                            direction="row"
-                            spacing={1.5}
-                            alignItems="center"
-                            flexWrap="wrap"
-                            useFlexGap
+                    <ReviewCard
+                      key={review.id}
+                      review={review}
+                      lang={lang}
+                      action={
+                        auth.token && review.id && review.reviewerId !== currentUserId ? (
+                          <Button
+                            size="small"
+                            color="error"
+                            variant="text"
+                            startIcon={<FlagIcon fontSize="small" />}
+                            onClick={() => {
+                              setReportSuccess(false);
+                              setReportReviewId(review.id!);
+                            }}
                           >
-                            <Rating value={review.rating ?? 0} readOnly size="small" />
-                            <Typography variant="subtitle2" fontWeight={600}>
-                              {review.reviewerName || t("common.user")}
-                            </Typography>
-                            {review.revieweeRole ? (
-                              <Chip
-                                size="small"
-                                variant="outlined"
-                                label={
-                                  review.revieweeRole === "Driver"
-                                    ? t("reliability.roleDriver")
-                                    : t("reliability.rolePassenger")
-                                }
-                              />
-                            ) : null}
-                            {review.originCity && review.destinationCity ? (
-                              <Typography variant="caption" color="text.secondary">
-                                {review.originCity} → {review.destinationCity}
-                              </Typography>
-                            ) : null}
-                          </Stack>
-                          <Stack direction="row" spacing={1} alignItems="center">
-                            <Typography variant="caption" color="text.secondary">
-                              {review.createdAt
-                                ? ToTextHelper.dateToText(review.createdAt, lang)
-                                : ""}
-                            </Typography>
-                            {auth.token && review.id && review.reviewerId !== currentUserId ? (
-                              <Button
-                                size="small"
-                                color="error"
-                                variant="text"
-                                startIcon={<FlagIcon fontSize="small" />}
-                                onClick={() => {
-                                  setReportSuccess(false);
-                                  setReportReviewId(review.id!);
-                                }}
-                              >
-                                {t("moderation.reportReviewButton")}
-                              </Button>
-                            ) : null}
-                          </Stack>
-                        </Stack>
-                        {review.comment ? (
-                          <Typography variant="body2" sx={{ whiteSpace: "pre-line" }}>
-                            {review.comment}
-                          </Typography>
-                        ) : null}
-                      </CardContent>
-                    </Card>
+                            {t("moderation.reportReviewButton")}
+                          </Button>
+                        ) : undefined
+                      }
+                    />
                   ))}
 
                   {totalPages > 1 ? (

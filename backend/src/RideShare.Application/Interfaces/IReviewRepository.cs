@@ -27,8 +27,14 @@ public interface IReviewRepository
         Guid revieweeUserId,
         int page,
         int pageSize,
+        bool includeReviewerLastName = false,
         CancellationToken cancellationToken = default);
-    Task<PagedResult<ReviewModel>> GetPagedForUserAsync(Guid revieweeUserId, int page, int pageSize, CancellationToken cancellationToken = default);
+    Task<PagedResult<ReviewModel>> GetPagedForUserAsync(
+        Guid revieweeUserId,
+        int page,
+        int pageSize,
+        bool includeReviewerLastName = false,
+        CancellationToken cancellationToken = default);
     Task<(double? AverageRating, int ReviewCount)> GetRatingStatsForUserAsync(Guid revieweeUserId, CancellationToken cancellationToken = default);
     Review Add(Review review);
 }

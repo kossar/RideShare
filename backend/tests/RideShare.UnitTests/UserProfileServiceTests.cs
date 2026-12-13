@@ -60,6 +60,26 @@ public class UserProfileServiceTests
         uow.ReviewRepo.PagedCalls.Should().Be(0);
     }
 
+    [Fact]
+    public async Task GetPublicProfileAsync_MasksReviewerLastNameOnlyForAnonymousCallers()
+    {
+        var userId = Guid.NewGuid();
+        var uow = new StubUnitOfWork
+        {
+            UserInfo = new PublicUserBasicInfo(userId, "Mari", DateTime.UtcNow.AddDays(-10), true),
+            RatingStats = (5.0, 1)
+        };
+        var service = new UserProfileService(uow);
+
+        var anonResult = await service.GetPublicProfileAsync(userId, viewerUserId: null);
+        anonResult.Outcome.Should().Be(ServiceOutcome.Success);
+        uow.ReviewRepo.LastIncludeReviewerLastName.Should().BeFalse();
+
+        var authResult = await service.GetPublicProfileAsync(userId, viewerUserId: Guid.NewGuid());
+        authResult.Outcome.Should().Be(ServiceOutcome.Success);
+        uow.ReviewRepo.LastIncludeReviewerLastName.Should().BeTrue();
+    }
+
     private sealed class StubUnitOfWork : IUnitOfWork
     {
         public PublicUserBasicInfo? UserInfo { get; set; }
@@ -166,6 +186,7 @@ public class UserProfileServiceTests
     {
         private (double? AverageRating, int ReviewCount) _stats;
         public int PagedCalls { get; private set; }
+        public bool? LastIncludeReviewerLastName { get; private set; }
 
         public StubReviewRepository WithStats((double? AverageRating, int ReviewCount) stats)
         {
@@ -176,16 +197,17 @@ public class UserProfileServiceTests
         public Task<(double? AverageRating, int ReviewCount)> GetRatingStatsForUserAsync(Guid revieweeUserId, CancellationToken cancellationToken = default) =>
             Task.FromResult(_stats);
 
-        public Task<PagedResult<ReviewModel>> GetPagedForUserAsync(Guid revieweeUserId, int page, int pageSize, CancellationToken cancellationToken = default)
+        public Task<PagedResult<ReviewModel>> GetPagedForUserAsync(Guid revieweeUserId, int page, int pageSize, bool includeReviewerLastName = false, CancellationToken cancellationToken = default)
         {
             PagedCalls++;
+            LastIncludeReviewerLastName = includeReviewerLastName;
             return Task.FromResult(new PagedResult<ReviewModel> { Page = page, PageSize = pageSize });
         }
 
         public Task<bool> ExistsAsync(Guid reviewerId, Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<HashSet<Guid>> GetReviewerIdsForTransportAsync(Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ReviewModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<UserRatingSummaryModel> GetSummaryForUserAsync(Guid revieweeUserId, int page, int pageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<UserRatingSummaryModel> GetSummaryForUserAsync(Guid revieweeUserId, int page, int pageSize, bool includeReviewerLastName = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Review Add(Review review) => throw new NotSupportedException();
     }
 }

@@ -104,7 +104,7 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
 
     public Task<ReviewModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        return ProjectToModel(ReadOnlyQueryable.Where(r => r.Id == id))
+        return ProjectToModel(ReadOnlyQueryable.Where(r => r.Id == id), includeReviewerLastName: true)
             .FirstOrDefaultAsync(cancellationToken);
     }
 
@@ -112,6 +112,7 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
         Guid revieweeUserId,
         int page,
         int pageSize,
+        bool includeReviewerLastName = false,
         CancellationToken cancellationToken = default)
     {
         var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
@@ -137,7 +138,12 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
             };
         }
 
-        var paged = await GetPagedForUserAsync(revieweeUserId, normalizedPage, normalizedPageSize, cancellationToken);
+        var paged = await GetPagedForUserAsync(
+            revieweeUserId,
+            normalizedPage,
+            normalizedPageSize,
+            includeReviewerLastName,
+            cancellationToken);
 
         return new UserRatingSummaryModel
         {
@@ -155,6 +161,7 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
         Guid revieweeUserId,
         int page,
         int pageSize,
+        bool includeReviewerLastName = false,
         CancellationToken cancellationToken = default)
     {
         var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
@@ -172,7 +179,8 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
                     .OrderByDescending(r => r.CreatedAt)
                     .ThenByDescending(r => r.Id)
                     .Skip(skip)
-                    .Take(normalizedPageSize))
+                    .Take(normalizedPageSize),
+                includeReviewerLastName)
             .ToListAsync(cancellationToken);
 
         return new PagedResult<ReviewModel>
@@ -184,14 +192,18 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
         };
     }
 
-    private static IQueryable<ReviewModel> ProjectToModel(IQueryable<Review> query) =>
+    private static IQueryable<ReviewModel> ProjectToModel(
+        IQueryable<Review> query,
+        bool includeReviewerLastName = false) =>
         query.Select(r => new ReviewModel
         {
             Id = r.Id,
             TransportId = r.TransportId,
             ReviewerId = r.ReviewerId,
             ReviewerName = r.Reviewer != null
-                ? (r.Reviewer.FirstName + " " + r.Reviewer.LastName).Trim()
+                ? (includeReviewerLastName
+                    ? (r.Reviewer.FirstName + " " + r.Reviewer.LastName).Trim()
+                    : r.Reviewer.FirstName.Trim())
                 : string.Empty,
             RevieweeId = r.RevieweeId,
             RevieweeRole = r.Transport != null && r.Transport.TransportOffer != null && r.Transport.TransportOffer.UserId == r.RevieweeId

@@ -171,14 +171,7 @@ function App() {
                       </ProtectedRoute>
                     }
                   />
-                  <Route
-                    path="/users/:id"
-                    element={
-                      <ProtectedRoute>
-                        <PublicProfile />
-                      </ProtectedRoute>
-                    }
-                  />
+                  <Route path="/users/:id" element={<PublicProfile />} />
 
                   <Route
                     path="/transportneeds/create"
