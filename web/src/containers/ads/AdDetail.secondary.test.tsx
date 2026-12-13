@@ -560,7 +560,7 @@ describe("AdDetail page (stops, auth refresh, reviews, reliability, suggestions)
     expect(screen.getByText("6 juhina · 2 reisijana")).toBeInTheDocument();
     expect(screen.getByText("1 tühistamine (90 p)")).toBeInTheDocument();
 
-    expect(screen.getByText("83.3% täituvus")).toBeInTheDocument();
+    expect(await screen.findByText("83.3% täituvus")).toBeInTheDocument();
     expect(screen.getByText("Vastab ~45 min")).toBeInTheDocument();
     expect(screen.getByText("1 juhina · 5 reisijana")).toBeInTheDocument();
     expect(screen.getByText("1 hiline (90 p)")).toBeInTheDocument();

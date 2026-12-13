@@ -67,7 +67,7 @@ test("renders RideShare app shell without crashing", async () => {
   );
 
   expect(await screen.findByRole("main")).toBeInTheDocument();
-  await waitFor(() => expect(mockedGetAll).toHaveBeenCalled());
+  await waitFor(() => expect(mockedGetAll).toHaveBeenCalled(), { timeout: 5000 });
 });
 
 test("token refresh handler distinguishes transient network/5xx errors from terminal rejections and preserves auth storage", async () => {

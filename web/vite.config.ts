@@ -62,6 +62,6 @@ export default defineConfig({
     pool: "vmThreads",
     setupFiles: "./src/setupTests.ts",
     testTimeout: 15000,
-    exclude: ["**/node_modules/**", "**/dist/**", "**/e2e/**"],
+    exclude: ["**/node_modules/**", "**/dist/**", "**/e2e/**", "**/e2e-fullstack/**"],
   },
 });

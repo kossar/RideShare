@@ -34,6 +34,7 @@ Reviewers must cite these stable IDs (e.g., `[SEC-01]`, `[BE-03]`) for every fin
 - `TEST-01`: New behavior, bug fix, or security rule lacks automated test coverage.
 - `TEST-02`: Tests assert trivial mocks/implementation details instead of real behavior or API contracts.
 - `TEST-03`: Flaky/time-dependent/order-dependent test (e.g., relying on `DateTime.Now` or shared mutable DB state).
+- `TEST-04`: Coverage regression or missing PostgreSQL/full-stack verification — changes to EF migrations, relational repository queries/locking, auth, SignalR, or Docker/Nginx lack PostgreSQL (`-UsePostgres`) or full-stack E2E (`test-e2e-fullstack.ps1`) verification, or drop backend coverage below the `scripts/check-coverage.ps1` ratchet floor.
 
 ## Scope & Hygiene (`SCOPE-*`)
 - `SCOPE-01`: Unrelated refactors, drive-by formatting churn, or changes outside the issue's acceptance criteria.

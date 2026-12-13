@@ -660,7 +660,7 @@ public class TransportOfferService : ITransportOfferService
                     Cascade: MatchCascadeResult.Empty);
             }
 
-            var utcNow = DateTime.UtcNow;
+            var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
             if (await _unitOfWork.Transports.HasHistoricalOrPastAcceptedMatchForOfferAsync(offer.Id, utcNow, ct))
             {
                 return (
@@ -704,7 +704,7 @@ public class TransportOfferService : ITransportOfferService
 
         var cascadeState = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            var utcNow = DateTime.UtcNow;
+            var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
             var offers = await _unitOfWork.TransportOffers.GetFutureByScheduleForDeleteAsync(
                 scheduleId,
                 userId,
