@@ -464,6 +464,66 @@ public class RefreshTokenTests : IClassFixture<RideShareWebApplicationFactory>
     }
 
     [Fact]
+    public async Task Logout_WithBearerAndEmptyBody_WithOrWithoutContentType_RevokesCurrentSessionOnly()
+    {
+        using var factory = CreateIsolatedFactory();
+        using var anonClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var email = $"rt_logout_empty_{Guid.NewGuid():N}@test.ee";
+
+        var session1 = await RegisterUserAsync(anonClient, email, deviceName: "Mobile 1");
+        var session2 = await LoginUserAsync(anonClient, email, deviceName: "Mobile 2");
+        var session3 = await LoginUserAsync(anonClient, email, deviceName: "Mobile 3");
+
+        // Unauthenticated empty-body logout without Content-Type -> 401 ProblemDetails
+        var unauthResp = await anonClient.PostAsync("api/v1/Account/Logout", content: null);
+        unauthResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        unauthResp.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
+
+        // 1. Bearer logout with null content (no request body, no Content-Type)
+        using var client1 = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        client1.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session1.Token);
+        using var noContentTypeReq = new HttpRequestMessage(HttpMethod.Post, "api/v1/Account/Logout");
+        var noBodyResp = await client1.SendAsync(noContentTypeReq);
+        noBodyResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // Session 1 is revoked, Session 2 and 3 remain active
+        (await anonClient.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = session1.RefreshToken
+        })).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // 2. Bearer logout with Content-Type: application/json and empty body
+        using var client2 = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        client2.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session2.Token);
+        using var emptyJsonContent = new StringContent(string.Empty, Encoding.UTF8, "application/json");
+        var emptyJsonResp = await client2.PostAsync("api/v1/Account/Logout", emptyJsonContent);
+        emptyJsonResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // Session 2 is revoked
+        (await anonClient.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = session2.RefreshToken
+        })).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // Session 3 remains active
+        using var client3 = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        client3.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session3.Token);
+        var sessionsResp = await client3.GetAsync("api/v1/Account/Sessions");
+        sessionsResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var paged = await sessionsResp.Content.ReadFromJsonAsync<PagedResult<SessionModel>>();
+        paged.Should().NotBeNull();
+        paged!.Items.Should().ContainSingle(s => s.DeviceName == "Mobile 3" && s.IsCurrent);
+
+        // 3. Invalid LogoutRequest body still returns 400 ValidationProblemDetails
+        var invalidBodyResp = await client3.PostAsJsonAsync("api/v1/Account/Logout", new LogoutRequest
+        {
+            RefreshToken = new string('x', 513)
+        });
+        invalidBodyResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        invalidBodyResp.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
+    }
+
+    [Fact]
     public async Task Sessions_ListRevokeSingleRevokeOthersAndEnforceOwnership()
     {
         using var factory = CreateIsolatedFactory();

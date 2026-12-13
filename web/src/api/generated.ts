@@ -2863,6 +2863,8 @@ export interface operations {
         requestBody?: {
             content: {
                 "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.LogoutRequest"];
+                "text/json": components["schemas"]["RideShare.Application.DTOs.Identity.LogoutRequest"];
+                "application/*+json": components["schemas"]["RideShare.Application.DTOs.Identity.LogoutRequest"];
             };
         };
         responses: {
