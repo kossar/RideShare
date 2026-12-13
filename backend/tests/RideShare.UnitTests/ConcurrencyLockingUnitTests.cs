@@ -1094,6 +1094,22 @@ public class ConcurrencyLockingUnitTests
             TransactionCount++;
             return action(cancellationToken);
         }
+
+        public Task<ServiceResult> ExecuteInTransactionAsync(
+            Func<CancellationToken, Task<ServiceResult>> action,
+            CancellationToken cancellationToken = default)
+        {
+            TransactionCount++;
+            return action(cancellationToken);
+        }
+
+        public Task<ServiceResult<T>> ExecuteInTransactionAsync<T>(
+            Func<CancellationToken, Task<ServiceResult<T>>> action,
+            CancellationToken cancellationToken = default) where T : notnull
+        {
+            TransactionCount++;
+            return action(cancellationToken);
+        }
     }
 
     private sealed class StubLocationRepository : ILocationRepository

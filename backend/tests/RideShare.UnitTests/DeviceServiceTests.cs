@@ -121,6 +121,12 @@ public class DeviceServiceTests
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(1);
         public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) =>
             action(cancellationToken);
+
+        public Task<ServiceResult> ExecuteInTransactionAsync(Func<CancellationToken, Task<ServiceResult>> action, CancellationToken cancellationToken = default) =>
+            action(cancellationToken);
+
+        public Task<ServiceResult<T>> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<ServiceResult<T>>> action, CancellationToken cancellationToken = default) where T : notnull =>
+            action(cancellationToken);
     }
 
     private sealed class InMemoryDeviceRepo : IUserDeviceRepository
@@ -172,6 +178,12 @@ public class DeviceServiceTests
         public void Detach(object entity) { }
         public void ClearChangeTracker() { }
         public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) =>
+            action(cancellationToken);
+
+        public Task<ServiceResult> ExecuteInTransactionAsync(Func<CancellationToken, Task<ServiceResult>> action, CancellationToken cancellationToken = default) =>
+            action(cancellationToken);
+
+        public Task<ServiceResult<T>> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<ServiceResult<T>>> action, CancellationToken cancellationToken = default) where T : notnull =>
             action(cancellationToken);
 
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)

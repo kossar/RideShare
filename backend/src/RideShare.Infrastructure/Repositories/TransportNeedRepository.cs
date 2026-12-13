@@ -14,8 +14,11 @@ namespace RideShare.Infrastructure.Repositories;
 
 public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransportNeedRepository
 {
-    public TransportNeedRepository(AppDbContext dbContext) : base(dbContext)
+    private readonly TimeProvider _timeProvider;
+
+    public TransportNeedRepository(AppDbContext dbContext, TimeProvider? timeProvider = null) : base(dbContext)
     {
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(
@@ -38,8 +41,8 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
         CancellationToken cancellationToken = default)
     {
         var canView = viewerUserId.HasValue && viewerUserId.Value != Guid.Empty;
-        var now = DateTime.UtcNow;
-        var nowOffset = DateTimeOffset.UtcNow;
+        var nowOffset = _timeProvider.GetUtcNow();
+        var now = nowOffset.UtcDateTime;
 
         var ordered = BuildActiveAdsOrderedQuery(filterUserId, filter, now, nowOffset, viewerUserId, excludeUserId, maxPersonCount);
 
@@ -131,8 +134,8 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
         int? maxPersonCount = null,
         CancellationToken cancellationToken = default)
     {
-        var now = DateTime.UtcNow;
-        var nowOffset = DateTimeOffset.UtcNow;
+        var nowOffset = _timeProvider.GetUtcNow();
+        var now = nowOffset.UtcDateTime;
         return BuildActiveAdsOrderedQuery(filterUserId, filter, now, nowOffset, viewerUserId, excludeUserId, maxPersonCount)
             .CountAsync(cancellationToken);
     }
@@ -259,7 +262,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
     {
         var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
         var skip = PaginationParams.CalculateSkip(normalizedPage, normalizedPageSize);
-        var now = DateTime.UtcNow;
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
         var ordered = BuildUserAdsOrderedQuery(userId, status, now);
 
         var totalCount = await ordered.CountAsync(cancellationToken);
@@ -320,8 +323,9 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
         Guid? viewerUserId,
         CancellationToken cancellationToken = default)
     {
-        var now = DateTime.UtcNow;
-        var items = await BuildLatestActiveAdsQuery(count, viewerUserId, now, DateTimeOffset.UtcNow)
+        var nowOffset = _timeProvider.GetUtcNow();
+        var now = nowOffset.UtcDateTime;
+        var items = await BuildLatestActiveAdsQuery(count, viewerUserId, now, nowOffset)
             .ToListAsync(cancellationToken);
 
         await UserReliabilityQueryHelper.PopulateAdListReliabilityAsync(
@@ -408,7 +412,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
     {
         var hasViewer = viewerUserId.HasValue && viewerUserId.Value != Guid.Empty;
         var viewerId = viewerUserId ?? Guid.Empty;
-        var nowOffset = DateTimeOffset.UtcNow;
+        var nowOffset = _timeProvider.GetUtcNow();
 
         var access = await ReadOnlyQueryable
             .Where(tn => tn.Id == id
@@ -535,7 +539,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
             var metricsByUser = await UserReliabilityQueryHelper.GetMetricsForUsersAsync(
                 DbContext,
                 [dto.UserId],
-                DateTime.UtcNow,
+                _timeProvider.GetUtcNow().UtcDateTime,
                 cancellationToken);
             if (metricsByUser.TryGetValue(dto.UserId, out var metrics))
             {

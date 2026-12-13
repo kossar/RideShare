@@ -18,7 +18,7 @@ public class ModerationService : IModerationService
     private readonly IUnitOfWork _unitOfWork;
     private readonly IMatchLifecycleService _matchLifecycleService;
     private readonly IIdentityAdminGateway? _identityAdminGateway;
-    private readonly IRealtimeSessionRevoker _realtimeSessionRevoker;
+    private readonly ISessionRevocationService _sessionRevocationService;
     private readonly INotificationService? _notificationService;
     private readonly IRealtimeNotifier _realtimeNotifier;
     private readonly TimeProvider _timeProvider;
@@ -32,16 +32,18 @@ public class ModerationService : IModerationService
         IRealtimeNotifier? realtimeNotifier = null,
         TimeProvider? timeProvider = null,
         ILogger<ModerationService>? logger = null,
-        IIdentityAdminGateway? identityAdminGateway = null)
+        IIdentityAdminGateway? identityAdminGateway = null,
+        ISessionRevocationService? sessionRevocationService = null)
     {
         _unitOfWork = unitOfWork;
         _matchLifecycleService = matchLifecycleService;
         _identityAdminGateway = identityAdminGateway;
-        _realtimeSessionRevoker = realtimeSessionRevoker ?? NullRealtimeSessionRevoker.Instance;
         _notificationService = notificationService;
         _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger ?? NullLogger<ModerationService>.Instance;
+        _sessionRevocationService = sessionRevocationService
+            ?? new SessionRevocationService(unitOfWork, realtimeSessionRevoker, _timeProvider, _logger);
     }
 
     public async Task<ServiceResult<ReportModel>> CreateReportAsync(
@@ -578,52 +580,38 @@ public class ModerationService : IModerationService
         var gateway = _identityAdminGateway
             ?? throw new InvalidOperationException("IIdentityAdminGateway is required for user moderation operations.");
 
-        (ServiceResult<AdminUserModel> Result, MatchCascadeResult Cascade) outcome;
-        try
+        var txResult = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            outcome = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+            var lockResult = await gateway.LockUserAsync(targetUserId, ct);
+            if (!lockResult.IsSuccess)
             {
-                var lockResult = await gateway.LockUserAsync(targetUserId, ct);
-                if (lockResult.Outcome != ServiceOutcome.Success)
-                {
-                    throw new LockUserRollbackException(lockResult);
-                }
+                return lockResult.ToFailure<LockUserTxOutcome>();
+            }
 
-                var now = _timeProvider.GetUtcNow().UtcDateTime;
-                await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(targetUserId, now, ct);
-                await _unitOfWork.UserDevices.SoftDeleteByUserIdAsync(targetUserId, now, ct);
+            var now = _timeProvider.GetUtcNow().UtcDateTime;
+            await _sessionRevocationService.RevokeAllUserSessionsPersistenceAsync(targetUserId, now, ct);
 
-                var cascade = await _matchLifecycleService.CancelActiveMatchesAndFutureAdsForUserAsync(
-                    targetUserId,
-                    now,
-                    "Participant account was suspended.",
-                    "the other participant's account was suspended.",
-                    ct);
-                await _unitOfWork.SaveChangesAsync(ct);
+            var cascade = await _matchLifecycleService.CancelActiveMatchesAndFutureAdsForUserAsync(
+                targetUserId,
+                now,
+                "Participant account was suspended.",
+                "the other participant's account was suspended.",
+                ct);
+            await _unitOfWork.SaveChangesAsync(ct);
 
-                return (Result: lockResult, Cascade: cascade);
-            }, cancellationToken);
-        }
-        catch (LockUserRollbackException ex)
+            return ServiceResult.Ok(new LockUserTxOutcome(lockResult.Data, cascade));
+        }, cancellationToken);
+
+        if (!txResult.IsSuccess)
         {
-            return ex.Result;
+            return txResult.ToFailure<AdminUserModel>();
         }
 
-        try
-        {
-            await _realtimeSessionRevoker.DisconnectUserAsync(targetUserId, CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(
-                ex,
-                "Failed to disconnect realtime sessions after locking user {UserId}.",
-                targetUserId);
-        }
+        await _sessionRevocationService.DisconnectUserSafelyAsync(targetUserId, CancellationToken.None);
 
-        await _matchLifecycleService.DispatchCancellationNotificationsAsync(outcome.Cascade, CancellationToken.None);
+        await _matchLifecycleService.DispatchCancellationNotificationsAsync(txResult.Data.Cascade, CancellationToken.None);
         _logger.LogInformation("Admin {AdminId} locked user {TargetUserId}", actingAdminUserId, targetUserId);
-        return outcome.Result;
+        return ServiceResult.Ok(txResult.Data.Model);
     }
 
     public async Task<ServiceResult<AdminUserModel>> UnlockUserAsync(
@@ -643,10 +631,7 @@ public class ModerationService : IModerationService
         return result;
     }
 
-    private sealed class LockUserRollbackException(ServiceResult<AdminUserModel> result) : Exception
-    {
-        public ServiceResult<AdminUserModel> Result { get; } = result;
-    }
+    private sealed record LockUserTxOutcome(AdminUserModel Model, MatchCascadeResult Cascade);
 
     private static string? SanitizeText(string? raw)
     {

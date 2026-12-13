@@ -1,3 +1,4 @@
+using RideShare.Application.DTOs.Common;
 using RideShare.Domain.Entities;
 
 namespace RideShare.Application.Interfaces;
@@ -30,4 +31,10 @@ public interface IUnitOfWork
     Task<T> ExecuteInTransactionAsync<T>(
         Func<CancellationToken, Task<T>> action,
         CancellationToken cancellationToken = default);
+    Task<ServiceResult> ExecuteInTransactionAsync(
+        Func<CancellationToken, Task<ServiceResult>> action,
+        CancellationToken cancellationToken = default);
+    Task<ServiceResult<T>> ExecuteInTransactionAsync<T>(
+        Func<CancellationToken, Task<ServiceResult<T>>> action,
+        CancellationToken cancellationToken = default) where T : notnull;
 }

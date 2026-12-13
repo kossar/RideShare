@@ -166,13 +166,20 @@ public class ServiceResultAndControllerExtensionsTests
     public async Task AccountController_DeleteProfile_MapsBadRequestTo400_AndRevokeOtherSessions_PropagatesFailure()
     {
         var userId = Guid.NewGuid();
-        var stubAccountService = new StubAccountService
+        var stubSessionService = new StubSessionService
         {
-            DeleteProfileResult = ServiceResult.BadRequest(["Identity delete failed."]),
             RevokeOtherSessionsResult = ServiceResult.NotFound("User not found.")
         };
+        var stubPrivacyService = new StubAccountPrivacyService
+        {
+            DeleteProfileResult = ServiceResult.BadRequest(["Identity delete failed."])
+        };
 
-        var controller = new AccountController(stubAccountService)
+        var controller = new AccountController(
+            new StubAuthService(),
+            stubSessionService,
+            new StubAccountProfileService(),
+            stubPrivacyService)
         {
             ControllerContext = new ControllerContext
             {
@@ -232,25 +239,39 @@ public class ServiceResultAndControllerExtensionsTests
 
     private sealed class TestController : ControllerBase;
 
-    private sealed class StubAccountService : IAccountService
+    private sealed class StubAuthService : IAuthService
     {
-        public ServiceResult DeleteProfileResult { get; set; } = ServiceResult.Ok();
-        public ServiceResult RevokeOtherSessionsResult { get; set; } = ServiceResult.Ok();
-
         public Task<ServiceResult<JwtResponse>> LoginAsync(Login dto, string? userAgent = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult<JwtResponse>> RegisterAsync(Register dto, string? userAgent = null, string? fallbackLocale = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult<JwtResponse>> RefreshAsync(RefreshTokenRequest dto, string? userAgent = null, string? idempotencyKey = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<ServiceResult> LogoutAsync(LogoutRequest? dto, Guid? authenticatedUserId, Guid? authenticatedSessionId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<ServiceResult<PagedResult<SessionModel>>> GetSessionsAsync(Guid userId, Guid? currentSessionId, int page = 1, int pageSize = 20, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<ServiceResult> RevokeSessionAsync(Guid userId, Guid sessionId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<ServiceResult> RevokeOtherSessionsAsync(Guid userId, Guid? currentSessionId, CancellationToken cancellationToken = default) => Task.FromResult(RevokeOtherSessionsResult);
-        public Task<ServiceResult<UserProfile>> GetProfileAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<ServiceResult<UserProfile>> UpdateProfileAsync(Guid userId, UpdateProfileRequest dto, string? userAgent = null, Guid? currentSessionId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<ServiceResult<JwtResponse>> ChangePasswordAsync(Guid userId, ChangePasswordRequest dto, string? userAgent = null, Guid? currentSessionId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult<Message>> ForgotPasswordAsync(ForgotPasswordRequest dto, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult<Message>> ResetPasswordAsync(ResetPasswordRequest dto, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult<Message>> ConfirmEmailAsync(ConfirmEmailRequest dto, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult<Message>> ResendConfirmationEmailAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class StubSessionService : ISessionService
+    {
+        public ServiceResult RevokeOtherSessionsResult { get; set; } = ServiceResult.Ok();
+
+        public Task<ServiceResult> LogoutAsync(LogoutRequest? dto, Guid? authenticatedUserId, Guid? authenticatedSessionId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ServiceResult<PagedResult<SessionModel>>> GetSessionsAsync(Guid userId, Guid? currentSessionId, int page = 1, int pageSize = 20, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ServiceResult> RevokeSessionAsync(Guid userId, Guid sessionId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ServiceResult> RevokeOtherSessionsAsync(Guid userId, Guid? currentSessionId, CancellationToken cancellationToken = default) => Task.FromResult(RevokeOtherSessionsResult);
+        public Task<JwtResponse> CreateSessionAsync(Guid userId, string deviceName, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class StubAccountProfileService : IAccountProfileService
+    {
+        public Task<ServiceResult<UserProfile>> GetProfileAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ServiceResult<UserProfile>> UpdateProfileAsync(Guid userId, UpdateProfileRequest dto, string? userAgent = null, Guid? currentSessionId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ServiceResult<JwtResponse>> ChangePasswordAsync(Guid userId, ChangePasswordRequest dto, string? userAgent = null, Guid? currentSessionId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class StubAccountPrivacyService : IAccountPrivacyService
+    {
+        public ServiceResult DeleteProfileResult { get; set; } = ServiceResult.Ok();
+
         public Task<ServiceResult<AccountDataExportModel>> ExportDataAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult> DeleteProfileAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(DeleteProfileResult);
     }

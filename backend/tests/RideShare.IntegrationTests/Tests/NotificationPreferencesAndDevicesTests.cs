@@ -905,5 +905,11 @@ public partial class NotificationPreferencesAndDevicesTests : IClassFixture<Ride
 
         public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) =>
             inner.ExecuteInTransactionAsync(action, cancellationToken);
+
+        public Task<ServiceResult> ExecuteInTransactionAsync(Func<CancellationToken, Task<ServiceResult>> action, CancellationToken cancellationToken = default) =>
+            inner.ExecuteInTransactionAsync(action, cancellationToken);
+
+        public Task<ServiceResult<T>> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<ServiceResult<T>>> action, CancellationToken cancellationToken = default) where T : notnull =>
+            inner.ExecuteInTransactionAsync(action, cancellationToken);
     }
 }

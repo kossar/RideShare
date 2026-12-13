@@ -16,6 +16,11 @@ public static class DependencyInjection
         services.TryAddSingleton<IRealtimeSessionRevoker>(NullRealtimeSessionRevoker.Instance);
         services.TryAddScoped<IPushNotificationSender, NullPushNotificationSender>();
 
+        services.AddScoped<ISessionRevocationService, SessionRevocationService>();
+        services.AddScoped<ISessionService, SessionService>();
+        services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IAccountProfileService, AccountProfileService>();
+        services.AddScoped<IAccountPrivacyService, AccountPrivacyService>();
         services.AddScoped<ILocationService, LocationService>();
         services.AddScoped<IVehicleService, VehicleService>();
         services.AddScoped<ITransportNeedService, TransportNeedService>();

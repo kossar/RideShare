@@ -60,12 +60,10 @@ builder.Host.UseSerilog((context, services, loggerConfig) =>
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddApplication();
 builder.Services.TryAddSingleton(TimeProvider.System);
-builder.Services.AddSingleton<RefreshTokenGraceCache>();
 builder.Services.AddSingleton<SignalRConnectionRegistry>();
 builder.Services.AddSingleton<IRealtimeSessionRevoker>(sp => sp.GetRequiredService<SignalRConnectionRegistry>());
 builder.Services.AddSingleton<SignalRSessionValidationFilter>();
 builder.Services.AddScoped<TokenSessionValidator>();
-builder.Services.AddScoped<IAccountService, AccountService>();
 builder.Services.AddScoped<IRealtimeNotifier, SignalRRealtimeNotifier>();
 builder.Services.AddScoped<IdempotencyFilter>();
 builder.Services.AddSignalR(options =>

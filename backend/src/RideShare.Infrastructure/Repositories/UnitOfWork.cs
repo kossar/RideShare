@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using RideShare.Application.Common;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
 using RideShare.Infrastructure.Persistence;
@@ -26,8 +27,8 @@ public class UnitOfWork : IUnitOfWork
 
         Locations = new LocationRepository(dbContext);
         Vehicles = new VehicleRepository(dbContext);
-        TransportNeeds = new TransportNeedRepository(dbContext);
-        TransportOffers = new TransportOfferRepository(dbContext);
+        TransportNeeds = new TransportNeedRepository(dbContext, timeProvider);
+        TransportOffers = new TransportOfferRepository(dbContext, timeProvider);
         Transports = new TransportRepository(dbContext, mutationState, timeProvider);
         ChatMessages = new ChatMessageRepository(dbContext);
         Notifications = new NotificationRepository(dbContext);
@@ -81,13 +82,35 @@ public class UnitOfWork : IUnitOfWork
         }
     }
 
-    public async Task<T> ExecuteInTransactionAsync<T>(
+    public Task<T> ExecuteInTransactionAsync<T>(
         Func<CancellationToken, Task<T>> action,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        ExecuteInTransactionCoreAsync(action, static _ => true, cancellationToken);
+
+    public Task<ServiceResult> ExecuteInTransactionAsync(
+        Func<CancellationToken, Task<ServiceResult>> action,
+        CancellationToken cancellationToken = default) =>
+        ExecuteInTransactionCoreAsync(action, static result => result.IsSuccess, cancellationToken);
+
+    public Task<ServiceResult<T>> ExecuteInTransactionAsync<T>(
+        Func<CancellationToken, Task<ServiceResult<T>>> action,
+        CancellationToken cancellationToken = default) where T : notnull =>
+        ExecuteInTransactionCoreAsync(action, static result => result.IsSuccess, cancellationToken);
+
+    private async Task<TResult> ExecuteInTransactionCoreAsync<TResult>(
+        Func<CancellationToken, Task<TResult>> action,
+        Func<TResult, bool> shouldCommit,
+        CancellationToken cancellationToken)
     {
         if (!_dbContext.Database.IsRelational())
         {
-            return await action(cancellationToken);
+            var nonRelationalResult = await action(cancellationToken);
+            if (!shouldCommit(nonRelationalResult))
+            {
+                _dbContext.ChangeTracker.Clear();
+            }
+
+            return nonRelationalResult;
         }
 
         var strategy = _dbContext.Database.CreateExecutionStrategy();
@@ -99,8 +122,17 @@ public class UnitOfWork : IUnitOfWork
             try
             {
                 var result = await action(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
-                _mutationState?.CommitTransaction();
+                if (shouldCommit(result))
+                {
+                    await transaction.CommitAsync(cancellationToken);
+                    _mutationState?.CommitTransaction();
+                }
+                else
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    _dbContext.ChangeTracker.Clear();
+                }
+
                 return result;
             }
             finally
