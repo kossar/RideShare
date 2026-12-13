@@ -141,4 +141,25 @@ describe("TransportService & ModerationService contract calls", () => {
       undefined
     );
   });
+
+  it("posts ride-day check-in updates via BaseService.post", async () => {
+    const postSpy = vi.spyOn(BaseService, "post").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { id: "tr-1", status: "Accepted" },
+    });
+
+    const res = await TransportService.checkIn(
+      "tr-1",
+      { status: "RunningLate", delayMinutes: 15 },
+      "jwt-checkin"
+    );
+
+    expect(res.ok).toBe(true);
+    expect(postSpy).toHaveBeenCalledWith(
+      { status: "RunningLate", delayMinutes: 15 },
+      `${CTransports}/tr-1/check-in`,
+      "jwt-checkin"
+    );
+  });
 });

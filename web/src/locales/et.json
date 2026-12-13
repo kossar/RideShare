@@ -656,7 +656,25 @@
     "groupConfirmedPassengers": "Kinnitatud reisijad",
     "groupConfirmedOffers": "Kinnitatud pakkumine",
     "groupHistory": "Ajalugu",
-    "confirmedSeatsSummary": "{{confirmed}} / {{total}} kohta kinnitatud"
+    "confirmedSeatsSummary": "{{confirmed}} / {{total}} kohta kinnitatud",
+    "checkIn": {
+      "label": "Sõidupäeva olek:",
+      "onTheWay": "Olen teel",
+      "arrivedAtPickup": "Pealevõtmiskohas",
+      "runningLate": "Hilinen",
+      "delayOption": "+{{minutes}} min",
+      "delayGroupAria": "Hinnanguline hilinemine minutites",
+      "updateSuccess": "Sõidupäeva olek on uuendatud.",
+      "updateFailed": "Sõidupäeva oleku uuendamine ebaõnnestus.",
+      "roleDriver": "Juht",
+      "rolePassenger": "Reisija",
+      "roleSelf": "Sina",
+      "statusOnTheWay": "Teel",
+      "statusArrivedAtPickup": "Pealevõtmiskohas",
+      "statusRunningLate": "Hilineb",
+      "statusRunningLateMinutes": "Hilineb ~{{minutes}} min",
+      "pillLabel": "{{role}}: {{status}}"
+    }
   },
   "schedule": {
     "title": "Minu plaan",

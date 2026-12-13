@@ -4,6 +4,7 @@ using RideShare.Application.DTOs.Transport;
 using RideShare.Application.Helpers;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
+using RideShare.Domain.ValueObjects;
 
 namespace RideShare.Application.Interfaces;
 
@@ -330,6 +331,14 @@ public interface ITransportRepository
     Task<bool> TryRestoreCompletedFromNoShowAsync(
         Transport transport,
         DateTime restoredAtUtc,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
+
+    Task<bool> TryUpdateCheckInAsync(
+        Transport transport,
+        bool isDriver,
+        RideCheckIn checkIn,
+        DateTime modifiedAtUtc,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(false);
 

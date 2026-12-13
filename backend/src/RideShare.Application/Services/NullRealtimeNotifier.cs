@@ -22,4 +22,9 @@ public sealed class NullRealtimeNotifier : IRealtimeNotifier
         IReadOnlyCollection<Guid> participantUserIds,
         MatchStatusChangedEvent matchStatusChanged,
         CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    public Task NotifyRideCheckInUpdatedAsync(
+        IReadOnlyCollection<Guid> participantUserIds,
+        RideCheckInUpdatedEvent rideCheckInUpdated,
+        CancellationToken cancellationToken = default) => Task.CompletedTask;
 }

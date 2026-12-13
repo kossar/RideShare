@@ -562,4 +562,39 @@ describe("RealtimeService", () => {
 
     unsubNotif();
   });
+
+  it("subscribes to RideCheckInUpdated, delivers live check-in payloads, and disconnects on last unsubscribe", async () => {
+    const checkInEvents: unknown[] = [];
+    const unsubCheckIn = RealtimeService.subscribeRideCheckInUpdated("jwt-checkin", (e) =>
+      checkInEvents.push(e)
+    );
+
+    await vi.waitFor(() => {
+      expect(mockHub.connection.start).toHaveBeenCalledTimes(1);
+    });
+
+    mockHub.handlers.get(HUB_EVENTS.RideCheckInUpdated)?.({
+      transportId: "tr-1",
+      transportNeedId: "need-1",
+      transportOfferId: "offer-1",
+      participantRole: "Driver",
+      actorUserId: "user-drv",
+      status: "RunningLate",
+      delayMinutes: 15,
+      updatedAtUtc: "2026-12-13T16:00:00Z",
+    });
+
+    expect(checkInEvents).toHaveLength(1);
+    expect(checkInEvents[0]).toMatchObject({
+      transportId: "tr-1",
+      participantRole: "Driver",
+      status: "RunningLate",
+      delayMinutes: 15,
+    });
+
+    unsubCheckIn();
+    await vi.waitFor(() => {
+      expect(mockHub.connection.stop).toHaveBeenCalledTimes(1);
+    });
+  });
 });

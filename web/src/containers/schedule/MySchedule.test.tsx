@@ -1,13 +1,66 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { vi } from "vitest";
-import type { ScheduleItemModel } from "../../api/types";
+import type {
+  MatchStatusChangedEvent,
+  RideCheckInUpdatedEvent,
+  ScheduleItemModel,
+} from "../../api/types";
 import UpcomingRidesSidebar from "../../components/schedule/UpcomingRidesSidebar";
 import { AppContextProvider } from "../../context/AppContext";
 import { ReviewService } from "../../services/ReviewService";
 import { TransportService } from "../../services/TransportService";
 import MySchedule from "./MySchedule";
+
+const mockScheduleRealtime = vi.hoisted(() => {
+  const checkInListeners = new Set<(e: RideCheckInUpdatedEvent) => void>();
+  const matchStatusListeners = new Set<(e: MatchStatusChangedEvent) => void>();
+  const reconnectListeners = new Set<() => void>();
+
+  return {
+    emitRideCheckIn: (e: RideCheckInUpdatedEvent) => {
+      for (const l of checkInListeners) l(e);
+    },
+    emitMatchStatus: (e: MatchStatusChangedEvent) => {
+      for (const l of matchStatusListeners) l(e);
+    },
+    reset: () => {
+      checkInListeners.clear();
+      matchStatusListeners.clear();
+      reconnectListeners.clear();
+    },
+    service: {
+      getStatus: () => "connected" as const,
+      onStatusChange: vi.fn((cb: (s: "connected") => void) => {
+        cb("connected");
+        return () => {};
+      }),
+      onReconnected: vi.fn((cb: () => void) => {
+        reconnectListeners.add(cb);
+        return () => reconnectListeners.delete(cb);
+      }),
+      subscribeMatchStatusChanged: vi.fn(
+        (_jwt: string, cb: (e: MatchStatusChangedEvent) => void) => {
+          matchStatusListeners.add(cb);
+          return () => matchStatusListeners.delete(cb);
+        }
+      ),
+      subscribeRideCheckInUpdated: vi.fn(
+        (_jwt: string, cb: (e: RideCheckInUpdatedEvent) => void) => {
+          checkInListeners.add(cb);
+          return () => checkInListeners.delete(cb);
+        }
+      ),
+      subscribeNotifications: vi.fn(() => () => {}),
+      subscribeRideChat: vi.fn(() => () => {}),
+    },
+  };
+});
+
+vi.mock("../../services/RealtimeService", () => ({
+  RealtimeService: mockScheduleRealtime.service,
+}));
 
 const sampleSchedule: ScheduleItemModel[] = [
   {
@@ -35,6 +88,7 @@ const sampleSchedule: ScheduleItemModel[] = [
     canReportNoShow: false,
     canDisputeNoShow: false,
     hasDisputedNoShow: false,
+    canCheckIn: false,
   },
   {
     id: "need-2",
@@ -58,11 +112,13 @@ const sampleSchedule: ScheduleItemModel[] = [
     canReportNoShow: false,
     canDisputeNoShow: false,
     hasDisputedNoShow: false,
+    canCheckIn: false,
   },
 ];
 
 describe("MySchedule page & UpcomingRidesSidebar", () => {
   beforeEach(() => {
+    mockScheduleRealtime.reset();
     vi.spyOn(TransportService, "getScheduleNeedsActionCount").mockResolvedValue({
       ok: true,
       statusCode: 200,
@@ -241,6 +297,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canCheckIn: false,
     };
 
     const pagedSpy = vi
@@ -358,6 +415,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canCheckIn: false,
     });
 
     const page1Items = Array.from({ length: 50 }, (_, i) => makeItem(i + 1));
@@ -444,6 +502,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canCheckIn: false,
     };
 
     const pagedSpy = vi
@@ -493,6 +552,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         hasDisputedNoShow: false,
         canReview: false,
         hasReviewed: false,
+        canCheckIn: false,
         unreadMessageCount: 0,
         instantBookFallback: false,
         cancellationReason: "Sõit jäi ära",
@@ -556,6 +616,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: true,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canCheckIn: false,
     };
     const expiredItem: ScheduleItemModel = {
       id: "match-exp-1",
@@ -580,6 +641,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canCheckIn: false,
     };
     const noShowItem: ScheduleItemModel = {
       id: "match-ns-1",
@@ -604,6 +666,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canCheckIn: false,
     };
 
     const pagedSpy = vi
@@ -688,6 +751,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         hasDisputedNoShow: false,
         canReview: false,
         hasReviewed: false,
+        canCheckIn: false,
         unreadMessageCount: 0,
         instantBookFallback: false,
       },
@@ -714,6 +778,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         hasDisputedNoShow: false,
         canReview: false,
         hasReviewed: false,
+        canCheckIn: false,
         unreadMessageCount: 0,
         instantBookFallback: false,
       },
@@ -790,6 +855,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canCheckIn: false,
     };
     const deniedItem: ScheduleItemModel = {
       id: "match-den-1",
@@ -815,6 +881,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canCheckIn: false,
     };
     const needsReviewItem: ScheduleItemModel = {
       id: "match-nr-1",
@@ -839,6 +906,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canCheckIn: false,
     };
 
     const pagedSpy = vi
@@ -955,6 +1023,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canCheckIn: false,
     };
 
     const countSpy = vi.spyOn(TransportService, "getScheduleNeedsActionCount").mockResolvedValue({
@@ -1027,6 +1096,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         hasDisputedNoShow: false,
         canReview: false,
         hasReviewed: false,
+        canCheckIn: false,
         unreadMessageCount: 1,
         instantBookFallback: false,
       },
@@ -1208,6 +1278,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canReportNoShow: false,
       canDisputeNoShow: true,
       hasDisputedNoShow: false,
+      canCheckIn: false,
     };
     const disputedItem = {
       ...noShowItem,
@@ -1249,6 +1320,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         hasDisputedNoShow: true,
         canReview: false,
         hasReviewed: false,
+        canCheckIn: false,
         unreadMessageCount: 0,
         instantBookFallback: false,
       },
@@ -1289,5 +1361,154 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       await screen.findByText(/Mitteilmumise vaie on moderaatoritele esitatud/i)
     ).toBeInTheDocument();
     expect((await screen.findAllByText("Mitteilmumine vaidlustatud")).length).toBeGreaterThan(0);
+  });
+
+  it("renders ride-day check-in chips on Accepted rides, updates live via SignalR, and enforces read-only guard on Completed/Cancelled", async () => {
+    const user = userEvent.setup();
+    const acceptedCheckInItem: ScheduleItemModel = {
+      id: "match-sched-ci-1",
+      targetAdId: "offer-sched-ci-1",
+      targetAdType: "Offer",
+      role: "Driver",
+      status: "Accepted",
+      originCity: "Tallinn",
+      originAddress: "Viru 1",
+      destinationCity: "Tartu",
+      destinationAddress: "Raekoja 1",
+      startAt: "2026-12-13T18:00:00Z",
+      price: 15,
+      seatCount: 1,
+      counterpartUserId: "user-pas",
+      counterpartName: "Kati Kask",
+      unreadMessageCount: 0,
+      canDecide: false,
+      canReview: false,
+      hasReviewed: false,
+      canComplete: false,
+      canReportNoShow: false,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
+      canCheckIn: true,
+      driverCheckIn: { status: "None", delayMinutes: null, updatedAtUtc: null },
+      passengerCheckIn: { status: "None", delayMinutes: null, updatedAtUtc: null },
+    };
+
+    const cancelledItem: ScheduleItemModel = {
+      ...acceptedCheckInItem,
+      id: "match-sched-canc-1",
+      status: "Cancelled",
+      canCheckIn: false,
+      passengerCheckIn: {
+        status: "OnTheWay",
+        delayMinutes: null,
+        updatedAtUtc: "2026-12-13T16:00:00Z",
+      },
+    };
+
+    vi.spyOn(TransportService, "getSchedulePaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [acceptedCheckInItem, cancelledItem],
+        page: 1,
+        pageSize: 50,
+        totalCount: 2,
+        totalPages: 1,
+      },
+    });
+
+    const checkInSpy = vi.spyOn(TransportService, "checkIn").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        id: "match-sched-ci-1",
+        transportNeedId: "need-ci-1",
+        transportOfferId: "offer-sched-ci-1",
+        submitterUserId: "user-pas",
+        status: "Accepted",
+        createdAt: "2026-12-13T10:00:00Z",
+        personCount: 1,
+        availableSeatCount: 3,
+        price: 15,
+        contactUnlocked: true,
+        canDecide: false,
+        canCancel: true,
+        canComplete: false,
+        canReportNoShow: false,
+        canDisputeNoShow: false,
+        hasDisputedNoShow: false,
+        canReview: false,
+        hasReviewed: false,
+        canCheckIn: true,
+        driverCheckIn: {
+          status: "OnTheWay",
+          delayMinutes: null,
+          updatedAtUtc: "2026-12-13T16:30:00Z",
+        },
+        passengerCheckIn: { status: "None", delayMinutes: null, updatedAtUtc: null },
+        unreadMessageCount: 0,
+        instantBookFallback: false,
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/my-schedule"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <MySchedule />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    // Desktop + mobile render check-in chips ONLY for the Accepted item in window (2 sets, not for Cancelled)
+    const onTheWayChips = await screen.findAllByRole("button", { name: /^Olen teel$/i });
+    expect(onTheWayChips).toHaveLength(2);
+    expect(screen.queryByText(/Reisija: Teel/i)).not.toBeInTheDocument();
+
+    await user.click(onTheWayChips[0]);
+    await waitFor(() => {
+      expect(checkInSpy).toHaveBeenCalledWith(
+        "match-sched-ci-1",
+        { status: "OnTheWay", delayMinutes: null },
+        "jwt-123"
+      );
+    });
+    expect(await screen.findByText(/Sõidupäeva olek on uuendatud/i)).toBeInTheDocument();
+
+    // SignalR RideCheckInUpdated from passenger renders counterpart status pill in real time
+    act(() => {
+      mockScheduleRealtime.emitRideCheckIn({
+        transportId: "match-sched-ci-1",
+        transportNeedId: "need-ci-1",
+        transportOfferId: "offer-sched-ci-1",
+        participantRole: "Passenger",
+        actorUserId: "user-pas",
+        status: "RunningLate",
+        delayMinutes: 10,
+        updatedAtUtc: "2026-12-13T16:32:00Z",
+      });
+    });
+
+    expect(await screen.findAllByText(/Reisija: Hilineb ~10 min/i)).not.toHaveLength(0);
+
+    // SignalR MatchStatusChanged -> Completed switches item to read-only (hides interactive check-in chips)
+    act(() => {
+      mockScheduleRealtime.emitMatchStatus({
+        transportId: "match-sched-ci-1",
+        transportNeedId: "need-ci-1",
+        transportOfferId: "offer-sched-ci-1",
+        status: "Completed",
+        occurredAtUtc: "2026-12-13T18:10:00Z",
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: /^Olen teel$/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Pealevõtmiskohas$/i })).not.toBeInTheDocument();
+    });
   });
 });

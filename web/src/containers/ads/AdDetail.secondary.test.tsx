@@ -23,6 +23,7 @@ vi.mock("../../services/RealtimeService", () => ({
     }),
     onReconnected: vi.fn(() => () => {}),
     subscribeMatchStatusChanged: vi.fn(() => () => {}),
+    subscribeRideCheckInUpdated: vi.fn(() => () => {}),
     subscribeNotifications: vi.fn(() => () => {}),
     subscribeRideChat: vi.fn(() => () => {}),
   },
@@ -411,6 +412,7 @@ describe("AdDetail page (stops, auth refresh, reviews, reliability, suggestions)
             hasDisputedNoShow: false,
             canReview: true,
             hasReviewed: false,
+            canCheckIn: false,
             unreadMessageCount: 0,
             instantBookFallback: false,
           },
@@ -518,6 +520,7 @@ describe("AdDetail page (stops, auth refresh, reviews, reliability, suggestions)
       hasDisputedNoShow: false,
       canReview: false,
       hasReviewed: false,
+      canCheckIn: false,
       unreadMessageCount: 0,
       instantBookFallback: false,
     };

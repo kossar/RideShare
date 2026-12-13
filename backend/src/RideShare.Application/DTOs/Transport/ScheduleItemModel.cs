@@ -43,4 +43,7 @@ public class ScheduleItemModel
     public bool CanReportNoShow { get; set; }
     public bool CanDisputeNoShow { get; set; }
     public bool HasDisputedNoShow { get; set; }
+    public bool CanCheckIn { get; set; }
+    public RideCheckInModel? DriverCheckIn { get; set; }
+    public RideCheckInModel? PassengerCheckIn { get; set; }
 }

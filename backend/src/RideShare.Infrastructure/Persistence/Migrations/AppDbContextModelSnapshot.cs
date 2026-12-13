@@ -742,6 +742,17 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("DeletedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int?>("DriverCheckInDelayMinutes")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("DriverCheckInStatus")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<DateTime?>("DriverCheckInUpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid?>("DropoffStopId")
                         .HasColumnType("uuid");
 
@@ -766,6 +777,17 @@ namespace RideShare.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid?>("NoShowReportedByUserId")
                         .HasColumnType("uuid");
+
+                    b.Property<int?>("PassengerCheckInDelayMinutes")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PassengerCheckInStatus")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<DateTime?>("PassengerCheckInUpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid?>("PickupStopId")
                         .HasColumnType("uuid");

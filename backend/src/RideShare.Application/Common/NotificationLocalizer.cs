@@ -24,7 +24,8 @@ public enum NotificationContentKey
     RideDetailsUpdated,
     InstantBookDriverConfirmed,
     DepartureReminder,
-    SeatRequestUpdated
+    SeatRequestUpdated,
+    RideCheckInUpdated
 }
 
 public sealed record NotificationTemplate(
@@ -53,6 +54,7 @@ public sealed record NotificationTemplate(
         NotificationContentKey.InstantBookDriverConfirmed => "notification.instantBookDriverConfirmed",
         NotificationContentKey.DepartureReminder => "notification.departureReminder",
         NotificationContentKey.SeatRequestUpdated => "notification.seatRequestUpdated",
+        NotificationContentKey.RideCheckInUpdated => "notification.rideCheckInUpdated",
         _ => "notification.generic"
     };
 
@@ -125,6 +127,7 @@ public static class NotificationLocalizer
             NotificationContentKey.SeatRequestUpdated => isEstonian
                 ? ("Kohasoovi muudeti", "Reisija uuendas oma ootel kohasoovi sinu sõidupakkumisel.")
                 : ("Seat request updated", "A passenger updated their pending seat request on your ride offer."),
+            NotificationContentKey.RideCheckInUpdated => RenderRideCheckInUpdated(p, isEstonian),
             _ => (string.Empty, string.Empty)
         };
 
@@ -519,5 +522,80 @@ public static class NotificationLocalizer
         }
 
         return leadMinutes == 1 ? "1 minute" : $"{leadMinutes} minutes";
+    }
+
+    private static (string Title, string Body) RenderRideCheckInUpdated(IReadOnlyDictionary<string, string> p, bool isEstonian)
+    {
+        var origin = p.GetValueOrDefault("originCity")?.Trim();
+        var dest = p.GetValueOrDefault("destinationCity")?.Trim();
+        var hasRoute = !string.IsNullOrWhiteSpace(origin) && !string.IsNullOrWhiteSpace(dest);
+        var route = hasRoute ? $"{origin} → {dest}" : null;
+
+        var isDriver = string.Equals(p.GetValueOrDefault("actorRole"), "Driver", StringComparison.OrdinalIgnoreCase);
+        var roleLabel = isEstonian
+            ? (isDriver ? "Juht" : "Reisija")
+            : (isDriver ? "Driver" : "Passenger");
+        var actorName = p.GetValueOrDefault("actorName")?.Trim();
+        var actorDisplay = string.IsNullOrWhiteSpace(actorName) ? roleLabel : actorName;
+        var status = p.GetValueOrDefault("checkInStatus") ?? string.Empty;
+
+        int? delayMinutes = null;
+        if (p.TryGetValue("delayMinutes", out var rawDelay)
+            && int.TryParse(rawDelay, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedDelay)
+            && parsedDelay > 0)
+        {
+            delayMinutes = parsedDelay;
+        }
+
+        if (isEstonian)
+        {
+            var routeSuffix = route != null ? $": {route}" : string.Empty;
+            var routeInBody = route != null ? $" sõidul ({route})" : string.Empty;
+
+            return status switch
+            {
+                "OnTheWay" => (
+                    $"{roleLabel} on teel{routeSuffix}",
+                    $"{actorDisplay} on teel{routeInBody}."),
+                "ArrivedAtPickup" => (
+                    $"{roleLabel} on pealevõtmiskohas{routeSuffix}",
+                    $"{actorDisplay} saabus pealevõtmiskohta{routeInBody}."),
+                "RunningLate" => (
+                    delayMinutes.HasValue
+                        ? $"{roleLabel} hilineb ~{delayMinutes.Value} min{routeSuffix}"
+                        : $"{roleLabel} hilineb{routeSuffix}",
+                    delayMinutes.HasValue
+                        ? $"{actorDisplay} hilineb umbes {delayMinutes.Value} minutit{routeInBody}."
+                        : $"{actorDisplay} andis teada hilinemisest{routeInBody}."),
+                _ => (
+                    $"Sõidu olek uuendatud{routeSuffix}",
+                    $"{actorDisplay} uuendas oma sõidueelse oleku{routeInBody}.")
+            };
+        }
+        else
+        {
+            var routeSuffix = route != null ? $": {route}" : string.Empty;
+            var routeInBody = route != null ? $" for your ride ({route})" : string.Empty;
+
+            return status switch
+            {
+                "OnTheWay" => (
+                    $"{roleLabel} is on the way{routeSuffix}",
+                    $"{actorDisplay} is on the way{routeInBody}."),
+                "ArrivedAtPickup" => (
+                    $"{roleLabel} is at pickup{routeSuffix}",
+                    $"{actorDisplay} has arrived at the pickup point{routeInBody}."),
+                "RunningLate" => (
+                    delayMinutes.HasValue
+                        ? $"{roleLabel} running ~{delayMinutes.Value} min late{routeSuffix}"
+                        : $"{roleLabel} running late{routeSuffix}",
+                    delayMinutes.HasValue
+                        ? $"{actorDisplay} is running about {delayMinutes.Value} minutes late{routeInBody}."
+                        : $"{actorDisplay} is running late{routeInBody}."),
+                _ => (
+                    $"Ride check-in updated{routeSuffix}",
+                    $"{actorDisplay} updated their ride check-in status{routeInBody}.")
+            };
+        }
     }
 }

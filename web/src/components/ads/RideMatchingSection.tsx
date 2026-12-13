@@ -43,6 +43,7 @@ import {
   type MatchRouteInfo,
   type ReportUserTarget,
 } from "./MatchCard";
+import { applyRideCheckInEvent, type CheckInActionStatus } from "./RideCheckInControls";
 import OfferForNeedForm from "./OfferForNeedForm";
 import ReportNoShowDialog from "./ReportNoShowDialog";
 import RequestForOfferForm from "./RequestForOfferForm";
@@ -278,6 +279,14 @@ const RideMatchingSection = ({
       );
     });
 
+    const unsubCheckIn = RealtimeService.subscribeRideCheckInUpdated(token, (event) => {
+      const isForThisAd = isNeed ? event.transportNeedId === adId : event.transportOfferId === adId;
+      if (!isForThisAd) {
+        return;
+      }
+      setMatches((prev) => prev.map((m) => applyRideCheckInEvent(m, event)));
+    });
+
     const unsubReconnect = RealtimeService.onReconnected(() => {
       void loadMatches({ silent: true });
     });
@@ -285,6 +294,7 @@ const RideMatchingSection = ({
     return () => {
       unsubMatchStatus();
       unsubNotifs();
+      unsubCheckIn();
       unsubReconnect();
     };
   }, [adId, currentUserId, hasToken, isNeed, loadMatches]);
@@ -399,6 +409,7 @@ const RideMatchingSection = ({
       }}
       onReportUser={setReportTarget}
       onShareTrip={setShareTransportId}
+      onCheckIn={handleCheckIn}
     />
   );
 
@@ -747,6 +758,31 @@ const RideMatchingSection = ({
     }
   };
 
+  const handleCheckIn = async (
+    matchId: string,
+    status: CheckInActionStatus,
+    delayMinutes?: number | null
+  ) => {
+    const token = tokenRef.current;
+    if (!token) return;
+    setBusyId(matchId);
+    setActionErrors([]);
+    setActionMessage(null);
+    const res = await TransportService.checkIn(
+      matchId,
+      { status, delayMinutes: delayMinutes ?? null },
+      token
+    );
+    setBusyId(null);
+
+    if (res.ok && res.data) {
+      setMatches((prev) => prev.map((m) => (m.id === matchId ? res.data! : m)));
+      setActionMessage(t("matching.checkIn.updateSuccess"));
+    } else {
+      setActionErrors(res.messages ?? [t("matching.checkIn.updateFailed")]);
+    }
+  };
+
   const handleConfirmNoShow = async (reason?: string) => {
     const token = tokenRef.current;
     if (!noShowTargetId || !token) return;
@@ -1041,6 +1077,7 @@ const RideMatchingSection = ({
             }}
             onReportUser={setReportTarget}
             onShareTrip={setShareTransportId}
+            onCheckIn={handleCheckIn}
           />
           {!isNeed &&
           activeUserMatch.status === "Submitted" &&

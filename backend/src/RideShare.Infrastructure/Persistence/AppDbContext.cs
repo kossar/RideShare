@@ -81,6 +81,8 @@ public class AppDbContext : IdentityDbContext<
         // Transport
         builder.Entity<Transport>().Property(t => t.CancellationReason).HasMaxLength(300);
         builder.Entity<Transport>().Property(t => t.NoShowReason).HasMaxLength(300);
+        builder.Entity<Transport>().Property(t => t.DriverCheckInStatus).HasDefaultValue(ECheckInStatus.None);
+        builder.Entity<Transport>().Property(t => t.PassengerCheckInStatus).HasDefaultValue(ECheckInStatus.None);
 
         builder.Entity<Transport>()
             .HasOne(t => t.TransportNeed)

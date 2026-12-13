@@ -263,6 +263,30 @@ public class TransportsController : ControllerBase
     }
 
     /// <summary>
+    /// Driver or passenger updates their ride-day check-in status on an accepted match within the active ride-day window.
+    /// </summary>
+    [HttpPost("{id:guid}/check-in")]
+    [Idempotent]
+    [EnableRateLimiting("write")]
+    [Consumes("application/json")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<TransportMatchModel>> CheckIn(
+        Guid id,
+        [FromBody] CheckInTransportRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _transportService.CheckInAsync(id, request, User.GetUserId()!.Value, cancellationToken);
+        return this.ToActionResult(result);
+    }
+
+    /// <summary>
     /// Gets a single ride match by ID (strictly scoped to the two participants).
     /// </summary>
     [HttpGet("{id:guid}")]

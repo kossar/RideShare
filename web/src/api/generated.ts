@@ -1169,6 +1169,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/Transports/{id}/check-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Driver or passenger updates their ride-day check-in status on an accepted match within the active ride-day window. */
+        post: operations["Transports_CheckIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/Transports/for-need/{needId}": {
         parameters: {
             query?: never;
@@ -2257,6 +2274,12 @@ export interface components {
             /** Format: uuid */
             newestMessageId?: string | null;
         };
+        "RideShare.Application.DTOs.Transport.CheckInTransportRequest": {
+            /** @enum {string} */
+            status: "OnTheWay" | "ArrivedAtPickup" | "RunningLate";
+            /** Format: int32 */
+            delayMinutes?: number | null;
+        };
         "RideShare.Application.DTOs.Transport.ConversationSummaryModel": {
             /** Format: uuid */
             transportId: string;
@@ -2362,6 +2385,32 @@ export interface components {
             /** Format: uuid */
             dropoffStopId?: string | null;
         };
+        "RideShare.Application.DTOs.Transport.RideCheckInModel": {
+            /** @enum {string} */
+            status: "None" | "OnTheWay" | "ArrivedAtPickup" | "RunningLate";
+            /** Format: int32 */
+            delayMinutes?: number | null;
+            /** Format: date-time */
+            updatedAtUtc?: string | null;
+        };
+        "RideShare.Application.DTOs.Transport.RideCheckInUpdatedEvent": {
+            /** Format: uuid */
+            transportId: string;
+            /** Format: uuid */
+            transportNeedId: string;
+            /** Format: uuid */
+            transportOfferId: string;
+            /** @enum {string} */
+            participantRole: "Driver" | "Passenger";
+            /** Format: uuid */
+            actorUserId: string;
+            /** @enum {string} */
+            status: "None" | "OnTheWay" | "ArrivedAtPickup" | "RunningLate";
+            /** Format: int32 */
+            delayMinutes?: number | null;
+            /** Format: date-time */
+            updatedAtUtc: string;
+        };
         "RideShare.Application.DTOs.Transport.ScheduleItemModel": {
             /** Format: uuid */
             id: string;
@@ -2407,6 +2456,9 @@ export interface components {
             canReportNoShow: boolean;
             canDisputeNoShow: boolean;
             hasDisputedNoShow: boolean;
+            canCheckIn: boolean;
+            driverCheckIn?: components["schemas"]["RideShare.Application.DTOs.Transport.RideCheckInModel"] | null;
+            passengerCheckIn?: components["schemas"]["RideShare.Application.DTOs.Transport.RideCheckInModel"] | null;
         };
         "RideShare.Application.DTOs.Transport.ScheduleNeedsActionCountModel": {
             /** Format: int32 */
@@ -2456,6 +2508,9 @@ export interface components {
             hasDisputedNoShow: boolean;
             canReview: boolean;
             hasReviewed: boolean;
+            canCheckIn: boolean;
+            driverCheckIn?: components["schemas"]["RideShare.Application.DTOs.Transport.RideCheckInModel"] | null;
+            passengerCheckIn?: components["schemas"]["RideShare.Application.DTOs.Transport.RideCheckInModel"] | null;
             /** Format: int32 */
             unreadMessageCount: number;
             instantBookFallback: boolean;
@@ -7185,6 +7240,89 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+        };
+    };
+    Transports_CheckIn: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests. */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.CheckInTransportRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.TransportMatchModel"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -2,7 +2,11 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { NotificationModel, TransportMatchModel } from "../../api/types";
+import type {
+  NotificationModel,
+  RideCheckInUpdatedEvent,
+  TransportMatchModel,
+} from "../../api/types";
 import type { MatchStatusChangedEvent } from "../../services/RealtimeService";
 import { AccountService } from "../../services/AccountService";
 import { BaseService } from "../../services/BaseService";
@@ -22,6 +26,7 @@ const paged = <T,>(items: T[]) => ({
 
 const mockRealtime = vi.hoisted(() => {
   const matchListeners = new Set<(e: MatchStatusChangedEvent) => void>();
+  const checkInListeners = new Set<(e: RideCheckInUpdatedEvent) => void>();
   const notifListeners = new Set<(n: NotificationModel) => void>();
   const reconnectListeners = new Set<() => void>();
 
@@ -29,11 +34,15 @@ const mockRealtime = vi.hoisted(() => {
     emitMatchStatus: (e: MatchStatusChangedEvent) => {
       for (const l of matchListeners) l(e);
     },
+    emitRideCheckIn: (e: RideCheckInUpdatedEvent) => {
+      for (const l of checkInListeners) l(e);
+    },
     emitNotification: (n: NotificationModel) => {
       for (const l of notifListeners) l(n);
     },
     reset: () => {
       matchListeners.clear();
+      checkInListeners.clear();
       notifListeners.clear();
       reconnectListeners.clear();
     },
@@ -51,6 +60,12 @@ const mockRealtime = vi.hoisted(() => {
         (_jwt: string, cb: (e: MatchStatusChangedEvent) => void) => {
           matchListeners.add(cb);
           return () => matchListeners.delete(cb);
+        }
+      ),
+      subscribeRideCheckInUpdated: vi.fn(
+        (_jwt: string, cb: (e: RideCheckInUpdatedEvent) => void) => {
+          checkInListeners.add(cb);
+          return () => checkInListeners.delete(cb);
         }
       ),
       subscribeNotifications: vi.fn((_jwt: string, cb: (n: NotificationModel) => void) => {
@@ -99,6 +114,7 @@ const submittedMatch: TransportMatchModel = {
   hasDisputedNoShow: false,
   canReview: false,
   hasReviewed: false,
+  canCheckIn: false,
   unreadMessageCount: 0,
   instantBookFallback: false,
 };
@@ -763,6 +779,7 @@ describe("RideMatchingSection", () => {
       canReportNoShow: true,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canCheckIn: false,
     };
     const expiredMatch: TransportMatchModel = {
       ...submittedMatch,
@@ -874,6 +891,7 @@ describe("RideMatchingSection", () => {
       canReportNoShow: true,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canCheckIn: false,
     };
 
     const getSpy = vi
@@ -902,6 +920,7 @@ describe("RideMatchingSection", () => {
             canReportNoShow: false,
             canDisputeNoShow: false,
             hasDisputedNoShow: false,
+            canCheckIn: false,
           },
         ]),
       });
@@ -928,6 +947,7 @@ describe("RideMatchingSection", () => {
         canReportNoShow: false,
         canDisputeNoShow: false,
         hasDisputedNoShow: false,
+        canCheckIn: false,
       },
     });
 
@@ -1736,6 +1756,7 @@ describe("RideMatchingSection", () => {
       canCancel: false,
       canDisputeNoShow: true,
       hasDisputedNoShow: false,
+      canCheckIn: false,
     };
     const disputedMatch: TransportMatchModel = {
       ...noShowMatch,
@@ -2127,5 +2148,148 @@ describe("RideMatchingSection", () => {
     expect(await screen.findByText(/Aitäh! Sinu hinnang on salvestatud\./i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Hinda sõitu$/i })).not.toBeInTheDocument();
     expect(screen.getByText(/^Hinnatud$/i)).toBeInTheDocument();
+  });
+
+  it("supports one-tap ride-day check-in chips, delay presets, SignalR counterpart updates, and read-only guard after completion", async () => {
+    const user = userEvent.setup();
+    const activeMatch: TransportMatchModel = {
+      ...submittedMatch,
+      id: "match-checkin-1",
+      transportNeedId: "need-chk-1",
+      transportOfferId: "offer-chk-1",
+      status: "Accepted",
+      canDecide: false,
+      canCancel: true,
+      canCheckIn: true,
+      driverCheckIn: { status: "None", delayMinutes: null, updatedAtUtc: null },
+      passengerCheckIn: { status: "None", delayMinutes: null, updatedAtUtc: null },
+    };
+
+    const afterOnTheWay: TransportMatchModel = {
+      ...activeMatch,
+      passengerCheckIn: {
+        status: "OnTheWay",
+        delayMinutes: null,
+        updatedAtUtc: "2026-12-13T16:00:00Z",
+      },
+    };
+
+    const afterRunningLate: TransportMatchModel = {
+      ...activeMatch,
+      passengerCheckIn: {
+        status: "RunningLate",
+        delayMinutes: null,
+        updatedAtUtc: "2026-12-13T16:05:00Z",
+      },
+    };
+
+    const afterRunningLate15: TransportMatchModel = {
+      ...activeMatch,
+      passengerCheckIn: {
+        status: "RunningLate",
+        delayMinutes: 15,
+        updatedAtUtc: "2026-12-13T16:06:00Z",
+      },
+    };
+
+    vi.spyOn(TransportService, "getForNeed").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: paged([activeMatch]),
+    });
+
+    const checkInSpy = vi
+      .spyOn(TransportService, "checkIn")
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: afterOnTheWay })
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: afterRunningLate })
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: afterRunningLate15 });
+
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="need"
+          adId="need-chk-1"
+          routeLabel="Tallinn → Tartu"
+          isOwner={true}
+          defaultCount={1}
+          defaultPrice={15}
+          jwt="jwt-passenger"
+        />
+      </MemoryRouter>
+    );
+
+    const onTheWayChip = await screen.findByRole("button", { name: /^Olen teel$/i });
+    await user.click(onTheWayChip);
+
+    await waitFor(() => {
+      expect(checkInSpy).toHaveBeenNthCalledWith(
+        1,
+        "match-checkin-1",
+        { status: "OnTheWay", delayMinutes: null },
+        "jwt-passenger"
+      );
+    });
+
+    await user.click(screen.getByRole("button", { name: /^Hilinen$/i }));
+    await waitFor(() => {
+      expect(checkInSpy).toHaveBeenNthCalledWith(
+        2,
+        "match-checkin-1",
+        { status: "RunningLate", delayMinutes: null },
+        "jwt-passenger"
+      );
+    });
+
+    act(() => {
+      mockRealtime.emitRideCheckIn({
+        transportId: "match-checkin-1",
+        transportNeedId: "need-chk-1",
+        transportOfferId: "offer-chk-1",
+        participantRole: "Driver",
+        actorUserId: "user-drv",
+        status: "ArrivedAtPickup",
+        delayMinutes: null,
+        updatedAtUtc: "2026-12-13T16:06:00Z",
+      });
+    });
+
+    expect(await screen.findByText(/Juht: Pealevõtmiskohas/i)).toBeInTheDocument();
+
+    await user.click(await screen.findByRole("button", { name: /^\+15 min$/i }));
+    await waitFor(() => {
+      expect(checkInSpy).toHaveBeenNthCalledWith(
+        3,
+        "match-checkin-1",
+        { status: "RunningLate", delayMinutes: 15 },
+        "jwt-passenger"
+      );
+    });
+
+    vi.spyOn(TransportService, "getForNeed").mockResolvedValueOnce({
+      ok: true,
+      statusCode: 200,
+      data: paged([
+        {
+          ...afterRunningLate15,
+          status: "Completed",
+          canCheckIn: false,
+        },
+      ]),
+    });
+
+    act(() => {
+      mockRealtime.emitMatchStatus({
+        transportId: "match-checkin-1",
+        transportNeedId: "need-chk-1",
+        transportOfferId: "offer-chk-1",
+        status: "Completed",
+        occurredAtUtc: "2026-12-13T17:00:00Z",
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: /^Olen teel$/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Pealevõtmiskohas$/i })).not.toBeInTheDocument();
+    });
   });
 });
