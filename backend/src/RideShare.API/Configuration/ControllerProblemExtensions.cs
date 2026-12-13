@@ -87,31 +87,115 @@ public static class ControllerProblemExtensions
     }
 
     /// <summary>
+    /// Maps a failed <see cref="ServiceResult"/> to an RFC 7807 <see cref="ProblemDetails"/>
+    /// or <see cref="ValidationProblemDetails"/> response.
+    /// </summary>
+    public static ActionResult ToProblemActionResult(
+        this ControllerBase controller,
+        ServiceResult result) =>
+        ToProblemActionResultCore(
+            controller,
+            result.Outcome,
+            result.ErrorMessage,
+            result.Errors,
+            result.ErrorCode);
+
+    /// <summary>
     /// Maps a failed <see cref="ServiceResult{T}"/> to an RFC 7807 <see cref="ProblemDetails"/>
     /// or <see cref="ValidationProblemDetails"/> response.
     /// </summary>
     public static ActionResult ToProblemActionResult<T>(
         this ControllerBase controller,
-        ServiceResult<T> result) => result.Outcome switch
+        ServiceResult<T> result) where T : notnull =>
+        ToProblemActionResultCore(
+            controller,
+            result.Outcome,
+            result.ErrorMessage,
+            result.Errors,
+            result.ErrorCode);
+
+    /// <summary>
+    /// Maps a <see cref="ServiceResult{T}"/> to HTTP 200 OK with payload on success, or an RFC 7807 problem response on failure.
+    /// </summary>
+    public static ActionResult<T> ToActionResult<T>(
+        this ControllerBase controller,
+        ServiceResult<T> result) where T : notnull =>
+        result.Match<ActionResult<T>>(
+            data => controller.Ok(data),
+            failure => controller.ToProblemActionResult(failure));
+
+    /// <summary>
+    /// Maps a <see cref="ServiceResult{T}"/> to HTTP 201 Created with payload on success, or an RFC 7807 problem response on failure.
+    /// </summary>
+    public static ActionResult<T> ToCreatedActionResult<T>(
+        this ControllerBase controller,
+        ServiceResult<T> result) where T : notnull =>
+        result.Match<ActionResult<T>>(
+            data => controller.StatusCode(StatusCodes.Status201Created, data),
+            failure => controller.ToProblemActionResult(failure));
+
+    /// <summary>
+    /// Maps a <see cref="ServiceResult{T}"/> to HTTP 201 Created with a Location header via <c>CreatedAtAction</c> on success,
+    /// or an RFC 7807 problem response on failure.
+    /// </summary>
+    public static ActionResult<T> ToCreatedActionResult<T>(
+        this ControllerBase controller,
+        ServiceResult<T> result,
+        string actionName,
+        Func<T, object?> routeValuesFactory) where T : notnull
+    {
+        ArgumentNullException.ThrowIfNull(routeValuesFactory);
+        return result.Match<ActionResult<T>>(
+            data => controller.CreatedAtAction(actionName, routeValuesFactory(data), data),
+            failure => controller.ToProblemActionResult(failure));
+    }
+
+    /// <summary>
+    /// Maps a <see cref="ServiceResult"/> to HTTP 204 No Content on success, or an RFC 7807 problem response on failure.
+    /// </summary>
+    public static ActionResult ToNoContentActionResult(
+        this ControllerBase controller,
+        ServiceResult result) =>
+        result.Match<ActionResult>(
+            () => controller.NoContent(),
+            failure => controller.ToProblemActionResult(failure));
+
+    private static ActionResult ToProblemActionResultCore(
+        ControllerBase controller,
+        ServiceOutcome outcome,
+        string? errorMessage,
+        IReadOnlyList<string> errors,
+        string? errorCode) => outcome switch
         {
+            ServiceOutcome.Success => throw new InvalidOperationException(
+                "Cannot map a successful ServiceResult to a ProblemDetails response."),
             ServiceOutcome.BadRequest => controller.ValidationProblemResponse(
-                result.ErrorMessage ?? "Bad request.",
-                errorCode: result.ErrorCode ?? ApiErrorCodes.BadRequest),
+                errors,
+                fallbackTitle: errorMessage ?? "Bad request.",
+                errorCode: errorCode ?? ApiErrorCodes.BadRequest),
+            ServiceOutcome.Unauthorized => controller.ProblemResponse(
+                StatusCodes.Status401Unauthorized,
+                errorMessage ?? "Unauthorized.",
+                errorCode: errorCode ?? ApiErrorCodes.Unauthorized),
+            ServiceOutcome.LockedOut => controller.ProblemResponse(
+                StatusCodes.Status423Locked,
+                errorMessage ?? "Account is locked.",
+                errorCode: errorCode ?? ApiErrorCodes.AccountLocked),
             ServiceOutcome.Forbidden => controller.ProblemResponse(
                 StatusCodes.Status403Forbidden,
-                result.ErrorMessage ?? "Forbidden.",
-                errorCode: result.ErrorCode ?? ApiErrorCodes.Forbidden),
+                errorMessage ?? "Forbidden.",
+                errorCode: errorCode ?? ApiErrorCodes.Forbidden),
             ServiceOutcome.NotFound => controller.ProblemResponse(
                 StatusCodes.Status404NotFound,
-                result.ErrorMessage ?? "Not found.",
-                errorCode: result.ErrorCode ?? ApiErrorCodes.NotFound),
+                errorMessage ?? "Not found.",
+                errorCode: errorCode ?? ApiErrorCodes.NotFound),
             ServiceOutcome.Conflict => controller.ProblemResponse(
                 StatusCodes.Status409Conflict,
-                result.ErrorMessage ?? "Conflict.",
-                errorCode: result.ErrorCode ?? ApiErrorCodes.Conflict),
+                errorMessage ?? "Conflict.",
+                errorCode: errorCode ?? ApiErrorCodes.Conflict),
             _ => controller.ProblemResponse(
                 StatusCodes.Status500InternalServerError,
                 "An unexpected error occurred.",
-                errorCode: result.ErrorCode ?? ApiErrorCodes.InternalError)
+                errorCode: errorCode ?? ApiErrorCodes.InternalError)
         };
 }

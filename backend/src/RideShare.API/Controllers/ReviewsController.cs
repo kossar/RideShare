@@ -46,9 +46,7 @@ public class ReviewsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _reviewService.CreateAsync(request, User.GetUserId()!.Value, cancellationToken);
-        return result.Outcome == ServiceOutcome.Success
-            ? StatusCode(StatusCodes.Status201Created, result.Data)
-            : this.ToProblemActionResult(result);
+        return this.ToCreatedActionResult(result);
     }
 
     /// <summary>

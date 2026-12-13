@@ -17,7 +17,7 @@ public interface ITripShareService
         string frontendBaseUrl,
         CancellationToken cancellationToken = default);
 
-    Task<ServiceResult<bool>> RevokeShareLinkAsync(
+    Task<ServiceResult> RevokeShareLinkAsync(
         Guid transportId,
         Guid actingUserId,
         CancellationToken cancellationToken = default);

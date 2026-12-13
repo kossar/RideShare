@@ -81,13 +81,8 @@ public class LocationsController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<LocationModel>> GetLocation(Guid id, CancellationToken cancellationToken)
     {
-        var location = await _locationService.GetByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
-        if (location == null)
-        {
-            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot find this id: " + id);
-        }
-
-        return location;
+        var result = await _locationService.GetByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -110,13 +105,8 @@ public class LocationsController : ControllerBase
                 errorCode: ApiErrorCodes.RouteBodyIdMismatch);
         }
 
-        var updated = await _locationService.UpdateAsync(id, createUpdateLocation, User.GetUserId()!.Value, cancellationToken);
-        if (!updated)
-        {
-            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot update. Cannot find id: " + id);
-        }
-
-        return NoContent();
+        var result = await _locationService.UpdateAsync(id, createUpdateLocation, User.GetUserId()!.Value, cancellationToken);
+        return this.ToNoContentActionResult(result);
     }
 
     /// <summary>
@@ -131,8 +121,8 @@ public class LocationsController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<LocationModel>> PostLocation(CreateUpdateLocationModel createUpdateLocation, CancellationToken cancellationToken)
     {
-        var created = await _locationService.CreateAsync(createUpdateLocation, User.GetUserId()!.Value, cancellationToken);
-        return CreatedAtAction(nameof(GetLocation), new { id = created.Id }, created);
+        var result = await _locationService.CreateAsync(createUpdateLocation, User.GetUserId()!.Value, cancellationToken);
+        return this.ToCreatedActionResult(result, nameof(GetLocation), location => new { id = location.Id });
     }
 
     /// <summary>
@@ -144,12 +134,7 @@ public class LocationsController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteLocation(Guid id, CancellationToken cancellationToken)
     {
-        var deleted = await _locationService.DeleteAsync(id, User.GetUserId()!.Value, cancellationToken);
-        if (!deleted)
-        {
-            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot delete. Cannot find id: " + id);
-        }
-
-        return NoContent();
+        var result = await _locationService.DeleteAsync(id, User.GetUserId()!.Value, cancellationToken);
+        return this.ToNoContentActionResult(result);
     }
 }

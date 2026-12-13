@@ -26,33 +26,36 @@ public class VehicleService : IVehicleService
         return _unitOfWork.Vehicles.GetPagedByUserAsync(userId, normalizedPage, normalizedPageSize, cancellationToken);
     }
 
-    public Task<VehicleModel?> GetByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult<VehicleModel>> GetByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        return _unitOfWork.Vehicles.GetDtoByIdAsync(id, userId, cancellationToken);
+        var vehicle = await _unitOfWork.Vehicles.GetDtoByIdAsync(id, userId, cancellationToken);
+        return vehicle == null
+            ? ServiceResult.NotFound<VehicleModel>("Vehicle not found.")
+            : ServiceResult.Ok(vehicle);
     }
 
-    public async Task<VehicleModel> CreateAsync(CreateUpdateVehicleModel model, Guid userId, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult<VehicleModel>> CreateAsync(CreateUpdateVehicleModel model, Guid userId, CancellationToken cancellationToken = default)
     {
         var entity = model.ToEntity(userId);
         var added = _unitOfWork.Vehicles.Add(entity);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return added.ToDto();
+        return ServiceResult.Ok(added.ToDto());
     }
 
-    public Task<bool> UpdateAsync(Guid id, UpdateVehicleRequest model, Guid userId, CancellationToken cancellationToken = default)
+    public Task<ServiceResult> UpdateAsync(Guid id, UpdateVehicleRequest model, Guid userId, CancellationToken cancellationToken = default)
     {
         return _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             var existing = await _unitOfWork.Vehicles.GetByIdForUpdateAsync(id, userId, ct);
             if (existing == null)
             {
-                return false;
+                return ServiceResult.NotFound("Vehicle not found.");
             }
 
             await _unitOfWork.Vehicles.LockForUpdateAsync(existing, ct);
             if (existing.IsDeleted || existing.IsSnapshot)
             {
-                return false;
+                return ServiceResult.NotFound("Vehicle not found.");
             }
 
             var isReferenced = await _unitOfWork.Vehicles.IsReferencedByAdOrBookingAsync(existing.Id, ct);
@@ -73,32 +76,31 @@ public class VehicleService : IVehicleService
                 ApplyUpdate(existing, model);
                 await _unitOfWork.SaveChangesAsync(ct);
                 await _unitOfWork.Vehicles.ReassignReferencesAsync(existing.Id, snapshot.Id, ct);
-                return true;
+                return ServiceResult.Ok();
             }
 
             ApplyUpdate(existing, model);
             await _unitOfWork.SaveChangesAsync(ct);
-            return true;
+            return ServiceResult.Ok();
         }, cancellationToken);
     }
 
-    public Task<VehicleModel?> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    public Task<ServiceResult> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
         return _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             var vehicle = await _unitOfWork.Vehicles.GetByIdForDeleteAsync(id, userId, ct);
             if (vehicle == null)
             {
-                return null;
+                return ServiceResult.NotFound("Vehicle not found.");
             }
 
             await _unitOfWork.Vehicles.LockForUpdateAsync(vehicle, ct);
             if (vehicle.IsDeleted || vehicle.IsSnapshot)
             {
-                return null;
+                return ServiceResult.NotFound("Vehicle not found.");
             }
 
-            var dto = vehicle.ToDto();
             if (await _unitOfWork.Vehicles.IsReferencedByAdOrBookingAsync(vehicle.Id, ct))
             {
                 vehicle.IsSnapshot = true;
@@ -109,7 +111,7 @@ public class VehicleService : IVehicleService
             }
 
             await _unitOfWork.SaveChangesAsync(ct);
-            return dto;
+            return ServiceResult.Ok();
         }, cancellationToken);
     }
 

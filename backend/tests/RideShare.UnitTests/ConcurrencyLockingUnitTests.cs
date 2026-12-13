@@ -516,7 +516,7 @@ public class ConcurrencyLockingUnitTests
 
         var deleted = await service.DeleteScheduleAsync(scheduleId, userId);
 
-        deleted.Should().BeTrue();
+        deleted.IsSuccess.Should().BeTrue();
         uow.OfferRepo.LockCalls.Should().Be(2);
         callLog.Should().ContainInOrder($"lock:{offer1.Id}", $"lock:{offer2.Id}", $"query:{offer2.Id}");
         uow.OfferRepo.RemovedOffers.Should().ContainSingle(o => o.Id == offer2.Id);
@@ -1486,12 +1486,12 @@ public class ConcurrencyLockingUnitTests
     private sealed class NoOpSavedAlertService : ISavedAlertService
     {
         public Task<PagedResult<SavedAlertModel>> GetAllByUserAsync(Guid userId, int page = 1, int pageSize = 20, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<SavedAlertModel?> GetByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ServiceResult<SavedAlertModel>> GetByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult<SavedAlertModel>> CreateAsync(CreateSavedAlertRequest request, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult<SavedAlertModel>> UpdateAsync(Guid id, UpdateSavedAlertRequest request, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult<SavedAlertModel>> SetActiveAsync(Guid id, bool isActive, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult<PagedResult<TransportAdListModel>>> GetMatchesAsync(Guid id, Guid userId, int page = 1, int pageSize = 20, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<bool> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ServiceResult> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task NotifyMatchingAlertsAsync(AlertMatchContext context, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 

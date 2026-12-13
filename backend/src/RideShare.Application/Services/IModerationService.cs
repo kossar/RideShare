@@ -24,12 +24,12 @@ public interface IModerationService
         Guid adminUserId,
         CancellationToken cancellationToken = default);
 
-    Task<ServiceResult<bool>> HideAdAsync(
+    Task<ServiceResult> HideAdAsync(
         string adType,
         Guid adId,
         CancellationToken cancellationToken = default);
 
-    Task<ServiceResult<bool>> DeleteReviewAsync(
+    Task<ServiceResult> DeleteReviewAsync(
         Guid reviewId,
         CancellationToken cancellationToken = default);
 

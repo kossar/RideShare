@@ -107,7 +107,7 @@ public class TransportsController : ControllerBase
             page,
             pageSize,
             cancellationToken);
-        return ToOkOrError(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -131,7 +131,7 @@ public class TransportsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _transportService.OfferForNeedAsync(needId, request, User.GetUserId()!.Value, cancellationToken);
-        return ToCreatedOrError(result);
+        return this.ToCreatedActionResult(result);
     }
 
     /// <summary>
@@ -155,7 +155,7 @@ public class TransportsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _transportService.RequestForOfferAsync(offerId, request, User.GetUserId()!.Value, cancellationToken);
-        return ToCreatedOrError(result);
+        return this.ToCreatedActionResult(result);
     }
 
     /// <summary>
@@ -172,7 +172,7 @@ public class TransportsController : ControllerBase
     public async Task<ActionResult<TransportMatchModel>> Accept(Guid id, CancellationToken cancellationToken = default)
     {
         var result = await _transportService.AcceptAsync(id, User.GetUserId()!.Value, cancellationToken);
-        return ToOkOrError(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -189,7 +189,7 @@ public class TransportsController : ControllerBase
     public async Task<ActionResult<TransportMatchModel>> Decline(Guid id, CancellationToken cancellationToken = default)
     {
         var result = await _transportService.DeclineAsync(id, User.GetUserId()!.Value, cancellationToken);
-        return ToOkOrError(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -210,7 +210,7 @@ public class TransportsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _transportService.CancelAsync(id, request, User.GetUserId()!.Value, cancellationToken);
-        return ToOkOrError(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -229,7 +229,7 @@ public class TransportsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _transportService.CompleteAsync(id, User.GetUserId()!.Value, cancellationToken);
-        return ToOkOrError(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -250,7 +250,7 @@ public class TransportsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _transportService.ReportNoShowAsync(id, request, User.GetUserId()!.Value, cancellationToken);
-        return ToOkOrError(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -272,7 +272,7 @@ public class TransportsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _transportService.DisputeNoShowAsync(id, request, User.GetUserId()!.Value, cancellationToken);
-        return ToOkOrError(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -289,7 +289,7 @@ public class TransportsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _transportService.GetByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
-        return ToOkOrError(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -323,7 +323,7 @@ public class TransportsController : ControllerBase
             pageSize,
             parsedStatus,
             cancellationToken);
-        return ToOkOrError(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -477,7 +477,7 @@ public class TransportsController : ControllerBase
             pageSize,
             parsedStatus,
             cancellationToken);
-        return ToOkOrError(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -518,7 +518,7 @@ public class TransportsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _chatService.GetMessagesAsync(id, User.GetUserId()!.Value, limit, before, after, cancellationToken);
-        return ToOkOrError(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -535,7 +535,7 @@ public class TransportsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _chatService.MarkMessagesAsReadAsync(id, User.GetUserId()!.Value, cancellationToken);
-        return ToOkOrError(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -559,7 +559,7 @@ public class TransportsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _chatService.SendMessageAsync(id, request, User.GetUserId()!.Value, cancellationToken);
-        return ToCreatedOrError(result);
+        return this.ToCreatedActionResult(result);
     }
 
     /// <summary>
@@ -580,12 +580,9 @@ public class TransportsController : ControllerBase
             User.GetUserId()!.Value,
             ResolveFrontendBaseUrl(),
             cancellationToken);
-        if (result.Outcome != ServiceOutcome.Success)
-        {
-            return this.ToProblemActionResult(result);
-        }
-
-        return File(result.Data!.Content, "text/calendar; charset=utf-8", result.Data.FileName);
+        return result.Match<IActionResult>(
+            file => File(file.Content, "text/calendar; charset=utf-8", file.FileName),
+            failure => this.ToProblemActionResult(failure));
     }
 
     /// <summary>
@@ -609,7 +606,7 @@ public class TransportsController : ControllerBase
             User.GetUserId()!.Value,
             ResolveFrontendBaseUrl(),
             cancellationToken);
-        return ToOkOrError(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -629,9 +626,7 @@ public class TransportsController : ControllerBase
             id,
             User.GetUserId()!.Value,
             cancellationToken);
-        return result.Outcome == ServiceOutcome.Success
-            ? NoContent()
-            : this.ToProblemActionResult(result);
+        return this.ToNoContentActionResult(result);
     }
 
     private string ResolveFrontendBaseUrl()
@@ -669,14 +664,4 @@ public class TransportsController : ControllerBase
         parsed = null;
         return false;
     }
-
-    private ActionResult<T> ToCreatedOrError<T>(ServiceResult<T> result) =>
-        result.Outcome == ServiceOutcome.Success
-            ? StatusCode(StatusCodes.Status201Created, result.Data)
-            : this.ToProblemActionResult(result);
-
-    private ActionResult<T> ToOkOrError<T>(ServiceResult<T> result) =>
-        result.Outcome == ServiceOutcome.Success
-            ? Ok(result.Data)
-            : this.ToProblemActionResult(result);
 }

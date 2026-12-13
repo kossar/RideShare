@@ -61,7 +61,7 @@ public class TransportService : ITransportService
         {
             return ServiceResult.Forbidden<TransportMatchModel>(
                 "You must verify your email address before offering a ride.",
-                ApiErrorCodes.EmailVerificationRequired);
+                ApiErrorCode.EmailVerificationRequired);
         }
 
         (ServiceResult<TransportMatchModel>? Failure, SubmissionCommitInfo? CommitInfo) outcome;
@@ -102,7 +102,7 @@ public class TransportService : ITransportService
                     return (
                         Failure: ServiceResult.Forbidden<TransportMatchModel>(
                             NoShowPolicyHelper.FormatCooldownRestrictionMessage(cooldownUntil!.Value),
-                            ApiErrorCodes.NoShowCooldown),
+                            ApiErrorCode.NoShowCooldown),
                         CommitInfo: (SubmissionCommitInfo?)null);
                 }
 
@@ -249,7 +249,7 @@ public class TransportService : ITransportService
         {
             return ServiceResult.Forbidden<TransportMatchModel>(
                 "You must verify your email address before requesting a seat.",
-                ApiErrorCodes.EmailVerificationRequired);
+                ApiErrorCode.EmailVerificationRequired);
         }
 
         (ServiceResult<TransportMatchModel>? Failure, SubmissionCommitInfo? CommitInfo) outcome;
@@ -290,7 +290,7 @@ public class TransportService : ITransportService
                     return (
                         Failure: ServiceResult.Forbidden<TransportMatchModel>(
                             NoShowPolicyHelper.FormatCooldownRestrictionMessage(cooldownUntil!.Value),
-                            ApiErrorCodes.NoShowCooldown),
+                            ApiErrorCode.NoShowCooldown),
                         CommitInfo: (SubmissionCommitInfo?)null);
                 }
 
@@ -535,7 +535,7 @@ public class TransportService : ITransportService
                 {
                     return ServiceResult.Conflict<TransportMatchModel>(
                         "Transport match is already accepted.",
-                        "already_accepted");
+                        ApiErrorCode.AlreadyAccepted);
                 }
 
                 if (transport.Status != ETransportStatus.Submitted)
@@ -645,7 +645,7 @@ public class TransportService : ITransportService
                 {
                     return ServiceResult.Conflict<TransportMatchModel>(
                         "Transport match is already declined.",
-                        "already_declined");
+                        ApiErrorCode.AlreadyDeclined);
                 }
 
                 if (transport.Status != ETransportStatus.Submitted)
@@ -706,7 +706,7 @@ public class TransportService : ITransportService
                 {
                     return ServiceResult.Conflict<TransportMatchModel>(
                         "Transport match is already cancelled.",
-                        "already_cancelled");
+                        ApiErrorCode.AlreadyCancelled);
                 }
 
                 if (transport.Status != ETransportStatus.Submitted && transport.Status != ETransportStatus.Accepted)
@@ -778,7 +778,7 @@ public class TransportService : ITransportService
                     return (
                         Failure: ServiceResult.Conflict<TransportMatchModel>(
                             "Transport match is already completed.",
-                            "already_completed"),
+                            ApiErrorCode.AlreadyCompleted),
                         CommitInfo: null);
                 }
 
@@ -931,7 +931,7 @@ public class TransportService : ITransportService
                     return (
                         Failure: ServiceResult.Conflict<TransportMatchModel>(
                             "Transport match is already marked as no-show.",
-                            "already_no_show"),
+                            ApiErrorCode.AlreadyNoShow),
                         CommitInfo: null);
                 }
 

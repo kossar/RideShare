@@ -61,13 +61,8 @@ public class AlertsController : ControllerBase
         Guid id,
         CancellationToken cancellationToken = default)
     {
-        var alert = await _savedAlertService.GetByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
-        if (alert == null)
-        {
-            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot find this id: " + id);
-        }
-
-        return Ok(alert);
+        var result = await _savedAlertService.GetByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -85,12 +80,7 @@ public class AlertsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _savedAlertService.CreateAsync(request, User.GetUserId()!.Value, cancellationToken);
-        if (result.Outcome != ServiceOutcome.Success || result.Data == null)
-        {
-            return this.ToProblemActionResult(result);
-        }
-
-        return CreatedAtAction(nameof(GetAlert), new { id = result.Data.Id }, result.Data);
+        return this.ToCreatedActionResult(result, nameof(GetAlert), alert => new { id = alert.Id });
     }
 
     /// <summary>
@@ -109,12 +99,7 @@ public class AlertsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _savedAlertService.UpdateAsync(id, request, User.GetUserId()!.Value, cancellationToken);
-        if (result.Outcome != ServiceOutcome.Success || result.Data == null)
-        {
-            return this.ToProblemActionResult(result);
-        }
-
-        return Ok(result.Data);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -133,12 +118,7 @@ public class AlertsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _savedAlertService.SetActiveAsync(id, request.IsActive, User.GetUserId()!.Value, cancellationToken);
-        if (result.Outcome != ServiceOutcome.Success || result.Data == null)
-        {
-            return this.ToProblemActionResult(result);
-        }
-
-        return Ok(result.Data);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -156,12 +136,7 @@ public class AlertsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _savedAlertService.GetMatchesAsync(id, User.GetUserId()!.Value, page, pageSize, cancellationToken);
-        if (result.Outcome != ServiceOutcome.Success || result.Data == null)
-        {
-            return this.ToProblemActionResult(result);
-        }
-
-        return Ok(result.Data);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -175,12 +150,7 @@ public class AlertsController : ControllerBase
         Guid id,
         CancellationToken cancellationToken = default)
     {
-        var deleted = await _savedAlertService.DeleteAsync(id, User.GetUserId()!.Value, cancellationToken);
-        if (!deleted)
-        {
-            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot delete. Cannot find id: " + id);
-        }
-
-        return NoContent();
+        var result = await _savedAlertService.DeleteAsync(id, User.GetUserId()!.Value, cancellationToken);
+        return this.ToNoContentActionResult(result);
     }
 }

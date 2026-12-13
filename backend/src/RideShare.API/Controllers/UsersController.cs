@@ -43,8 +43,6 @@ public class UsersController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _userProfileService.GetPublicProfileAsync(id, page, pageSize, cancellationToken);
-        return result.Outcome == ServiceOutcome.Success
-            ? Ok(result.Data)
-            : this.ToProblemActionResult(result);
+        return this.ToActionResult(result);
     }
 }

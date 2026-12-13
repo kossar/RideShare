@@ -59,7 +59,7 @@ public class SavedAlertService : ISavedAlertService
         };
     }
 
-    public async Task<SavedAlertModel?> GetByIdAsync(
+    public async Task<ServiceResult<SavedAlertModel>> GetByIdAsync(
         Guid id,
         Guid userId,
         CancellationToken cancellationToken = default)
@@ -67,12 +67,12 @@ public class SavedAlertService : ISavedAlertService
         var snapshot = await _unitOfWork.SavedAlerts.GetSnapshotByIdAsync(id, userId, cancellationToken);
         if (snapshot == null)
         {
-            return null;
+            return ServiceResult.NotFound<SavedAlertModel>("Saved alert not found.");
         }
 
         var model = snapshot.Model;
         model.MatchingActiveCount = await CountMatchingAdsAsync(model, snapshot.IsToDateWholeDay, userId, cancellationToken);
-        return model;
+        return ServiceResult.Ok(model);
     }
 
     public async Task<ServiceResult<SavedAlertModel>> CreateAsync(
@@ -111,7 +111,7 @@ public class SavedAlertService : ISavedAlertService
         var existing = await _unitOfWork.SavedAlerts.GetByIdForUpdateAsync(id, userId, cancellationToken);
         if (existing == null)
         {
-            return ServiceResult.NotFound<SavedAlertModel>("Cannot update. Cannot find id: " + id);
+            return ServiceResult.NotFound<SavedAlertModel>("Saved alert not found.");
         }
 
         ApplyRequestToEntity(existing, request);
@@ -131,7 +131,7 @@ public class SavedAlertService : ISavedAlertService
         var existing = await _unitOfWork.SavedAlerts.GetByIdForUpdateAsync(id, userId, cancellationToken);
         if (existing == null)
         {
-            return ServiceResult.NotFound<SavedAlertModel>("Cannot find id: " + id);
+            return ServiceResult.NotFound<SavedAlertModel>("Saved alert not found.");
         }
 
         if (!existing.IsActive && isActive)
@@ -162,7 +162,7 @@ public class SavedAlertService : ISavedAlertService
         var snapshot = await _unitOfWork.SavedAlerts.GetSnapshotByIdAsync(id, userId, cancellationToken);
         if (snapshot == null)
         {
-            return ServiceResult.NotFound<PagedResult<TransportAdListModel>>("Cannot find this id: " + id);
+            return ServiceResult.NotFound<PagedResult<TransportAdListModel>>("Saved alert not found.");
         }
 
         var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
@@ -248,7 +248,7 @@ public class SavedAlertService : ISavedAlertService
         });
     }
 
-    public async Task<bool> DeleteAsync(
+    public async Task<ServiceResult> DeleteAsync(
         Guid id,
         Guid userId,
         CancellationToken cancellationToken = default)
@@ -256,12 +256,12 @@ public class SavedAlertService : ISavedAlertService
         var existing = await _unitOfWork.SavedAlerts.GetByIdForDeleteAsync(id, userId, cancellationToken);
         if (existing == null)
         {
-            return false;
+            return ServiceResult.NotFound("Saved alert not found.");
         }
 
         _unitOfWork.SavedAlerts.Remove(existing);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return true;
+        return ServiceResult.Ok();
     }
 
     public async Task NotifyMatchingAlertsAsync(

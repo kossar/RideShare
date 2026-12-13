@@ -39,8 +39,6 @@ public class TripSharesController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _tripShareService.GetPublicTripShareAsync(token, cancellationToken);
-        return result.Outcome == ServiceOutcome.Success
-            ? Ok(result.Data)
-            : this.ToProblemActionResult(result);
+        return this.ToActionResult(result);
     }
 }

@@ -50,7 +50,7 @@ public class AccountController : ControllerBase
     {
         var userAgent = Request.Headers.UserAgent.ToString();
         var result = await _accountService.LoginAsync(dto, userAgent, cancellationToken);
-        return ToActionResult(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -76,7 +76,7 @@ public class AccountController : ControllerBase
 
         var userAgent = Request.Headers.UserAgent.ToString();
         var result = await _accountService.RegisterAsync(dto, userAgent, cancellationToken);
-        return ToActionResult(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -126,7 +126,7 @@ public class AccountController : ControllerBase
 
         var userAgent = Request.Headers.UserAgent.ToString();
         var result = await _accountService.RefreshAsync(dto, userAgent, idempotencyKey, cancellationToken);
-        return ToActionResult(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -143,18 +143,7 @@ public class AccountController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _accountService.LogoutAsync(dto, User.GetUserId(), User.GetSessionId(), cancellationToken);
-        return result.Outcome switch
-        {
-            AccountOutcome.Success => NoContent(),
-            AccountOutcome.Unauthorized => this.ProblemResponse(
-                StatusCodes.Status401Unauthorized,
-                CombineErrors(result.Errors, "Unauthorized."),
-                errorCode: result.ErrorCode ?? ApiErrorCodes.Unauthorized),
-            _ => this.ValidationProblemResponse(
-                result.Errors,
-                "Bad request.",
-                errorCode: result.ErrorCode ?? ApiErrorCodes.BadRequest)
-        };
+        return this.ToNoContentActionResult(result);
     }
 
     /// <summary>
@@ -178,7 +167,7 @@ public class AccountController : ControllerBase
         }
 
         var result = await _accountService.GetSessionsAsync(userId.Value, User.GetSessionId(), page, pageSize, cancellationToken);
-        return ToActionResult(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -200,18 +189,7 @@ public class AccountController : ControllerBase
         }
 
         var result = await _accountService.RevokeSessionAsync(userId.Value, id, cancellationToken);
-        return result.Outcome switch
-        {
-            AccountOutcome.Success => NoContent(),
-            AccountOutcome.NotFound => this.ProblemResponse(
-                StatusCodes.Status404NotFound,
-                CombineErrors(result.Errors, "Session not found."),
-                errorCode: result.ErrorCode ?? ApiErrorCodes.NotFound),
-            _ => this.ValidationProblemResponse(
-                result.Errors,
-                "Bad request.",
-                errorCode: result.ErrorCode ?? ApiErrorCodes.BadRequest)
-        };
+        return this.ToNoContentActionResult(result);
     }
 
     /// <summary>
@@ -231,8 +209,8 @@ public class AccountController : ControllerBase
             return UnauthorizedProblem();
         }
 
-        await _accountService.RevokeOtherSessionsAsync(userId.Value, User.GetSessionId(), cancellationToken);
-        return NoContent();
+        var result = await _accountService.RevokeOtherSessionsAsync(userId.Value, User.GetSessionId(), cancellationToken);
+        return this.ToNoContentActionResult(result);
     }
 
     /// <summary>
@@ -254,7 +232,7 @@ public class AccountController : ControllerBase
         }
 
         var result = await _accountService.GetProfileAsync(userId.Value, cancellationToken);
-        return ToActionResult(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -284,7 +262,7 @@ public class AccountController : ControllerBase
             userAgent,
             User.GetSessionId(),
             cancellationToken);
-        return ToActionResult(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -316,7 +294,7 @@ public class AccountController : ControllerBase
             userAgent,
             User.GetSessionId(),
             cancellationToken);
-        return ToActionResult(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -334,7 +312,7 @@ public class AccountController : ControllerBase
     public async Task<ActionResult<Message>> ForgotPassword([FromBody] ForgotPasswordRequest dto, CancellationToken cancellationToken)
     {
         var result = await _accountService.ForgotPasswordAsync(dto, cancellationToken);
-        return ToActionResult(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -351,7 +329,7 @@ public class AccountController : ControllerBase
     public async Task<ActionResult<Message>> ResetPassword([FromBody] ResetPasswordRequest dto, CancellationToken cancellationToken)
     {
         var result = await _accountService.ResetPasswordAsync(dto, cancellationToken);
-        return ToActionResult(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -368,7 +346,7 @@ public class AccountController : ControllerBase
     public async Task<ActionResult<Message>> ConfirmEmail([FromBody] ConfirmEmailRequest dto, CancellationToken cancellationToken)
     {
         var result = await _accountService.ConfirmEmailAsync(dto, cancellationToken);
-        return ToActionResult(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -392,7 +370,7 @@ public class AccountController : ControllerBase
         }
 
         var result = await _accountService.ResendConfirmationEmailAsync(userId.Value, cancellationToken);
-        return ToActionResult(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -416,7 +394,7 @@ public class AccountController : ControllerBase
         }
 
         var result = await _accountService.ExportDataAsync(userId.Value, cancellationToken);
-        return ToActionResult(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -427,6 +405,7 @@ public class AccountController : ControllerBase
     [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
     [Produces("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteProfile(CancellationToken cancellationToken)
@@ -438,22 +417,7 @@ public class AccountController : ControllerBase
         }
 
         var result = await _accountService.DeleteProfileAsync(userId.Value, cancellationToken);
-        return result.Outcome switch
-        {
-            AccountOutcome.Success => NoContent(),
-            AccountOutcome.NotFound => this.ProblemResponse(
-                StatusCodes.Status404NotFound,
-                CombineErrors(result.Errors, "User not found."),
-                errorCode: result.ErrorCode ?? ApiErrorCodes.NotFound),
-            AccountOutcome.BadRequest => this.ValidationProblemResponse(
-                result.Errors,
-                "Bad request.",
-                errorCode: result.ErrorCode ?? ApiErrorCodes.BadRequest),
-            _ => this.ProblemResponse(
-                StatusCodes.Status401Unauthorized,
-                CombineErrors(result.Errors, "Unauthorized."),
-                errorCode: result.ErrorCode ?? ApiErrorCodes.Unauthorized)
-        };
+        return this.ToNoContentActionResult(result);
     }
 
     /// <summary>
@@ -505,9 +469,7 @@ public class AccountController : ControllerBase
         }
 
         var result = await _userBlockService.BlockUserAsync(userId.Value, dto, cancellationToken);
-        return result.Outcome == ServiceOutcome.Success
-            ? StatusCode(StatusCodes.Status201Created, result.Data)
-            : this.ToProblemActionResult(result);
+        return this.ToCreatedActionResult(result);
     }
 
     /// <summary>
@@ -531,9 +493,7 @@ public class AccountController : ControllerBase
         }
 
         var result = await _userBlockService.UnblockUserAsync(userId.Value, blockedUserId, cancellationToken);
-        return result.Outcome == ServiceOutcome.Success
-            ? NoContent()
-            : this.ToProblemActionResult(result);
+        return this.ToNoContentActionResult(result);
     }
 
     private ActionResult UnauthorizedProblem() =>
@@ -541,28 +501,4 @@ public class AccountController : ControllerBase
             StatusCodes.Status401Unauthorized,
             "Authentication is required to access this resource.",
             errorCode: ApiErrorCodes.Unauthorized);
-
-    private ActionResult<T> ToActionResult<T>(AccountResult<T> result) => result.Outcome switch
-    {
-        AccountOutcome.Success => Ok(result.Data),
-        AccountOutcome.Unauthorized => this.ProblemResponse(
-            StatusCodes.Status401Unauthorized,
-            CombineErrors(result.Errors, "Unauthorized."),
-            errorCode: result.ErrorCode ?? ApiErrorCodes.Unauthorized),
-        AccountOutcome.LockedOut => this.ProblemResponse(
-            StatusCodes.Status423Locked,
-            CombineErrors(result.Errors, "Account is locked."),
-            errorCode: result.ErrorCode ?? ApiErrorCodes.AccountLocked),
-        AccountOutcome.NotFound => this.ProblemResponse(
-            StatusCodes.Status404NotFound,
-            CombineErrors(result.Errors, "Not found."),
-            errorCode: result.ErrorCode ?? ApiErrorCodes.NotFound),
-        _ => this.ValidationProblemResponse(
-            result.Errors,
-            "Bad request.",
-            errorCode: result.ErrorCode ?? ApiErrorCodes.BadRequest)
-    };
-
-    private static string CombineErrors(List<string> errors, string fallback) =>
-        errors.Count > 0 ? string.Join(" ", errors) : fallback;
 }

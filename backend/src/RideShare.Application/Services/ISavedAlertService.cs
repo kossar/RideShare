@@ -28,7 +28,7 @@ public interface ISavedAlertService
         int pageSize = PaginationParams.DefaultPageSize,
         CancellationToken cancellationToken = default);
 
-    Task<SavedAlertModel?> GetByIdAsync(
+    Task<ServiceResult<SavedAlertModel>> GetByIdAsync(
         Guid id,
         Guid userId,
         CancellationToken cancellationToken = default);
@@ -57,7 +57,7 @@ public interface ISavedAlertService
         int pageSize = PaginationParams.DefaultPageSize,
         CancellationToken cancellationToken = default);
 
-    Task<bool> DeleteAsync(
+    Task<ServiceResult> DeleteAsync(
         Guid id,
         Guid userId,
         CancellationToken cancellationToken = default);

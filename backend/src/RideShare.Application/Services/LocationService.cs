@@ -26,33 +26,36 @@ public class LocationService : ILocationService
         return _unitOfWork.Locations.GetPagedByUserAsync(userId, normalizedPage, normalizedPageSize, cancellationToken);
     }
 
-    public Task<LocationModel?> GetByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult<LocationModel>> GetByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        return _unitOfWork.Locations.GetDtoByIdAsync(id, userId, cancellationToken);
+        var location = await _unitOfWork.Locations.GetDtoByIdAsync(id, userId, cancellationToken);
+        return location == null
+            ? ServiceResult.NotFound<LocationModel>("Location not found.")
+            : ServiceResult.Ok(location);
     }
 
-    public async Task<LocationModel> CreateAsync(CreateUpdateLocationModel model, Guid userId, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult<LocationModel>> CreateAsync(CreateUpdateLocationModel model, Guid userId, CancellationToken cancellationToken = default)
     {
         var entity = model.ToEntity(userId);
         var added = _unitOfWork.Locations.Add(entity);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return added.ToDto();
+        return ServiceResult.Ok(added.ToDto());
     }
 
-    public Task<bool> UpdateAsync(Guid id, CreateUpdateLocationModel model, Guid userId, CancellationToken cancellationToken = default)
+    public Task<ServiceResult> UpdateAsync(Guid id, CreateUpdateLocationModel model, Guid userId, CancellationToken cancellationToken = default)
     {
         return _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             var existing = await _unitOfWork.Locations.GetByIdForUpdateAsync(id, userId, ct);
             if (existing == null)
             {
-                return false;
+                return ServiceResult.NotFound("Location not found.");
             }
 
             await _unitOfWork.Locations.LockForUpdateAsync(existing, ct);
             if (existing.IsDeleted || existing.IsSnapshot)
             {
-                return false;
+                return ServiceResult.NotFound("Location not found.");
             }
 
             var isReferenced = await _unitOfWork.Locations.IsReferencedByAdOrBookingAsync(existing.Id, ct);
@@ -75,29 +78,29 @@ public class LocationService : ILocationService
                 ApplyUpdate(existing, model);
                 await _unitOfWork.SaveChangesAsync(ct);
                 await _unitOfWork.Locations.ReassignReferencesAsync(existing.Id, snapshot.Id, ct);
-                return true;
+                return ServiceResult.Ok();
             }
 
             ApplyUpdate(existing, model);
             await _unitOfWork.SaveChangesAsync(ct);
-            return true;
+            return ServiceResult.Ok();
         }, cancellationToken);
     }
 
-    public Task<bool> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    public Task<ServiceResult> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
         return _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             var location = await _unitOfWork.Locations.GetByIdForDeleteAsync(id, userId, ct);
             if (location == null)
             {
-                return false;
+                return ServiceResult.NotFound("Location not found.");
             }
 
             await _unitOfWork.Locations.LockForUpdateAsync(location, ct);
             if (location.IsDeleted || location.IsSnapshot)
             {
-                return false;
+                return ServiceResult.NotFound("Location not found.");
             }
 
             if (await _unitOfWork.Locations.IsReferencedByAdOrBookingAsync(location.Id, ct))
@@ -110,7 +113,7 @@ public class LocationService : ILocationService
             }
 
             await _unitOfWork.SaveChangesAsync(ct);
-            return true;
+            return ServiceResult.Ok();
         }, cancellationToken);
     }
 

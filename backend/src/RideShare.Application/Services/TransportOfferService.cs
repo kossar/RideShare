@@ -65,15 +65,18 @@ public class TransportOfferService : ITransportOfferService
             cancellationToken);
     }
 
-    public Task<TransportOfferModel?> GetByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult<TransportOfferModel>> GetByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default)
     {
-        return _unitOfWork.TransportOffers.GetDtoByIdAsync(id, viewerUserId, cancellationToken);
+        var offer = await _unitOfWork.TransportOffers.GetDtoByIdAsync(id, viewerUserId, cancellationToken);
+        return offer == null
+            ? ServiceResult.NotFound<TransportOfferModel>("Ride offer listing not found.")
+            : ServiceResult.Ok(offer);
     }
 
     public async Task<TransportOfferModel?> CreateAsync(CreateUpdateTransportOfferModel model, Guid userId, CancellationToken cancellationToken = default)
     {
         var result = await CreateResultAsync(model, userId, cancellationToken);
-        return result.Outcome == ServiceOutcome.Success ? result.Data : null;
+        return result.IsSuccess ? result.Data : null;
     }
 
     public async Task<ServiceResult<TransportOfferModel>> CreateResultAsync(CreateUpdateTransportOfferModel model, Guid userId, CancellationToken cancellationToken = default)
@@ -82,7 +85,7 @@ public class TransportOfferService : ITransportOfferService
         {
             return ServiceResult.Forbidden<TransportOfferModel>(
                 "You must verify your email address before posting a ride offer.",
-                ApiErrorCodes.EmailVerificationRequired);
+                ApiErrorCode.EmailVerificationRequired);
         }
 
         var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
@@ -91,7 +94,7 @@ public class TransportOfferService : ITransportOfferService
         {
             return ServiceResult.Forbidden<TransportOfferModel>(
                 NoShowPolicyHelper.FormatCooldownRestrictionMessage(cooldownUntil!.Value),
-                ApiErrorCodes.NoShowCooldown);
+                ApiErrorCode.NoShowCooldown);
         }
 
         var created = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
@@ -223,33 +226,33 @@ public class TransportOfferService : ITransportOfferService
         return ServiceResult.Ok(created.Dto);
     }
 
-    public async Task<ServiceResult<bool>> UpdateAsync(Guid id, UpdateTransportOfferRequest model, Guid userId, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult> UpdateAsync(Guid id, UpdateTransportOfferRequest model, Guid userId, CancellationToken cancellationToken = default)
     {
         var updateState = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             var existing = await _unitOfWork.TransportOffers.GetByIdForUpdateAsync(id, userId, ct);
             if (existing == null)
             {
-                return UpdateFailure(ServiceResult.NotFound<bool>("Cannot update. Cannot find id: " + id));
+                return UpdateFailure(ServiceResult.NotFound("Ride offer listing not found."));
             }
 
             await _unitOfWork.TransportOffers.LockForUpdateAsync(existing, ct);
             if (existing.IsDeleted)
             {
-                return UpdateFailure(ServiceResult.NotFound<bool>("Cannot update. Cannot find id: " + id));
+                return UpdateFailure(ServiceResult.NotFound("Ride offer listing not found."));
             }
 
             var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
             if (existing.StartAt <= utcNow)
             {
                 return UpdateFailure(
-                    ServiceResult.Conflict<bool>("Cannot update a ride offer after its scheduled departure time."));
+                    ServiceResult.Conflict("Cannot update a ride offer after its scheduled departure time."));
             }
 
             if (await _unitOfWork.Transports.HasHistoricalOrPastAcceptedMatchForOfferAsync(existing.Id, utcNow, ct))
             {
                 return UpdateFailure(
-                    ServiceResult.Conflict<bool>(
+                    ServiceResult.Conflict(
                         "Cannot update a ride offer that has completed, no-show, or past accepted matches."));
             }
 
@@ -281,7 +284,7 @@ public class TransportOfferService : ITransportOfferService
             if (model.AvailableSeatCount < maxOccupiedSeats)
             {
                 return UpdateFailure(
-                    ServiceResult.Conflict<bool>(
+                    ServiceResult.Conflict(
                         $"Available seat count cannot be reduced below currently accepted seats ({maxOccupiedSeats})."));
             }
 
@@ -301,7 +304,7 @@ public class TransportOfferService : ITransportOfferService
             var normalizedStartAt = AdFilterParams.ToUtc(model.StartAt);
             if (normalizedStartAt <= utcNow)
             {
-                return UpdateFailure(ServiceResult.BadRequest<bool>("Departure time must be in the future."));
+                return UpdateFailure(ServiceResult.BadRequest("Departure time must be in the future."));
             }
 
             var startResult = await AdReferenceHelper.ResolveUpdatedLocationAsync(
@@ -314,7 +317,7 @@ public class TransportOfferService : ITransportOfferService
                 ct);
             if (!startResult.Found)
             {
-                return UpdateFailure(ServiceResult.NotFound<bool>("Referenced start location was not found."));
+                return UpdateFailure(ServiceResult.NotFound("Referenced start location was not found."));
             }
 
             var destResult = await AdReferenceHelper.ResolveUpdatedLocationAsync(
@@ -327,7 +330,7 @@ public class TransportOfferService : ITransportOfferService
                 ct);
             if (!destResult.Found)
             {
-                return UpdateFailure(ServiceResult.NotFound<bool>("Referenced destination location was not found."));
+                return UpdateFailure(ServiceResult.NotFound("Referenced destination location was not found."));
             }
 
             var vehicleResult = await AdReferenceHelper.ResolveUpdatedVehicleAsync(
@@ -340,7 +343,7 @@ public class TransportOfferService : ITransportOfferService
                 ct);
             if (!vehicleResult.Found)
             {
-                return UpdateFailure(ServiceResult.NotFound<bool>("Referenced vehicle was not found."));
+                return UpdateFailure(ServiceResult.NotFound("Referenced vehicle was not found."));
             }
 
             var changedFields = new List<string>(5);
@@ -446,14 +449,14 @@ public class TransportOfferService : ITransportOfferService
                 : "your ride";
 
             return (
-                Result: ServiceResult.Ok(true),
+                Result: ServiceResult.Ok(),
                 MaterialChanged: changedFields.Count > 0,
                 RouteLabel: routeLabel,
                 ChangedFieldsSummary: string.Join(", ", changedFields),
                 ActiveMatches: activeMatches);
         }, cancellationToken);
 
-        if (updateState.Result.Outcome != ServiceOutcome.Success)
+        if (!updateState.Result.IsSuccess)
         {
             return updateState.Result;
         }
@@ -473,11 +476,11 @@ public class TransportOfferService : ITransportOfferService
     }
 
     private static (
-        ServiceResult<bool> Result,
+        ServiceResult Result,
         bool MaterialChanged,
         string RouteLabel,
         string ChangedFieldsSummary,
-        IReadOnlyList<ActiveMatchCascadeInfo> ActiveMatches) UpdateFailure(ServiceResult<bool> result) =>
+        IReadOnlyList<ActiveMatchCascadeInfo> ActiveMatches) UpdateFailure(ServiceResult result) =>
         (result, false, string.Empty, string.Empty, []);
 
     private static bool HasStopLocationsChanged(
@@ -515,7 +518,7 @@ public class TransportOfferService : ITransportOfferService
         return false;
     }
 
-    private static ServiceResult<bool>? ValidateStopUpdatesAgainstBookings(
+    private static ServiceResult? ValidateStopUpdatesAgainstBookings(
         List<TransportOfferStop> activeExistingStops,
         IReadOnlyList<StopLocationModel>? incoming,
         IReadOnlyList<BookedSegmentInfo> protectedSegments)
@@ -532,12 +535,12 @@ public class TransportOfferService : ITransportOfferService
             {
                 if (!seenIds.Add(inc.Id.Value))
                 {
-                    return ServiceResult.BadRequest<bool>("Duplicate stop identifiers are not allowed.");
+                    return ServiceResult.BadRequest("Duplicate stop identifiers are not allowed.");
                 }
 
                 if (!existingById.ContainsKey(inc.Id.Value))
                 {
-                    return ServiceResult.BadRequest<bool>("Referenced stop location was not found on this offer.");
+                    return ServiceResult.BadRequest("Referenced stop location was not found on this offer.");
                 }
             }
         }
@@ -566,13 +569,13 @@ public class TransportOfferService : ITransportOfferService
         {
             if (segment.PickupStopId.HasValue && !seenIds.Contains(segment.PickupStopId.Value))
             {
-                return ServiceResult.Conflict<bool>(
+                return ServiceResult.Conflict(
                     "Cannot remove intermediate stops that are referenced by active bookings.");
             }
 
             if (segment.DropoffStopId.HasValue && !seenIds.Contains(segment.DropoffStopId.Value))
             {
-                return ServiceResult.Conflict<bool>(
+                return ServiceResult.Conflict(
                     "Cannot remove intermediate stops that are referenced by active bookings.");
             }
 
@@ -582,7 +585,7 @@ public class TransportOfferService : ITransportOfferService
                 segment.DropoffStopId);
             if (resolutionError != SegmentResolutionError.None)
             {
-                return ServiceResult.Conflict<bool>(
+                return ServiceResult.Conflict(
                     "Cannot reorder intermediate stops in a way that invalidates active bookings.");
             }
         }
@@ -637,7 +640,7 @@ public class TransportOfferService : ITransportOfferService
         }
     }
 
-    public async Task<ServiceResult<bool>> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
         var deleteState = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
@@ -645,7 +648,7 @@ public class TransportOfferService : ITransportOfferService
             if (offer == null)
             {
                 return (
-                    Result: ServiceResult.NotFound<bool>("Cannot delete. Cannot find id: " + id),
+                    Result: ServiceResult.NotFound("Ride offer listing not found."),
                     Cascade: MatchCascadeResult.Empty);
             }
 
@@ -653,7 +656,7 @@ public class TransportOfferService : ITransportOfferService
             if (offer.IsDeleted)
             {
                 return (
-                    Result: ServiceResult.NotFound<bool>("Cannot delete. Cannot find id: " + id),
+                    Result: ServiceResult.NotFound("Ride offer listing not found."),
                     Cascade: MatchCascadeResult.Empty);
             }
 
@@ -661,7 +664,7 @@ public class TransportOfferService : ITransportOfferService
             if (await _unitOfWork.Transports.HasHistoricalOrPastAcceptedMatchForOfferAsync(offer.Id, utcNow, ct))
             {
                 return (
-                    Result: ServiceResult.Conflict<bool>(
+                    Result: ServiceResult.Conflict(
                         "Cannot delete a ride offer that has completed, no-show, or past accepted matches."),
                     Cascade: MatchCascadeResult.Empty);
             }
@@ -680,10 +683,10 @@ public class TransportOfferService : ITransportOfferService
             }
             _unitOfWork.TransportOffers.Remove(offer);
             await _unitOfWork.SaveChangesAsync(ct);
-            return (Result: ServiceResult.Ok(true), Cascade: cascade);
+            return (Result: ServiceResult.Ok(), Cascade: cascade);
         }, cancellationToken);
 
-        if (deleteState.Result.Outcome != ServiceOutcome.Success)
+        if (!deleteState.Result.IsSuccess)
         {
             return deleteState.Result;
         }
@@ -692,11 +695,11 @@ public class TransportOfferService : ITransportOfferService
         return deleteState.Result;
     }
 
-    public async Task<bool> DeleteScheduleAsync(Guid scheduleId, Guid userId, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult> DeleteScheduleAsync(Guid scheduleId, Guid userId, CancellationToken cancellationToken = default)
     {
         if (scheduleId == Guid.Empty)
         {
-            return false;
+            return ServiceResult.NotFound("No future occurrences found for this schedule.");
         }
 
         var cascadeState = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
@@ -748,10 +751,10 @@ public class TransportOfferService : ITransportOfferService
 
         if (!cascadeState.Found)
         {
-            return false;
+            return ServiceResult.NotFound("No future occurrences found for this schedule.");
         }
 
         await _matchLifecycleService.DispatchCancellationNotificationsAsync(cascadeState.Cascade, CancellationToken.None);
-        return true;
+        return ServiceResult.Ok();
     }
 }

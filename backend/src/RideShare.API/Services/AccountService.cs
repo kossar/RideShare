@@ -57,7 +57,7 @@ internal sealed class AccountService : IAccountService
         _realtimeSessionRevoker = realtimeSessionRevoker ?? NullRealtimeSessionRevoker.Instance;
     }
 
-    public async Task<AccountResult<JwtResponse>> LoginAsync(
+    public async Task<ServiceResult<JwtResponse>> LoginAsync(
         Login dto,
         string? userAgent = null,
         CancellationToken cancellationToken = default)
@@ -66,7 +66,7 @@ internal sealed class AccountService : IAccountService
         if (appUser == null || appUser.IsDeleted)
         {
             _logger.LogWarning("WebApi login failed: user not found or deleted");
-            return AccountResult.Unauthorized<JwtResponse>("Invalid email or password.", ApiErrorCodes.InvalidCredentials);
+            return ServiceResult.Unauthorized<JwtResponse>("Invalid email or password.", ApiErrorCode.InvalidCredentials);
         }
 
         var result = await _signInManager.CheckPasswordSignInAsync(appUser, dto.Password, lockoutOnFailure: true);
@@ -79,9 +79,9 @@ internal sealed class AccountService : IAccountService
             await _realtimeSessionRevoker.DisconnectUserAsync(appUser.Id, cancellationToken);
 
             _logger.LogWarning("WebApi login blocked: user {UserId} is locked out", appUser.Id);
-            return AccountResult.LockedOut<JwtResponse>(
+            return ServiceResult.LockedOut<JwtResponse>(
                 "Account is temporarily locked due to multiple failed login attempts.",
-                ApiErrorCodes.AccountLocked);
+                ApiErrorCode.AccountLocked);
         }
 
         if (result.Succeeded)
@@ -89,14 +89,14 @@ internal sealed class AccountService : IAccountService
             var deviceName = ResolveDeviceName(dto.DeviceName, userAgent);
             var response = await CreateSessionAndJwtResponseAsync(appUser, deviceName, cancellationToken);
             _logger.LogInformation("WebApi login succeeded for user {UserId}", appUser.Id);
-            return AccountResult.Ok(response);
+            return ServiceResult.Ok(response);
         }
 
         _logger.LogWarning("WebApi login failed: bad password for user {UserId}", appUser.Id);
-        return AccountResult.Unauthorized<JwtResponse>("Invalid email or password.", ApiErrorCodes.InvalidCredentials);
+        return ServiceResult.Unauthorized<JwtResponse>("Invalid email or password.", ApiErrorCode.InvalidCredentials);
     }
 
-    public async Task<AccountResult<JwtResponse>> RegisterAsync(
+    public async Task<ServiceResult<JwtResponse>> RegisterAsync(
         Register dto,
         string? userAgent = null,
         CancellationToken cancellationToken = default)
@@ -106,7 +106,7 @@ internal sealed class AccountService : IAccountService
         if (existingUser != null)
         {
             _logger.LogWarning("Registration attempt for existing user {UserId}", existingUser.Id);
-            return AccountResult.BadRequest<JwtResponse>("Registration failed. Please check your details and try again.");
+            return ServiceResult.BadRequest<JwtResponse>("Registration failed. Please check your details and try again.");
         }
 
         var appUser = new User
@@ -123,7 +123,7 @@ internal sealed class AccountService : IAccountService
         var result = await _userManager.CreateAsync(appUser, dto.Password);
         if (!result.Succeeded)
         {
-            return AccountResult.BadRequest<JwtResponse>(result.Errors.Select(e => e.Description));
+            return ServiceResult.BadRequest<JwtResponse>(ExtractIdentityErrors(result, "Registration failed."));
         }
 
         _logger.LogInformation("User {UserId} created a new account", appUser.Id);
@@ -131,10 +131,10 @@ internal sealed class AccountService : IAccountService
         var deviceName = ResolveDeviceName(dto.DeviceName, userAgent);
         var response = await CreateSessionAndJwtResponseAsync(appUser, deviceName, cancellationToken);
         _logger.LogInformation("WebApi login after registration for user {UserId}", appUser.Id);
-        return AccountResult.Ok(response);
+        return ServiceResult.Ok(response);
     }
 
-    public async Task<AccountResult<JwtResponse>> RefreshAsync(
+    public async Task<ServiceResult<JwtResponse>> RefreshAsync(
         RefreshTokenRequest dto,
         string? userAgent = null,
         string? idempotencyKey = null,
@@ -144,7 +144,7 @@ internal sealed class AccountService : IAccountService
         var rawToken = dto.RefreshToken.Trim();
         if (string.IsNullOrEmpty(rawToken))
         {
-            return AccountResult.Unauthorized<JwtResponse>(invalidTokenMessage, ApiErrorCodes.InvalidRefreshToken);
+            return ServiceResult.Unauthorized<JwtResponse>(invalidTokenMessage, ApiErrorCode.InvalidRefreshToken);
         }
 
         var tokenHash = HashRefreshToken(rawToken);
@@ -294,7 +294,7 @@ internal sealed class AccountService : IAccountService
                 await _realtimeSessionRevoker.DisconnectUserAsync(rotationResult.UserId, cancellationToken);
             }
 
-            return AccountResult.Unauthorized<JwtResponse>(invalidTokenMessage, ApiErrorCodes.InvalidRefreshToken);
+            return ServiceResult.Unauthorized<JwtResponse>(invalidTokenMessage, ApiErrorCode.InvalidRefreshToken);
         }
 
         if (rotationResult.Status == RefreshRotationStatus.GraceReplay)
@@ -305,10 +305,10 @@ internal sealed class AccountService : IAccountService
         }
 
         var response = await BuildJwtResponseAsync(rotationResult.User, rotationResult.FamilyId, rotationResult.NewRawToken);
-        return AccountResult.Ok(response);
+        return ServiceResult.Ok(response);
     }
 
-    public async Task<AccountResult<bool>> LogoutAsync(
+    public async Task<ServiceResult> LogoutAsync(
         LogoutRequest? dto,
         Guid? authenticatedUserId,
         Guid? authenticatedSessionId,
@@ -329,7 +329,7 @@ internal sealed class AccountService : IAccountService
                 await _realtimeSessionRevoker.DisconnectSessionAsync(existing.UserId, existing.FamilyId, cancellationToken);
             }
 
-            return AccountResult.Ok(true);
+            return ServiceResult.Ok();
         }
 
         if (authenticatedUserId.HasValue)
@@ -349,13 +349,13 @@ internal sealed class AccountService : IAccountService
                 await _realtimeSessionRevoker.DisconnectUserAsync(authenticatedUserId.Value, cancellationToken);
             }
 
-            return AccountResult.Ok(true);
+            return ServiceResult.Ok();
         }
 
-        return AccountResult.Unauthorized<bool>("Authentication or refresh token is required.");
+        return ServiceResult.Unauthorized("Authentication or refresh token is required.");
     }
 
-    public async Task<AccountResult<PagedResult<SessionModel>>> GetSessionsAsync(
+    public async Task<ServiceResult<PagedResult<SessionModel>>> GetSessionsAsync(
         Guid userId,
         Guid? currentSessionId,
         int page = PaginationParams.DefaultPage,
@@ -370,10 +370,10 @@ internal sealed class AccountService : IAccountService
             pageSize,
             cancellationToken);
 
-        return AccountResult.Ok(sessions);
+        return ServiceResult.Ok(sessions);
     }
 
-    public async Task<AccountResult<bool>> RevokeSessionAsync(
+    public async Task<ServiceResult> RevokeSessionAsync(
         Guid userId,
         Guid sessionId,
         CancellationToken cancellationToken = default)
@@ -386,17 +386,17 @@ internal sealed class AccountService : IAccountService
             cancellationToken);
         if (session == null)
         {
-            return AccountResult.NotFound<bool>("Session not found.");
+            return ServiceResult.NotFound("Session not found.");
         }
 
         await _unitOfWork.RefreshTokens.RevokeFamilyAsync(session.FamilyId, userId, now, cancellationToken);
         await _unitOfWork.UserDevices.SoftDeleteBySessionFamilyAsync(userId, session.FamilyId, now, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         await _realtimeSessionRevoker.DisconnectSessionAsync(userId, session.FamilyId, cancellationToken);
-        return AccountResult.Ok(true);
+        return ServiceResult.Ok();
     }
 
-    public async Task<AccountResult<bool>> RevokeOtherSessionsAsync(
+    public async Task<ServiceResult> RevokeOtherSessionsAsync(
         Guid userId,
         Guid? currentSessionId,
         CancellationToken cancellationToken = default)
@@ -417,15 +417,15 @@ internal sealed class AccountService : IAccountService
             await _realtimeSessionRevoker.DisconnectUserAsync(userId, cancellationToken);
         }
 
-        return AccountResult.Ok(true);
+        return ServiceResult.Ok();
     }
 
-    public async Task<AccountResult<UserProfile>> GetProfileAsync(Guid userId, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult<UserProfile>> GetProfileAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         var appUser = await _userManager.FindByIdAsync(userId.ToString());
         if (appUser == null || appUser.IsDeleted)
         {
-            return AccountResult.NotFound<UserProfile>("User profile not found.");
+            return ServiceResult.NotFound<UserProfile>("User profile not found.");
         }
 
         var (averageRating, reviewCount) = await _reviewService.GetRatingStatsForUserAsync(appUser.Id, cancellationToken);
@@ -433,10 +433,10 @@ internal sealed class AccountService : IAccountService
             ? await _unitOfWork.Transports.GetActiveUpcomingMatchCountForUserAsync(appUser.Id, DateTime.UtcNow, cancellationToken)
             : 0;
         var roles = (await _userManager.GetRolesAsync(appUser)).ToArray();
-        return AccountResult.Ok(MapToUserProfile(appUser, roles, averageRating, reviewCount, upcomingMatchCount));
+        return ServiceResult.Ok(MapToUserProfile(appUser, roles, averageRating, reviewCount, upcomingMatchCount));
     }
 
-    public async Task<AccountResult<UserProfile>> UpdateProfileAsync(
+    public async Task<ServiceResult<UserProfile>> UpdateProfileAsync(
         Guid userId,
         UpdateProfileRequest dto,
         string? userAgent = null,
@@ -444,7 +444,7 @@ internal sealed class AccountService : IAccountService
         CancellationToken cancellationToken = default)
     {
         var trimmedEmail = dto.Email.Trim();
-        List<string>? identityErrors = null;
+        IReadOnlyList<string>? identityErrors = null;
         (User? User, JwtResponse? JwtResponse, bool EmailChanged) updateOutcome;
 
         try
@@ -471,14 +471,14 @@ internal sealed class AccountService : IAccountService
                     var setEmailResult = await _userManager.SetEmailAsync(appUser, trimmedEmail);
                     if (!setEmailResult.Succeeded)
                     {
-                        identityErrors = setEmailResult.Errors.Select(e => e.Description).ToList();
+                        identityErrors = ExtractIdentityErrors(setEmailResult, "Failed to update email address.");
                         throw new IdentityRollbackException();
                     }
 
                     var setUserNameResult = await _userManager.SetUserNameAsync(appUser, trimmedEmail);
                     if (!setUserNameResult.Succeeded)
                     {
-                        identityErrors = setUserNameResult.Errors.Select(e => e.Description).ToList();
+                        identityErrors = ExtractIdentityErrors(setUserNameResult, "Failed to update username.");
                         throw new IdentityRollbackException();
                     }
                 }
@@ -495,7 +495,7 @@ internal sealed class AccountService : IAccountService
                 var updateResult = await _userManager.UpdateAsync(appUser);
                 if (!updateResult.Succeeded)
                 {
-                    identityErrors = updateResult.Errors.Select(e => e.Description).ToList();
+                    identityErrors = ExtractIdentityErrors(updateResult, "Failed to update profile.");
                     throw new IdentityRollbackException();
                 }
 
@@ -524,12 +524,12 @@ internal sealed class AccountService : IAccountService
         }
         catch (IdentityRollbackException)
         {
-            return AccountResult.BadRequest<UserProfile>(identityErrors ?? ["Failed to update profile."]);
+            return ServiceResult.BadRequest<UserProfile>(identityErrors ?? ["Failed to update profile."]);
         }
 
         if (updateOutcome.User == null)
         {
-            return AccountResult.NotFound<UserProfile>("User profile not found.");
+            return ServiceResult.NotFound<UserProfile>("User profile not found.");
         }
 
         if (updateOutcome.JwtResponse != null)
@@ -548,7 +548,7 @@ internal sealed class AccountService : IAccountService
         var upcomingMatchCount = _matchLifecycleService != null
             ? await _unitOfWork.Transports.GetActiveUpcomingMatchCountForUserAsync(updateOutcome.User.Id, DateTime.UtcNow, cancellationToken)
             : 0;
-        return AccountResult.Ok(MapToUserProfile(
+        return ServiceResult.Ok(MapToUserProfile(
             updateOutcome.User,
             roles,
             averageRating,
@@ -557,7 +557,7 @@ internal sealed class AccountService : IAccountService
             updateOutcome.JwtResponse));
     }
 
-    public async Task<AccountResult<JwtResponse>> ChangePasswordAsync(
+    public async Task<ServiceResult<JwtResponse>> ChangePasswordAsync(
         Guid userId,
         ChangePasswordRequest dto,
         string? userAgent = null,
@@ -566,7 +566,7 @@ internal sealed class AccountService : IAccountService
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        List<string>? identityErrors = null;
+        IReadOnlyList<string>? identityErrors = null;
         (Guid UserId, JwtResponse? Response) outcome;
 
         try
@@ -583,7 +583,7 @@ internal sealed class AccountService : IAccountService
                 if (!result.Succeeded)
                 {
                     _logger.LogWarning("Password change failed for user {UserId}", appUser.Id);
-                    identityErrors = result.Errors.Select(e => e.Description).ToList();
+                    identityErrors = ExtractIdentityErrors(result, "Failed to change password.");
                     throw new IdentityRollbackException();
                 }
 
@@ -615,20 +615,20 @@ internal sealed class AccountService : IAccountService
         }
         catch (IdentityRollbackException)
         {
-            return AccountResult.BadRequest<JwtResponse>(identityErrors ?? ["Failed to change password."]);
+            return ServiceResult.BadRequest<JwtResponse>(identityErrors ?? ["Failed to change password."]);
         }
 
         if (outcome.Response == null)
         {
-            return AccountResult.NotFound<JwtResponse>("User profile not found.");
+            return ServiceResult.NotFound<JwtResponse>("User profile not found.");
         }
 
         await _realtimeSessionRevoker.DisconnectUserAsync(outcome.UserId, CancellationToken.None);
         _logger.LogInformation("Password changed successfully for user {UserId}", outcome.UserId);
-        return AccountResult.Ok(outcome.Response);
+        return ServiceResult.Ok(outcome.Response);
     }
 
-    public async Task<AccountResult<Message>> ForgotPasswordAsync(
+    public async Task<ServiceResult<Message>> ForgotPasswordAsync(
         ForgotPasswordRequest dto,
         CancellationToken cancellationToken = default)
     {
@@ -638,7 +638,7 @@ internal sealed class AccountService : IAccountService
         if (appUser == null || appUser.IsDeleted || string.IsNullOrWhiteSpace(appUser.Email))
         {
             _logger.LogInformation("Password reset requested for non-existent or deleted account");
-            return AccountResult.Ok(new Message(uniformMessage));
+            return ServiceResult.Ok(new Message(uniformMessage));
         }
 
         var token = await _userManager.GeneratePasswordResetTokenAsync(appUser);
@@ -653,10 +653,10 @@ internal sealed class AccountService : IAccountService
 
         await _emailSender.SendAsync(emailMessage, cancellationToken);
         _logger.LogInformation("Password reset email queued for user {UserId}", appUser.Id);
-        return AccountResult.Ok(new Message(uniformMessage));
+        return ServiceResult.Ok(new Message(uniformMessage));
     }
 
-    public async Task<AccountResult<Message>> ConfirmEmailAsync(
+    public async Task<ServiceResult<Message>> ConfirmEmailAsync(
         ConfirmEmailRequest dto,
         CancellationToken cancellationToken = default)
     {
@@ -666,7 +666,7 @@ internal sealed class AccountService : IAccountService
         if (appUser == null || appUser.IsDeleted)
         {
             _logger.LogWarning("Email confirmation failed: user not found or deleted");
-            return AccountResult.BadRequest<Message>(invalidTokenMessage);
+            return ServiceResult.BadRequest<Message>(invalidTokenMessage);
         }
 
         var result = await _userManager.ConfirmEmailAsync(appUser, dto.Token);
@@ -677,10 +677,10 @@ internal sealed class AccountService : IAccountService
                 string.Equals(e.Code, "InvalidToken", StringComparison.OrdinalIgnoreCase));
             if (hasInvalidToken)
             {
-                return AccountResult.BadRequest<Message>(invalidTokenMessage);
+                return ServiceResult.BadRequest<Message>(invalidTokenMessage);
             }
 
-            return AccountResult.BadRequest<Message>(result.Errors.Select(e => e.Description));
+            return ServiceResult.BadRequest<Message>(ExtractIdentityErrors(result, invalidTokenMessage));
         }
 
         appUser.ModifiedAt = DateTime.UtcNow;
@@ -691,34 +691,34 @@ internal sealed class AccountService : IAccountService
         }
 
         _logger.LogInformation("Email confirmed successfully for user {UserId}", appUser.Id);
-        return AccountResult.Ok(new Message("Your email address has been confirmed."));
+        return ServiceResult.Ok(new Message("Your email address has been confirmed."));
     }
 
-    public async Task<AccountResult<Message>> ResendConfirmationEmailAsync(
+    public async Task<ServiceResult<Message>> ResendConfirmationEmailAsync(
         Guid userId,
         CancellationToken cancellationToken = default)
     {
         var appUser = await _userManager.FindByIdAsync(userId.ToString());
         if (appUser == null || appUser.IsDeleted)
         {
-            return AccountResult.NotFound<Message>("User profile not found.");
+            return ServiceResult.NotFound<Message>("User profile not found.");
         }
 
         if (string.IsNullOrWhiteSpace(appUser.Email))
         {
-            return AccountResult.BadRequest<Message>("User does not have an email address.");
+            return ServiceResult.BadRequest<Message>("User does not have an email address.");
         }
 
         if (appUser.EmailConfirmed)
         {
-            return AccountResult.BadRequest<Message>("Your email address is already confirmed.");
+            return ServiceResult.BadRequest<Message>("Your email address is already confirmed.");
         }
 
         await SendVerificationEmailAsync(appUser, cancellationToken);
-        return AccountResult.Ok(new Message("Verification email sent. Please check your inbox."));
+        return ServiceResult.Ok(new Message("Verification email sent. Please check your inbox."));
     }
 
-    public async Task<AccountResult<Message>> ResetPasswordAsync(
+    public async Task<ServiceResult<Message>> ResetPasswordAsync(
         ResetPasswordRequest dto,
         CancellationToken cancellationToken = default)
     {
@@ -726,7 +726,7 @@ internal sealed class AccountService : IAccountService
 
         const string invalidTokenMessage = "Invalid or expired password reset token.";
         var trimmedEmail = dto.Email.Trim();
-        List<string>? identityErrors = null;
+        IReadOnlyList<string>? identityErrors = null;
         Guid resetUserId;
 
         try
@@ -749,7 +749,7 @@ internal sealed class AccountService : IAccountService
                         string.Equals(e.Code, "InvalidToken", StringComparison.OrdinalIgnoreCase));
                     identityErrors = hasInvalidToken
                         ? [invalidTokenMessage]
-                        : result.Errors.Select(e => e.Description).ToList();
+                        : ExtractIdentityErrors(result, invalidTokenMessage);
                     throw new IdentityRollbackException();
                 }
 
@@ -769,31 +769,31 @@ internal sealed class AccountService : IAccountService
         }
         catch (IdentityRollbackException)
         {
-            return AccountResult.BadRequest<Message>(identityErrors ?? [invalidTokenMessage]);
+            return ServiceResult.BadRequest<Message>(identityErrors ?? [invalidTokenMessage]);
         }
 
         await _realtimeSessionRevoker.DisconnectUserAsync(resetUserId, CancellationToken.None);
         _logger.LogInformation("Password reset succeeded for user {UserId}", resetUserId);
-        return AccountResult.Ok(new Message("Your password has been reset successfully."));
+        return ServiceResult.Ok(new Message("Your password has been reset successfully."));
     }
 
-    public async Task<AccountResult<AccountDataExportModel>> ExportDataAsync(
+    public async Task<ServiceResult<AccountDataExportModel>> ExportDataAsync(
         Guid userId,
         CancellationToken cancellationToken = default)
     {
         var export = await _accountDataExportRepository.GetUserDataExportAsync(userId, cancellationToken);
         if (export == null)
         {
-            return AccountResult.NotFound<AccountDataExportModel>("User profile not found.");
+            return ServiceResult.NotFound<AccountDataExportModel>("User profile not found.");
         }
 
         _logger.LogInformation("User {UserId} exported their account data", userId);
-        return AccountResult.Ok(export);
+        return ServiceResult.Ok(export);
     }
 
-    public async Task<AccountResult<bool>> DeleteProfileAsync(Guid userId, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult> DeleteProfileAsync(Guid userId, CancellationToken cancellationToken = default)
     {
-        List<string>? identityErrors = null;
+        IReadOnlyList<string>? identityErrors = null;
         (bool Deleted, MatchCascadeResult Cascade) outcome;
         try
         {
@@ -832,28 +832,28 @@ internal sealed class AccountService : IAccountService
                 var emailResult = await _userManager.SetEmailAsync(appUser, anonymizedEmail);
                 if (!emailResult.Succeeded)
                 {
-                    identityErrors = emailResult.Errors.Select(e => e.Description).ToList();
+                    identityErrors = ExtractIdentityErrors(emailResult, "Failed to delete account.");
                     throw new IdentityRollbackException();
                 }
 
                 var userNameResult = await _userManager.SetUserNameAsync(appUser, anonymizedEmail);
                 if (!userNameResult.Succeeded)
                 {
-                    identityErrors = userNameResult.Errors.Select(e => e.Description).ToList();
+                    identityErrors = ExtractIdentityErrors(userNameResult, "Failed to delete account.");
                     throw new IdentityRollbackException();
                 }
 
                 var updateResult = await _userManager.UpdateAsync(appUser);
                 if (!updateResult.Succeeded)
                 {
-                    identityErrors = updateResult.Errors.Select(e => e.Description).ToList();
+                    identityErrors = ExtractIdentityErrors(updateResult, "Failed to delete account.");
                     throw new IdentityRollbackException();
                 }
 
                 var stampResult = await _userManager.UpdateSecurityStampAsync(appUser);
                 if (!stampResult.Succeeded)
                 {
-                    identityErrors = stampResult.Errors.Select(e => e.Description).ToList();
+                    identityErrors = ExtractIdentityErrors(stampResult, "Failed to delete account.");
                     throw new IdentityRollbackException();
                 }
 
@@ -870,12 +870,12 @@ internal sealed class AccountService : IAccountService
         }
         catch (IdentityRollbackException)
         {
-            return AccountResult.BadRequest<bool>(identityErrors ?? ["Failed to delete account."]);
+            return ServiceResult.BadRequest(identityErrors ?? ["Failed to delete account."]);
         }
 
         if (!outcome.Deleted)
         {
-            return AccountResult.NotFound<bool>("User profile not found.");
+            return ServiceResult.NotFound("User profile not found.");
         }
 
         try
@@ -896,7 +896,7 @@ internal sealed class AccountService : IAccountService
         }
 
         _logger.LogInformation("User {UserId} soft-deleted and anonymized their account", userId);
-        return AccountResult.Ok(true);
+        return ServiceResult.Ok();
     }
 
     private async Task<JwtResponse> CreateSessionAndJwtResponseAsync(
@@ -1227,6 +1227,15 @@ internal sealed class AccountService : IAccountService
             : "https://rideshare.ee";
 
         return $"{baseUrl}{relativePath}?email={Uri.EscapeDataString(email)}&token={Uri.EscapeDataString(token)}";
+    }
+
+    private static string[] ExtractIdentityErrors(IdentityResult result, string fallback)
+    {
+        var errors = result.Errors
+            .Select(e => e.Description)
+            .Where(d => !string.IsNullOrWhiteSpace(d))
+            .ToArray();
+        return errors.Length > 0 ? errors : [fallback];
     }
 
     private sealed class IdentityRollbackException : Exception;
