@@ -7,7 +7,11 @@ import { AppContextProvider } from "../../context/AppContext";
 import TransportOffersIndex from "../../containers/transport-offers/TransportOffersIndex";
 import { AlertService } from "../../services/AlertService";
 import { BaseService } from "../../services/BaseService";
-import { buildAdListEndpoint, parseAdFiltersFromSearchParams } from "./AdFilterBar";
+import AdFilterBar, {
+  buildAdListEndpoint,
+  EMPTY_AD_FILTERS,
+  parseAdFiltersFromSearchParams,
+} from "./AdFilterBar";
 
 describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
   afterEach(() => {
@@ -647,5 +651,61 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
 
     const activeFiltersGroup = screen.getByLabelText("Aktiivsed filtrid");
     expect(within(activeFiltersGroup).getByText(/Koridor kuni: Tartu/i)).toBeInTheDocument();
+  });
+
+  it("navigates to /identity/login rather than an unmatched 404 route when an unauthenticated user clicks Save alert for this search", async () => {
+    const user = userEvent.setup();
+    const createAlertSpy = vi.spyOn(AlertService, "create");
+
+    const LoginRouteProbe = () => {
+      const loc = useLocation();
+      const state = loc.state as { from?: { pathname?: string; search?: string } } | null;
+      return (
+        <div>
+          Route: {loc.pathname} | From: {state?.from?.pathname}
+          {state?.from?.search}
+        </div>
+      );
+    };
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers?originCity=Tallinn&destinationCity=Tartu"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: null, firstname: "", lastname: "" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route
+              path="/transportoffers"
+              element={
+                <AdFilterBar
+                  adType="Offer"
+                  filters={EMPTY_AD_FILTERS}
+                  totalCount={0}
+                  loading={false}
+                  onApply={vi.fn()}
+                  onReset={vi.fn()}
+                  onSortChange={vi.fn()}
+                />
+              }
+            />
+            <Route path="/identity/login" element={<LoginRouteProbe />} />
+            <Route path="*" element={<div>Page404</div>} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await user.click(screen.getByRole("button", { name: /Salvesta otsingu teavitus/i }));
+
+    expect(
+      await screen.findByText(
+        "Route: /identity/login | From: /transportoffers?originCity=Tallinn&destinationCity=Tartu"
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Page404")).not.toBeInTheDocument();
+    expect(createAlertSpy).not.toHaveBeenCalled();
   });
 });
