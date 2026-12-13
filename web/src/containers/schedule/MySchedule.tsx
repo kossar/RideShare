@@ -38,7 +38,7 @@ import { alpha } from "@mui/material/styles";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink, useSearchParams } from "react-router-dom";
-import type { ScheduleItemModel } from "../../api/types";
+import type { ReviewModel, ScheduleItemModel } from "../../api/types";
 import CancelMatchDialog from "../../components/ads/CancelMatchDialog";
 import DisputeNoShowDialog from "../../components/ads/DisputeNoShowDialog";
 import { getMatchStatusBadge, isMatchChatReadOnly } from "../../components/ads/MatchCard";
@@ -133,7 +133,7 @@ const MySchedule = () => {
     counterpartName?: string | null;
     routeLabel: string;
   } | null>(null);
-  const [reviewSuccess, setReviewSuccess] = useState(false);
+  const [reviewSuccessState, setReviewSuccessState] = useState<"hidden" | "published" | null>(null);
   const [cancelTarget, setCancelTarget] = useState<{
     id: string;
     status?: string | null;
@@ -166,13 +166,13 @@ const MySchedule = () => {
     );
   }, []);
 
-  const handleReviewSubmitted = useCallback((transportId: string) => {
+  const handleReviewSubmitted = useCallback((transportId: string, review?: ReviewModel) => {
     setItems((prev) =>
       prev.map((item) =>
         item.id === transportId ? { ...item, canReview: false, hasReviewed: true } : item
       )
     );
-    setReviewSuccess(true);
+    setReviewSuccessState(review?.isPublished ? "published" : "hidden");
   }, []);
 
   const canCancelScheduleItem = (item: ScheduleItemModel): boolean =>
@@ -758,9 +758,11 @@ const MySchedule = () => {
         </Tabs>
       </Box>
 
-      {reviewSuccess ? (
-        <Alert severity="success" onClose={() => setReviewSuccess(false)} sx={{ mb: 2 }}>
-          {t("reviews.submitSuccess")}
+      {reviewSuccessState ? (
+        <Alert severity="success" onClose={() => setReviewSuccessState(null)} sx={{ mb: 2 }}>
+          {reviewSuccessState === "published"
+            ? t("reviews.submitSuccessPublished")
+            : t("reviews.submitSuccess")}
         </Alert>
       ) : null}
 
@@ -816,12 +818,19 @@ const MySchedule = () => {
           <Typography variant="body2" fontWeight={600}>
             {t("schedule.pendingReviewsBanner", { count: pendingReviews.length })}
           </Typography>
+          <Typography variant="caption" color="text.secondary" display="block">
+            {t("schedule.pendingReviewsBlindNote")}
+          </Typography>
           {pendingReviews.length === 1 ? (
             <Typography variant="caption" color="text.secondary" display="block">
               {pendingReviews[0].originCity} → {pendingReviews[0].destinationCity}
               {pendingReviews[0].counterpartName ? ` (${pendingReviews[0].counterpartName})` : ""}
             </Typography>
           ) : null}
+        </Alert>
+      ) : activeTab === "needsReview" && !loading && loadError === null ? (
+        <Alert severity="info" variant="outlined" sx={{ mb: 2 }}>
+          {t("schedule.pendingReviewsBlindNote")}
         </Alert>
       ) : null}
 

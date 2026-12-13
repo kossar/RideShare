@@ -385,10 +385,10 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
             PosterFirstName = tn.User != null ? tn.User.FirstName : null,
             PosterEmailConfirmed = tn.User != null && tn.User.EmailConfirmed,
             PosterReviewCount = tn.User != null
-                ? tn.User.ReviewsReceived!.Count(r => !r.IsDeleted)
+                ? tn.User.ReviewsReceived!.Count(r => !r.IsDeleted && r.IsPublished)
                 : 0,
             PosterAverageRating = tn.User != null
-                ? tn.User.ReviewsReceived!.Where(r => !r.IsDeleted).Average(r => (double?)r.Rating)
+                ? tn.User.ReviewsReceived!.Where(r => !r.IsDeleted && r.IsPublished).Average(r => (double?)r.Rating)
                 : null,
             LuggageSize = tn.LuggageSize == null
                 ? null
@@ -478,10 +478,10 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                         ContactUnlocked = contactUnlocked,
                         EmailConfirmed = tn.User.EmailConfirmed,
                         ReviewCount = tn.User.ReviewsReceived != null
-                            ? tn.User.ReviewsReceived.Count(r => !r.IsDeleted)
+                            ? tn.User.ReviewsReceived.Count(r => !r.IsDeleted && r.IsPublished)
                             : 0,
                         AverageRating = tn.User.ReviewsReceived != null
-                            ? tn.User.ReviewsReceived.Where(r => !r.IsDeleted).Average(r => (double?)r.Rating)
+                            ? tn.User.ReviewsReceived.Where(r => !r.IsDeleted && r.IsPublished).Average(r => (double?)r.Rating)
                             : null
                     },
                 PersonCount = tn.PersonCount,

@@ -13,4 +13,17 @@ public class Review : DomainEntity
     public Transport? Transport { get; set; }
     public int Rating { get; set; }
     public string? Comment { get; set; }
+    public bool IsPublished { get; private set; }
+    public DateTime? PublishedAt { get; private set; }
+
+    public void Publish(DateTime publishedAtUtc)
+    {
+        if (IsPublished)
+        {
+            return;
+        }
+
+        IsPublished = true;
+        PublishedAt = publishedAtUtc;
+    }
 }

@@ -9,6 +9,17 @@ public interface IReviewRepository
     Task<bool> ExistsAsync(Guid reviewerId, Guid transportId, CancellationToken cancellationToken = default);
     Task<Review?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         Task.FromResult<Review?>(null);
+    Task<Review?> GetCounterpartReviewForTransportAsync(
+        Guid transportId,
+        Guid actingReviewerId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<Review?>(null);
+    Task<int> PublishExpiredWindowReviewsAsync(
+        DateTime windowCutoffUtc,
+        DateTime publishedAtUtc,
+        int batchSize,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(0);
     void Remove(Review review) { }
     Task<HashSet<Guid>> GetReviewerIdsForTransportAsync(Guid transportId, CancellationToken cancellationToken = default);
     Task<ReviewModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default);

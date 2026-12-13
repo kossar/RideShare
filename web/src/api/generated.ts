@@ -2219,6 +2219,9 @@ export interface components {
             /** Format: int32 */
             rating: number;
             comment?: string | null;
+            isPublished: boolean;
+            /** Format: date-time */
+            publishedAt?: string | null;
             /** Format: date-time */
             createdAt: string;
         };

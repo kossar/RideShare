@@ -699,6 +699,7 @@
     "viewFullSchedule": "View full schedule",
     "pendingReviewsBanner_one": "You have {{count}} completed ride waiting for your review.",
     "pendingReviewsBanner_other": "You have {{count}} completed rides waiting for your review.",
+    "pendingReviewsBlindNote": "Reviews are double-blind and open for 14 days after departure: your rating is revealed only after both participants submit or the 14-day window ends.",
     "paginationAria": "Schedule pagination",
     "tabsLabel": "Schedule filter",
     "tabUpcoming": "Upcoming",
@@ -945,7 +946,9 @@
     "commentPlaceholder": "Share your experience from this ride…",
     "submit": "Submit review",
     "submitFailed": "Failed to submit review.",
-    "submitSuccess": "Thank you! Your review has been saved."
+    "submitSuccess": "Thank you! Your review has been saved. It will be revealed once your ride companion submits theirs or after the 14-day window closes.",
+    "submitSuccessPublished": "Thank you! Your review is saved and both reviews are now published on your profiles.",
+    "blindWindowInfo": "Double-blind review: your rating and comment stay hidden until your ride companion submits theirs or the 14-day review window closes."
   },
   "moderation": {
     "reportButton": "Report listing",

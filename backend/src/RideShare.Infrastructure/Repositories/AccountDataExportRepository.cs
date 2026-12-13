@@ -169,7 +169,7 @@ public sealed class AccountDataExportRepository : IAccountDataExportRepository
 
         var reviews = await _dbContext.Reviews
             .AsNoTracking()
-            .Where(r => !r.IsDeleted && (r.ReviewerId == userId || r.RevieweeId == userId))
+            .Where(r => !r.IsDeleted && (r.ReviewerId == userId || (r.RevieweeId == userId && r.IsPublished)))
             .OrderByDescending(r => r.CreatedAt)
             .ThenByDescending(r => r.Id)
             .Take(MaxExportItems)

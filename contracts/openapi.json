@@ -10746,6 +10746,7 @@
         "required": [
           "createdAt",
           "id",
+          "isPublished",
           "rating",
           "revieweeId",
           "reviewerId",
@@ -10795,6 +10796,14 @@
           },
           "comment": {
             "type": "string",
+            "nullable": true
+          },
+          "isPublished": {
+            "type": "boolean"
+          },
+          "publishedAt": {
+            "type": "string",
+            "format": "date-time",
             "nullable": true
           },
           "createdAt": {

@@ -327,8 +327,8 @@ internal static class TransportAdQueryHelper
             query = query.Where(x =>
                 x.User != null
                 && x.User.ReviewsReceived != null
-                && x.User.ReviewsReceived.Any(r => !r.IsDeleted)
-                && x.User.ReviewsReceived.Where(r => !r.IsDeleted).Average(r => (double?)r.Rating) >= minRating);
+                && x.User.ReviewsReceived.Any(r => !r.IsDeleted && r.IsPublished)
+                && x.User.ReviewsReceived.Where(r => !r.IsDeleted && r.IsPublished).Average(r => (double?)r.Rating) >= minRating);
         }
 
         return query;

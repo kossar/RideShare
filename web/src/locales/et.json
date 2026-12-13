@@ -699,6 +699,7 @@
     "viewFullSchedule": "Vaata kogu plaani",
     "pendingReviewsBanner_one": "Sul on {{count}} lõpetatud sõit, mis ootab sinu hinnangut.",
     "pendingReviewsBanner_other": "Sul on {{count}} lõpetatud sõitu, mis ootavad sinu hinnangut.",
+    "pendingReviewsBlindNote": "Hinnangud on kahepoolsed pimehinnangud 14 päeva jooksul pärast väljumist: sinu hinnang avaldatakse alles siis, kui mõlemad osapooled on hinnanud või 14-päevane aken sulgub.",
     "paginationAria": "Plaani leheküljed",
     "tabsLabel": "Plaani filter",
     "tabUpcoming": "Eelseisvad",
@@ -945,7 +946,9 @@
     "commentPlaceholder": "Jaga oma kogemust sõidust…",
     "submit": "Saada hinnang",
     "submitFailed": "Hinnangu saatmine ebaõnnestus.",
-    "submitSuccess": "Aitäh! Sinu hinnang on salvestatud."
+    "submitSuccess": "Aitäh! Sinu hinnang on salvestatud. See avaldatakse pärast kaaslase hinnangut või 14 päeva möödumisel.",
+    "submitSuccessPublished": "Aitäh! Sinu hinnang on salvestatud ja mõlemad hinnangud on nüüd profiilidel nähtavad.",
+    "blindWindowInfo": "Kahepoolne pimehinnang: sinu hinne ja kommentaar jäävad peidetuks, kuni sõidukaaslane saadab oma hinnangu või 14-päevane hindamisaken sulgub."
   },
   "moderation": {
     "reportButton": "Teata kuulutusest",

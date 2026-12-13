@@ -590,7 +590,15 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsPublished")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("PublishedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("Rating")
@@ -613,7 +621,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasFilter("\"IsDeleted\" = false");
 
-                    b.HasIndex("RevieweeId", "IsDeleted", "CreatedAt");
+                    b.HasIndex("RevieweeId", "IsDeleted", "IsPublished", "CreatedAt");
+
+                    b.HasIndex(new[] { "IsDeleted", "IsPublished", "TransportId" }, "IX_Reviews_IsDeleted_IsPublished_TransportId");
 
                     b.ToTable("Reviews");
                 });

@@ -349,11 +349,15 @@ public class AppDbContext : IdentityDbContext<
             .OnDelete(DeleteBehavior.Restrict);
 
         builder.Entity<Review>().Property(r => r.Comment).HasMaxLength(500);
+        builder.Entity<Review>().Property(r => r.IsPublished).HasDefaultValue(false);
         builder.Entity<Review>()
             .HasIndex(r => new { r.ReviewerId, r.TransportId })
             .IsUnique()
             .HasFilter("\"IsDeleted\" = false");
-        builder.Entity<Review>().HasIndex(r => new { r.RevieweeId, r.IsDeleted, r.CreatedAt });
+        builder.Entity<Review>().HasIndex(r => new { r.RevieweeId, r.IsDeleted, r.IsPublished, r.CreatedAt });
+        builder.Entity<Review>().HasIndex(
+            r => new { r.IsDeleted, r.IsPublished, r.TransportId },
+            "IX_Reviews_IsDeleted_IsPublished_TransportId");
 
         // Report
         builder.Entity<Report>()

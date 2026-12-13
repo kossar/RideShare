@@ -24,6 +24,71 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
         return Queryable.FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
     }
 
+    public Task<Review?> GetCounterpartReviewForTransportAsync(
+        Guid transportId,
+        Guid actingReviewerId,
+        CancellationToken cancellationToken = default)
+    {
+        return Queryable.FirstOrDefaultAsync(
+            r => r.TransportId == transportId && r.ReviewerId != actingReviewerId,
+            cancellationToken);
+    }
+
+    public async Task<int> PublishExpiredWindowReviewsAsync(
+        DateTime windowCutoffUtc,
+        DateTime publishedAtUtc,
+        int batchSize,
+        CancellationToken cancellationToken = default)
+    {
+        var candidateIds = await ReadOnlyQueryable
+            .Where(r => !r.IsPublished
+                        && r.Transport != null
+                        && !r.Transport.IsDeleted
+                        && r.Transport.TransportNeed != null
+                        && r.Transport.TransportOffer != null
+                        && (r.Transport.TransportNeed.IsAd
+                            ? r.Transport.TransportNeed.StartAt
+                            : r.Transport.TransportOffer.StartAt) < windowCutoffUtc)
+            .OrderBy(r => r.CreatedAt)
+            .ThenBy(r => r.Id)
+            .Select(r => r.Id)
+            .Take(batchSize)
+            .ToListAsync(cancellationToken);
+
+        if (candidateIds.Count == 0)
+        {
+            return 0;
+        }
+
+        if (DbContext.Database.IsRelational())
+        {
+            return await DbSet
+                .Where(r => candidateIds.Contains(r.Id) && !r.IsDeleted && !r.IsPublished)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(r => r.IsPublished, true)
+                        .SetProperty(r => r.PublishedAt, publishedAtUtc)
+                        .SetProperty(r => r.ModifiedAt, publishedAtUtc),
+                    cancellationToken);
+        }
+
+        var entities = await Queryable
+            .Where(r => candidateIds.Contains(r.Id) && !r.IsPublished)
+            .ToListAsync(cancellationToken);
+
+        foreach (var entity in entities)
+        {
+            entity.Publish(publishedAtUtc);
+        }
+
+        if (entities.Count > 0)
+        {
+            await DbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        return entities.Count;
+    }
+
     public async Task<HashSet<Guid>> GetReviewerIdsForTransportAsync(
         Guid transportId,
         CancellationToken cancellationToken = default)
@@ -95,7 +160,7 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
         var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
         var skip = PaginationParams.CalculateSkip(normalizedPage, normalizedPageSize);
 
-        var query = ReadOnlyQueryable.Where(r => r.RevieweeId == revieweeUserId);
+        var query = ReadOnlyQueryable.Where(r => r.RevieweeId == revieweeUserId && r.IsPublished);
         var totalCount = await query.CountAsync(cancellationToken);
         if (totalCount == 0 || skip >= totalCount)
         {
@@ -150,6 +215,8 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
                 : null,
             Rating = r.Rating,
             Comment = r.Comment,
+            IsPublished = r.IsPublished,
+            PublishedAt = r.PublishedAt,
             CreatedAt = r.CreatedAt
         });
 
@@ -158,7 +225,7 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
         CancellationToken cancellationToken = default)
     {
         var stats = await ReadOnlyQueryable
-            .Where(r => r.RevieweeId == revieweeUserId)
+            .Where(r => r.RevieweeId == revieweeUserId && r.IsPublished)
             .GroupBy(_ => 1)
             .Select(g => new
             {

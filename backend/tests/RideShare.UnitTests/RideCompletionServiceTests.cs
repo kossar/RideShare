@@ -391,6 +391,37 @@ public class RideCompletionServiceTests
         uow.TransportRepo.ClaimedUntilByTransport.Should().NotContainKey(transportId);
     }
 
+    [Fact]
+    public async Task CompleteDueRidesAsync_PublishesExpiredWindowReviews()
+    {
+        var uow = new StubUnitOfWork();
+        uow.ReviewRepo.PublishReturnCount = 3;
+        var notifier = new RecordingNotificationService();
+        var service = new RideCompletionService(uow, notifier, NullLogger<RideCompletionService>.Instance);
+
+        var count = await service.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100, FixedNow);
+
+        count.Should().Be(0);
+        uow.ReviewRepo.PublishCalls.Should().ContainSingle();
+        uow.ReviewRepo.PublishCalls[0].WindowCutoffUtc.Should().Be(FixedNow.AddDays(-14));
+        uow.ReviewRepo.PublishCalls[0].PublishedAtUtc.Should().Be(FixedNow);
+        uow.ReviewRepo.PublishCalls[0].BatchSize.Should().Be(100);
+    }
+
+    [Fact]
+    public async Task CompleteDueRidesAsync_WhenPublishExpiredWindowReviewsFails_ClearsChangeTrackerWithoutThrowing()
+    {
+        var uow = new StubUnitOfWork();
+        uow.ReviewRepo.ThrowOnPublish = true;
+        var notifier = new RecordingNotificationService();
+        var service = new RideCompletionService(uow, notifier, NullLogger<RideCompletionService>.Instance);
+
+        var count = await service.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100, FixedNow);
+
+        count.Should().Be(0);
+        uow.ClearChangeTrackerCalls.Should().Be(1);
+    }
+
     private sealed class RecordingRealtimeNotifier : IRealtimeNotifier
     {
         public List<(IReadOnlyCollection<Guid> Participants, MatchStatusChangedEvent Event)> StatusEvents { get; } = [];
@@ -721,6 +752,26 @@ public class RideCompletionServiceTests
     private sealed class StubReviewRepository : IReviewRepository
     {
         public Dictionary<Guid, HashSet<Guid>> ReviewersByTransport { get; } = [];
+        public List<(DateTime WindowCutoffUtc, DateTime PublishedAtUtc, int BatchSize)> PublishCalls { get; } = [];
+        public int PublishReturnCount { get; set; }
+        public bool ThrowOnPublish { get; set; }
+
+        public Task<int> PublishExpiredWindowReviewsAsync(
+            DateTime windowCutoffUtc,
+            DateTime publishedAtUtc,
+            int batchSize,
+            CancellationToken cancellationToken = default)
+        {
+            if (ThrowOnPublish)
+            {
+                throw new InvalidOperationException("Simulated publish failure.");
+            }
+
+            PublishCalls.Add((windowCutoffUtc, publishedAtUtc, batchSize));
+            var count = PublishReturnCount;
+            PublishReturnCount = 0;
+            return Task.FromResult(count);
+        }
 
         public Task<HashSet<Guid>> GetReviewerIdsForTransportAsync(Guid transportId, CancellationToken cancellationToken = default)
         {

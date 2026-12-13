@@ -434,6 +434,8 @@ describe("AdDetail page (stops, auth refresh, reviews, reliability, suggestions)
         reviewerName: "Mari Kask",
         revieweeId: "user-1",
         rating: 5,
+        isPublished: false,
+        publishedAt: null,
         createdAt: "2026-12-12T00:00:00Z",
       },
     });

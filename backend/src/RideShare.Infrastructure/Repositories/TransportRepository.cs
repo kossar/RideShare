@@ -373,8 +373,30 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 t.Status,
                 t.TransportNeed!.UserId,
                 t.TransportOffer!.UserId,
-                t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt))
+                t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt,
+                t.TransportNeed.User == null || t.TransportNeed.User.IsDeleted,
+                t.TransportOffer.User == null || t.TransportOffer.User.IsDeleted,
+                t.TransportNeed.User != null ? (t.TransportNeed.User.FirstName + " " + t.TransportNeed.User.LastName).Trim() : null,
+                t.TransportOffer.User != null ? (t.TransportOffer.User.FirstName + " " + t.TransportOffer.User.LastName).Trim() : null,
+                t.TransportNeed.IsAd
+                    ? (t.TransportNeed.StartLocation != null ? t.TransportNeed.StartLocation.City : null)
+                    : (t.TransportOffer.StartLocation != null ? t.TransportOffer.StartLocation.City : null),
+                t.TransportNeed.IsAd
+                    ? (t.TransportNeed.DestinationLocation != null ? t.TransportNeed.DestinationLocation.City : null)
+                    : (t.TransportOffer.DestinationLocation != null ? t.TransportOffer.DestinationLocation.City : null)))
             .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task LockForReviewSubmissionAsync(Guid transportId, CancellationToken cancellationToken = default)
+    {
+        if (!DbContext.Database.IsNpgsql())
+        {
+            return;
+        }
+
+        await DbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM \"Transports\" WHERE \"Id\" = {transportId} FOR UPDATE",
+            cancellationToken);
     }
 
     public Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default)
@@ -1975,10 +1997,10 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                     ContactUnlocked = t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed,
                     EmailConfirmed = t.User.EmailConfirmed,
                     ReviewCount = t.User.ReviewsReceived != null
-                        ? t.User.ReviewsReceived.Count(r => !r.IsDeleted)
+                        ? t.User.ReviewsReceived.Count(r => !r.IsDeleted && r.IsPublished)
                         : 0,
                     AverageRating = t.User.ReviewsReceived != null
-                        ? t.User.ReviewsReceived.Where(r => !r.IsDeleted).Average(r => (double?)r.Rating)
+                        ? t.User.ReviewsReceived.Where(r => !r.IsDeleted && r.IsPublished).Average(r => (double?)r.Rating)
                         : null
                 }
                 : null,
