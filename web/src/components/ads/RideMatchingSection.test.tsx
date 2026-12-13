@@ -2036,4 +2036,96 @@ describe("RideMatchingSection", () => {
     expect(await screen.findByText(/^Ootel$/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Muuda taotlust$/i })).not.toBeInTheDocument();
   });
+
+  it("shows Rate ride on MatchCard immediately after confirming completion and updates in place to Reviewed on ReviewDialog submit", async () => {
+    const user = userEvent.setup();
+    const acceptedPast: TransportMatchModel = {
+      ...submittedMatch,
+      id: "match-owner-complete-1",
+      status: "Accepted",
+      canDecide: false,
+      canCancel: false,
+      canComplete: true,
+      canReview: false,
+      hasReviewed: false,
+    };
+    const completedReviewable: TransportMatchModel = {
+      ...acceptedPast,
+      status: "Completed",
+      canComplete: false,
+      canReview: true,
+      hasReviewed: false,
+    };
+
+    vi.spyOn(TransportService, "getForNeed")
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([acceptedPast]) })
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([completedReviewable]) });
+    const completeSpy = vi
+      .spyOn(TransportService, "complete")
+      .mockResolvedValue({ ok: true, statusCode: 200, data: completedReviewable });
+    const reviewSpy = vi.spyOn(ReviewService, "create").mockResolvedValue({
+      ok: true,
+      statusCode: 201,
+      data: {
+        id: "rev-owner-1",
+        transportId: "match-owner-complete-1",
+        reviewerId: "user-1",
+        reviewerName: "Jaan Tamm",
+        revieweeId: "user-2",
+        rating: 5,
+        comment: "Väga täpne juht",
+        createdAt: "2026-12-13T00:00:00Z",
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="need"
+          adId="need-1"
+          routeLabel="Tallinn → Tartu"
+          isOwner={true}
+          isExpired={true}
+          defaultCount={1}
+          defaultPrice={15}
+          jwt="jwt-passenger"
+        />
+      </MemoryRouter>
+    );
+
+    expect(
+      await screen.findByRole("button", { name: /^Kinnita sõit tehtuks$/i })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Hinda sõitu$/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Hinnatud$/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Kinnita sõit tehtuks$/i }));
+    await waitFor(() => {
+      expect(completeSpy).toHaveBeenCalledWith("match-owner-complete-1", "jwt-passenger");
+    });
+
+    expect(
+      await screen.findByText(/Sõit on märgitud lõpetatuks\. Saad nüüd kaaslasele hinnangu anda\./i)
+    ).toBeInTheDocument();
+    const rateBtn = await screen.findByRole("button", { name: /^Hinda sõitu$/i });
+    await user.click(rateBtn);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Kati Kask");
+    expect(dialog).toHaveTextContent("Tallinn → Tartu");
+
+    await user.type(within(dialog).getByLabelText(/Kommentaar/i), "Väga täpne juht");
+    await user.click(within(dialog).getByRole("button", { name: /Saada hinnang/i }));
+
+    await waitFor(() => {
+      expect(reviewSpy).toHaveBeenCalledWith(
+        { transportId: "match-owner-complete-1", rating: 5, comment: "Väga täpne juht" },
+        "jwt-passenger"
+      );
+    });
+
+    expect(await screen.findByText(/Aitäh! Sinu hinnang on salvestatud\./i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Hinda sõitu$/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/^Hinnatud$/i)).toBeInTheDocument();
+  });
 });

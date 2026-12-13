@@ -1964,6 +1964,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             CanReview = (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)
                 && t.TransportNeed != null
                 && t.TransportOffer != null
+                && t.TransportNeed.UserId != t.TransportOffer.UserId
                 && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= utcNow
                 && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) >= reviewCutoff
                 && (

@@ -696,14 +696,19 @@ public class TransportMatchingTests : IClassFixture<RideShareWebApplicationFacto
 
         (await driverClient.PostAsync($"api/v1/Transports/{match.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
 
-        // Before departure, CanReview is false
+        // Before departure, CanReview is false on for-offer/{id} and /{id}
         var beforeDeparture = await passengerClient.GetFromJsonAsync<PagedResult<TransportMatchModel>>(
             $"api/v1/Transports/for-offer/{offer.Id}");
         beforeDeparture!.Items.Should().ContainSingle();
         beforeDeparture.Items[0].CanReview.Should().BeFalse();
         beforeDeparture.Items[0].HasReviewed.Should().BeFalse();
 
-        // Move departure to the past and complete ride
+        var byIdBeforeDeparture = await passengerClient.GetFromJsonAsync<TransportMatchModel>(
+            $"api/v1/Transports/{match.Id}");
+        byIdBeforeDeparture!.CanReview.Should().BeFalse();
+        byIdBeforeDeparture.HasReviewed.Should().BeFalse();
+
+        // Move departure to the past: Accepted past ride already exposes CanReview=true before Complete
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -711,6 +716,12 @@ public class TransportMatchingTests : IClassFixture<RideShareWebApplicationFacto
             entity.StartAt = DateTime.UtcNow.AddHours(-2);
             await db.SaveChangesAsync();
         }
+
+        var acceptedAfterDeparture = await passengerClient.GetFromJsonAsync<TransportMatchModel>(
+            $"api/v1/Transports/{match.Id}");
+        acceptedAfterDeparture!.Status.Should().Be("Accepted");
+        acceptedAfterDeparture.CanReview.Should().BeTrue();
+        acceptedAfterDeparture.HasReviewed.Should().BeFalse();
 
         (await passengerClient.PostAsync($"api/v1/Transports/{match.Id}/complete", null)).StatusCode.Should().Be(HttpStatusCode.OK);
 
@@ -734,10 +745,121 @@ public class TransportMatchingTests : IClassFixture<RideShareWebApplicationFacto
         afterReviewPassenger!.Items[0].CanReview.Should().BeFalse();
         afterReviewPassenger.Items[0].HasReviewed.Should().BeTrue();
 
+        var byIdAfterReviewPassenger = await passengerClient.GetFromJsonAsync<TransportMatchModel>(
+            $"api/v1/Transports/{match.Id}");
+        byIdAfterReviewPassenger!.CanReview.Should().BeFalse();
+        byIdAfterReviewPassenger.HasReviewed.Should().BeTrue();
+
         var afterReviewDriver = await driverClient.GetFromJsonAsync<PagedResult<TransportMatchModel>>(
             $"api/v1/Transports/for-offer/{offer.Id}");
         afterReviewDriver!.Items[0].CanReview.Should().BeTrue();
         afterReviewDriver.Items[0].HasReviewed.Should().BeFalse();
+
+        var byIdAfterReviewDriver = await driverClient.GetFromJsonAsync<TransportMatchModel>(
+            $"api/v1/Transports/{match.Id}");
+        byIdAfterReviewDriver!.CanReview.Should().BeTrue();
+        byIdAfterReviewDriver.HasReviewed.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetForNeedAndById_ProjectsCanReviewAndHasReviewedFlagsAcrossReviewLifecycle()
+    {
+        using var passengerClient = CreateClient();
+        using var driverClient = CreateClient();
+
+        var passengerToken = await RegisterAsync(passengerClient, $"needrev-pas-{Guid.NewGuid():N}@rideshare.ee", "+372 5522 0001", "Mari", "Kask");
+        var driverToken = await RegisterAsync(driverClient, $"needrev-drv-{Guid.NewGuid():N}@rideshare.ee", "+372 5522 0002", "Peeter", "Puu");
+
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+
+        var needResp = await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            PersonCount = 1,
+            Price = 14m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddHours(2)
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need = (await needResp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        var matchResp = await driverClient.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{need.Id}",
+            new OfferForNeedRequest
+            {
+                AvailableSeatCount = 3,
+                Price = 14m,
+                Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = "555NRV" }
+            });
+        matchResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var match = (await matchResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        (await passengerClient.PostAsync($"api/v1/Transports/{match.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Before departure, CanReview is false on for-need/{id} and /{id}
+        var forNeedBefore = await passengerClient.GetFromJsonAsync<PagedResult<TransportMatchModel>>(
+            $"api/v1/Transports/for-need/{need.Id}");
+        forNeedBefore!.Items.Should().ContainSingle();
+        forNeedBefore.Items[0].CanReview.Should().BeFalse();
+        forNeedBefore.Items[0].HasReviewed.Should().BeFalse();
+
+        var byIdBefore = await driverClient.GetFromJsonAsync<TransportMatchModel>(
+            $"api/v1/Transports/{match.Id}");
+        byIdBefore!.CanReview.Should().BeFalse();
+        byIdBefore.HasReviewed.Should().BeFalse();
+
+        // Move departure to the past -> Accepted ride exposes CanReview=true on both for-need/{id} and /{id}
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var entity = await db.TransportNeed.SingleAsync(n => n.Id == need.Id);
+            entity.StartAt = DateTime.UtcNow.AddHours(-2);
+            await db.SaveChangesAsync();
+        }
+
+        var forNeedAfterDeparture = await passengerClient.GetFromJsonAsync<PagedResult<TransportMatchModel>>(
+            $"api/v1/Transports/for-need/{need.Id}");
+        forNeedAfterDeparture!.Items[0].Status.Should().Be("Accepted");
+        forNeedAfterDeparture.Items[0].CanReview.Should().BeTrue();
+        forNeedAfterDeparture.Items[0].HasReviewed.Should().BeFalse();
+
+        // Confirm completion -> CanReview remains true on for-need/{id} and /{id}
+        var completeResp = await passengerClient.PostAsync($"api/v1/Transports/{match.Id}/complete", null);
+        completeResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var completedDto = (await completeResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        completedDto.Status.Should().Be("Completed");
+        completedDto.CanReview.Should().BeTrue();
+        completedDto.HasReviewed.Should().BeFalse();
+
+        // Submit review as passenger (need owner) -> CanReview becomes false, HasReviewed becomes true for passenger, still true for driver
+        (await passengerClient.PostAsJsonAsync("api/v1/Reviews", new
+        {
+            transportId = match.Id,
+            rating = 5,
+            comment = "Väga hea sõit"
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var forNeedAfterPassengerReview = await passengerClient.GetFromJsonAsync<PagedResult<TransportMatchModel>>(
+            $"api/v1/Transports/for-need/{need.Id}");
+        forNeedAfterPassengerReview!.Items[0].CanReview.Should().BeFalse();
+        forNeedAfterPassengerReview.Items[0].HasReviewed.Should().BeTrue();
+
+        var byIdAfterPassengerReview = await passengerClient.GetFromJsonAsync<TransportMatchModel>(
+            $"api/v1/Transports/{match.Id}");
+        byIdAfterPassengerReview!.CanReview.Should().BeFalse();
+        byIdAfterPassengerReview.HasReviewed.Should().BeTrue();
+
+        var forNeedDriver = await driverClient.GetFromJsonAsync<PagedResult<TransportMatchModel>>(
+            $"api/v1/Transports/for-need/{need.Id}");
+        forNeedDriver!.Items[0].CanReview.Should().BeTrue();
+        forNeedDriver.Items[0].HasReviewed.Should().BeFalse();
+
+        var byIdDriver = await driverClient.GetFromJsonAsync<TransportMatchModel>(
+            $"api/v1/Transports/{match.Id}");
+        byIdDriver!.CanReview.Should().BeTrue();
+        byIdDriver.HasReviewed.Should().BeFalse();
     }
 
     [Fact]
