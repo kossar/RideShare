@@ -238,4 +238,22 @@ describe("ResponsiveAppBar language switcher", () => {
 
     vi.restoreAllMocks();
   });
+
+  it("sets minWidth: 0 and overflow: hidden on the brand flex link for narrow mobile truncation", async () => {
+    await setAppLanguage("et");
+    renderAppBar();
+
+    const brandText = screen.getAllByText("Tahan Küüti")[0];
+    const brandLink = brandText.closest("a");
+    expect(brandLink).not.toBeNull();
+
+    const linkStyles = window.getComputedStyle(brandLink!);
+    expect(["0", "0px"]).toContain(linkStyles.minWidth);
+    expect(linkStyles.overflow).toBe("hidden");
+
+    const textStyles = window.getComputedStyle(brandText);
+    expect(["0", "0px"]).toContain(textStyles.minWidth);
+    expect(textStyles.textOverflow).toBe("ellipsis");
+    expect(textStyles.whiteSpace).toBe("nowrap");
+  });
 });

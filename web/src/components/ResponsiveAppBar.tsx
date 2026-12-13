@@ -209,9 +209,9 @@ const ResponsiveAppBar = () => {
   return (
     <AppBar position="sticky" color="default">
       <Container maxWidth="xl">
-        <Toolbar disableGutters sx={{ minHeight: { xs: 60, md: 68 }, gap: 1 }}>
+        <Toolbar disableGutters sx={{ minHeight: { xs: 60, md: 68 }, gap: { xs: 0.5, sm: 1 } }}>
           {/* Mobile menu button */}
-          <Box sx={{ display: { xs: "flex", md: "none" } }}>
+          <Box sx={{ display: { xs: "flex", md: "none" }, flexShrink: 0 }}>
             <IconButton
               size="medium"
               aria-label={t("nav.openNavMenu")}
@@ -237,6 +237,8 @@ const ResponsiveAppBar = () => {
               color: "text.primary",
               mr: { md: 3 },
               flexGrow: { xs: 1, md: 0 },
+              minWidth: 0,
+              overflow: "hidden",
             }}
           >
             <Box
@@ -244,6 +246,7 @@ const ResponsiveAppBar = () => {
                 display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",
+                flexShrink: 0,
                 width: 34,
                 height: 34,
                 borderRadius: 2,
@@ -253,7 +256,13 @@ const ResponsiveAppBar = () => {
             >
               <DirectionsCarRoundedIcon fontSize="small" />
             </Box>
-            <Typography variant="h6" noWrap component="span" fontWeight={800}>
+            <Typography
+              variant="h6"
+              noWrap
+              component="span"
+              fontWeight={800}
+              sx={{ minWidth: 0, fontSize: { xs: "1rem", sm: "1.25rem" } }}
+            >
               {t("common.brand")}
             </Typography>
           </Box>
@@ -499,7 +508,12 @@ const ResponsiveAppBar = () => {
           </Stack>
 
           {/* Right-side controls: notifications, theme toggle, language switcher, auth/user menu */}
-          <Stack direction="row" spacing={1} alignItems="center">
+          <Stack
+            direction="row"
+            spacing={{ xs: 0.75, sm: 1 }}
+            alignItems="center"
+            sx={{ flexShrink: 0 }}
+          >
             {appState.auth.token !== null ? <NotificationBell jwt={appState.auth.token} /> : null}
             <Tooltip title={themeToggleLabel}>
               <IconButton
