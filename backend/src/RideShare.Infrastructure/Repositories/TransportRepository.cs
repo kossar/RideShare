@@ -10,6 +10,7 @@ using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
+using RideShare.Domain.ValueObjects;
 using RideShare.Infrastructure.Persistence;
 
 namespace RideShare.Infrastructure.Repositories;
@@ -20,10 +21,15 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
 
     private readonly IIdempotencyMutationState? _mutationState;
+    private readonly TimeProvider _timeProvider;
 
-    public TransportRepository(AppDbContext dbContext, IIdempotencyMutationState? mutationState = null) : base(dbContext)
+    public TransportRepository(
+        AppDbContext dbContext,
+        IIdempotencyMutationState? mutationState = null,
+        TimeProvider? timeProvider = null) : base(dbContext)
     {
         _mutationState = mutationState;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     private static SemaphoreSlim GetNonRelationalReviewReminderStripe(Guid transportId) =>
@@ -90,7 +96,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .Skip(skip)
             .Take(normalizedPageSize);
 
-        var items = await ProjectMatches(pagedQuery, viewerUserId)
+        var items = await ProjectMatches(pagedQuery, viewerUserId, _timeProvider.GetUtcNow().UtcDateTime)
             .OrderBy(m => m.Status == "Submitted" ? 0 : m.Status == "Accepted" ? 1 : 2)
             .ThenByDescending(m => m.CreatedAt)
             .ThenByDescending(m => m.Id)
@@ -120,7 +126,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         var query = ReadOnlyQueryable
             .Where(t => t.Id == id);
 
-        var dto = await ProjectMatches(query, viewerUserId).FirstOrDefaultAsync(cancellationToken);
+        var dto = await ProjectMatches(query, viewerUserId, _timeProvider.GetUtcNow().UtcDateTime).FirstOrDefaultAsync(cancellationToken);
         if (dto != null)
         {
             await PopulateMatchSegmentMetadataAsync([dto], viewerUserId, cancellationToken);
@@ -551,7 +557,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
     {
         var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
         var skip = PaginationParams.CalculateSkip(normalizedPage, normalizedPageSize);
-        var now = DateTime.UtcNow;
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
         var effectiveTimeframe = timeframe
             ?? (status.HasValue || needsReview
                 ? ScheduleTimeframeFilter.All
@@ -950,6 +956,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         var noShowCutoff = utcNow.AddHours(-24);
         var disputeCutoff = utcNow.AddHours(-48);
         var reviewCutoff = utcNow.AddDays(-14);
+        var checkInLatestStartAt = utcNow.Add(RideCheckIn.BeforeDepartureWindow);
+        var checkInEarliestStartAt = utcNow.Subtract(RideCheckIn.AfterDepartureGraceWindow);
         return query.Select(t => new ScheduleItemModel
         {
             Id = t.Id,
@@ -1045,7 +1053,24 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                                     !r.IsDeleted
                                     && r.Category == EReportCategory.NoShow
                                     && r.Status == EReportStatus.Open
-                                    && r.DisputedAt != null)
+                                    && r.DisputedAt != null),
+            CanCheckIn = t.Status == ETransportStatus.Accepted
+                         && !t.TransportNeed.IsDeleted
+                         && !t.TransportOffer!.IsDeleted
+                         && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= checkInLatestStartAt
+                         && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) >= checkInEarliestStartAt,
+            DriverCheckIn = new RideCheckInModel
+            {
+                Status = t.DriverCheckInStatus.ToString(),
+                DelayMinutes = t.DriverCheckInDelayMinutes,
+                UpdatedAtUtc = t.DriverCheckInUpdatedAtUtc
+            },
+            PassengerCheckIn = new RideCheckInModel
+            {
+                Status = t.PassengerCheckInStatus.ToString(),
+                DelayMinutes = t.PassengerCheckInDelayMinutes,
+                UpdatedAtUtc = t.PassengerCheckInUpdatedAtUtc
+            }
         });
     }
 
@@ -1548,6 +1573,61 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         return updated == 1;
     }
 
+    public async Task<bool> TryUpdateCheckInAsync(
+        Transport transport,
+        bool isDriver,
+        RideCheckIn checkIn,
+        DateTime modifiedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (!DbContext.Database.IsRelational())
+        {
+            if (transport.IsDeleted || transport.Status != ETransportStatus.Accepted)
+            {
+                return false;
+            }
+
+            if (isDriver)
+            {
+                transport.RecordDriverCheckIn(checkIn);
+            }
+            else
+            {
+                transport.RecordPassengerCheckIn(checkIn);
+            }
+
+            await DbContext.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+
+        var updated = isDriver
+            ? await DbSet
+                .Where(t => t.Id == transport.Id && !t.IsDeleted && t.Status == ETransportStatus.Accepted)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(t => t.DriverCheckInStatus, checkIn.Status)
+                        .SetProperty(t => t.DriverCheckInDelayMinutes, checkIn.DelayMinutes)
+                        .SetProperty(t => t.DriverCheckInUpdatedAtUtc, checkIn.UpdatedAtUtc)
+                        .SetProperty(t => t.ModifiedAt, modifiedAtUtc),
+                    cancellationToken)
+            : await DbSet
+                .Where(t => t.Id == transport.Id && !t.IsDeleted && t.Status == ETransportStatus.Accepted)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(t => t.PassengerCheckInStatus, checkIn.Status)
+                        .SetProperty(t => t.PassengerCheckInDelayMinutes, checkIn.DelayMinutes)
+                        .SetProperty(t => t.PassengerCheckInUpdatedAtUtc, checkIn.UpdatedAtUtc)
+                        .SetProperty(t => t.ModifiedAt, modifiedAtUtc),
+                    cancellationToken);
+
+        if (updated == 1)
+        {
+            _mutationState?.RecordWrite();
+        }
+
+        return updated == 1;
+    }
+
     public async Task<UserReliabilityMetrics> GetReliabilityMetricsForUserAsync(
         Guid userId,
         CancellationToken cancellationToken = default)
@@ -1839,12 +1919,16 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 t.TransportOffer.User == null || t.TransportOffer.User.IsDeleted)));
     }
 
-    private static IQueryable<TransportMatchModel> ProjectMatches(IQueryable<Transport> query, Guid viewerUserId)
+    private static IQueryable<TransportMatchModel> ProjectMatches(
+        IQueryable<Transport> query,
+        Guid viewerUserId,
+        DateTime utcNow)
     {
-        var utcNow = DateTime.UtcNow;
         var noShowCutoff = utcNow.AddHours(-24);
         var disputeCutoff = utcNow.AddHours(-48);
         var reviewCutoff = utcNow.AddDays(-14);
+        var checkInLatestStartAt = utcNow.Add(RideCheckIn.BeforeDepartureWindow);
+        var checkInEarliestStartAt = utcNow.Subtract(RideCheckIn.AfterDepartureGraceWindow);
         return query.Select(t => new TransportMatchModel
         {
             Id = t.Id,
@@ -1975,7 +2059,31 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 && (t.Reviews == null || !t.Reviews.Any(r => !r.IsDeleted && r.ReviewerId == viewerUserId)),
             UnreadMessageCount = t.ChatMessages != null
                 ? t.ChatMessages.Count(m => !m.IsDeleted && m.SenderId != viewerUserId && m.ReadAt == null)
-                : 0
+                : 0,
+            CanCheckIn = t.Status == ETransportStatus.Accepted
+                && t.TransportNeed != null
+                && !t.TransportNeed.IsDeleted
+                && t.TransportOffer != null
+                && !t.TransportOffer.IsDeleted
+                && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= checkInLatestStartAt
+                && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) >= checkInEarliestStartAt
+                && (
+                    t.UserId == viewerUserId
+                    || t.TransportNeed.UserId == viewerUserId
+                    || t.TransportOffer.UserId == viewerUserId
+                ),
+            DriverCheckIn = new RideCheckInModel
+            {
+                Status = t.DriverCheckInStatus.ToString(),
+                DelayMinutes = t.DriverCheckInDelayMinutes,
+                UpdatedAtUtc = t.DriverCheckInUpdatedAtUtc
+            },
+            PassengerCheckIn = new RideCheckInModel
+            {
+                Status = t.PassengerCheckInStatus.ToString(),
+                DelayMinutes = t.PassengerCheckInDelayMinutes,
+                UpdatedAtUtc = t.PassengerCheckInUpdatedAtUtc
+            }
         });
     }
 

@@ -656,7 +656,25 @@
     "groupConfirmedPassengers": "Confirmed Passengers",
     "groupConfirmedOffers": "Confirmed Offer",
     "groupHistory": "History",
-    "confirmedSeatsSummary": "{{confirmed}} / {{total}} seats confirmed"
+    "confirmedSeatsSummary": "{{confirmed}} / {{total}} seats confirmed",
+    "checkIn": {
+      "label": "Ride-day check-in:",
+      "onTheWay": "On my way",
+      "arrivedAtPickup": "At pickup",
+      "runningLate": "Running late",
+      "delayOption": "+{{minutes}} min",
+      "delayGroupAria": "Estimated delay in minutes",
+      "updateSuccess": "Check-in status updated.",
+      "updateFailed": "Failed to update check-in status.",
+      "roleDriver": "Driver",
+      "rolePassenger": "Passenger",
+      "roleSelf": "You",
+      "statusOnTheWay": "On the way",
+      "statusArrivedAtPickup": "At pickup",
+      "statusRunningLate": "Running late",
+      "statusRunningLateMinutes": "Running ~{{minutes}} min late",
+      "pillLabel": "{{role}}: {{status}}"
+    }
   },
   "schedule": {
     "title": "My schedule",

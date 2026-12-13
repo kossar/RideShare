@@ -3,6 +3,7 @@ import type {
   CancelTransportRequest,
   ChatMessageModel,
   ChatMessagesResponse,
+  CheckInTransportRequest,
   ConversationsResponse,
   DisputeNoShowRequest,
   MarkChatMessagesReadResponse,
@@ -186,6 +187,14 @@ export abstract class TransportService {
       `${CTransports}/${id}/dispute-no-show`,
       jwt
     );
+  }
+
+  static async checkIn(
+    id: string,
+    payload: CheckInTransportRequest,
+    jwt: string
+  ): Promise<IFetchResponse<TransportMatchModel>> {
+    return BaseService.post<TransportMatchModel>(payload, `${CTransports}/${id}/check-in`, jwt);
   }
 
   static async getSchedule(

@@ -27,6 +27,7 @@ import RatingBadge from "../reviews/RatingBadge";
 import ReliabilityBadges from "../reviews/ReliabilityBadges";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
 import AddToCalendarMenu from "../trips/AddToCalendarMenu";
+import RideCheckInControls, { type CheckInActionStatus } from "./RideCheckInControls";
 
 export interface MatchRouteInfo {
   originCity: string;
@@ -102,6 +103,11 @@ export interface MatchCardProps {
   onReview?: (match: TransportMatchModel) => void;
   onReportUser?: (target: ReportUserTarget) => void;
   onShareTrip?: (matchId: string) => void;
+  onCheckIn?: (
+    matchId: string,
+    status: CheckInActionStatus,
+    delayMinutes?: number | null
+  ) => Promise<void> | void;
 }
 
 export const MatchCard = ({
@@ -119,6 +125,7 @@ export const MatchCard = ({
   onReview,
   onReportUser,
   onShareTrip,
+  onCheckIn,
 }: MatchCardProps) => {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
@@ -263,6 +270,16 @@ export const MatchCard = ({
               <strong>{t("matching.noShowNoteLabel")}</strong> {match.noShowReason}
             </Typography>
           ) : null}
+          <RideCheckInControls
+            transportId={match.id}
+            status={match.status}
+            canCheckIn={match.canCheckIn}
+            ownCheckIn={isNeed ? match.passengerCheckIn : match.driverCheckIn}
+            counterpartCheckIn={isNeed ? match.driverCheckIn : match.passengerCheckIn}
+            counterpartRole={isNeed ? "Driver" : "Passenger"}
+            disabled={isBusy}
+            onCheckIn={onCheckIn}
+          />
         </Stack>
 
         <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
@@ -448,6 +465,11 @@ export interface ActiveUserMatchCardProps {
   onRequestAgain?: () => void;
   onReportUser?: (target: ReportUserTarget) => void;
   onShareTrip?: (matchId: string) => void;
+  onCheckIn?: (
+    matchId: string,
+    status: CheckInActionStatus,
+    delayMinutes?: number | null
+  ) => Promise<void> | void;
 }
 
 export const ActiveUserMatchCard = ({
@@ -470,6 +492,7 @@ export const ActiveUserMatchCard = ({
   onRequestAgain,
   onReportUser,
   onShareTrip,
+  onCheckIn,
 }: ActiveUserMatchCardProps) => {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
@@ -537,6 +560,18 @@ export const ActiveUserMatchCard = ({
             <strong>{t("matching.noShowNoteLabel")}</strong> {match.noShowReason}
           </Typography>
         ) : null}
+        <Box sx={{ mb: 1.5 }}>
+          <RideCheckInControls
+            transportId={match.id}
+            status={match.status}
+            canCheckIn={match.canCheckIn}
+            ownCheckIn={isNeed ? match.driverCheckIn : match.passengerCheckIn}
+            counterpartCheckIn={isNeed ? match.passengerCheckIn : match.driverCheckIn}
+            counterpartRole={isNeed ? "Passenger" : "Driver"}
+            disabled={isBusy}
+            onCheckIn={onCheckIn}
+          />
+        </Box>
         <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
           {match.id ? (
             <Badge badgeContent={match.unreadMessageCount ?? 0} color="error" max={99}>

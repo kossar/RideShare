@@ -12,7 +12,10 @@ public class UnitOfWork : IUnitOfWork
     private readonly AppDbContext _dbContext;
     private readonly IIdempotencyMutationState? _mutationState;
 
-    public UnitOfWork(AppDbContext dbContext, IIdempotencyMutationState? mutationState = null)
+    public UnitOfWork(
+        AppDbContext dbContext,
+        IIdempotencyMutationState? mutationState = null,
+        TimeProvider? timeProvider = null)
     {
         _dbContext = dbContext;
         _mutationState = mutationState;
@@ -25,7 +28,7 @@ public class UnitOfWork : IUnitOfWork
         Vehicles = new VehicleRepository(dbContext);
         TransportNeeds = new TransportNeedRepository(dbContext);
         TransportOffers = new TransportOfferRepository(dbContext);
-        Transports = new TransportRepository(dbContext, mutationState);
+        Transports = new TransportRepository(dbContext, mutationState, timeProvider);
         ChatMessages = new ChatMessageRepository(dbContext);
         Notifications = new NotificationRepository(dbContext);
         NotificationPreferences = new NotificationPreferenceRepository(dbContext);

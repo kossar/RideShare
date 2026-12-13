@@ -2,6 +2,7 @@ import type {
   AccountDataExportModel,
   ApiPaths,
   BlockedUserModel,
+  CheckInTransportRequest,
   CreateSavedAlertRequest,
   CreateReportRequest,
   CreateUserBlockRequest,
@@ -15,6 +16,7 @@ import type {
   RegisterRequest,
   ReportModel,
   ReportNoShowRequest,
+  RideCheckInUpdatedEvent,
   SavedAlertModel,
   ScheduleItemModel,
   SessionModel,
@@ -49,6 +51,7 @@ describe("OpenAPI generated contract types", () => {
       "/api/v1/Transports/{id}",
       "/api/v1/Transports/{id}/complete",
       "/api/v1/Transports/{id}/no-show",
+      "/api/v1/Transports/{id}/check-in",
       "/api/v1/Locations",
       "/api/v1/Vehicles",
       "/api/v1/Alerts",
@@ -60,7 +63,7 @@ describe("OpenAPI generated contract types", () => {
       "/api/v1/Devices/{id}",
     ];
 
-    expect(expectedRoutes).toHaveLength(25);
+    expect(expectedRoutes).toHaveLength(26);
   });
 
   it("keeps auth and alert request/response DTOs compatible with generated schema", () => {
@@ -250,6 +253,7 @@ describe("OpenAPI generated contract types", () => {
       hasDisputedNoShow: false,
       canReview: false,
       hasReviewed: false,
+      canCheckIn: false,
       unreadMessageCount: 0,
       instantBookFallback: false,
       noShowReason: "Counterpart did not arrive",
@@ -276,6 +280,7 @@ describe("OpenAPI generated contract types", () => {
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canCheckIn: false,
     };
     const matchEvent: MatchStatusChangedEvent = {
       transportId: "match-1",
@@ -283,6 +288,20 @@ describe("OpenAPI generated contract types", () => {
       transportOfferId: "offer-1",
       status: "Accepted",
       occurredAtUtc: "2026-12-09T09:16:00Z",
+    };
+    const checkInReq: CheckInTransportRequest = {
+      status: "RunningLate",
+      delayMinutes: 15,
+    };
+    const checkInEvent: RideCheckInUpdatedEvent = {
+      transportId: "match-1",
+      transportNeedId: "need-1",
+      transportOfferId: "offer-1",
+      participantRole: "Driver",
+      actorUserId: "user-1",
+      status: "RunningLate",
+      delayMinutes: 15,
+      updatedAtUtc: "2026-12-09T08:45:00Z",
     };
     const updateNeedReq: UpdateTransportNeedRequest = {
       personCount: 2,
@@ -309,6 +328,8 @@ describe("OpenAPI generated contract types", () => {
     expect(noShowMatch.status).toBe("NoShow");
     expect(expiredScheduleItem.status).toBe("Expired");
     expect(matchEvent.status).toBe("Accepted");
+    expect(checkInReq.status).toBe("RunningLate");
+    expect(checkInEvent.participantRole).toBe("Driver");
     expect(updateNeedReq.personCount).toBe(2);
     expect(updateOfferReq.availableSeatCount).toBe(3);
     expect(updateVehicleReq.number).toBe("123ABC");

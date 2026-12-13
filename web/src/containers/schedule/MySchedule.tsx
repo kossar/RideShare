@@ -42,6 +42,10 @@ import type { ScheduleItemModel } from "../../api/types";
 import CancelMatchDialog from "../../components/ads/CancelMatchDialog";
 import DisputeNoShowDialog from "../../components/ads/DisputeNoShowDialog";
 import { getMatchStatusBadge, isMatchChatReadOnly } from "../../components/ads/MatchCard";
+import RideCheckInControls, {
+  applyRideCheckInEvent,
+  type CheckInActionStatus,
+} from "../../components/ads/RideCheckInControls";
 import ReportNoShowDialog from "../../components/ads/ReportNoShowDialog";
 import RideChatDrawer from "../../components/chat/RideChatDrawer";
 import ReviewDialog from "../../components/reviews/ReviewDialog";
@@ -52,6 +56,7 @@ import { formatVehicleTitle } from "../../helpers/adWizardHelpers";
 import { formatMatchedStopLabel } from "../../helpers/multiStopHelpers";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
+import { RealtimeService } from "../../services/RealtimeService";
 import { TransportService } from "../../services/TransportService";
 
 const PAGE_SIZE = 50;
@@ -138,6 +143,7 @@ const MySchedule = () => {
   const [cancelSuccess, setCancelSuccess] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [completingId, setCompletingId] = useState<string | null>(null);
+  const [checkingInId, setCheckingInId] = useState<string | null>(null);
   const [decidingId, setDecidingId] = useState<string | null>(null);
   const [noShowTargetId, setNoShowTargetId] = useState<string | null>(null);
   const [reportingNoShow, setReportingNoShow] = useState(false);
@@ -220,6 +226,44 @@ const MySchedule = () => {
       await loadSchedule();
     } else {
       setLifecycleError(res.messages?.filter(Boolean).join(" ") || t("matching.completeFailed"));
+    }
+  };
+
+  const handleCheckIn = async (
+    transportId: string,
+    status: CheckInActionStatus,
+    delayMinutes?: number | null
+  ) => {
+    if (!auth.token) return;
+    setCheckingInId(transportId);
+    setLifecycleSuccess(null);
+    setLifecycleError(null);
+    const res = await TransportService.checkIn(
+      transportId,
+      { status, delayMinutes: delayMinutes ?? null },
+      auth.token
+    );
+    setCheckingInId(null);
+
+    if (res.ok && res.data) {
+      const updated = res.data;
+      setItems((prev) =>
+        prev.map((item) =>
+          item.id === transportId
+            ? {
+                ...item,
+                canCheckIn: updated.canCheckIn,
+                driverCheckIn: updated.driverCheckIn ?? item.driverCheckIn,
+                passengerCheckIn: updated.passengerCheckIn ?? item.passengerCheckIn,
+              }
+            : item
+        )
+      );
+      setLifecycleSuccess(t("matching.checkIn.updateSuccess"));
+    } else {
+      setLifecycleError(
+        res.messages?.filter(Boolean).join(" ") || t("matching.checkIn.updateFailed")
+      );
     }
   };
 
@@ -394,6 +438,45 @@ const MySchedule = () => {
   }, [loadNeedsActionCount, connectivityRetryTick]);
 
   useEffect(() => {
+    if (!auth.token) {
+      return;
+    }
+
+    const unsubCheckIn = RealtimeService.subscribeRideCheckInUpdated(auth.token, (event) => {
+      setItems((prev) => prev.map((item) => applyRideCheckInEvent(item, event)));
+    });
+
+    const unsubMatchStatus = RealtimeService.subscribeMatchStatusChanged(auth.token, (event) => {
+      if (
+        event.status === "Completed" ||
+        event.status === "Cancelled" ||
+        event.status === "NoShow"
+      ) {
+        setItems((prev) =>
+          prev.map((item) =>
+            item.id === event.transportId
+              ? { ...item, status: event.status, canCheckIn: false }
+              : item
+          )
+        );
+      }
+      void loadSchedule();
+      void loadNeedsActionCount();
+    });
+
+    const unsubReconnect = RealtimeService.onReconnected(() => {
+      void loadSchedule();
+      void loadNeedsActionCount();
+    });
+
+    return () => {
+      unsubCheckIn();
+      unsubMatchStatus();
+      unsubReconnect();
+    };
+  }, [auth.token, loadNeedsActionCount, loadSchedule]);
+
+  useEffect(() => {
     if (loading || !reviewTransportId) {
       return;
     }
@@ -470,6 +553,7 @@ const MySchedule = () => {
     const isBusy =
       decidingId === item.id ||
       completingId === item.id ||
+      checkingInId === item.id ||
       reportingNoShow ||
       disputingNoShow ||
       cancelling;
@@ -957,6 +1041,18 @@ const MySchedule = () => {
                             <strong>{t("matching.noShowNoteLabel")}</strong> {item.noShowReason}
                           </Typography>
                         ) : null}
+                        <RideCheckInControls
+                          transportId={item.id}
+                          status={item.status}
+                          canCheckIn={item.canCheckIn}
+                          ownCheckIn={isPassenger ? item.passengerCheckIn : item.driverCheckIn}
+                          counterpartCheckIn={
+                            isPassenger ? item.driverCheckIn : item.passengerCheckIn
+                          }
+                          counterpartRole={isPassenger ? "Driver" : "Passenger"}
+                          disabled={checkingInId === item.id}
+                          onCheckIn={handleCheckIn}
+                        />
                       </TableCell>
                       <TableCell align="right">{renderScheduleActions(item, false)}</TableCell>
                     </TableRow>
@@ -1099,6 +1195,16 @@ const MySchedule = () => {
                         <strong>{t("matching.noShowNoteLabel")}</strong> {item.noShowReason}
                       </Typography>
                     ) : null}
+                    <RideCheckInControls
+                      transportId={item.id}
+                      status={item.status}
+                      canCheckIn={item.canCheckIn}
+                      ownCheckIn={isPassenger ? item.passengerCheckIn : item.driverCheckIn}
+                      counterpartCheckIn={isPassenger ? item.driverCheckIn : item.passengerCheckIn}
+                      counterpartRole={isPassenger ? "Driver" : "Passenger"}
+                      disabled={checkingInId === item.id}
+                      onCheckIn={handleCheckIn}
+                    />
                     {renderScheduleActions(item, true)}
                   </CardContent>
                 </Card>

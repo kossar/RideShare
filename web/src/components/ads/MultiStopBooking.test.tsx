@@ -31,6 +31,7 @@ vi.mock("../../services/RealtimeService", () => ({
     }),
     onReconnected: vi.fn(() => () => {}),
     subscribeMatchStatusChanged: vi.fn(() => () => {}),
+    subscribeRideCheckInUpdated: vi.fn(() => () => {}),
     subscribeNotifications: vi.fn(() => () => {}),
     subscribeRideChat: vi.fn(() => () => {}),
   },
@@ -417,6 +418,7 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
       hasDisputedNoShow: false,
       canReview: false,
       hasReviewed: false,
+      canCheckIn: false,
       unreadMessageCount: 0,
       instantBookFallback: false,
     };
@@ -538,6 +540,7 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
       hasDisputedNoShow: false,
       canReview: false,
       hasReviewed: false,
+      canCheckIn: false,
       unreadMessageCount: 0,
       instantBookFallback: false,
     };
@@ -581,6 +584,7 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
       canReportNoShow: false,
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
+      canCheckIn: false,
     };
 
     vi.spyOn(TransportService, "getSchedulePaged").mockResolvedValue({

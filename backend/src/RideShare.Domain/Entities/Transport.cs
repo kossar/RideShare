@@ -1,6 +1,7 @@
 using RideShare.Domain.Common;
 using RideShare.Domain.Enums;
 using RideShare.Domain.Identity;
+using RideShare.Domain.ValueObjects;
 
 namespace RideShare.Domain.Entities;
 
@@ -29,10 +30,38 @@ public class Transport : DomainEntity
     public string? NoShowReason { get; set; }
     public DateTime? ReviewRemindersClaimedUntilUtc { get; set; }
     public DateTime? ReviewRemindersProcessedAt { get; set; }
+    public ECheckInStatus DriverCheckInStatus { get; private set; } = ECheckInStatus.None;
+    public int? DriverCheckInDelayMinutes { get; private set; }
+    public DateTime? DriverCheckInUpdatedAtUtc { get; private set; }
+    public ECheckInStatus PassengerCheckInStatus { get; private set; } = ECheckInStatus.None;
+    public int? PassengerCheckInDelayMinutes { get; private set; }
+    public DateTime? PassengerCheckInUpdatedAtUtc { get; private set; }
 
     public ICollection<ChatMessage>? ChatMessages { get; set; }
     public ICollection<Review>? Reviews { get; set; }
     public ICollection<DepartureReminderLog>? DepartureReminderLogs { get; set; }
     public ICollection<TripShare>? TripShares { get; set; }
     public ICollection<Report>? Reports { get; set; }
+
+    public RideCheckIn GetDriverCheckIn() =>
+        RideCheckIn.FromPersisted(DriverCheckInStatus, DriverCheckInDelayMinutes, DriverCheckInUpdatedAtUtc);
+
+    public RideCheckIn GetPassengerCheckIn() =>
+        RideCheckIn.FromPersisted(PassengerCheckInStatus, PassengerCheckInDelayMinutes, PassengerCheckInUpdatedAtUtc);
+
+    public void RecordDriverCheckIn(RideCheckIn checkIn)
+    {
+        ArgumentNullException.ThrowIfNull(checkIn);
+        DriverCheckInStatus = checkIn.Status;
+        DriverCheckInDelayMinutes = checkIn.DelayMinutes;
+        DriverCheckInUpdatedAtUtc = checkIn.UpdatedAtUtc;
+    }
+
+    public void RecordPassengerCheckIn(RideCheckIn checkIn)
+    {
+        ArgumentNullException.ThrowIfNull(checkIn);
+        PassengerCheckInStatus = checkIn.Status;
+        PassengerCheckInDelayMinutes = checkIn.DelayMinutes;
+        PassengerCheckInUpdatedAtUtc = checkIn.UpdatedAtUtc;
+    }
 }

@@ -64,6 +64,11 @@ export type UpdateVehicleRequest =
 
 export type TransportMatchModel =
   ApiSchemas["RideShare.Application.DTOs.Transport.TransportMatchModel"];
+export type RideCheckInModel = ApiSchemas["RideShare.Application.DTOs.Transport.RideCheckInModel"];
+export type CheckInTransportRequest =
+  ApiSchemas["RideShare.Application.DTOs.Transport.CheckInTransportRequest"];
+export type RideCheckInUpdatedEvent =
+  ApiSchemas["RideShare.Application.DTOs.Transport.RideCheckInUpdatedEvent"];
 export type CancelTransportRequest =
   ApiSchemas["RideShare.Application.DTOs.Transport.CancelTransportRequest"];
 export type ReportNoShowRequest =

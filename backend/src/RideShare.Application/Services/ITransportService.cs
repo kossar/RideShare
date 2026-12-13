@@ -65,6 +65,12 @@ public interface ITransportService
         Guid actingUserId,
         CancellationToken cancellationToken = default);
 
+    Task<ServiceResult<TransportMatchModel>> CheckInAsync(
+        Guid transportId,
+        CheckInTransportRequest request,
+        Guid actingUserId,
+        CancellationToken cancellationToken = default);
+
     Task<ServiceResult<TransportMatchModel>> GetByIdAsync(
         Guid transportId,
         Guid viewerUserId,

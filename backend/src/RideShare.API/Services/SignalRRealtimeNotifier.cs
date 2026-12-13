@@ -69,6 +69,30 @@ internal sealed class SignalRRealtimeNotifier : IRealtimeNotifier
             cancellationToken);
     }
 
+    public Task NotifyRideCheckInUpdatedAsync(
+        IReadOnlyCollection<Guid> participantUserIds,
+        RideCheckInUpdatedEvent rideCheckInUpdated,
+        CancellationToken cancellationToken = default)
+    {
+        var groupNames = participantUserIds
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .Select(RidesHub.GetUserGroupName)
+            .ToArray();
+
+        if (groupNames.Length == 0)
+        {
+            return Task.CompletedTask;
+        }
+
+        return SendSafelyAsync(
+            () => _hubContext.Clients
+                .Groups(groupNames)
+                .SendAsync(RidesHub.Events.RideCheckInUpdated, rideCheckInUpdated, cancellationToken),
+            RidesHub.Events.RideCheckInUpdated,
+            cancellationToken);
+    }
+
     private async Task SendSafelyAsync(
         Func<Task> sendAsync,
         string eventName,

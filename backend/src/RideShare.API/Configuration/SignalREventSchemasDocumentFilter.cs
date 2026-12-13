@@ -13,5 +13,6 @@ public sealed class SignalREventSchemasDocumentFilter : IDocumentFilter
     public void Apply(OpenApiDocument swaggerDoc, DocumentFilterContext context)
     {
         context.SchemaGenerator.GenerateSchema(typeof(MatchStatusChangedEvent), context.SchemaRepository);
+        context.SchemaGenerator.GenerateSchema(typeof(RideCheckInUpdatedEvent), context.SchemaRepository);
     }
 }

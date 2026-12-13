@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using RideShare.Application.Common;
@@ -6,8 +7,10 @@ using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
+using RideShare.Application.Validators;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
+using RideShare.Domain.ValueObjects;
 
 namespace RideShare.Application.Services;
 
@@ -1460,6 +1463,184 @@ public class TransportService : ITransportService
         NotificationTemplate? SecondaryTemplate = null,
         bool ReviewRemindersClaimed = false);
 
+    private sealed record CheckInCommitInfo(
+        Guid TransportId,
+        Guid TransportNeedId,
+        Guid TransportOfferId,
+        Guid NeedOwnerUserId,
+        Guid OfferOwnerUserId,
+        Guid CounterpartUserId,
+        bool IsDriver,
+        RideCheckIn CheckIn,
+        string NotifyLink,
+        bool HasMeaningfulChange);
+
+    public async Task<ServiceResult<TransportMatchModel>> CheckInAsync(
+        Guid transportId,
+        CheckInTransportRequest request,
+        Guid actingUserId,
+        CancellationToken cancellationToken = default)
+    {
+        if (request == null || !CheckInTransportRequestValidator.TryParseActionStatus(request.Status, out var status))
+        {
+            return ServiceResult.BadRequest<TransportMatchModel>(
+                "Status must be 'OnTheWay', 'ArrivedAtPickup', or 'RunningLate'.");
+        }
+
+        if (status != ECheckInStatus.RunningLate && request.DelayMinutes.HasValue)
+        {
+            return ServiceResult.BadRequest<TransportMatchModel>(
+                "DelayMinutes can only be provided when Status is 'RunningLate'.");
+        }
+
+        if (request.DelayMinutes.HasValue
+            && (request.DelayMinutes.Value < RideCheckIn.MinDelayMinutes || request.DelayMinutes.Value > RideCheckIn.MaxDelayMinutes))
+        {
+            return ServiceResult.BadRequest<TransportMatchModel>(
+                $"DelayMinutes must be between {RideCheckIn.MinDelayMinutes} and {RideCheckIn.MaxDelayMinutes}.");
+        }
+
+        var outcome = await ExecuteLockedParticipantActionAsync<CheckInCommitInfo>(
+            transportId,
+            actingUserId,
+            allowSubmitter: true,
+            forbiddenMessage: "Only ride participants can update check-in status.",
+            actionAsync: async (transport, _, ct) =>
+            {
+                if (transport.Status != ETransportStatus.Accepted)
+                {
+                    return (
+                        Failure: ServiceResult.Conflict<TransportMatchModel>(
+                            $"Check-in is only available for accepted rides (current status: '{transport.Status}')."),
+                        CommitInfo: null);
+                }
+
+                var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+                var startAtUtc = DateTime.SpecifyKind(ResolveStartAt(transport), DateTimeKind.Utc);
+                if (!RideCheckIn.IsWithinWindow(startAtUtc, utcNow))
+                {
+                    var windowMessage = utcNow < startAtUtc - RideCheckIn.BeforeDepartureWindow
+                        ? "Ride-day check-in opens 2 hours before the scheduled departure time."
+                        : "The ride-day check-in window has closed.";
+                    return (
+                        Failure: ServiceResult.Conflict<TransportMatchModel>(windowMessage),
+                        CommitInfo: null);
+                }
+
+                var isDriver = transport.TransportOffer!.UserId == actingUserId;
+                var checkIn = RideCheckIn.Create(status, request.DelayMinutes, utcNow);
+                var existing = isDriver ? transport.GetDriverCheckIn() : transport.GetPassengerCheckIn();
+                var hasMeaningfulChange = existing.Status != checkIn.Status
+                                          || existing.DelayMinutes != checkIn.DelayMinutes;
+
+                var updated = await _unitOfWork.Transports.TryUpdateCheckInAsync(
+                    transport,
+                    isDriver,
+                    checkIn,
+                    utcNow,
+                    ct);
+                if (!updated)
+                {
+                    return (
+                        Failure: ServiceResult.Conflict<TransportMatchModel>(
+                            "Transport match status changed concurrently. Please refresh and try again."),
+                        CommitInfo: null);
+                }
+
+                var needUserId = transport.TransportNeed!.UserId;
+                var offerUserId = transport.TransportOffer!.UserId;
+                var counterpartUserId = isDriver ? needUserId : offerUserId;
+
+                return (
+                    Failure: null,
+                    CommitInfo: new CheckInCommitInfo(
+                        transport.Id,
+                        transport.TransportNeedId,
+                        transport.TransportOfferId,
+                        needUserId,
+                        offerUserId,
+                        counterpartUserId,
+                        isDriver,
+                        checkIn,
+                        ResolveTargetAdLink(transport),
+                        hasMeaningfulChange));
+            },
+            allowDeletedParentAds: false,
+            cancellationToken);
+
+        if (outcome.Failure != null)
+        {
+            return outcome.Failure;
+        }
+
+        var commitInfo = outcome.CommitInfo!;
+        if (commitInfo.HasMeaningfulChange && commitInfo.CounterpartUserId != actingUserId)
+        {
+            DueRideCompletionInfo? rideInfo = null;
+            try
+            {
+                rideInfo = await _unitOfWork.Transports.GetDueCompletionInfoByIdAsync(
+                    commitInfo.TransportId,
+                    CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                _unitOfWork.ClearChangeTracker();
+                _logger.LogWarning(
+                    ex,
+                    "Failed post-commit check-in metadata lookup for transport {TransportId}.",
+                    commitInfo.TransportId);
+            }
+
+            var templateParams = new Dictionary<string, string>
+            {
+                ["actorRole"] = commitInfo.IsDriver ? "Driver" : "Passenger",
+                ["checkInStatus"] = commitInfo.CheckIn.Status.ToString()
+            };
+            var actorName = commitInfo.IsDriver ? rideInfo?.DriverFullName : rideInfo?.PassengerFullName;
+            if (!string.IsNullOrWhiteSpace(actorName))
+            {
+                templateParams["actorName"] = actorName.Trim();
+            }
+
+            if (rideInfo != null
+                && !string.IsNullOrWhiteSpace(rideInfo.OriginCity)
+                && !string.IsNullOrWhiteSpace(rideInfo.DestinationCity))
+            {
+                templateParams["originCity"] = rideInfo.OriginCity.Trim();
+                templateParams["destinationCity"] = rideInfo.DestinationCity.Trim();
+            }
+
+            if (commitInfo.CheckIn.DelayMinutes.HasValue)
+            {
+                templateParams["delayMinutes"] = commitInfo.CheckIn.DelayMinutes.Value.ToString(CultureInfo.InvariantCulture);
+            }
+
+            var template = new NotificationTemplate(NotificationContentKey.RideCheckInUpdated, templateParams);
+            await NotifyTemplatedSafelyAsync(
+                commitInfo.CounterpartUserId,
+                ENotificationType.RideUpdated,
+                template,
+                commitInfo.NotifyLink,
+                commitInfo.TransportId,
+                CancellationToken.None);
+        }
+
+        await BroadcastRideCheckInUpdatedSafelyAsync(
+            commitInfo.TransportId,
+            commitInfo.TransportNeedId,
+            commitInfo.TransportOfferId,
+            commitInfo.IsDriver ? "Driver" : "Passenger",
+            actingUserId,
+            commitInfo.CheckIn,
+            commitInfo.NeedOwnerUserId,
+            commitInfo.OfferOwnerUserId,
+            CancellationToken.None);
+
+        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(commitInfo.TransportId, actingUserId, CancellationToken.None);
+        return ServiceResult.Ok(dto!);
+    }
+
     private async Task<ServiceResult<TransportMatchModel>> ExecuteDecisionAsync(
         Guid transportId,
         Guid actingUserId,
@@ -1871,6 +2052,46 @@ public class TransportService : ITransportService
                 ex,
                 "Failed to broadcast realtime status change {Status} for transport {TransportId}.",
                 status,
+                transportId);
+        }
+    }
+
+    private async Task BroadcastRideCheckInUpdatedSafelyAsync(
+        Guid transportId,
+        Guid transportNeedId,
+        Guid transportOfferId,
+        string participantRole,
+        Guid actorUserId,
+        RideCheckIn checkIn,
+        Guid passengerUserId,
+        Guid driverUserId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _realtimeNotifier.NotifyRideCheckInUpdatedAsync(
+                [passengerUserId, driverUserId],
+                new RideCheckInUpdatedEvent(
+                    transportId,
+                    transportNeedId,
+                    transportOfferId,
+                    participantRole,
+                    actorUserId,
+                    checkIn.Status.ToString(),
+                    checkIn.DelayMinutes,
+                    checkIn.UpdatedAtUtc ?? _timeProvider.GetUtcNow().UtcDateTime),
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Failed to broadcast realtime check-in update {Status} for transport {TransportId}.",
+                checkIn.Status,
                 transportId);
         }
     }

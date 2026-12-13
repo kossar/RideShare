@@ -6779,6 +6779,125 @@
         ]
       }
     },
+    "/api/v1/Transports/{id}/check-in": {
+      "post": {
+        "tags": [
+          "Transports"
+        ],
+        "summary": "Driver or passenger updates their ride-day check-in status on an accepted match within the active ride-day window.",
+        "operationId": "Transports_CheckIn",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests.",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.CheckInTransportRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.TransportMatchModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/Transports/for-need/{needId}": {
       "get": {
         "tags": [
@@ -10854,6 +10973,28 @@
         },
         "additionalProperties": false
       },
+      "RideShare.Application.DTOs.Transport.CheckInTransportRequest": {
+        "required": [
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "enum": [
+              "OnTheWay",
+              "ArrivedAtPickup",
+              "RunningLate"
+            ],
+            "type": "string"
+          },
+          "delayMinutes": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "RideShare.Application.DTOs.Transport.ConversationSummaryModel": {
         "required": [
           "counterpartUserId",
@@ -11215,8 +11356,93 @@
         },
         "additionalProperties": false
       },
+      "RideShare.Application.DTOs.Transport.RideCheckInModel": {
+        "required": [
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "enum": [
+              "None",
+              "OnTheWay",
+              "ArrivedAtPickup",
+              "RunningLate"
+            ],
+            "type": "string"
+          },
+          "delayMinutes": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "updatedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideShare.Application.DTOs.Transport.RideCheckInUpdatedEvent": {
+        "required": [
+          "actorUserId",
+          "participantRole",
+          "status",
+          "transportId",
+          "transportNeedId",
+          "transportOfferId",
+          "updatedAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "transportId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "transportNeedId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "transportOfferId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "participantRole": {
+            "enum": [
+              "Driver",
+              "Passenger"
+            ],
+            "type": "string"
+          },
+          "actorUserId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "enum": [
+              "None",
+              "OnTheWay",
+              "ArrivedAtPickup",
+              "RunningLate"
+            ],
+            "type": "string"
+          },
+          "delayMinutes": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "updatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
       "RideShare.Application.DTOs.Transport.ScheduleItemModel": {
         "required": [
+          "canCheckIn",
           "canComplete",
           "canDecide",
           "canDisputeNoShow",
@@ -11383,6 +11609,25 @@
           },
           "hasDisputedNoShow": {
             "type": "boolean"
+          },
+          "canCheckIn": {
+            "type": "boolean"
+          },
+          "driverCheckIn": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.RideCheckInModel"
+              }
+            ],
+            "nullable": true
+          },
+          "passengerCheckIn": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.RideCheckInModel"
+              }
+            ],
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -11416,6 +11661,7 @@
         "required": [
           "availableSeatCount",
           "canCancel",
+          "canCheckIn",
           "canComplete",
           "canDecide",
           "canDisputeNoShow",
@@ -11566,6 +11812,25 @@
           },
           "hasReviewed": {
             "type": "boolean"
+          },
+          "canCheckIn": {
+            "type": "boolean"
+          },
+          "driverCheckIn": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.RideCheckInModel"
+              }
+            ],
+            "nullable": true
+          },
+          "passengerCheckIn": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.RideCheckInModel"
+              }
+            ],
+            "nullable": true
           },
           "unreadMessageCount": {
             "type": "integer",
