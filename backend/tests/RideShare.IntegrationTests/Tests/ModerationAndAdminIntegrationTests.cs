@@ -413,6 +413,20 @@ public class ModerationAndAdminIntegrationTests : IClassFixture<RideShareWebAppl
         (await actingAdminClient.PostAsync($"api/v1/Admin/users/{targetAdminId}/lock", null))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
+        // Self-lock fails with 400 BadRequest
+        Guid actingAdminId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+            actingAdminId = (await userManager.FindByEmailAsync(actingAdminEmail))!.Id;
+        }
+        (await actingAdminClient.PostAsync($"api/v1/Admin/users/{actingAdminId}/lock", null))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Unlocking unknown user fails with 404 NotFound
+        (await actingAdminClient.PostAsync($"api/v1/Admin/users/{Guid.NewGuid()}/unlock", null))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+
         // Target admin's refresh token must remain unrevoked and usable
         (await targetAdminClient.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
         {

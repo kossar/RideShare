@@ -26,6 +26,103 @@ public static class IdempotencyHeaders
     /// Maximum allowed length for <see cref="Key"/>.
     /// </summary>
     public const int MaxKeyLength = 128;
+
+    private const string ValidatedKeyItemKey = "__ValidatedIdempotencyKey";
+
+    /// <summary>
+    /// Extracts and validates an optional <c>Idempotency-Key</c> header from <paramref name="headers"/>.
+    /// </summary>
+    public static bool TryExtractKey(IHeaderDictionary headers, out string? key, out string? errorTitle)
+    {
+        key = null;
+        errorTitle = null;
+
+        if (!headers.TryGetValue(Key, out var rawHeaderValues))
+        {
+            return true;
+        }
+
+        if (rawHeaderValues.Count > 1)
+        {
+            errorTitle = "Multiple Idempotency-Key headers are not supported.";
+            return false;
+        }
+
+        var trimmed = rawHeaderValues[0]?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0)
+        {
+            errorTitle = "Idempotency-Key header cannot be empty.";
+            return false;
+        }
+
+        if (trimmed.Length > MaxKeyLength)
+        {
+            errorTitle = $"Idempotency-Key header cannot exceed {MaxKeyLength} characters.";
+            return false;
+        }
+
+        key = trimmed;
+        return true;
+    }
+
+    /// <summary>
+    /// Writes a standardized RFC 7807 HTTP 400 validation problem for an invalid <c>Idempotency-Key</c> header.
+    /// </summary>
+    public static Task WriteValidationProblemAsync(HttpContext httpContext, string title)
+    {
+        var errors = new Dictionary<string, string[]>
+        {
+            [Key] = [title]
+        };
+        var problem = ApiProblemDetails.CreateValidation(
+            httpContext,
+            errors,
+            title: title,
+            errorCode: ApiErrorCodes.InvalidIdempotencyKey);
+
+        return ApiProblemDetails.WriteProblemAsync(
+            httpContext,
+            problem,
+            httpContext.RequestAborted);
+    }
+
+    /// <summary>
+    /// Stores the validated <c>Idempotency-Key</c> on <see cref="HttpContext.Items"/> for the current request.
+    /// </summary>
+    public static void SetValidatedKey(HttpContext httpContext, string? key)
+    {
+        if (key != null)
+        {
+            httpContext.Items[ValidatedKeyItemKey] = key;
+        }
+    }
+
+    /// <summary>
+    /// Returns the validated <c>Idempotency-Key</c> previously stored by <see cref="ValidateIdempotencyKeyAttribute"/>.
+    /// </summary>
+    public static string? GetValidatedKey(HttpContext httpContext) =>
+        httpContext.Items.TryGetValue(ValidatedKeyItemKey, out var value) ? value as string : null;
+}
+
+/// <summary>
+/// Validates the optional <c>Idempotency-Key</c> header on endpoints that handle idempotency keys directly.
+/// </summary>
+[AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
+public sealed class ValidateIdempotencyKeyAttribute : Attribute, IAsyncActionFilter
+{
+    /// <inheritdoc />
+    public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
+    {
+        if (!IdempotencyHeaders.TryExtractKey(context.HttpContext.Request.Headers, out var key, out var errorTitle))
+        {
+            await IdempotencyHeaders.WriteValidationProblemAsync(context.HttpContext, errorTitle!);
+            context.Result = new EmptyResult();
+            return;
+        }
+
+        IdempotencyHeaders.SetValidatedKey(context.HttpContext, key);
+        await next();
+    }
 }
 
 /// <summary>
@@ -66,34 +163,15 @@ public sealed class IdempotencyFilter : IAsyncResourceFilter, IAsyncResultFilter
     public async Task OnResourceExecutionAsync(ResourceExecutingContext context, ResourceExecutionDelegate next)
     {
         var httpContext = context.HttpContext;
-        if (!httpContext.Request.Headers.TryGetValue(IdempotencyHeaders.Key, out var rawHeaderValues))
+        if (!IdempotencyHeaders.TryExtractKey(httpContext.Request.Headers, out var key, out var errorTitle))
+        {
+            await IdempotencyHeaders.WriteValidationProblemAsync(httpContext, errorTitle!);
+            return;
+        }
+
+        if (key is null)
         {
             await next();
-            return;
-        }
-
-        if (rawHeaderValues.Count > 1)
-        {
-            await WriteValidationProblemAsync(
-                httpContext,
-                "Multiple Idempotency-Key headers are not supported.");
-            return;
-        }
-
-        var key = rawHeaderValues[0]?.Trim() ?? string.Empty;
-        if (key.Length == 0)
-        {
-            await WriteValidationProblemAsync(
-                httpContext,
-                "Idempotency-Key header cannot be empty.");
-            return;
-        }
-
-        if (key.Length > IdempotencyHeaders.MaxKeyLength)
-        {
-            await WriteValidationProblemAsync(
-                httpContext,
-                $"Idempotency-Key header cannot exceed {IdempotencyHeaders.MaxKeyLength} characters.");
             return;
         }
 
@@ -267,26 +345,6 @@ public sealed class IdempotencyFilter : IAsyncResourceFilter, IAsyncResultFilter
             var bytes = Encoding.UTF8.GetBytes(replay.ResponseBody);
             await httpContext.Response.Body.WriteAsync(bytes, httpContext.RequestAborted);
         }
-    }
-
-    private static Task WriteValidationProblemAsync(
-        HttpContext httpContext,
-        string title)
-    {
-        var errors = new Dictionary<string, string[]>
-        {
-            [IdempotencyHeaders.Key] = [title]
-        };
-        var problem = ApiProblemDetails.CreateValidation(
-            httpContext,
-            errors,
-            title: title,
-            errorCode: ApiErrorCodes.InvalidIdempotencyKey);
-
-        return ApiProblemDetails.WriteProblemAsync(
-            httpContext,
-            problem,
-            httpContext.RequestAborted);
     }
 
     private static Task WriteProblemAsync(

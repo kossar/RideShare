@@ -384,7 +384,14 @@ public class NoShowDisputeCooldownAndReviewModerationTests : IClassFixture<RideS
 
         var clearResp = await admin.PostAsync($"api/v1/Admin/users/{offenderId}/clear-cooldown", null);
         clearResp.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await clearResp.Content.ReadFromJsonAsync<AdminUserModel>())!.NoShowCooldownUntilUtc.Should().BeNull();
+        var clearedUser = await clearResp.Content.ReadFromJsonAsync<AdminUserModel>();
+        clearedUser.Should().NotBeNull();
+        clearedUser!.Id.Should().Be(offenderId);
+        clearedUser.Email.Should().Be(offenderEmail);
+        clearedUser.FirstName.Should().NotBeNullOrWhiteSpace();
+        clearedUser.LastName.Should().NotBeNullOrWhiteSpace();
+        clearedUser.IsLockedOut.Should().BeFalse();
+        clearedUser.NoShowCooldownUntilUtc.Should().BeNull();
 
         // Offender can now create offers/requests again
         (await offender.PostAsJsonAsync("api/v1/TransportOffers", BuildOfferPayload(DateTime.UtcNow.AddDays(5))))

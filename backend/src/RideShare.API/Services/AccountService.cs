@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Options;
 using RideShare.API.Configuration;
 using RideShare.Application.Common;
 using RideShare.Application.DTOs.Common;
@@ -11,6 +12,7 @@ using RideShare.Application.Interfaces;
 using RideShare.Application.Services;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Identity;
+using RideShare.Infrastructure.Services;
 
 namespace RideShare.API.Services;
 
@@ -28,6 +30,7 @@ internal sealed class AccountService : IAccountService
     private readonly TimeProvider _timeProvider;
     private readonly IMatchLifecycleService? _matchLifecycleService;
     private readonly IRealtimeSessionRevoker _realtimeSessionRevoker;
+    private readonly IFrontendUrlProvider _frontendUrlProvider;
 
     public AccountService(
         SignInManager<User> signInManager,
@@ -41,7 +44,8 @@ internal sealed class AccountService : IAccountService
         RefreshTokenGraceCache? refreshGraceCache = null,
         TimeProvider? timeProvider = null,
         IMatchLifecycleService? matchLifecycleService = null,
-        IRealtimeSessionRevoker? realtimeSessionRevoker = null)
+        IRealtimeSessionRevoker? realtimeSessionRevoker = null,
+        IFrontendUrlProvider? frontendUrlProvider = null)
     {
         _signInManager = signInManager;
         _userManager = userManager;
@@ -55,6 +59,12 @@ internal sealed class AccountService : IAccountService
         _timeProvider = timeProvider ?? TimeProvider.System;
         _matchLifecycleService = matchLifecycleService;
         _realtimeSessionRevoker = realtimeSessionRevoker ?? NullRealtimeSessionRevoker.Instance;
+        _frontendUrlProvider = frontendUrlProvider ?? new FrontendUrlProvider(
+            Options.Create(new FrontendOptions
+            {
+                BaseUrl = configuration["Frontend:BaseUrl"]
+                    ?? configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()?.FirstOrDefault()
+            }));
     }
 
     public async Task<ServiceResult<JwtResponse>> LoginAsync(
@@ -99,6 +109,7 @@ internal sealed class AccountService : IAccountService
     public async Task<ServiceResult<JwtResponse>> RegisterAsync(
         Register dto,
         string? userAgent = null,
+        string? fallbackLocale = null,
         CancellationToken cancellationToken = default)
     {
         var trimmedEmail = dto.Email.Trim();
@@ -116,7 +127,8 @@ internal sealed class AccountService : IAccountService
             FirstName = dto.FirstName.Trim(),
             LastName = dto.LastName.Trim(),
             PhoneNumber = string.IsNullOrWhiteSpace(dto.PhoneNumber) ? null : dto.PhoneNumber.Trim(),
-            PreferredLocale = SupportedLocales.NormalizeOrNull(dto.PreferredLocale),
+            PreferredLocale = SupportedLocales.NormalizeOrNull(dto.PreferredLocale)
+                ?? SupportedLocales.NormalizeOrNull(fallbackLocale),
             CreatedAt = DateTime.UtcNow
         };
 
@@ -1213,21 +1225,8 @@ internal sealed class AccountService : IAccountService
         return string.IsNullOrWhiteSpace(recipientName) ? (appUser.Email ?? string.Empty) : recipientName;
     }
 
-    private string BuildFrontendTokenUrl(string relativePath, string email, string token)
-    {
-        var configuredBaseUrl = _configuration["Frontend:BaseUrl"];
-        if (string.IsNullOrWhiteSpace(configuredBaseUrl))
-        {
-            configuredBaseUrl = _configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()?.FirstOrDefault();
-        }
-
-        var baseUrl = Uri.TryCreate(configuredBaseUrl, UriKind.Absolute, out var parsedUri)
-            && (parsedUri.Scheme == Uri.UriSchemeHttp || parsedUri.Scheme == Uri.UriSchemeHttps)
-            ? configuredBaseUrl.TrimEnd('/')
-            : "https://rideshare.ee";
-
-        return $"{baseUrl}{relativePath}?email={Uri.EscapeDataString(email)}&token={Uri.EscapeDataString(token)}";
-    }
+    private string BuildFrontendTokenUrl(string relativePath, string email, string token) =>
+        _frontendUrlProvider.BuildUrl(relativePath, ("email", email), ("token", token));
 
     private static string[] ExtractIdentityErrors(IdentityResult result, string fallback)
     {

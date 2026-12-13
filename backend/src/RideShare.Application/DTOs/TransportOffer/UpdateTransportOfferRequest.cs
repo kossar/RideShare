@@ -1,4 +1,5 @@
 using RideShare.Application.Common;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Domain.Enums;
@@ -24,7 +25,7 @@ public interface ITransportOfferRequest
     decimal? InstantBookMinRating { get; }
 }
 
-public class UpdateTransportOfferRequest : ITransportOfferRequest
+public class UpdateTransportOfferRequest : ITransportOfferRequest, IHasOptionalId
 {
     public Guid? Id { get; set; }
     public Guid? StartLocationId { get; set; }

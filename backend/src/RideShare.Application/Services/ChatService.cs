@@ -300,6 +300,34 @@ public class ChatService : IChatService
         });
     }
 
+    public async Task<ServiceResult> AuthorizeRideChannelAsync(
+        Guid transportId,
+        Guid actingUserId,
+        CancellationToken cancellationToken = default)
+    {
+        if (transportId == Guid.Empty)
+        {
+            return ServiceResult.BadRequest("Invalid ride match identifier.");
+        }
+
+        var access = await _unitOfWork.Transports.GetChatAccessInfoAsync(transportId, cancellationToken);
+        if (access == null)
+        {
+            return ServiceResult.NotFound("Ride match not found.");
+        }
+
+        if (!IsParticipant(access, actingUserId))
+        {
+            _logger.LogWarning(
+                "Rejected unauthorized SignalR JoinRide attempt by user {UserId} for transport {TransportId}.",
+                actingUserId,
+                transportId);
+            return ServiceResult.Forbidden("You are not authorized to join this ride.");
+        }
+
+        return ServiceResult.Ok();
+    }
+
     private async Task DeliverChatNotificationsAsync(
         Guid transportId,
         Guid recipientUserId,

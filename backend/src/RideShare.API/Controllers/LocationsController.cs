@@ -97,14 +97,6 @@ public class LocationsController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> PutLocation(Guid id, CreateUpdateLocationModel createUpdateLocation, CancellationToken cancellationToken)
     {
-        if (createUpdateLocation.Id.HasValue && createUpdateLocation.Id.Value != id)
-        {
-            return this.ValidationProblemResponse(
-                "Route ID does not match payload ID.",
-                field: "id",
-                errorCode: ApiErrorCodes.RouteBodyIdMismatch);
-        }
-
         var result = await _locationService.UpdateAsync(id, createUpdateLocation, User.GetUserId()!.Value, cancellationToken);
         return this.ToNoContentActionResult(result);
     }

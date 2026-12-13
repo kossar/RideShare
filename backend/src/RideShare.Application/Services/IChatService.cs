@@ -35,4 +35,9 @@ public interface IChatService
         SendChatMessageRequest request,
         Guid actingUserId,
         CancellationToken cancellationToken = default);
+
+    Task<ServiceResult> AuthorizeRideChannelAsync(
+        Guid transportId,
+        Guid actingUserId,
+        CancellationToken cancellationToken = default);
 }

@@ -58,20 +58,15 @@ public class TransportNeedsController : ControllerBase
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<PagedResult<TransportAdListModel>>> GetMyTransportNeeds(
-        [FromQuery] int page = PaginationParams.DefaultPage,
-        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
-        [FromQuery][OpenApiStringEnum("active", "past", "all")] string? status = null,
+        [FromQuery] MyAdsQueryParams query,
         CancellationToken cancellationToken = default)
     {
-        if (!string.IsNullOrWhiteSpace(status) && !AdFilterParams.IsValidMyAdStatus(status))
-        {
-            return this.ValidationProblemResponse(
-                "Status must be one of: active, past, all.",
-                field: "status",
-                errorCode: ApiErrorCodes.ValidationFailed);
-        }
-
-        var ads = await _transportNeedService.GetUserAdsAsync(User.GetUserId()!.Value, page, pageSize, status, cancellationToken);
+        var ads = await _transportNeedService.GetUserAdsAsync(
+            User.GetUserId()!.Value,
+            query.Page,
+            query.PageSize,
+            query.Status,
+            cancellationToken);
         return Ok(ads);
     }
 
@@ -102,14 +97,6 @@ public class TransportNeedsController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> PutTransportNeed(Guid id, UpdateTransportNeedRequest transportNeed, CancellationToken cancellationToken)
     {
-        if (transportNeed.Id.HasValue && transportNeed.Id.Value != id)
-        {
-            return this.ValidationProblemResponse(
-                "Route ID does not match payload ID.",
-                field: "id",
-                errorCode: ApiErrorCodes.RouteBodyIdMismatch);
-        }
-
         var result = await _transportNeedService.UpdateAsync(id, transportNeed, User.GetUserId()!.Value, cancellationToken);
         return this.ToNoContentActionResult(result);
     }

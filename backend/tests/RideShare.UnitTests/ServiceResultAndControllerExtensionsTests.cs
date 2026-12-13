@@ -172,7 +172,7 @@ public class ServiceResultAndControllerExtensionsTests
             RevokeOtherSessionsResult = ServiceResult.NotFound("User not found.")
         };
 
-        var controller = new AccountController(stubAccountService, new StubUserBlockService())
+        var controller = new AccountController(stubAccountService)
         {
             ControllerContext = new ControllerContext
             {
@@ -238,7 +238,7 @@ public class ServiceResultAndControllerExtensionsTests
         public ServiceResult RevokeOtherSessionsResult { get; set; } = ServiceResult.Ok();
 
         public Task<ServiceResult<JwtResponse>> LoginAsync(Login dto, string? userAgent = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<ServiceResult<JwtResponse>> RegisterAsync(Register dto, string? userAgent = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ServiceResult<JwtResponse>> RegisterAsync(Register dto, string? userAgent = null, string? fallbackLocale = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult<JwtResponse>> RefreshAsync(RefreshTokenRequest dto, string? userAgent = null, string? idempotencyKey = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult> LogoutAsync(LogoutRequest? dto, Guid? authenticatedUserId, Guid? authenticatedSessionId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult<PagedResult<SessionModel>>> GetSessionsAsync(Guid userId, Guid? currentSessionId, int page = 1, int pageSize = 20, CancellationToken cancellationToken = default) => throw new NotSupportedException();

@@ -1,4 +1,5 @@
 using RideShare.Application.Common;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Location;
 using RideShare.Domain.Enums;
 
@@ -17,7 +18,7 @@ public interface ITransportNeedRequest
     string? LuggageSize { get; }
 }
 
-public class UpdateTransportNeedRequest : ITransportNeedRequest
+public class UpdateTransportNeedRequest : ITransportNeedRequest, IHasOptionalId
 {
     public Guid? Id { get; set; }
     public Guid? StartLocationId { get; set; }

@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Localization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -62,11 +63,15 @@ builder.Services.TryAddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<RefreshTokenGraceCache>();
 builder.Services.AddSingleton<SignalRConnectionRegistry>();
 builder.Services.AddSingleton<IRealtimeSessionRevoker>(sp => sp.GetRequiredService<SignalRConnectionRegistry>());
+builder.Services.AddSingleton<SignalRSessionValidationFilter>();
 builder.Services.AddScoped<TokenSessionValidator>();
 builder.Services.AddScoped<IAccountService, AccountService>();
 builder.Services.AddScoped<IRealtimeNotifier, SignalRRealtimeNotifier>();
 builder.Services.AddScoped<IdempotencyFilter>();
-builder.Services.AddSignalR()
+builder.Services.AddSignalR(options =>
+    {
+        options.AddFilter<SignalRSessionValidationFilter>();
+    })
     .AddJsonProtocol(options =>
     {
         options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter());
@@ -292,8 +297,10 @@ builder.Services.AddSingleton<ProblemDetailsFactory, RideShareProblemDetailsFact
 
 builder.Services.AddControllers(options =>
 {
+    options.ModelMetadataDetailsProviders.Add(new QueryParamNameMetadataProvider());
     options.ModelBinderProviders.Insert(0, new ApiDateInputModelBinderProvider());
     options.Filters.Add<FluentValidationActionFilter>();
+    options.Filters.Add<RouteBodyIdMatchFilter>();
 }).ConfigureApiBehaviorOptions(options =>
 {
     options.InvalidModelStateResponseFactory = context =>

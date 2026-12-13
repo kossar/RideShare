@@ -6,7 +6,7 @@ namespace RideShare.Application.Services;
 public interface IAccountService
 {
     Task<ServiceResult<JwtResponse>> LoginAsync(Login dto, string? userAgent = null, CancellationToken cancellationToken = default);
-    Task<ServiceResult<JwtResponse>> RegisterAsync(Register dto, string? userAgent = null, CancellationToken cancellationToken = default);
+    Task<ServiceResult<JwtResponse>> RegisterAsync(Register dto, string? userAgent = null, string? fallbackLocale = null, CancellationToken cancellationToken = default);
     Task<ServiceResult<JwtResponse>> RefreshAsync(RefreshTokenRequest dto, string? userAgent = null, string? idempotencyKey = null, CancellationToken cancellationToken = default);
     Task<ServiceResult> LogoutAsync(LogoutRequest? dto, Guid? authenticatedUserId, Guid? authenticatedSessionId, CancellationToken cancellationToken = default);
     Task<ServiceResult<PagedResult<SessionModel>>> GetSessionsAsync(Guid userId, Guid? currentSessionId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, CancellationToken cancellationToken = default);

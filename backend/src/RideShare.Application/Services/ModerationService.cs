@@ -17,6 +17,7 @@ public class ModerationService : IModerationService
 {
     private readonly IUnitOfWork _unitOfWork;
     private readonly IMatchLifecycleService _matchLifecycleService;
+    private readonly IIdentityAdminGateway? _identityAdminGateway;
     private readonly IRealtimeSessionRevoker _realtimeSessionRevoker;
     private readonly INotificationService? _notificationService;
     private readonly IRealtimeNotifier _realtimeNotifier;
@@ -30,10 +31,12 @@ public class ModerationService : IModerationService
         INotificationService? notificationService = null,
         IRealtimeNotifier? realtimeNotifier = null,
         TimeProvider? timeProvider = null,
-        ILogger<ModerationService>? logger = null)
+        ILogger<ModerationService>? logger = null,
+        IIdentityAdminGateway? identityAdminGateway = null)
     {
         _unitOfWork = unitOfWork;
         _matchLifecycleService = matchLifecycleService;
+        _identityAdminGateway = identityAdminGateway;
         _realtimeSessionRevoker = realtimeSessionRevoker ?? NullRealtimeSessionRevoker.Instance;
         _notificationService = notificationService;
         _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
@@ -420,6 +423,7 @@ public class ModerationService : IModerationService
 
     public async Task<ServiceResult> DeleteReviewAsync(
         Guid reviewId,
+        Guid? actingAdminUserId = null,
         CancellationToken cancellationToken = default)
     {
         var review = await _unitOfWork.Reviews.GetByIdAsync(reviewId, cancellationToken);
@@ -430,24 +434,41 @@ public class ModerationService : IModerationService
 
         _unitOfWork.Reviews.Remove(review);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+        if (actingAdminUserId.HasValue)
+        {
+            _logger.LogInformation("Admin {AdminId} soft-deleted review {ReviewId}", actingAdminUserId.Value, reviewId);
+        }
+
         return ServiceResult.Ok();
     }
 
     public async Task<ServiceResult<AdminUserModel>> ClearNoShowCooldownAsync(
         Guid targetUserId,
+        Guid? actingAdminUserId = null,
         CancellationToken cancellationToken = default)
     {
-        if (!await _unitOfWork.Reports.ActiveUserExistsAsync(targetUserId, cancellationToken))
+        var gateway = _identityAdminGateway
+            ?? throw new InvalidOperationException("IIdentityAdminGateway is required for user moderation operations.");
+
+        var userResult = await gateway.GetAdminUserAsync(targetUserId, cancellationToken);
+        if (!userResult.IsSuccess)
         {
-            return ServiceResult.NotFound<AdminUserModel>("User not found.");
+            return userResult;
         }
 
         await _unitOfWork.Users.SetNoShowCooldownUntilAsync(targetUserId, null, cancellationToken);
-        return ServiceResult.Ok(new AdminUserModel
+        var model = userResult.Data!;
+        model.NoShowCooldownUntilUtc = null;
+
+        if (actingAdminUserId.HasValue)
         {
-            Id = targetUserId,
-            NoShowCooldownUntilUtc = null
-        });
+            _logger.LogInformation(
+                "Admin {AdminId} cleared no-show cooldown for user {TargetUserId}",
+                actingAdminUserId.Value,
+                targetUserId);
+        }
+
+        return ServiceResult.Ok(model);
     }
 
     public Task<ServiceResult> HideAdAsync(
@@ -512,7 +533,7 @@ public class ModerationService : IModerationService
                 return (Found: false, Cascade: MatchCascadeResult.Empty);
             }
 
-            var cancellableMatches = await getCancellableMatchesAsync(adId, DateTime.UtcNow, ct);
+            var cancellableMatches = await getCancellableMatchesAsync(adId, _timeProvider.GetUtcNow().UtcDateTime, ct);
             var cascade = await _matchLifecycleService.CancelMatchesForDeletedAdAsync(
                 cancellableMatches,
                 getOwnerUserId(entity),
@@ -544,23 +565,31 @@ public class ModerationService : IModerationService
         return _unitOfWork.Reports.GetUsersAsync(search, normalizedPage, normalizedPageSize, cancellationToken);
     }
 
-    public async Task<ServiceResult<AdminUserModel>> ExecuteLockUserAsync(
+    public async Task<ServiceResult<AdminUserModel>> LockUserAsync(
         Guid targetUserId,
-        Func<CancellationToken, Task<ServiceResult<AdminUserModel>>> lockIdentityAsync,
+        Guid actingAdminUserId,
         CancellationToken cancellationToken = default)
     {
+        if (targetUserId == actingAdminUserId)
+        {
+            return ServiceResult.BadRequest<AdminUserModel>("You cannot lock your own account.");
+        }
+
+        var gateway = _identityAdminGateway
+            ?? throw new InvalidOperationException("IIdentityAdminGateway is required for user moderation operations.");
+
         (ServiceResult<AdminUserModel> Result, MatchCascadeResult Cascade) outcome;
         try
         {
             outcome = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
             {
-                var lockResult = await lockIdentityAsync(ct);
+                var lockResult = await gateway.LockUserAsync(targetUserId, ct);
                 if (lockResult.Outcome != ServiceOutcome.Success)
                 {
                     throw new LockUserRollbackException(lockResult);
                 }
 
-                var now = DateTime.UtcNow;
+                var now = _timeProvider.GetUtcNow().UtcDateTime;
                 await _unitOfWork.RefreshTokens.RevokeAllForUserAsync(targetUserId, now, ct);
                 await _unitOfWork.UserDevices.SoftDeleteByUserIdAsync(targetUserId, now, ct);
 
@@ -593,7 +622,25 @@ public class ModerationService : IModerationService
         }
 
         await _matchLifecycleService.DispatchCancellationNotificationsAsync(outcome.Cascade, CancellationToken.None);
+        _logger.LogInformation("Admin {AdminId} locked user {TargetUserId}", actingAdminUserId, targetUserId);
         return outcome.Result;
+    }
+
+    public async Task<ServiceResult<AdminUserModel>> UnlockUserAsync(
+        Guid targetUserId,
+        Guid actingAdminUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var gateway = _identityAdminGateway
+            ?? throw new InvalidOperationException("IIdentityAdminGateway is required for user moderation operations.");
+
+        var result = await gateway.UnlockUserAsync(targetUserId, cancellationToken);
+        if (result.IsSuccess)
+        {
+            _logger.LogInformation("Admin {AdminId} unlocked user {TargetUserId}", actingAdminUserId, targetUserId);
+        }
+
+        return result;
     }
 
     private sealed class LockUserRollbackException(ServiceResult<AdminUserModel> result) : Exception

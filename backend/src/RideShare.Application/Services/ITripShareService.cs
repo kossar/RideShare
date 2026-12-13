@@ -8,13 +8,11 @@ public interface ITripShareService
     Task<ServiceResult<CalendarExportFile>> GetCalendarExportAsync(
         Guid transportId,
         Guid actingUserId,
-        string frontendBaseUrl,
         CancellationToken cancellationToken = default);
 
     Task<ServiceResult<TripShareLinkModel>> CreateOrGetShareLinkAsync(
         Guid transportId,
         Guid actingUserId,
-        string frontendBaseUrl,
         CancellationToken cancellationToken = default);
 
     Task<ServiceResult> RevokeShareLinkAsync(
