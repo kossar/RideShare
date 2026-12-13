@@ -457,8 +457,6 @@ public static class MultiStopRouteHelper
             {
                 boardIndex = FindClosestBoardingIndex(
                     coords,
-                    cities,
-                    trimmedOrigin,
                     originLat!.Value,
                     originLng!.Value,
                     maxDetourKm) ?? 0;
@@ -480,8 +478,6 @@ public static class MultiStopRouteHelper
             {
                 alightIndex = FindClosestAlightingIndex(
                     coords,
-                    cities,
-                    trimmedDest,
                     destLat!.Value,
                     destLng!.Value,
                     boardIndex,
@@ -552,8 +548,6 @@ public static class MultiStopRouteHelper
 
     private static int? FindClosestBoardingIndex(
         (double Lat, double Lon)?[] coords,
-        string[] cities,
-        string? originCityFilter,
         double targetLat,
         double targetLng,
         double maxDetourKm)
@@ -564,12 +558,6 @@ public static class MultiStopRouteHelper
 
         for (var i = 0; i < lastIndex; i++)
         {
-            if (!string.IsNullOrWhiteSpace(originCityFilter)
-                && !cities[i].Contains(originCityFilter, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
             if (!coords[i].HasValue) continue;
             var dist = GeoCorridorMath.HaversineKm(targetLat, targetLng, coords[i]!.Value.Lat, coords[i]!.Value.Lon);
             if (dist <= maxDetourKm && dist < bestVertexDist)
@@ -606,8 +594,6 @@ public static class MultiStopRouteHelper
 
     private static int? FindClosestAlightingIndex(
         (double Lat, double Lon)?[] coords,
-        string[] cities,
-        string? destCityFilter,
         double targetLat,
         double targetLng,
         int minExclusiveIndex,
@@ -619,12 +605,6 @@ public static class MultiStopRouteHelper
 
         for (var i = minExclusiveIndex + 1; i <= lastIndex; i++)
         {
-            if (!string.IsNullOrWhiteSpace(destCityFilter)
-                && !cities[i].Contains(destCityFilter, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
             if (!coords[i].HasValue) continue;
             var dist = GeoCorridorMath.HaversineKm(targetLat, targetLng, coords[i]!.Value.Lat, coords[i]!.Value.Lon);
             if (dist <= maxDetourKm && dist < bestVertexDist)

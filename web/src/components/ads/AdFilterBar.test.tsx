@@ -121,7 +121,7 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
 
     expect(await screen.findByText(/Leitud: 3 tulemust/i)).toBeInTheDocument();
 
-    const destInput = screen.getByLabelText(/Sihtkoht/i);
+    const destInput = screen.getByLabelText("Sihtkoht");
     await user.type(destInput, "Tartu");
     await user.click(screen.getByRole("button", { name: /^Otsi$/i }));
 
@@ -215,7 +215,7 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
     expect(await screen.findByText(/Marsruudi teavitus salvestatud!/i)).toBeInTheDocument();
   });
 
-  it("supports quick city presets and LocationAutocomplete for corridor search", async () => {
+  it("supports unified LocationAutocomplete for guests, quick city presets, route swap, and maxDetourKm in More filters", async () => {
     const user = userEvent.setup();
     const getPagedSpy = vi.spyOn(BaseService, "getPaged").mockResolvedValue({
       ok: true,
@@ -241,7 +241,7 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
       <MemoryRouter initialEntries={["/transportoffers"]}>
         <AppContextProvider
           value={{
-            auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
+            auth: { token: null, firstname: "", lastname: "" },
             setState: vi.fn(),
           }}
         >
@@ -252,34 +252,50 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole("button", { name: /Rohkem filtreid/i }));
-
-    // Autocomplete corridor origin with a village/junction
-    const corridorOriginInput = screen.getByLabelText("Koridori algus");
-    fireEvent.change(corridorOriginInput, { target: { value: "Mäo" } });
+    // Autocomplete origin with a village/junction without logging in
+    const originInput = await screen.findByLabelText("Alguskoht");
+    fireEvent.change(originInput, { target: { value: "Mäo" } });
     await waitFor(() => {
       expect(getAllSpy).toHaveBeenCalledWith(
         "Locations/geocode?q=M%C3%A4o&limit=5",
-        "jwt-123",
+        null,
         expect.any(AbortSignal)
       );
     });
     await user.click(await screen.findByText("Mäo, Järva maakond, Estonia"));
 
-    // Quick city preset for corridor destination (Tartu)
+    // Quick city preset for destination (Tartu) directly in the main route bar
     const destPresetGroup = screen.getByRole("group", {
-      name: /Koridori lõpp — Kiirvalik linnadest/i,
+      name: /Sihtkoht — Kiirvalik linnadest/i,
     });
     await user.click(within(destPresetGroup).getByRole("button", { name: "Tartu" }));
+
+    // Swap Origin and Destination
+    await user.click(screen.getByRole("button", { name: /Vaheta algus- ja sihtkoht/i }));
+    expect(screen.getByLabelText("Alguskoht")).toHaveValue("Tartu");
+    expect(screen.getByLabelText("Sihtkoht")).toHaveValue("Mäo, Järva maakond, Estonia");
+
+    // Swap back to Mäo -> Tartu
+    await user.click(screen.getByRole("button", { name: /Vaheta algus- ja sihtkoht/i }));
+
+    // Only maxDetourKm lives inside More filters (no duplicate route/corridor inputs)
+    await user.click(screen.getByRole("button", { name: /Rohkem filtreid/i }));
+    expect(screen.queryByLabelText("Koridori algus")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Koridori lõpp")).not.toBeInTheDocument();
+    const detourInput = screen.getByLabelText(/Maks\. kõrvalepõige \(km\)/i);
+    await user.type(detourInput, "30");
 
     await user.click(screen.getByRole("button", { name: /^Otsi$/i }));
 
     await waitFor(() => {
       const lastCallUrl = getPagedSpy.mock.calls[getPagedSpy.mock.calls.length - 1][0];
+      expect(lastCallUrl).toContain("originCity=M%C3%A4o");
+      expect(lastCallUrl).toContain("destinationCity=Tartu");
       expect(lastCallUrl).toContain("originLat=58.9114");
       expect(lastCallUrl).toContain("originLng=25.6186");
       expect(lastCallUrl).toContain("destLat=58.378");
       expect(lastCallUrl).toContain("destLng=26.729");
+      expect(lastCallUrl).toContain("maxDetourKm=30");
     });
   });
 
@@ -321,8 +337,8 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
     );
 
     // Core fields are visible without clicking any toggle
-    expect(await screen.findByLabelText(/Alguskoht/i)).toHaveValue("Tallinn");
-    expect(screen.getByLabelText(/Sihtkoht/i)).toBeInTheDocument();
+    expect(await screen.findByLabelText("Alguskoht")).toHaveValue("Tallinn");
+    expect(screen.getByLabelText("Sihtkoht")).toBeInTheDocument();
     expect(screen.getByLabelText(/Miinimum kuupäev/i)).toHaveValue("2026-12-15");
 
     // Secondary filter count badge is shown on More filters button
@@ -627,10 +643,8 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole("button", { name: /Rohkem filtreid/i }));
-
-    const destPresetGroup = screen.getByRole("group", {
-      name: /Koridori lõpp — Kiirvalik linnadest/i,
+    const destPresetGroup = await screen.findByRole("group", {
+      name: /Sihtkoht — Kiirvalik linnadest/i,
     });
     await user.click(within(destPresetGroup).getByRole("button", { name: "Tartu" }));
 

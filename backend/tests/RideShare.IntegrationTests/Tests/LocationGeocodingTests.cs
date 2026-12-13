@@ -4,12 +4,15 @@ using System.Net.Http.Json;
 using System.Text;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.TransportNeed;
+using RideShare.Application.Interfaces;
 using RideShare.Infrastructure.Services;
 using RideShare.IntegrationTests.Factories;
 using RideShare.IntegrationTests.Helpers;
@@ -235,21 +238,60 @@ public class LocationGeocodingTests : IClassFixture<RideShareWebApplicationFacto
     }
 
     [Fact]
-    public async Task GeocodeEndpoint_RequiresAuthentication_AndHandlesShortQuery()
+    public async Task GeocodeEndpoint_AllowsAnonymousRequests_AndHandlesShortQuery()
     {
-        var unauthClient = CreateClient();
-        var unauthRes = await unauthClient.GetAsync("api/v1/Locations/geocode?q=Tallinn");
-        unauthRes.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        using var stubFactory = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<IGeocodingService>();
+                services.AddSingleton<IGeocodingService>(new StubGeocodingService());
+            });
+        });
 
-        var client = CreateClient();
-        var jwt = await RegisterAsync(client, $"geo-auth-{Guid.NewGuid():N}@test.ee");
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        using var unauthClient = stubFactory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
-        var shortRes = await client.GetAsync("api/v1/Locations/geocode?q=a");
+        var shortRes = await unauthClient.GetAsync("api/v1/Locations/geocode?q=a");
         shortRes.StatusCode.Should().Be(HttpStatusCode.OK);
-        var items = await shortRes.Content.ReadFromJsonAsync<List<GeocodeSuggestionModel>>();
-        items.Should().NotBeNull();
-        items.Should().BeEmpty();
+        var shortItems = await shortRes.Content.ReadFromJsonAsync<List<GeocodeSuggestionModel>>();
+        shortItems.Should().NotBeNull();
+        shortItems.Should().BeEmpty();
+
+        var unauthRes = await unauthClient.GetAsync("api/v1/Locations/geocode?q=Tallinn");
+        unauthRes.StatusCode.Should().Be(HttpStatusCode.OK);
+        var suggestions = await unauthRes.Content.ReadFromJsonAsync<List<GeocodeSuggestionModel>>();
+        suggestions.Should().ContainSingle();
+        suggestions![0].City.Should().Be("Tallinn");
+        suggestions[0].Latitude.Should().BeApproximately(59.437, 0.0001);
+        suggestions[0].Longitude.Should().BeApproximately(24.7536, 0.0001);
+    }
+
+    private sealed class StubGeocodingService : IGeocodingService
+    {
+        public Task<IReadOnlyList<GeocodeSuggestionModel>> SearchAsync(
+            string query,
+            int limit = 5,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(query) || query.Trim().Length < 2)
+            {
+                return Task.FromResult<IReadOnlyList<GeocodeSuggestionModel>>(Array.Empty<GeocodeSuggestionModel>());
+            }
+
+            IReadOnlyList<GeocodeSuggestionModel> results =
+            [
+                new GeocodeSuggestionModel
+                {
+                    DisplayName = "Tallinn, Estonia",
+                    Country = "Estonia",
+                    City = "Tallinn",
+                    Address = "Tallinn",
+                    Latitude = 59.437,
+                    Longitude = 24.7536
+                }
+            ];
+            return Task.FromResult(results);
+        }
     }
 
     private sealed class StubHttpMessageHandler : HttpMessageHandler

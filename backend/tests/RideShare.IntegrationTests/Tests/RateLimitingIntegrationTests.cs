@@ -112,22 +112,22 @@ public class RateLimitingIntegrationTests : IClassFixture<RideShareWebApplicatio
         using var _a = userA;
         using var _b = userB;
 
-        // Unauthenticated requests are still rejected with 401 before consuming rate-limit quota
-        (await anon.GetAsync("api/v1/Locations/geocode?q=Tallinn")).StatusCode
-            .Should().Be(HttpStatusCode.Unauthorized);
-
+        // Unauthenticated requests succeed up to the IP-partitioned quota
         for (var i = 0; i < 2; i++)
         {
-            var okResp = await userA.GetAsync("api/v1/Locations/geocode?q=Tallinn");
+            var okResp = await anon.GetAsync("api/v1/Locations/geocode?q=Tallinn");
             okResp.StatusCode.Should().Be(HttpStatusCode.OK);
         }
 
+        // Same IP with a Bearer token still shares the IP bucket and is rate-limited
         var limitedResp = await userA.GetAsync("api/v1/Locations/geocode?q=Tallinn");
         await AssertRateLimitedResponseAsync(limitedResp);
 
-        // Authenticated rate-limit buckets are partitioned per user
-        var userBResp = await userB.GetAsync("api/v1/Locations/geocode?q=Tallinn");
-        userBResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        // A different client IP retains its own independent geocode bucket
+        using var otherIpReq = new HttpRequestMessage(HttpMethod.Get, "api/v1/Locations/geocode?q=Tallinn");
+        otherIpReq.Headers.TryAddWithoutValidation("X-Forwarded-For", "203.0.113.77");
+        var otherIpResp = await anon.SendAsync(otherIpReq);
+        otherIpResp.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]

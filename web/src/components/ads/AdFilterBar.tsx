@@ -31,9 +31,16 @@ import {
   buildCreateAlertPayloadFromFilters,
   resolveCityFromFiltersOrCoords,
 } from "../../helpers/alertHelpers";
-import { ESTONIAN_CITIES, findCityNameByCoords } from "../../helpers/estonianCities";
+import {
+  applyRouteSuggestion,
+  applyRouteTextChange,
+  resolveRouteCoordLabel,
+  RouteCoordLabelEntry,
+  swapRouteEndpoints,
+  toggleRouteCityPreset,
+} from "../../helpers/routeSearchHelpers";
 import { AlertService } from "../../services/AlertService";
-import LocationAutocomplete from "../LocationAutocomplete";
+import RouteSearchFields from "./RouteSearchFields";
 
 export type AdSortOption = "newest" | "startAtAsc" | "priceAsc" | "priceDesc";
 
@@ -64,7 +71,6 @@ export interface AdFilterState {
 const VALID_SORTS: readonly AdSortOption[] = ["newest", "startAtAsc", "priceAsc", "priceDesc"];
 const VALID_LUGGAGE_SIZES = ["None", "Small", "Medium", "Large"] as const;
 const MIN_RATING_OPTIONS = ["3", "3.5", "4", "4.5"] as const;
-const QUICK_CITY_PRESETS = ESTONIAN_CITIES.slice(0, 8);
 
 export const EMPTY_AD_FILTERS: AdFilterState = {
   originCity: "",
@@ -112,7 +118,7 @@ export function countActiveSecondaryFilters(filters: AdFilterState): number {
   if (filters.petsAllowed?.trim()) count += 1;
   if (filters.smokingAllowed?.trim()) count += 1;
   if (filters.flexiblePickup?.trim()) count += 1;
-  if (hasCorridorFilters(filters)) count += 1;
+  if (hasCorridorFilters(filters) && filters.maxDetourKm?.trim()) count += 1;
   return count;
 }
 
@@ -273,22 +279,14 @@ const AdFilterBar = ({
   const { auth } = useContext(AppContext);
   const [open, setOpen] = useState(() => hasSecondaryAdFilters(filters));
   const [draft, setDraft] = useState<AdFilterState>(filters);
-  const labelByCoordsRef = useRef<Map<string, { label: string; city: string }>>(new Map());
-  const resolveCoordLabel = (latStr?: string, lngStr?: string): string => {
-    const lat = latStr?.trim() ?? "";
-    const lng = lngStr?.trim() ?? "";
-    if (!lat || !lng) return "";
-    return (
-      labelByCoordsRef.current.get(`${lat},${lng}`)?.label ||
-      findCityNameByCoords(lat, lng) ||
-      `${lat}, ${lng}`
-    );
-  };
+  const labelByCoordsRef = useRef<Map<string, RouteCoordLabelEntry>>(new Map());
+  const resolveCoordLabel = (latStr?: string, lngStr?: string, cityFallback?: string): string =>
+    resolveRouteCoordLabel(latStr, lngStr, cityFallback, labelByCoordsRef.current);
   const [corridorOriginLabel, setCorridorOriginLabel] = useState(() =>
-    resolveCoordLabel(filters.originLat, filters.originLng)
+    resolveCoordLabel(filters.originLat, filters.originLng, filters.originCity)
   );
   const [corridorDestLabel, setCorridorDestLabel] = useState(() =>
-    resolveCoordLabel(filters.destLat, filters.destLng)
+    resolveCoordLabel(filters.destLat, filters.destLng, filters.destinationCity)
   );
   const [savingAlert, setSavingAlert] = useState(false);
   const [alertFeedback, setAlertFeedback] = useState<{
@@ -298,8 +296,12 @@ const AdFilterBar = ({
 
   useEffect(() => {
     setDraft(filters);
-    setCorridorOriginLabel(resolveCoordLabel(filters.originLat, filters.originLng));
-    setCorridorDestLabel(resolveCoordLabel(filters.destLat, filters.destLng));
+    setCorridorOriginLabel(
+      resolveCoordLabel(filters.originLat, filters.originLng, filters.originCity)
+    );
+    setCorridorDestLabel(
+      resolveCoordLabel(filters.destLat, filters.destLng, filters.destinationCity)
+    );
   }, [filters]);
 
   const handleSubmit = (event: FormEvent) => {
@@ -365,71 +367,42 @@ const AdFilterBar = ({
     }
   };
 
-  const selectedCorridorOrigin = findCityNameByCoords(draft.originLat ?? "", draft.originLng ?? "");
-  const selectedCorridorDest = findCityNameByCoords(draft.destLat ?? "", draft.destLng ?? "");
-
-  const applyCorridorPreset = (side: "origin" | "dest", cityName: string) => {
-    const found = ESTONIAN_CITIES.find((c) => c.name === cityName);
-    const currentlySelected =
-      side === "origin" ? selectedCorridorOrigin === cityName : selectedCorridorDest === cityName;
-
+  const handleTogglePreset = (side: "origin" | "dest", cityName: string) => {
+    const toggled = toggleRouteCityPreset(draft, side, cityName, labelByCoordsRef.current);
+    setDraft(toggled.next);
     if (side === "origin") {
-      if (currentlySelected || !found) {
-        setDraft((prev) => ({ ...prev, originLat: "", originLng: "" }));
-        setCorridorOriginLabel("");
-      } else {
-        const lat = String(found.lat);
-        const lng = String(found.lng);
-        labelByCoordsRef.current.set(`${lat},${lng}`, { label: found.name, city: found.name });
-        setDraft((prev) => ({ ...prev, originLat: lat, originLng: lng }));
-        setCorridorOriginLabel(found.name);
-      }
-      return;
-    }
-
-    if (currentlySelected || !found) {
-      setDraft((prev) => ({ ...prev, destLat: "", destLng: "" }));
-      setCorridorDestLabel("");
+      setCorridorOriginLabel(toggled.label);
     } else {
-      const lat = String(found.lat);
-      const lng = String(found.lng);
-      labelByCoordsRef.current.set(`${lat},${lng}`, { label: found.name, city: found.name });
-      setDraft((prev) => ({ ...prev, destLat: lat, destLng: lng }));
-      setCorridorDestLabel(found.name);
+      setCorridorDestLabel(toggled.label);
     }
   };
 
-  const handleCorridorSuggestion = (
-    side: "origin" | "dest",
-    suggestion: GeocodeSuggestionModel
-  ) => {
-    if (suggestion.latitude == null || suggestion.longitude == null) {
-      return;
-    }
-    const lat = String(suggestion.latitude);
-    const lng = String(suggestion.longitude);
-    const label =
-      suggestion.displayName || suggestion.city || suggestion.address || `${lat}, ${lng}`;
-    const city = suggestion.city || suggestion.displayName || "";
-    labelByCoordsRef.current.set(`${lat},${lng}`, { label, city });
-
+  const handleRouteSuggestion = (side: "origin" | "dest", suggestion: GeocodeSuggestionModel) => {
+    const applied = applyRouteSuggestion(draft, side, suggestion, labelByCoordsRef.current);
+    if (!applied) return;
+    setDraft(applied.next);
     if (side === "origin") {
-      setDraft((prev) => ({ ...prev, originLat: lat, originLng: lng }));
-      setCorridorOriginLabel(label);
+      setCorridorOriginLabel(applied.label);
     } else {
-      setDraft((prev) => ({ ...prev, destLat: lat, destLng: lng }));
-      setCorridorDestLabel(label);
+      setCorridorDestLabel(applied.label);
     }
   };
 
-  const clearCorridorSide = (side: "origin" | "dest") => {
+  const handleRouteTextChange = (side: "origin" | "dest", text: string) => {
+    setDraft((prev) => applyRouteTextChange(prev, side, text));
     if (side === "origin") {
-      setDraft((prev) => ({ ...prev, originLat: "", originLng: "" }));
       setCorridorOriginLabel("");
     } else {
-      setDraft((prev) => ({ ...prev, destLat: "", destLng: "" }));
       setCorridorDestLabel("");
     }
+  };
+
+  const handleSwapRoute = () => {
+    const nextOriginLabel = corridorDestLabel || draft.destinationCity;
+    const nextDestLabel = corridorOriginLabel || draft.originCity;
+    setDraft((prev) => swapRouteEndpoints(prev));
+    setCorridorOriginLabel(nextOriginLabel);
+    setCorridorDestLabel(nextDestLabel);
   };
 
   const secondaryFilterCount = countActiveSecondaryFilters(filters);
@@ -440,14 +413,17 @@ const AdFilterBar = ({
       onApply({ ...filters, ...patch, page: 1 });
     };
 
-    if (filters.originCity.trim()) {
+    const hasOriginCoords = hasOriginCorridor(filters);
+    const hasDestCoords = hasDestCorridor(filters);
+
+    if (!hasOriginCoords && filters.originCity.trim()) {
       chips.push({
         key: "originCity",
         label: `${t("ads.filter.originCity")}: ${filters.originCity.trim()}`,
         onDelete: () => removePatch({ originCity: "" }),
       });
     }
-    if (filters.destinationCity.trim()) {
+    if (!hasDestCoords && filters.destinationCity.trim()) {
       chips.push({
         key: "destinationCity",
         label: `${t("ads.filter.destinationCity")}: ${filters.destinationCity.trim()}`,
@@ -553,34 +529,65 @@ const AdFilterBar = ({
       const destSet = hasDestCorridor(filters);
       const detourSuffix = filters.maxDetourKm?.trim() ? ` (${filters.maxDetourKm.trim()} km)` : "";
       let chipLabel: string;
+      let clearCorridorPatch: Partial<AdFilterState>;
       if (originSet && destSet) {
-        const originLabel = resolveCoordLabel(filters.originLat, filters.originLng);
-        const destLabel = resolveCoordLabel(filters.destLat, filters.destLng);
+        const originLabel = resolveCoordLabel(
+          filters.originLat,
+          filters.originLng,
+          filters.originCity
+        );
+        const destLabel = resolveCoordLabel(
+          filters.destLat,
+          filters.destLng,
+          filters.destinationCity
+        );
         chipLabel = `${t("ads.filter.corridorChipPrefix")}: ${originLabel} → ${destLabel}${detourSuffix}`;
+        clearCorridorPatch = {
+          originCity: "",
+          destinationCity: "",
+          originLat: "",
+          originLng: "",
+          destLat: "",
+          destLng: "",
+          maxDetourKm: "",
+        };
       } else if (originSet) {
-        const originLabel = resolveCoordLabel(filters.originLat, filters.originLng);
+        const originLabel = resolveCoordLabel(
+          filters.originLat,
+          filters.originLng,
+          filters.originCity
+        );
         chipLabel = t("ads.filter.corridorOriginOnlyChip", {
           origin: originLabel,
           detour: detourSuffix,
         });
+        clearCorridorPatch = {
+          originCity: "",
+          originLat: "",
+          originLng: "",
+          maxDetourKm: "",
+        };
       } else {
-        const destLabel = resolveCoordLabel(filters.destLat, filters.destLng);
+        const destLabel = resolveCoordLabel(
+          filters.destLat,
+          filters.destLng,
+          filters.destinationCity
+        );
         chipLabel = t("ads.filter.corridorDestOnlyChip", {
           dest: destLabel,
           detour: detourSuffix,
         });
+        clearCorridorPatch = {
+          destinationCity: "",
+          destLat: "",
+          destLng: "",
+          maxDetourKm: "",
+        };
       }
       chips.push({
         key: "corridor",
         label: chipLabel,
-        onDelete: () =>
-          removePatch({
-            originLat: "",
-            originLng: "",
-            destLat: "",
-            destLng: "",
-            maxDetourKm: "",
-          }),
+        onDelete: () => removePatch(clearCorridorPatch),
       });
     }
 
@@ -594,28 +601,30 @@ const AdFilterBar = ({
       <Card variant="outlined" sx={{ mb: 1.5 }}>
         <CardContent sx={{ pb: "16px !important" }}>
           <Box component="form" onSubmit={handleSubmit}>
-            <Grid container spacing={1.5} alignItems="center">
-              <Grid item xs={12} sm={6} md={3}>
-                <TextField
-                  label={t("ads.filter.originCity")}
-                  size="small"
-                  fullWidth
-                  value={draft.originCity}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, originCity: e.target.value }))}
-                />
-              </Grid>
-              <Grid item xs={12} sm={6} md={3}>
-                <TextField
-                  label={t("ads.filter.destinationCity")}
-                  size="small"
-                  fullWidth
-                  value={draft.destinationCity}
-                  onChange={(e) =>
-                    setDraft((prev) => ({ ...prev, destinationCity: e.target.value }))
-                  }
-                />
-              </Grid>
-              <Grid item xs={12} sm={6} md={2.5}>
+            <Grid container spacing={1.5} alignItems="flex-start">
+              <RouteSearchFields
+                idPrefix="filter-route"
+                originCity={draft.originCity}
+                destinationCity={draft.destinationCity}
+                originLat={draft.originLat}
+                originLng={draft.originLng}
+                destLat={draft.destLat}
+                destLng={draft.destLng}
+                originDisplayLabel={corridorOriginLabel}
+                destDisplayLabel={corridorDestLabel}
+                originMdCols={3}
+                destMdCols={3}
+                onOriginTextChange={(text) => handleRouteTextChange("origin", text)}
+                onDestinationTextChange={(text) => handleRouteTextChange("dest", text)}
+                onSelectOriginSuggestion={(s) => handleRouteSuggestion("origin", s)}
+                onSelectDestinationSuggestion={(s) => handleRouteSuggestion("dest", s)}
+                onClearOrigin={() => handleRouteTextChange("origin", "")}
+                onClearDestination={() => handleRouteTextChange("dest", "")}
+                onToggleOriginPreset={(city) => handleTogglePreset("origin", city)}
+                onToggleDestinationPreset={(city) => handleTogglePreset("dest", city)}
+                onSwap={handleSwapRoute}
+              />
+              <Grid item xs={12} sm={5} md={2}>
                 <TextField
                   label={t("ads.filter.fromDate")}
                   type="date"
@@ -626,7 +635,7 @@ const AdFilterBar = ({
                   onChange={(e) => setDraft((prev) => ({ ...prev, fromDate: e.target.value }))}
                 />
               </Grid>
-              <Grid item xs={12} sm={6} md={3.5}>
+              <Grid item xs={12} sm={7} md>
                 <Stack
                   direction="row"
                   spacing={1}
@@ -635,7 +644,12 @@ const AdFilterBar = ({
                   flexWrap="wrap"
                   useFlexGap
                 >
-                  <Button type="submit" variant="contained" startIcon={<SearchIcon />}>
+                  <Button
+                    type="submit"
+                    variant="contained"
+                    startIcon={<SearchIcon />}
+                    sx={{ height: 40 }}
+                  >
                     {t("common.search")}
                   </Button>
                   <Button
@@ -644,6 +658,7 @@ const AdFilterBar = ({
                     startIcon={<TuneIcon />}
                     onClick={() => setOpen((prev) => !prev)}
                     aria-expanded={open}
+                    sx={{ height: 40 }}
                   >
                     {t("ads.filter.moreFilters")}
                     {secondaryFilterCount > 0 ? (
@@ -665,12 +680,20 @@ const AdFilterBar = ({
                       </Box>
                     ) : null}
                   </Button>
-                  <Button type="button" variant="text" onClick={handleReset}>
+                  <Button type="button" variant="text" onClick={handleReset} sx={{ height: 40 }}>
                     {t("common.reset")}
                   </Button>
                 </Stack>
               </Grid>
             </Grid>
+
+            {hasOriginCorridor(draft) !== hasDestCorridor(draft) ? (
+              <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
+                {t("ads.filter.corridorSingleSidedActive", {
+                  point: hasOriginCorridor(draft) ? corridorOriginLabel : corridorDestLabel,
+                })}
+              </Typography>
+            ) : null}
 
             <Collapse in={open} unmountOnExit>
               <Divider sx={{ my: 2 }} />
@@ -687,7 +710,7 @@ const AdFilterBar = ({
                     onChange={(e) => setDraft((prev) => ({ ...prev, toDate: e.target.value }))}
                   />
                 </Grid>
-                <Grid item xs={12} sm={6} md={3}>
+                <Grid item xs={12} sm={6} md={2.5}>
                   <TextField
                     label={t("ads.filter.maxPrice")}
                     type="number"
@@ -698,7 +721,7 @@ const AdFilterBar = ({
                     onChange={(e) => setDraft((prev) => ({ ...prev, maxPrice: e.target.value }))}
                   />
                 </Grid>
-                <Grid item xs={12} sm={6} md={3}>
+                <Grid item xs={12} sm={4} md={2}>
                   <TextField
                     label={t("ads.filter.minSeats")}
                     type="number"
@@ -709,7 +732,7 @@ const AdFilterBar = ({
                     onChange={(e) => setDraft((prev) => ({ ...prev, minSeats: e.target.value }))}
                   />
                 </Grid>
-                <Grid item xs={12} sm={6} md={3}>
+                <Grid item xs={12} sm={4} md={2.5}>
                   <FormControl size="small" fullWidth>
                     <InputLabel id="filter-min-rating-label">
                       {t("ads.filter.minRatingLabel")}
@@ -731,6 +754,18 @@ const AdFilterBar = ({
                       ))}
                     </Select>
                   </FormControl>
+                </Grid>
+                <Grid item xs={12} sm={4} md={2}>
+                  <TextField
+                    label={t("ads.filter.corridorMaxDetour")}
+                    type="number"
+                    size="small"
+                    fullWidth
+                    placeholder="25"
+                    inputProps={{ min: 1, max: 100 }}
+                    value={draft.maxDetourKm ?? ""}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, maxDetourKm: e.target.value }))}
+                  />
                 </Grid>
               </Grid>
 
@@ -827,119 +862,6 @@ const AdFilterBar = ({
                       <MenuItem value="false">{t("ads.preferences.fixedPickup")}</MenuItem>
                     </Select>
                   </FormControl>
-                </Grid>
-              </Grid>
-
-              <Divider sx={{ my: 2 }} />
-
-              <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
-                {t("ads.filter.corridorTitle")}
-              </Typography>
-              <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
-                {hasOriginCorridor(draft) !== hasDestCorridor(draft)
-                  ? t("ads.filter.corridorSingleSidedActive", {
-                      point: hasOriginCorridor(draft) ? corridorOriginLabel : corridorDestLabel,
-                    })
-                  : t("ads.filter.corridorSingleSidedHint")}
-              </Typography>
-              <Grid container spacing={2}>
-                <Grid item xs={12} sm={5}>
-                  <LocationAutocomplete
-                    id="corridor-origin-autocomplete"
-                    label={t("ads.filter.corridorOrigin")}
-                    placeholder={t("ads.filter.corridorAutocompletePlaceholder")}
-                    noOptionsText={
-                      auth.token
-                        ? t("wizard.locationAutocompleteNoOptions")
-                        : t("ads.filter.corridorGeocodeSignInHint")
-                    }
-                    value={corridorOriginLabel}
-                    onSelectSuggestion={(s) => handleCorridorSuggestion("origin", s)}
-                    onClear={() => clearCorridorSide("origin")}
-                    sx={{ mb: 0.75 }}
-                  />
-                  <Stack
-                    direction="row"
-                    flexWrap="wrap"
-                    gap={0.5}
-                    alignItems="center"
-                    role="group"
-                    aria-label={`${t("ads.filter.corridorOrigin")} — ${t("ads.filter.corridorQuickCities")}`}
-                  >
-                    <Typography variant="caption" color="text.secondary" sx={{ mr: 0.5 }}>
-                      {t("ads.filter.corridorQuickCities")}:
-                    </Typography>
-                    {QUICK_CITY_PRESETS.map((city) => {
-                      const active = selectedCorridorOrigin === city.name;
-                      return (
-                        <Chip
-                          key={`origin-${city.name}`}
-                          label={city.name}
-                          size="small"
-                          clickable
-                          color={active ? "primary" : "default"}
-                          variant={active ? "filled" : "outlined"}
-                          aria-pressed={active}
-                          onClick={() => applyCorridorPreset("origin", city.name)}
-                        />
-                      );
-                    })}
-                  </Stack>
-                </Grid>
-                <Grid item xs={12} sm={5}>
-                  <LocationAutocomplete
-                    id="corridor-dest-autocomplete"
-                    label={t("ads.filter.corridorDestination")}
-                    placeholder={t("ads.filter.corridorAutocompletePlaceholder")}
-                    noOptionsText={
-                      auth.token
-                        ? t("wizard.locationAutocompleteNoOptions")
-                        : t("ads.filter.corridorGeocodeSignInHint")
-                    }
-                    value={corridorDestLabel}
-                    onSelectSuggestion={(s) => handleCorridorSuggestion("dest", s)}
-                    onClear={() => clearCorridorSide("dest")}
-                    sx={{ mb: 0.75 }}
-                  />
-                  <Stack
-                    direction="row"
-                    flexWrap="wrap"
-                    gap={0.5}
-                    alignItems="center"
-                    role="group"
-                    aria-label={`${t("ads.filter.corridorDestination")} — ${t("ads.filter.corridorQuickCities")}`}
-                  >
-                    <Typography variant="caption" color="text.secondary" sx={{ mr: 0.5 }}>
-                      {t("ads.filter.corridorQuickCities")}:
-                    </Typography>
-                    {QUICK_CITY_PRESETS.map((city) => {
-                      const active = selectedCorridorDest === city.name;
-                      return (
-                        <Chip
-                          key={`dest-${city.name}`}
-                          label={city.name}
-                          size="small"
-                          clickable
-                          color={active ? "primary" : "default"}
-                          variant={active ? "filled" : "outlined"}
-                          aria-pressed={active}
-                          onClick={() => applyCorridorPreset("dest", city.name)}
-                        />
-                      );
-                    })}
-                  </Stack>
-                </Grid>
-                <Grid item xs={12} sm={2}>
-                  <TextField
-                    label={t("ads.filter.corridorMaxDetour")}
-                    type="number"
-                    size="small"
-                    fullWidth
-                    placeholder="25"
-                    inputProps={{ min: 1, max: 100 }}
-                    value={draft.maxDetourKm ?? ""}
-                    onChange={(e) => setDraft((prev) => ({ ...prev, maxDetourKm: e.target.value }))}
-                  />
                 </Grid>
               </Grid>
             </Collapse>

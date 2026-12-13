@@ -4684,15 +4684,6 @@ export interface operations {
                     "application/json": components["schemas"]["RideShare.Application.DTOs.Location.GeocodeSuggestionModel"][];
                 };
             };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
-                };
-            };
             /** @description Too Many Requests */
             429: {
                 headers: {

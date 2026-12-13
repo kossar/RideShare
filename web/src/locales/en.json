@@ -359,6 +359,7 @@
       "sortPriceDesc": "Price (highest first)",
       "originCity": "Origin",
       "destinationCity": "Destination",
+      "swapRoute": "Swap origin and destination",
       "fromDate": "From date",
       "toDate": "To date",
       "maxPrice": "Max price (€)",
