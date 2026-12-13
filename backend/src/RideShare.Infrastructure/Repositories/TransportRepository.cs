@@ -96,7 +96,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .Skip(skip)
             .Take(normalizedPageSize);
 
-        var items = await ProjectMatches(pagedQuery, viewerUserId, _timeProvider.GetUtcNow().UtcDateTime)
+        var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
+        var items = await ProjectMatches(pagedQuery, viewerUserId, nowUtc)
             .OrderBy(m => m.Status == "Submitted" ? 0 : m.Status == "Accepted" ? 1 : 2)
             .ThenByDescending(m => m.CreatedAt)
             .ThenByDescending(m => m.Id)
@@ -106,7 +107,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         await UserReliabilityQueryHelper.PopulateMatchSubmitterReliabilityAsync(
             DbContext,
             items,
-            DateTime.UtcNow,
+            nowUtc,
             cancellationToken);
 
         return new PagedResult<TransportMatchModel>
@@ -126,14 +127,15 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         var query = ReadOnlyQueryable
             .Where(t => t.Id == id);
 
-        var dto = await ProjectMatches(query, viewerUserId, _timeProvider.GetUtcNow().UtcDateTime).FirstOrDefaultAsync(cancellationToken);
+        var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
+        var dto = await ProjectMatches(query, viewerUserId, nowUtc).FirstOrDefaultAsync(cancellationToken);
         if (dto != null)
         {
             await PopulateMatchSegmentMetadataAsync([dto], viewerUserId, cancellationToken);
             await UserReliabilityQueryHelper.PopulateMatchSubmitterReliabilityAsync(
                 DbContext,
                 [dto],
-                DateTime.UtcNow,
+                nowUtc,
                 cancellationToken);
         }
 
@@ -227,7 +229,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             return true;
         }
 
-        var modifiedAtUtc = DateTime.UtcNow;
+        var modifiedAtUtc = _timeProvider.GetUtcNow().UtcDateTime;
         try
         {
             int updated;
@@ -561,7 +563,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         ScheduleRoleFilter? role = null,
         CancellationToken cancellationToken = default)
     {
-        var now = DateTime.UtcNow;
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
         return BuildNeedsActionScheduleQuery(userId, now, role).CountAsync(cancellationToken);
     }
 
@@ -1285,7 +1287,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
     public Task<IReadOnlyList<DueRideCompletionInfo>> GetPendingReviewRemindersAsync(
         int batchSize,
         CancellationToken cancellationToken = default) =>
-        GetPendingReviewRemindersAsync(DateTime.UtcNow, batchSize, cancellationToken);
+        GetPendingReviewRemindersAsync(_timeProvider.GetUtcNow().UtcDateTime, batchSize, cancellationToken);
 
     public async Task<IReadOnlyList<DueRideCompletionInfo>> GetPendingReviewRemindersAsync(
         DateTime utcNow,
@@ -1505,7 +1507,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         Guid userId,
         CancellationToken cancellationToken = default)
     {
-        var now = DateTime.UtcNow;
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
         return ReadOnlyQueryable
             .Where(t => t.TransportNeed != null
                         && t.TransportOffer != null
@@ -1662,7 +1664,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         var metricsByUser = await UserReliabilityQueryHelper.GetMetricsForUsersAsync(
             DbContext,
             [userId],
-            DateTime.UtcNow,
+            _timeProvider.GetUtcNow().UtcDateTime,
             cancellationToken);
 
         return metricsByUser.TryGetValue(userId, out var metrics)
@@ -1839,7 +1841,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             return new HashSet<Guid>();
         }
 
-        var modifiedAtUtc = DateTime.UtcNow;
+        var modifiedAtUtc = _timeProvider.GetUtcNow().UtcDateTime;
         var updated = await DbSet
             .Where(t => targetIds.Contains(t.Id) && !t.IsDeleted && statusList.Contains(t.Status))
             .ExecuteUpdateAsync(

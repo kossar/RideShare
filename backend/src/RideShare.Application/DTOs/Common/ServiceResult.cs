@@ -28,12 +28,12 @@ public sealed class ServiceResult
         ServiceOutcome outcome,
         IReadOnlyList<string> errors,
         string? errorMessage,
-        ApiErrorCode? errorCode)
+        string? errorCode)
     {
         Outcome = outcome;
         Errors = errors;
         ErrorMessage = errorMessage;
-        ErrorCode = errorCode?.Value;
+        ErrorCode = errorCode;
     }
 
     public ServiceOutcome Outcome { get; }
@@ -51,6 +51,16 @@ public sealed class ServiceResult
         ArgumentNullException.ThrowIfNull(onSuccess);
         ArgumentNullException.ThrowIfNull(onFailure);
         return IsSuccess ? onSuccess() : onFailure(this);
+    }
+
+    public ServiceResult<TTarget> ToFailure<TTarget>() where TTarget : notnull
+    {
+        if (IsSuccess)
+        {
+            throw new InvalidOperationException("Cannot convert a successful ServiceResult to a failure result.");
+        }
+
+        return ServiceResult<TTarget>.CreateFailure(Outcome, Errors, ErrorCode);
     }
 
     public static ServiceResult Ok() => SuccessInstance;
@@ -103,11 +113,22 @@ public sealed class ServiceResult
     private static ServiceResult Failure(ServiceOutcome outcome, string message, ApiErrorCode? errorCode)
     {
         var (errors, errorMessage) = NormalizeFailureMessages(message);
-        return new ServiceResult(outcome, errors, errorMessage, errorCode);
+        return new ServiceResult(outcome, errors, errorMessage, errorCode?.Value);
     }
 
     private static ServiceResult Failure(ServiceOutcome outcome, IEnumerable<string> messages, ApiErrorCode? errorCode)
     {
+        var (errors, errorMessage) = NormalizeFailureMessages(messages);
+        return new ServiceResult(outcome, errors, errorMessage, errorCode?.Value);
+    }
+
+    internal static ServiceResult CreateFailure(ServiceOutcome outcome, IEnumerable<string> messages, string? errorCode)
+    {
+        if (outcome == ServiceOutcome.Success)
+        {
+            throw new ArgumentException("Failure result cannot use Success outcome.", nameof(outcome));
+        }
+
         var (errors, errorMessage) = NormalizeFailureMessages(messages);
         return new ServiceResult(outcome, errors, errorMessage, errorCode);
     }
@@ -152,13 +173,13 @@ public sealed class ServiceResult<T> where T : notnull
         T? data,
         IReadOnlyList<string> errors,
         string? errorMessage,
-        ApiErrorCode? errorCode)
+        string? errorCode)
     {
         Outcome = outcome;
         Data = data;
         Errors = errors;
         ErrorMessage = errorMessage;
-        ErrorCode = errorCode?.Value;
+        ErrorCode = errorCode;
     }
 
     public ServiceOutcome Outcome { get; }
@@ -180,6 +201,26 @@ public sealed class ServiceResult<T> where T : notnull
         return IsSuccess ? onSuccess(Data) : onFailure(this);
     }
 
+    public ServiceResult ToFailure()
+    {
+        if (IsSuccess)
+        {
+            throw new InvalidOperationException("Cannot convert a successful ServiceResult to a failure result.");
+        }
+
+        return ServiceResult.CreateFailure(Outcome, Errors, ErrorCode);
+    }
+
+    public ServiceResult<TTarget> ToFailure<TTarget>() where TTarget : notnull
+    {
+        if (IsSuccess)
+        {
+            throw new InvalidOperationException("Cannot convert a successful ServiceResult to a failure result.");
+        }
+
+        return ServiceResult<TTarget>.CreateFailure(Outcome, Errors, ErrorCode);
+    }
+
     internal static ServiceResult<T> CreateSuccess(T data)
     {
         ArgumentNullException.ThrowIfNull(data);
@@ -199,10 +240,13 @@ public sealed class ServiceResult<T> where T : notnull
         }
 
         var (errors, errorMessage) = ServiceResult.NormalizeFailureMessages(message);
-        return new ServiceResult<T>(outcome, default, errors, errorMessage, errorCode);
+        return new ServiceResult<T>(outcome, default, errors, errorMessage, errorCode?.Value);
     }
 
-    internal static ServiceResult<T> CreateFailure(ServiceOutcome outcome, IEnumerable<string> messages, ApiErrorCode? errorCode)
+    internal static ServiceResult<T> CreateFailure(ServiceOutcome outcome, IEnumerable<string> messages, ApiErrorCode? errorCode) =>
+        CreateFailure(outcome, messages, errorCode?.Value);
+
+    internal static ServiceResult<T> CreateFailure(ServiceOutcome outcome, IEnumerable<string> messages, string? errorCode)
     {
         if (outcome == ServiceOutcome.Success)
         {

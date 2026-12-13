@@ -1,8 +1,9 @@
 using Microsoft.Extensions.Caching.Memory;
+using RideShare.Application.Interfaces;
 
-namespace RideShare.API.Services;
+namespace RideShare.Infrastructure.Services;
 
-internal sealed class RefreshTokenGraceCache : IDisposable
+internal sealed class RefreshTokenGraceCache : IRefreshTokenGraceCache, IDisposable
 {
     public const long MaxEntries = 10_000;
     private readonly MemoryCache _cache = new(new MemoryCacheOptions
@@ -13,7 +14,7 @@ internal sealed class RefreshTokenGraceCache : IDisposable
     public bool TryGet(string tokenHash, out RefreshTokenGraceEntry? entry) =>
         _cache.TryGetValue(tokenHash, out entry);
 
-    public void Set(string tokenHash, RefreshTokenGraceEntry entry, TimeSpan ttl)
+    public void Store(string tokenHash, RefreshTokenGraceEntry entry, TimeSpan ttl)
     {
         if (ttl <= TimeSpan.Zero)
         {
@@ -30,11 +31,3 @@ internal sealed class RefreshTokenGraceCache : IDisposable
 
     public void Dispose() => _cache.Dispose();
 }
-
-internal sealed record RefreshTokenGraceEntry(
-    Guid UserId,
-    Guid FamilyId,
-    string ReplacedByTokenHash,
-    string NewRawToken,
-    string? IdempotencyKey,
-    DateTime ExpiresAtUtc);

@@ -529,6 +529,28 @@ public class PostCommitNotificationCancellationTests
             OnAfterTransactionCommitted?.Invoke();
             return result;
         }
+
+        public async Task<ServiceResult> ExecuteInTransactionAsync(Func<CancellationToken, Task<ServiceResult>> action, CancellationToken cancellationToken = default)
+        {
+            var result = await action(cancellationToken);
+            if (result.IsSuccess)
+            {
+                OnAfterTransactionCommitted?.Invoke();
+            }
+
+            return result;
+        }
+
+        public async Task<ServiceResult<T>> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<ServiceResult<T>>> action, CancellationToken cancellationToken = default) where T : notnull
+        {
+            var result = await action(cancellationToken);
+            if (result.IsSuccess)
+            {
+                OnAfterTransactionCommitted?.Invoke();
+            }
+
+            return result;
+        }
     }
 
     private sealed class StubLocationRepository : ILocationRepository

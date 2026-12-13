@@ -26,6 +26,7 @@ using RideShare.Application.Services;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
 using RideShare.Domain.Identity;
+using RideShare.Infrastructure.Services;
 using Xunit;
 
 namespace RideShare.UnitTests;
@@ -41,8 +42,8 @@ public class AccountServiceTests
         var deletedUser = CreateUser("deleted@rideshare.ee", isDeleted: true);
         var harness = CreateHarness(deletedUser);
 
-        var missingResult = await harness.Service.LoginAsync(new Login { Email = "missing@rideshare.ee", Password = "Password1!" });
-        var deletedResult = await harness.Service.LoginAsync(new Login { Email = deletedUser.Email!, Password = "Password1!" });
+        var missingResult = await harness.AuthService.LoginAsync(new Login { Email = "missing@rideshare.ee", Password = "Password1!" });
+        var deletedResult = await harness.AuthService.LoginAsync(new Login { Email = deletedUser.Email!, Password = "Password1!" });
 
         missingResult.Outcome.Should().Be(ServiceOutcome.Unauthorized);
         missingResult.Errors.Should().ContainSingle().Which.Should().Be("Invalid email or password.");
@@ -57,7 +58,7 @@ public class AccountServiceTests
         var harness = CreateHarness(user);
         harness.SignInManager.SignInResultOverride = SignInResult.LockedOut;
 
-        var result = await harness.Service.LoginAsync(new Login { Email = user.Email!, Password = "Password1!" });
+        var result = await harness.AuthService.LoginAsync(new Login { Email = user.Email!, Password = "Password1!" });
 
         result.Outcome.Should().Be(ServiceOutcome.LockedOut);
         result.Errors.Should().ContainSingle().Which.Should().Contain("locked");
@@ -71,7 +72,7 @@ public class AccountServiceTests
         var harness = CreateHarness(user);
         harness.SignInManager.SignInResultOverride = SignInResult.Failed;
 
-        var result = await harness.Service.LoginAsync(new Login { Email = user.Email!, Password = "WrongPassword" });
+        var result = await harness.AuthService.LoginAsync(new Login { Email = user.Email!, Password = "WrongPassword" });
 
         result.Outcome.Should().Be(ServiceOutcome.Unauthorized);
         result.Errors.Should().ContainSingle().Which.Should().Be("Invalid email or password.");
@@ -85,7 +86,7 @@ public class AccountServiceTests
         var harness = CreateHarness(user);
         harness.UserManager.RolesByUserId[user.Id] = ["Admin"];
 
-        var result = await harness.Service.LoginAsync(
+        var result = await harness.AuthService.LoginAsync(
             new Login { Email = user.Email!, Password = "Password1!" },
             userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0 Safari/537.36");
 
@@ -115,7 +116,7 @@ public class AccountServiceTests
         var harness = CreateHarness(user);
         var longDeviceName = new string('x', 300);
 
-        var result = await harness.Service.LoginAsync(
+        var result = await harness.AuthService.LoginAsync(
             new Login { Email = user.Email!, Password = "Password1!", DeviceName = $"  {longDeviceName}  " });
 
         result.Outcome.Should().Be(ServiceOutcome.Success);
@@ -129,7 +130,7 @@ public class AccountServiceTests
         var existing = CreateUser("existing@rideshare.ee");
         var harness = CreateHarness(existing);
 
-        var result = await harness.Service.RegisterAsync(new Register
+        var result = await harness.AuthService.RegisterAsync(new Register
         {
             Email = "  existing@rideshare.ee  ",
             Password = "Password1!",
@@ -150,7 +151,7 @@ public class AccountServiceTests
         harness.UserManager.CreateResultOverride = IdentityResult.Failed(
             new IdentityError { Code = "PasswordTooShort", Description = "Password too short." });
 
-        var result = await harness.Service.RegisterAsync(new Register
+        var result = await harness.AuthService.RegisterAsync(new Register
         {
             Email = "new@rideshare.ee",
             Password = "short",
@@ -170,7 +171,7 @@ public class AccountServiceTests
         var harness = CreateHarness();
         harness.UserManager.EmailConfirmationToken = "confirm+token/1";
 
-        var result = await harness.Service.RegisterAsync(
+        var result = await harness.AuthService.RegisterAsync(
             new Register
             {
                 Email = "  newuser@rideshare.ee ",
@@ -220,9 +221,9 @@ public class AccountServiceTests
             ExpiresAt = DateTime.UtcNow.AddMinutes(-1)
         });
 
-        var blankResult = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = "   " });
-        var unknownResult = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = "unknown-token" });
-        var expiredResult = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = expiredRaw });
+        var blankResult = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = "   " });
+        var unknownResult = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = "unknown-token" });
+        var expiredResult = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = expiredRaw });
 
         blankResult.Outcome.Should().Be(ServiceOutcome.Unauthorized);
         unknownResult.Outcome.Should().Be(ServiceOutcome.Unauthorized);
@@ -257,8 +258,8 @@ public class AccountServiceTests
         });
         harness.UnitOfWork.RefreshTokenRepo.FailTryMarkRotated = true;
 
-        var reuseResult = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = reusedRaw });
-        var raceResult = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = raceRaw });
+        var reuseResult = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = reusedRaw });
+        var raceResult = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = raceRaw });
 
         reuseResult.Outcome.Should().Be(ServiceOutcome.Unauthorized);
         raceResult.Outcome.Should().Be(ServiceOutcome.Unauthorized);
@@ -281,7 +282,7 @@ public class AccountServiceTests
             ExpiresAt = DateTime.UtcNow.AddDays(10)
         });
 
-        var result = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
+        var result = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
 
         result.Outcome.Should().Be(ServiceOutcome.Unauthorized);
         harness.UnitOfWork.RefreshTokenRepo.RevokedFamilyIds.Should().ContainSingle().Which.Should().Be(familyId);
@@ -305,7 +306,7 @@ public class AccountServiceTests
         };
         harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(existingToken);
 
-        var result = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
+        var result = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
 
         result.Outcome.Should().Be(ServiceOutcome.Success);
         result.Data.Should().NotBeNull();
@@ -334,12 +335,12 @@ public class AccountServiceTests
             ExpiresAt = harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(10)
         });
 
-        var first = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
+        var first = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
         first.Outcome.Should().Be(ServiceOutcome.Success);
 
         // Simulate dropped mobile response and retry 10s later (inside 30s grace window)
         harness.TimeProvider.Advance(TimeSpan.FromSeconds(10));
-        var retry = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
+        var retry = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
 
         retry.Outcome.Should().Be(ServiceOutcome.Success);
         retry.Data!.RefreshToken.Should().Be(first.Data!.RefreshToken);
@@ -347,7 +348,7 @@ public class AccountServiceTests
         harness.UnitOfWork.RefreshTokenRepo.Tokens.Should().HaveCount(2);
 
         // Using the successor token rotates cleanly
-        var next = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = first.Data.RefreshToken! });
+        var next = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = first.Data.RefreshToken! });
         next.Outcome.Should().Be(ServiceOutcome.Success);
         next.Data!.RefreshToken.Should().NotBe(first.Data.RefreshToken);
     }
@@ -369,12 +370,12 @@ public class AccountServiceTests
             ExpiresAt = harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(10)
         });
 
-        var first = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
+        var first = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
         first.Outcome.Should().Be(ServiceOutcome.Success);
 
         // Advance past default 30s grace window
         harness.TimeProvider.Advance(TimeSpan.FromSeconds(31));
-        var delayedReplay = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
+        var delayedReplay = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
 
         delayedReplay.Outcome.Should().Be(ServiceOutcome.Unauthorized);
         harness.UnitOfWork.RefreshTokenRepo.RevokedFamilyIds.Should().ContainSingle().Which.Should().Be(familyId);
@@ -397,16 +398,16 @@ public class AccountServiceTests
             ExpiresAt = harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(10)
         });
 
-        var first = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
+        var first = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
         first.Outcome.Should().Be(ServiceOutcome.Success);
 
         harness.TimeProvider.Advance(TimeSpan.FromSeconds(2));
-        var second = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = first.Data!.RefreshToken! });
+        var second = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = first.Data!.RefreshToken! });
         second.Outcome.Should().Be(ServiceOutcome.Success);
 
         // Still inside 30s from first rotation, but successor has already been rotated
         harness.TimeProvider.Advance(TimeSpan.FromSeconds(2));
-        var replay = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
+        var replay = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
 
         replay.Outcome.Should().Be(ServiceOutcome.Unauthorized);
         harness.UnitOfWork.RefreshTokenRepo.RevokedFamilyIds.Should().ContainSingle().Which.Should().Be(familyId);
@@ -429,18 +430,18 @@ public class AccountServiceTests
             ExpiresAt = harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(10)
         });
 
-        var first = await harness.Service.RefreshAsync(
+        var first = await harness.AuthService.RefreshAsync(
             new RefreshTokenRequest { RefreshToken = rawToken },
             idempotencyKey: "key-1");
         first.Outcome.Should().Be(ServiceOutcome.Success);
 
-        var matchingRetry = await harness.Service.RefreshAsync(
+        var matchingRetry = await harness.AuthService.RefreshAsync(
             new RefreshTokenRequest { RefreshToken = rawToken },
             idempotencyKey: "key-1");
         matchingRetry.Outcome.Should().Be(ServiceOutcome.Success);
         matchingRetry.Data!.RefreshToken.Should().Be(first.Data!.RefreshToken);
 
-        var mismatchedRetry = await harness.Service.RefreshAsync(
+        var mismatchedRetry = await harness.AuthService.RefreshAsync(
             new RefreshTokenRequest { RefreshToken = rawToken },
             idempotencyKey: "key-2");
         mismatchedRetry.Outcome.Should().Be(ServiceOutcome.Unauthorized);
@@ -486,13 +487,13 @@ public class AccountServiceTests
                 DeviceName = "Mobile",
                 ExpiresAt = winnerNow.AddDays(30)
             });
-            harness.GraceCache.Set(
+            harness.GraceCache.Store(
                 HashToken(rawToken),
                 new RefreshTokenGraceEntry(user.Id, familyId, successorHash, successorRaw, null, winnerNow.AddSeconds(30)),
                 TimeSpan.FromSeconds(30));
         };
 
-        var result = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
+        var result = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
 
         result.Outcome.Should().Be(ServiceOutcome.Success);
         result.Data!.RefreshToken.Should().Be(successorRaw);
@@ -517,28 +518,28 @@ public class AccountServiceTests
         });
 
         // Different authenticated user cannot revoke owner's token family
-        var mismatch = await harness.Service.LogoutAsync(new LogoutRequest { RefreshToken = rawToken }, otherUserId, null);
+        var mismatch = await harness.SessionService.LogoutAsync(new LogoutRequest { RefreshToken = rawToken }, otherUserId, null);
         mismatch.Outcome.Should().Be(ServiceOutcome.Success);
         harness.UnitOfWork.RefreshTokenRepo.RevokedFamilyIds.Should().BeEmpty();
 
         // Owner revokes via refresh token
-        var ownerLogout = await harness.Service.LogoutAsync(new LogoutRequest { RefreshToken = rawToken }, ownerId, null);
+        var ownerLogout = await harness.SessionService.LogoutAsync(new LogoutRequest { RefreshToken = rawToken }, ownerId, null);
         ownerLogout.Outcome.Should().Be(ServiceOutcome.Success);
         harness.UnitOfWork.RefreshTokenRepo.RevokedFamilyIds.Should().ContainSingle().Which.Should().Be(familyId);
 
         // No refresh token, authenticated with sessionId -> revokes specific family
         var sessionId = Guid.NewGuid();
-        var sessionLogout = await harness.Service.LogoutAsync(null, ownerId, sessionId);
+        var sessionLogout = await harness.SessionService.LogoutAsync(null, ownerId, sessionId);
         sessionLogout.Outcome.Should().Be(ServiceOutcome.Success);
         harness.UnitOfWork.RefreshTokenRepo.RevokedFamilyIds.Should().Contain(sessionId);
 
         // No refresh token, authenticated without sessionId -> revokes all for user
-        var allLogout = await harness.Service.LogoutAsync(null, ownerId, null);
+        var allLogout = await harness.SessionService.LogoutAsync(null, ownerId, null);
         allLogout.Outcome.Should().Be(ServiceOutcome.Success);
         harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().ContainSingle().Which.Should().Be(ownerId);
 
         // Neither token nor authenticated user -> Unauthorized
-        var unauth = await harness.Service.LogoutAsync(null, null, null);
+        var unauth = await harness.SessionService.LogoutAsync(null, null, null);
         unauth.Outcome.Should().Be(ServiceOutcome.Unauthorized);
     }
 
@@ -550,7 +551,7 @@ public class AccountServiceTests
         var currentSessionId = Guid.NewGuid();
         var harness = CreateHarness();
 
-        var notFound = await harness.Service.RevokeSessionAsync(userId, Guid.NewGuid());
+        var notFound = await harness.SessionService.RevokeSessionAsync(userId, Guid.NewGuid());
         notFound.Outcome.Should().Be(ServiceOutcome.NotFound);
 
         harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
@@ -562,15 +563,15 @@ public class AccountServiceTests
             ExpiresAt = DateTime.UtcNow.AddDays(3)
         });
 
-        var revoked = await harness.Service.RevokeSessionAsync(userId, familyId);
+        var revoked = await harness.SessionService.RevokeSessionAsync(userId, familyId);
         revoked.Outcome.Should().Be(ServiceOutcome.Success);
         harness.UnitOfWork.RefreshTokenRepo.RevokedFamilyIds.Should().Contain(familyId);
 
-        await harness.Service.RevokeOtherSessionsAsync(userId, currentSessionId);
+        await harness.SessionService.RevokeOtherSessionsAsync(userId, currentSessionId);
         harness.UnitOfWork.RefreshTokenRepo.RevokedOtherFamiliesCalls.Should().ContainSingle()
             .Which.Should().Be((userId, currentSessionId));
 
-        await harness.Service.RevokeOtherSessionsAsync(userId, null);
+        await harness.SessionService.RevokeOtherSessionsAsync(userId, null);
         harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().ContainSingle().Which.Should().Be(userId);
     }
 
@@ -583,8 +584,8 @@ public class AccountServiceTests
         harness.UserManager.RolesByUserId[user.Id] = ["Admin"];
         harness.ReviewService.StatsByUser[user.Id] = (4.8, 12);
 
-        var found = await harness.Service.GetProfileAsync(user.Id);
-        var missing = await harness.Service.GetProfileAsync(Guid.NewGuid());
+        var found = await harness.ProfileService.GetProfileAsync(user.Id);
+        var missing = await harness.ProfileService.GetProfileAsync(Guid.NewGuid());
 
         missing.Outcome.Should().Be(ServiceOutcome.NotFound);
         found.Outcome.Should().Be(ServiceOutcome.Success);
@@ -605,7 +606,7 @@ public class AccountServiceTests
         var harness = CreateHarness(user, other);
         harness.ReviewService.StatsByUser[user.Id] = (5.0, 2);
 
-        var duplicateResult = await harness.Service.UpdateProfileAsync(user.Id, new UpdateProfileRequest
+        var duplicateResult = await harness.ProfileService.UpdateProfileAsync(user.Id, new UpdateProfileRequest
         {
             FirstName = "New",
             LastName = "Name",
@@ -614,7 +615,7 @@ public class AccountServiceTests
         duplicateResult.Outcome.Should().Be(ServiceOutcome.BadRequest);
         duplicateResult.Errors.Should().ContainSingle().Which.Should().Be("Email address is already in use.");
 
-        var sameEmailResult = await harness.Service.UpdateProfileAsync(user.Id, new UpdateProfileRequest
+        var sameEmailResult = await harness.ProfileService.UpdateProfileAsync(user.Id, new UpdateProfileRequest
         {
             FirstName = "  Updated ",
             LastName = " User ",
@@ -633,7 +634,7 @@ public class AccountServiceTests
         harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().BeEmpty();
         harness.EmailSender.SentMessages.Should().BeEmpty();
 
-        var emailChangedResult = await harness.Service.UpdateProfileAsync(
+        var emailChangedResult = await harness.ProfileService.UpdateProfileAsync(
             user.Id,
             new UpdateProfileRequest
             {
@@ -683,7 +684,7 @@ public class AccountServiceTests
             ExpiresAt = now.AddDays(30)
         });
 
-        var preservedResult = await harness.Service.UpdateProfileAsync(
+        var preservedResult = await harness.ProfileService.UpdateProfileAsync(
             user.Id,
             new UpdateProfileRequest
             {
@@ -702,7 +703,7 @@ public class AccountServiceTests
         harness.UnitOfWork.RefreshTokenRepo.Tokens.Last().DeviceName.Should().Be("Ott's iPhone 15 Pro");
 
         var nextFamilyId = harness.UnitOfWork.RefreshTokenRepo.Tokens.Last().FamilyId;
-        var explicitResult = await harness.Service.UpdateProfileAsync(
+        var explicitResult = await harness.ProfileService.UpdateProfileAsync(
             user.Id,
             new UpdateProfileRequest
             {
@@ -724,7 +725,7 @@ public class AccountServiceTests
         var user = CreateUser("user@rideshare.ee");
         var harness = CreateHarness(user);
 
-        var notFound = await harness.Service.ChangePasswordAsync(Guid.NewGuid(), new ChangePasswordRequest
+        var notFound = await harness.ProfileService.ChangePasswordAsync(Guid.NewGuid(), new ChangePasswordRequest
         {
             CurrentPassword = "Old",
             NewPassword = "NewPassword1!",
@@ -734,7 +735,7 @@ public class AccountServiceTests
 
         harness.UserManager.ChangePasswordResultOverride = IdentityResult.Failed(
             new IdentityError { Code = "PasswordMismatch", Description = "Incorrect password." });
-        var wrongOld = await harness.Service.ChangePasswordAsync(user.Id, new ChangePasswordRequest
+        var wrongOld = await harness.ProfileService.ChangePasswordAsync(user.Id, new ChangePasswordRequest
         {
             CurrentPassword = "Wrong",
             NewPassword = "NewPassword1!",
@@ -744,7 +745,7 @@ public class AccountServiceTests
         wrongOld.Errors.Should().ContainSingle().Which.Should().Be("Incorrect password.");
 
         harness.UserManager.ChangePasswordResultOverride = IdentityResult.Success;
-        var ok = await harness.Service.ChangePasswordAsync(
+        var ok = await harness.ProfileService.ChangePasswordAsync(
             user.Id,
             new ChangePasswordRequest
             {
@@ -780,7 +781,7 @@ public class AccountServiceTests
             ExpiresAt = now.AddDays(30)
         });
 
-        var preservedResult = await harness.Service.ChangePasswordAsync(
+        var preservedResult = await harness.ProfileService.ChangePasswordAsync(
             user.Id,
             new ChangePasswordRequest
             {
@@ -794,7 +795,7 @@ public class AccountServiceTests
         preservedResult.Outcome.Should().Be(ServiceOutcome.Success);
         harness.UnitOfWork.RefreshTokenRepo.Tokens.Last().DeviceName.Should().Be("Ott's iPhone 15 Pro");
 
-        var explicitResult = await harness.Service.ChangePasswordAsync(
+        var explicitResult = await harness.ProfileService.ChangePasswordAsync(
             user.Id,
             new ChangePasswordRequest
             {
@@ -818,12 +819,12 @@ public class AccountServiceTests
         harness.UserManager.PasswordResetToken = "reset-token/abc";
 
         // Unknown email returns uniform success without sending email
-        var unknownForgot = await harness.Service.ForgotPasswordAsync(new ForgotPasswordRequest { Email = "nobody@rideshare.ee" });
+        var unknownForgot = await harness.AuthService.ForgotPasswordAsync(new ForgotPasswordRequest { Email = "nobody@rideshare.ee" });
         unknownForgot.Outcome.Should().Be(ServiceOutcome.Success);
         harness.EmailSender.SentMessages.Should().BeEmpty();
 
         // Known email queues email with reset URL
-        var knownForgot = await harness.Service.ForgotPasswordAsync(new ForgotPasswordRequest { Email = " user@rideshare.ee " });
+        var knownForgot = await harness.AuthService.ForgotPasswordAsync(new ForgotPasswordRequest { Email = " user@rideshare.ee " });
         knownForgot.Outcome.Should().Be(ServiceOutcome.Success);
         harness.EmailSender.SentMessages.Should().ContainSingle()
             .Which.Body.Should().Contain("/identity/reset-password?email=user%40rideshare.ee&token=reset-token%2Fabc");
@@ -831,7 +832,7 @@ public class AccountServiceTests
         // Invalid token maps to uniform message
         harness.UserManager.ResetPasswordResultOverride = IdentityResult.Failed(
             new IdentityError { Code = "InvalidToken", Description = "Invalid token." });
-        var invalidReset = await harness.Service.ResetPasswordAsync(new ResetPasswordRequest
+        var invalidReset = await harness.AuthService.ResetPasswordAsync(new ResetPasswordRequest
         {
             Email = user.Email!,
             Token = "bad",
@@ -843,7 +844,7 @@ public class AccountServiceTests
 
         // Successful reset updates ModifiedAt and revokes all sessions
         harness.UserManager.ResetPasswordResultOverride = IdentityResult.Success;
-        var validReset = await harness.Service.ResetPasswordAsync(new ResetPasswordRequest
+        var validReset = await harness.AuthService.ResetPasswordAsync(new ResetPasswordRequest
         {
             Email = user.Email!,
             Token = "reset-token/abc",
@@ -873,7 +874,7 @@ public class AccountServiceTests
         harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(existingToken);
         harness.UnitOfWork.RefreshTokenRepo.RevokeAllException = new InvalidOperationException("Simulated revocation failure");
 
-        var act = () => harness.Service.ChangePasswordAsync(user.Id, new ChangePasswordRequest
+        var act = () => harness.ProfileService.ChangePasswordAsync(user.Id, new ChangePasswordRequest
         {
             CurrentPassword = "OldPassword1!",
             NewPassword = "NewPassword2!",
@@ -913,7 +914,7 @@ public class AccountServiceTests
         harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(existingToken);
         harness.UnitOfWork.RefreshTokenRepo.RevokeAllException = new InvalidOperationException("Simulated revocation failure");
 
-        var act = () => harness.Service.ResetPasswordAsync(new ResetPasswordRequest
+        var act = () => harness.AuthService.ResetPasswordAsync(new ResetPasswordRequest
         {
             Email = user.Email!,
             Token = "reset-token",
@@ -961,7 +962,7 @@ public class AccountServiceTests
         using var cts = new CancellationTokenSource();
         harness.UserManager.OnAfterPasswordMutated = _ => cts.Cancel();
 
-        var result = await harness.Service.ChangePasswordAsync(
+        var result = await harness.ProfileService.ChangePasswordAsync(
             user.Id,
             new ChangePasswordRequest
             {
@@ -1007,7 +1008,7 @@ public class AccountServiceTests
         using var cts = new CancellationTokenSource();
         harness.UserManager.OnAfterPasswordMutated = _ => cts.Cancel();
 
-        var result = await harness.Service.ResetPasswordAsync(
+        var result = await harness.AuthService.ResetPasswordAsync(
             new ResetPasswordRequest
             {
                 Email = user.Email!,
@@ -1034,7 +1035,7 @@ public class AccountServiceTests
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 
-        var changeAct = () => harness.Service.ChangePasswordAsync(
+        var changeAct = () => harness.ProfileService.ChangePasswordAsync(
             user.Id,
             new ChangePasswordRequest
             {
@@ -1043,7 +1044,7 @@ public class AccountServiceTests
                 ConfirmNewPassword = "NewPassword2!"
             },
             cancellationToken: cts.Token);
-        var resetAct = () => harness.Service.ResetPasswordAsync(
+        var resetAct = () => harness.AuthService.ResetPasswordAsync(
             new ResetPasswordRequest
             {
                 Email = user.Email!,
@@ -1068,28 +1069,28 @@ public class AccountServiceTests
         // Invalid token produces uniform message
         harness.UserManager.ConfirmEmailResultOverride = IdentityResult.Failed(
             new IdentityError { Code = "InvalidToken", Description = "Bad token" });
-        var badConfirm = await harness.Service.ConfirmEmailAsync(new ConfirmEmailRequest { Email = user.Email!, Token = "bad" });
+        var badConfirm = await harness.AuthService.ConfirmEmailAsync(new ConfirmEmailRequest { Email = user.Email!, Token = "bad" });
         badConfirm.Outcome.Should().Be(ServiceOutcome.BadRequest);
         badConfirm.Errors.Should().ContainSingle().Which.Should().Be("Invalid or expired email confirmation token.");
 
         // Non-InvalidToken error surfaces description
         harness.UserManager.ConfirmEmailResultOverride = IdentityResult.Failed(
             new IdentityError { Code = "ConcurrencyFailure", Description = "Concurrency error." });
-        var otherError = await harness.Service.ConfirmEmailAsync(new ConfirmEmailRequest { Email = user.Email!, Token = "bad" });
+        var otherError = await harness.AuthService.ConfirmEmailAsync(new ConfirmEmailRequest { Email = user.Email!, Token = "bad" });
         otherError.Outcome.Should().Be(ServiceOutcome.BadRequest);
         otherError.Errors.Should().ContainSingle().Which.Should().Be("Concurrency error.");
 
         // Resend when unconfirmed sends email; when confirmed returns BadRequest
-        var resendOk = await harness.Service.ResendConfirmationEmailAsync(user.Id);
+        var resendOk = await harness.AuthService.ResendConfirmationEmailAsync(user.Id);
         resendOk.Outcome.Should().Be(ServiceOutcome.Success);
         harness.EmailSender.SentMessages.Should().ContainSingle();
 
         harness.UserManager.ConfirmEmailResultOverride = IdentityResult.Success;
-        var confirmOk = await harness.Service.ConfirmEmailAsync(new ConfirmEmailRequest { Email = user.Email!, Token = "good" });
+        var confirmOk = await harness.AuthService.ConfirmEmailAsync(new ConfirmEmailRequest { Email = user.Email!, Token = "good" });
         confirmOk.Outcome.Should().Be(ServiceOutcome.Success);
         user.EmailConfirmed.Should().BeTrue();
 
-        var resendAlreadyConfirmed = await harness.Service.ResendConfirmationEmailAsync(user.Id);
+        var resendAlreadyConfirmed = await harness.AuthService.ResendConfirmationEmailAsync(user.Id);
         resendAlreadyConfirmed.Outcome.Should().Be(ServiceOutcome.BadRequest);
         resendAlreadyConfirmed.Errors.Should().ContainSingle().Which.Should().Be("Your email address is already confirmed.");
     }
@@ -1102,16 +1103,16 @@ public class AccountServiceTests
         user.EmailConfirmed = true;
         var harness = CreateHarness(user);
 
-        var missingExport = await harness.Service.ExportDataAsync(Guid.NewGuid());
+        var missingExport = await harness.PrivacyService.ExportDataAsync(Guid.NewGuid());
         missingExport.Outcome.Should().Be(ServiceOutcome.NotFound);
 
         var expectedExport = new AccountDataExportModel();
         harness.ExportRepo.ExportsByUser[user.Id] = expectedExport;
-        var okExport = await harness.Service.ExportDataAsync(user.Id);
+        var okExport = await harness.PrivacyService.ExportDataAsync(user.Id);
         okExport.Outcome.Should().Be(ServiceOutcome.Success);
         okExport.Data.Should().BeSameAs(expectedExport);
 
-        var deleteOk = await harness.Service.DeleteProfileAsync(user.Id);
+        var deleteOk = await harness.PrivacyService.DeleteProfileAsync(user.Id);
         deleteOk.Outcome.Should().Be(ServiceOutcome.Success);
         user.IsDeleted.Should().BeTrue();
         user.FirstName.Should().Be("Deleted");
@@ -1128,8 +1129,52 @@ public class AccountServiceTests
         harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().ContainSingle().Which.Should().Be(user.Id);
 
         // Deleting an already-deleted user returns NotFound
-        var deleteAgain = await harness.Service.DeleteProfileAsync(user.Id);
+        var deleteAgain = await harness.PrivacyService.DeleteProfileAsync(user.Id);
         deleteAgain.Outcome.Should().Be(ServiceOutcome.NotFound);
+    }
+
+    [Fact]
+    public async Task UpdateProfileAndDeleteProfile_RollBackTransaction_WhenIdentityFailsMidTransaction()
+    {
+        var user = CreateUser("rollback@rideshare.ee", firstName: "Orig", lastName: "Name");
+        user.EmailConfirmed = true;
+        var initialStamp = "stamp-orig";
+        user.SecurityStamp = initialStamp;
+        var harness = CreateHarness(user);
+
+        // 1. UpdateProfileAsync: SetEmailAsync succeeds, SetUserNameAsync fails -> full rollback
+        harness.UserManager.SetUserNameResultOverride = IdentityResult.Failed(
+            new IdentityError { Code = "UserNameFailed", Description = "Username update rejected." });
+        var updateFail = await harness.ProfileService.UpdateProfileAsync(user.Id, new UpdateProfileRequest
+        {
+            FirstName = "Changed",
+            LastName = "User",
+            Email = "changed@rideshare.ee"
+        });
+
+        updateFail.Outcome.Should().Be(ServiceOutcome.BadRequest);
+        updateFail.Errors.Should().ContainSingle().Which.Should().Be("Username update rejected.");
+        harness.UnitOfWork.RolledBackTransactionCount.Should().Be(1);
+        harness.UnitOfWork.CommittedTransactionCount.Should().Be(0);
+        user.Email.Should().Be("rollback@rideshare.ee");
+        user.SecurityStamp.Should().Be(initialStamp);
+        harness.RealtimeRevoker.DisconnectedUsers.Should().BeEmpty();
+        harness.EmailSender.SentMessages.Should().BeEmpty();
+
+        // 2. DeleteProfileAsync: SetEmailAndUserNameAsync succeeds, UpdateSecurityStampAsync fails -> full rollback
+        harness.UserManager.SetUserNameResultOverride = IdentityResult.Success;
+        harness.UserManager.UpdateSecurityStampResultOverride = IdentityResult.Failed(
+            new IdentityError { Code = "StampFailed", Description = "Security stamp update rejected." });
+        var deleteFail = await harness.PrivacyService.DeleteProfileAsync(user.Id);
+
+        deleteFail.Outcome.Should().Be(ServiceOutcome.BadRequest);
+        deleteFail.Errors.Should().ContainSingle().Which.Should().Be("Security stamp update rejected.");
+        harness.UnitOfWork.RolledBackTransactionCount.Should().Be(2);
+        harness.UnitOfWork.CommittedTransactionCount.Should().Be(0);
+        user.IsDeleted.Should().BeFalse();
+        user.Email.Should().Be("rollback@rideshare.ee");
+        user.SecurityStamp.Should().Be(initialStamp);
+        harness.RealtimeRevoker.DisconnectedUsers.Should().BeEmpty();
     }
 
     [Fact]
@@ -1152,7 +1197,7 @@ public class AccountServiceTests
         using var cts = new CancellationTokenSource();
         harness.UnitOfWork.OnAfterTransactionCommitted = cts.Cancel;
 
-        var result = await harness.Service.DeleteProfileAsync(user.Id, cts.Token);
+        var result = await harness.PrivacyService.DeleteProfileAsync(user.Id, cts.Token);
 
         result.Outcome.Should().Be(ServiceOutcome.Success);
         harness.RealtimeRevoker.DisconnectedUsersWithTokens.Should().ContainSingle(c =>
@@ -1193,14 +1238,14 @@ public class AccountServiceTests
         using var cts = new CancellationTokenSource();
         harness.UnitOfWork.OnAfterTransactionCommitted = cts.Cancel;
 
-        var result = await harness.Service.DeleteProfileAsync(user.Id, cts.Token);
+        var result = await harness.PrivacyService.DeleteProfileAsync(user.Id, cts.Token);
 
         result.Outcome.Should().Be(ServiceOutcome.Success);
         user.IsDeleted.Should().BeTrue();
         harness.RealtimeRevoker.DisconnectedUsersWithTokens.Should().ContainSingle(c => c.CancellationToken == CancellationToken.None);
         harness.NotificationService.AttemptedCancellationTokens.Should().ContainSingle().Which.Should().Be(CancellationToken.None);
         harness.RealtimeNotifier.AttemptedCancellationTokens.Should().ContainSingle().Which.Should().Be(CancellationToken.None);
-        harness.AccountLogger.WarningMessages.Should().ContainSingle(m => m.Contains(user.Id.ToString()));
+        harness.SessionRevocationLogger.WarningMessages.Should().ContainSingle(m => m.Contains(user.Id.ToString()));
         harness.LifecycleLogger.WarningMessages.Should().HaveCount(2);
     }
 
@@ -1229,22 +1274,22 @@ public class AccountServiceTests
         });
 
         // 1. RevokeSessionAsync
-        (await harness.Service.RevokeSessionAsync(user.Id, family1)).Outcome.Should().Be(ServiceOutcome.Success);
+        (await harness.SessionService.RevokeSessionAsync(user.Id, family1)).Outcome.Should().Be(ServiceOutcome.Success);
         harness.UnitOfWork.UserDeviceRepo.SoftDeletedSessionFamilies.Should().Contain((user.Id, family1));
         harness.RealtimeRevoker.DisconnectedSessions.Should().Contain((user.Id, family1));
 
         // 2. RevokeOtherSessionsAsync
-        (await harness.Service.RevokeOtherSessionsAsync(user.Id, family2)).Outcome.Should().Be(ServiceOutcome.Success);
+        (await harness.SessionService.RevokeOtherSessionsAsync(user.Id, family2)).Outcome.Should().Be(ServiceOutcome.Success);
         harness.UnitOfWork.UserDeviceRepo.SoftDeletedOtherSessionFamilies.Should().Contain((user.Id, family2));
         harness.RealtimeRevoker.DisconnectedOtherSessions.Should().Contain((user.Id, family2));
 
         // 3. LogoutAsync by refreshToken
-        (await harness.Service.LogoutAsync(new LogoutRequest { RefreshToken = "rt-2" }, null, null)).Outcome.Should().Be(ServiceOutcome.Success);
+        (await harness.SessionService.LogoutAsync(new LogoutRequest { RefreshToken = "rt-2" }, null, null)).Outcome.Should().Be(ServiceOutcome.Success);
         harness.UnitOfWork.UserDeviceRepo.SoftDeletedSessionFamilies.Should().Contain((user.Id, family2));
         harness.RealtimeRevoker.DisconnectedSessions.Should().Contain((user.Id, family2));
 
         // 4. ChangePasswordAsync
-        (await harness.Service.ChangePasswordAsync(user.Id, new ChangePasswordRequest
+        (await harness.ProfileService.ChangePasswordAsync(user.Id, new ChangePasswordRequest
         {
             CurrentPassword = "Password1!",
             NewPassword = "NewPassword2!",
@@ -1256,7 +1301,7 @@ public class AccountServiceTests
         // 5. ResetPasswordAsync
         harness.UnitOfWork.UserDeviceRepo.SoftDeletedUsers.Clear();
         harness.RealtimeRevoker.DisconnectedUsers.Clear();
-        (await harness.Service.ResetPasswordAsync(new ResetPasswordRequest
+        (await harness.AuthService.ResetPasswordAsync(new ResetPasswordRequest
         {
             Email = user.Email!,
             Token = "reset-token",
@@ -1271,7 +1316,7 @@ public class AccountServiceTests
         harness.RealtimeRevoker.DisconnectedUsers.Clear();
         harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Clear();
         harness.SignInManager.SignInResultOverride = SignInResult.LockedOut;
-        (await harness.Service.LoginAsync(new Login { Email = user.Email!, Password = "Wrong" }))
+        (await harness.AuthService.LoginAsync(new Login { Email = user.Email!, Password = "Wrong" }))
             .Outcome.Should().Be(ServiceOutcome.LockedOut);
         harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().Contain(user.Id);
         harness.UnitOfWork.UserDeviceRepo.SoftDeletedUsers.Should().Contain(user.Id);
@@ -1310,32 +1355,69 @@ public class AccountServiceTests
         var graceCache = new RefreshTokenGraceCache();
         var timeProvider = new MutableTimeProvider();
         var realtimeRevoker = new RecordingRealtimeSessionRevoker();
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["JWT:Key"] = JwtSigningKey,
-                ["JWT:Issuer"] = JwtIssuer,
-                ["JWT:AccessTokenExpireMinutes"] = "15",
-                ["JWT:RefreshTokenExpireDays"] = "30",
-                ["JWT:RefreshGraceWindowSeconds"] = "30",
-                ["Frontend:BaseUrl"] = "https://app.rideshare.test/"
-            })
-            .Build();
-
-        var service = new AccountService(
-            signInManager,
-            userManager,
-            NullLogger<AccountService>.Instance,
-            config,
+        var frontendUrlProvider = new FrontendUrlProvider(Options.Create(new FrontendOptions
+        {
+            BaseUrl = "https://app.rideshare.test/"
+        }));
+        var jwtOptions = Options.Create(new JwtOptions
+        {
+            Key = JwtSigningKey,
+            Issuer = JwtIssuer,
+            AccessTokenExpireMinutes = 15,
+            RefreshTokenExpireDays = 30,
+            RefreshGraceWindowSeconds = 30
+        });
+        var identityGateway = new IdentityAccountGateway(userManager, signInManager);
+        var jwtTokenService = new JwtTokenService(signInManager, userManager, jwtOptions, timeProvider);
+        var sessionRevocationService = new SessionRevocationService(
+            uow,
+            realtimeRevoker,
+            timeProvider,
+            NullLogger<SessionRevocationService>.Instance);
+        var sessionService = new SessionService(uow, jwtTokenService, sessionRevocationService, timeProvider);
+        var authService = new AuthService(
+            identityGateway,
+            jwtTokenService,
+            sessionService,
+            sessionRevocationService,
+            uow,
+            graceCache,
+            emailSender,
+            frontendUrlProvider,
+            timeProvider,
+            NullLogger<AuthService>.Instance);
+        var profileService = new AccountProfileService(
+            identityGateway,
+            sessionService,
+            sessionRevocationService,
             reviewService,
             uow,
+            emailSender,
+            frontendUrlProvider,
+            timeProvider,
+            NullLogger<AccountProfileService>.Instance);
+        var privacyService = new AccountPrivacyService(
+            identityGateway,
+            exportRepo,
+            uow,
+            sessionRevocationService,
+            timeProvider,
+            NullLogger<AccountPrivacyService>.Instance);
+
+        return new TestHarness(
+            authService,
+            sessionService,
+            profileService,
+            privacyService,
+            userManager,
+            signInManager,
+            uow,
+            reviewService,
             emailSender,
             exportRepo,
             graceCache,
             timeProvider,
-            realtimeSessionRevoker: realtimeRevoker);
-
-        return new TestHarness(service, userManager, signInManager, uow, reviewService, emailSender, exportRepo, graceCache, timeProvider, realtimeRevoker);
+            realtimeRevoker);
     }
 
     private static DeleteLifecycleHarness CreateDeleteLifecycleHarness(
@@ -1346,42 +1428,35 @@ public class AccountServiceTests
         var signInManager = new FakeSignInManager(userManager);
         var uow = new StubUnitOfWork(userManager);
         uow.TransportRepo.ActiveMatches.AddRange(activeMatches);
-        var reviewService = new StubReviewService();
-        var emailSender = new RecordingEmailSender();
-        var exportRepo = new StubAccountDataExportRepository();
-        var graceCache = new RefreshTokenGraceCache();
         var timeProvider = new MutableTimeProvider();
         var realtimeRevoker = new RecordingRealtimeSessionRevoker();
         var notificationService = new RecordingNotificationService();
         var realtimeNotifier = new RecordingRealtimeNotifier();
         var lifecycleLogger = new RecordingLogger<MatchLifecycleService>();
-        var accountLogger = new RecordingLogger<AccountService>();
-        var matchLifecycleService = new MatchLifecycleService(uow, notificationService, realtimeNotifier, lifecycleLogger);
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["JWT:Key"] = JwtSigningKey,
-                ["JWT:Issuer"] = JwtIssuer,
-                ["JWT:AccessTokenExpireMinutes"] = "15",
-                ["JWT:RefreshTokenExpireDays"] = "30",
-                ["JWT:RefreshGraceWindowSeconds"] = "30",
-                ["Frontend:BaseUrl"] = "https://app.rideshare.test/"
-            })
-            .Build();
-
-        var service = new AccountService(
-            signInManager,
-            userManager,
-            accountLogger,
-            config,
-            reviewService,
+        var sessionRevocationLogger = new RecordingLogger<SessionRevocationService>();
+        var privacyLogger = new RecordingLogger<AccountPrivacyService>();
+        var matchLifecycleService = new MatchLifecycleService(
             uow,
-            emailSender,
-            exportRepo,
-            graceCache,
+            notificationService,
+            realtimeNotifier,
+            lifecycleLogger,
+            timeProvider);
+        var identityGateway = new IdentityAccountGateway(userManager, signInManager);
+        var sessionRevocationService = new SessionRevocationService(
+            uow,
+            realtimeRevoker,
             timeProvider,
-            matchLifecycleService,
-            realtimeRevoker);
+            sessionRevocationLogger);
+        var exportRepo = new StubAccountDataExportRepository();
+
+        var service = new AccountPrivacyService(
+            identityGateway,
+            exportRepo,
+            uow,
+            sessionRevocationService,
+            timeProvider,
+            privacyLogger,
+            matchLifecycleService);
 
         return new DeleteLifecycleHarness(
             service,
@@ -1389,21 +1464,24 @@ public class AccountServiceTests
             realtimeRevoker,
             notificationService,
             realtimeNotifier,
-            accountLogger,
+            sessionRevocationLogger,
             lifecycleLogger);
     }
 
     private sealed record DeleteLifecycleHarness(
-        AccountService Service,
+        AccountPrivacyService PrivacyService,
         StubUnitOfWork UnitOfWork,
         RecordingRealtimeSessionRevoker RealtimeRevoker,
         RecordingNotificationService NotificationService,
         RecordingRealtimeNotifier RealtimeNotifier,
-        RecordingLogger<AccountService> AccountLogger,
+        RecordingLogger<SessionRevocationService> SessionRevocationLogger,
         RecordingLogger<MatchLifecycleService> LifecycleLogger);
 
     private sealed record TestHarness(
-        AccountService Service,
+        AuthService AuthService,
+        SessionService SessionService,
+        AccountProfileService ProfileService,
+        AccountPrivacyService PrivacyService,
         FakeUserManager UserManager,
         FakeSignInManager SignInManager,
         StubUnitOfWork UnitOfWork,
@@ -1541,6 +1619,8 @@ public class AccountServiceTests
         public Dictionary<Guid, User> UsersById { get; } = [];
         public Dictionary<Guid, List<string>> RolesByUserId { get; } = [];
         public IdentityResult CreateResultOverride { get; set; } = IdentityResult.Success;
+        public IdentityResult SetUserNameResultOverride { get; set; } = IdentityResult.Success;
+        public IdentityResult UpdateSecurityStampResultOverride { get; set; } = IdentityResult.Success;
         public IdentityResult ChangePasswordResultOverride { get; set; } = IdentityResult.Success;
         public IdentityResult ConfirmEmailResultOverride { get; set; } = IdentityResult.Success;
         public IdentityResult ResetPasswordResultOverride { get; set; } = IdentityResult.Success;
@@ -1612,6 +1692,11 @@ public class AccountServiceTests
 
         public override Task<IdentityResult> SetUserNameAsync(User user, string? userName)
         {
+            if (!SetUserNameResultOverride.Succeeded)
+            {
+                return Task.FromResult(SetUserNameResultOverride);
+            }
+
             user.UserName = userName;
             user.SecurityStamp = Guid.NewGuid().ToString("N");
             return Task.FromResult(IdentityResult.Success);
@@ -1625,6 +1710,11 @@ public class AccountServiceTests
 
         public override Task<IdentityResult> UpdateSecurityStampAsync(User user)
         {
+            if (!UpdateSecurityStampResultOverride.Succeeded)
+            {
+                return Task.FromResult(UpdateSecurityStampResultOverride);
+            }
+
             user.SecurityStamp = Guid.NewGuid().ToString("N");
             return Task.FromResult(IdentityResult.Success);
         }
@@ -1832,7 +1922,19 @@ public class AccountServiceTests
             return Task.FromResult(1);
         }
 
-        public async Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default)
+        public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) =>
+            ExecuteInTransactionCoreAsync(action, static _ => true, cancellationToken);
+
+        public Task<ServiceResult> ExecuteInTransactionAsync(Func<CancellationToken, Task<ServiceResult>> action, CancellationToken cancellationToken = default) =>
+            ExecuteInTransactionCoreAsync(action, static result => result.IsSuccess, cancellationToken);
+
+        public Task<ServiceResult<T>> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<ServiceResult<T>>> action, CancellationToken cancellationToken = default) where T : notnull =>
+            ExecuteInTransactionCoreAsync(action, static result => result.IsSuccess, cancellationToken);
+
+        private async Task<TResult> ExecuteInTransactionCoreAsync<TResult>(
+            Func<CancellationToken, Task<TResult>> action,
+            Func<TResult, bool> shouldCommit,
+            CancellationToken cancellationToken)
         {
             TransactionCount++;
             TransactionCancellationTokens.Add(cancellationToken);
@@ -1855,14 +1957,7 @@ public class AccountServiceTests
             var revokedAllSnapshot = RefreshTokenRepo.RevokedAllUsers.ToList();
             var softDeletedDevicesSnapshot = UserDeviceRepo.SoftDeletedUsers.ToList();
 
-            try
-            {
-                var result = await action(cancellationToken);
-                CommittedTransactionCount++;
-                OnAfterTransactionCommitted?.Invoke();
-                return result;
-            }
-            catch
+            void RestoreSnapshots()
             {
                 foreach (var (id, snapshot) in userSnapshots)
                 {
@@ -1895,6 +1990,26 @@ public class AccountServiceTests
                 UserDeviceRepo.SoftDeletedUsers.AddRange(softDeletedDevicesSnapshot);
 
                 RolledBackTransactionCount++;
+            }
+
+            try
+            {
+                var result = await action(cancellationToken);
+                if (shouldCommit(result))
+                {
+                    CommittedTransactionCount++;
+                    OnAfterTransactionCommitted?.Invoke();
+                }
+                else
+                {
+                    RestoreSnapshots();
+                }
+
+                return result;
+            }
+            catch
+            {
+                RestoreSnapshots();
                 throw;
             }
         }

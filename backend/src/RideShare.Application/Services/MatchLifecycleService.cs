@@ -13,18 +13,21 @@ public class MatchLifecycleService : IMatchLifecycleService
     private readonly IUnitOfWork _unitOfWork;
     private readonly INotificationService _notificationService;
     private readonly IRealtimeNotifier _realtimeNotifier;
+    private readonly TimeProvider _timeProvider;
     private readonly ILogger<MatchLifecycleService> _logger;
 
     public MatchLifecycleService(
         IUnitOfWork unitOfWork,
         INotificationService notificationService,
         IRealtimeNotifier? realtimeNotifier = null,
-        ILogger<MatchLifecycleService>? logger = null)
+        ILogger<MatchLifecycleService>? logger = null,
+        TimeProvider? timeProvider = null)
     {
         _unitOfWork = unitOfWork;
         _notificationService = notificationService;
         _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
         _logger = logger ?? NullLogger<MatchLifecycleService>.Instance;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public async Task<MatchCascadeResult> CancelMatchesForDeletedAdAsync(
@@ -156,7 +159,7 @@ public class MatchLifecycleService : IMatchLifecycleService
         var cancelledIdList = uniqueIds.Where(cancelledIds.Contains).ToArray();
         var notifications = new List<NotificationRecipientPayload>(cancelledIdList.Length);
         var realtimeEvents = new List<(Guid, Guid, MatchStatusChangedEvent)>(cancelledIdList.Length);
-        var now = DateTime.UtcNow;
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
 
         foreach (var match in uniqueMatches)
         {

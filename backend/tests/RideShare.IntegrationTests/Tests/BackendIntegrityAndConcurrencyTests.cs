@@ -2541,4 +2541,67 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             acceptedNotifs.Should().BeFalse();
         }
     }
+
+    [Fact]
+    public async Task UnitOfWork_ExecuteInTransactionAsync_RollsBackAndClearsTracker_OnFailedServiceResult()
+    {
+        var email = $"uow_rollback_{Guid.NewGuid():N}@test.com";
+        await CreateAuthenticatedClientAsync(email);
+        var userId = await GetUserIdByEmailAsync(email);
+
+        using var scope = _factory.Services.CreateScope();
+        var uow = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var abortedLocationId = Guid.NewGuid();
+        var abortedGenericLocationId = Guid.NewGuid();
+
+        var voidFailure = await uow.ExecuteInTransactionAsync(async ct =>
+        {
+            uow.Locations.Add(new Location
+            {
+                Id = abortedLocationId,
+                UserId = userId,
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Rollback St 1"
+            });
+
+            if (db.Database.IsRelational())
+            {
+                await uow.SaveChangesAsync(ct);
+            }
+
+            return ServiceResult.BadRequest("Simulated failure.");
+        });
+
+        voidFailure.Outcome.Should().Be(ServiceOutcome.BadRequest);
+        db.ChangeTracker.Entries().Should().BeEmpty();
+
+        var genericFailure = await uow.ExecuteInTransactionAsync(async ct =>
+        {
+            uow.Locations.Add(new Location
+            {
+                Id = abortedGenericLocationId,
+                UserId = userId,
+                Country = "Estonia",
+                City = "Tartu",
+                Address = "Rollback St 2"
+            });
+
+            if (db.Database.IsRelational())
+            {
+                await uow.SaveChangesAsync(ct);
+            }
+
+            return ServiceResult.Conflict<string>("Simulated generic failure.");
+        });
+
+        genericFailure.Outcome.Should().Be(ServiceOutcome.Conflict);
+        db.ChangeTracker.Entries().Should().BeEmpty();
+
+        using var verifyScope = _factory.Services.CreateScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await verifyDb.Location.AsNoTracking().AnyAsync(l => l.Id == abortedLocationId || l.Id == abortedGenericLocationId))
+            .Should().BeFalse();
+    }
 }

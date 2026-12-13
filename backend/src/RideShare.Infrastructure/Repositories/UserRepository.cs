@@ -82,7 +82,7 @@ public class UserRepository : IUserRepository
         }
 
         user.NoShowCooldownUntilUtc = cooldownUntilUtc;
-        user.ModifiedAt = DateTime.UtcNow;
+        user.ModifiedAt = _timeProvider.GetUtcNow().UtcDateTime;
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 }

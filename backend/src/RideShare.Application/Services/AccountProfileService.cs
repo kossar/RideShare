@@ -1,0 +1,231 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using RideShare.Application.Common;
+using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Identity;
+using RideShare.Application.Helpers;
+using RideShare.Application.Interfaces;
+
+namespace RideShare.Application.Services;
+
+public sealed class AccountProfileService : IAccountProfileService
+{
+    private readonly IIdentityAccountGateway _identityGateway;
+    private readonly ISessionService _sessionService;
+    private readonly ISessionRevocationService _sessionRevocationService;
+    private readonly IReviewService _reviewService;
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly IEmailSender _emailSender;
+    private readonly IFrontendUrlProvider _frontendUrlProvider;
+    private readonly TimeProvider _timeProvider;
+    private readonly ILogger<AccountProfileService> _logger;
+
+    public AccountProfileService(
+        IIdentityAccountGateway identityGateway,
+        ISessionService sessionService,
+        ISessionRevocationService sessionRevocationService,
+        IReviewService reviewService,
+        IUnitOfWork unitOfWork,
+        IEmailSender emailSender,
+        IFrontendUrlProvider frontendUrlProvider,
+        TimeProvider? timeProvider = null,
+        ILogger<AccountProfileService>? logger = null)
+    {
+        _identityGateway = identityGateway;
+        _sessionService = sessionService;
+        _sessionRevocationService = sessionRevocationService;
+        _reviewService = reviewService;
+        _unitOfWork = unitOfWork;
+        _emailSender = emailSender;
+        _frontendUrlProvider = frontendUrlProvider;
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _logger = logger ?? NullLogger<AccountProfileService>.Instance;
+    }
+
+    public async Task<ServiceResult<UserProfile>> GetProfileAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var appUser = await _identityGateway.FindByIdAsync(userId, cancellationToken);
+        if (appUser == null || appUser.IsDeleted)
+        {
+            return ServiceResult.NotFound<UserProfile>("User profile not found.");
+        }
+
+        var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+        var (averageRating, reviewCount) = await _reviewService.GetRatingStatsForUserAsync(appUser.Id, cancellationToken);
+        var upcomingMatchCount = await _unitOfWork.Transports.GetActiveUpcomingMatchCountForUserAsync(
+            appUser.Id,
+            utcNow,
+            cancellationToken);
+        var roles = await _identityGateway.GetRolesAsync(appUser.Id, cancellationToken);
+        return ServiceResult.Ok(MapToUserProfile(appUser, roles, averageRating, reviewCount, upcomingMatchCount, utcNow));
+    }
+
+    public async Task<ServiceResult<UserProfile>> UpdateProfileAsync(
+        Guid userId,
+        UpdateProfileRequest dto,
+        string? userAgent = null,
+        Guid? currentSessionId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var input = new UpdateIdentityProfileInput(
+            userId,
+            dto.Email.Trim(),
+            dto.FirstName.Trim(),
+            dto.LastName.Trim(),
+            string.IsNullOrWhiteSpace(dto.PhoneNumber) ? null : dto.PhoneNumber.Trim(),
+            dto.PreferredLocale != null ? SupportedLocales.NormalizeOrNull(dto.PreferredLocale) : null,
+            _timeProvider.GetUtcNow().UtcDateTime);
+
+        var txResult = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var profileResult = await _identityGateway.UpdateProfileAsync(
+                input with { PreferredLocale = dto.PreferredLocale != null ? input.PreferredLocale : null },
+                ct);
+            if (!profileResult.IsSuccess)
+            {
+                return profileResult.ToFailure<UpdateProfileTxOutcome>();
+            }
+
+            var identityOutcome = profileResult.Data;
+            JwtResponse? refreshedJwt = null;
+            if (identityOutcome.EmailChanged || identityOutcome.SecurityStampRotated)
+            {
+                var now = _timeProvider.GetUtcNow().UtcDateTime;
+                var deviceName = await DeviceNameResolver.ResolveReplacementAsync(
+                    _unitOfWork.RefreshTokens,
+                    identityOutcome.User.Id,
+                    dto.DeviceName,
+                    userAgent,
+                    currentSessionId,
+                    now,
+                    ct);
+                await _sessionRevocationService.RevokeAllUserSessionsPersistenceAsync(identityOutcome.User.Id, now, ct);
+                refreshedJwt = await _sessionService.CreateSessionAsync(identityOutcome.User.Id, deviceName, ct);
+            }
+
+            return ServiceResult.Ok(new UpdateProfileTxOutcome(
+                identityOutcome.User,
+                refreshedJwt,
+                identityOutcome.EmailChanged));
+        }, cancellationToken);
+
+        if (!txResult.IsSuccess)
+        {
+            return txResult.ToFailure<UserProfile>();
+        }
+
+        var outcome = txResult.Data;
+        if (outcome.JwtResponse != null)
+        {
+            await _sessionRevocationService.DisconnectUserAsync(outcome.User.Id, cancellationToken);
+        }
+
+        if (outcome.EmailChanged)
+        {
+            await AccountEmailHelper.SendVerificationEmailAsync(
+                _identityGateway,
+                _frontendUrlProvider,
+                _emailSender,
+                _logger,
+                outcome.User,
+                cancellationToken);
+        }
+
+        var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+        var roles = outcome.JwtResponse?.Roles
+            ?? await _identityGateway.GetRolesAsync(outcome.User.Id, cancellationToken);
+        var (averageRating, reviewCount) = await _reviewService.GetRatingStatsForUserAsync(outcome.User.Id, cancellationToken);
+        var upcomingMatchCount = await _unitOfWork.Transports.GetActiveUpcomingMatchCountForUserAsync(
+            outcome.User.Id,
+            utcNow,
+            cancellationToken);
+        return ServiceResult.Ok(MapToUserProfile(
+            outcome.User,
+            roles,
+            averageRating,
+            reviewCount,
+            upcomingMatchCount,
+            utcNow,
+            outcome.JwtResponse));
+    }
+
+    public async Task<ServiceResult<JwtResponse>> ChangePasswordAsync(
+        Guid userId,
+        ChangePasswordRequest dto,
+        string? userAgent = null,
+        Guid? currentSessionId = null,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var txResult = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var now = _timeProvider.GetUtcNow().UtcDateTime;
+            var changeResult = await _identityGateway.ChangePasswordAsync(
+                userId,
+                dto.CurrentPassword,
+                dto.NewPassword,
+                now,
+                ct);
+            if (!changeResult.IsSuccess)
+            {
+                return changeResult.ToFailure<ChangePasswordTxOutcome>();
+            }
+
+            var deviceName = await DeviceNameResolver.ResolveReplacementAsync(
+                _unitOfWork.RefreshTokens,
+                userId,
+                dto.DeviceName,
+                userAgent,
+                currentSessionId,
+                now,
+                ct);
+
+            await _sessionRevocationService.RevokeAllUserSessionsPersistenceAsync(userId, now, ct);
+            var response = await _sessionService.CreateSessionAsync(userId, deviceName, ct);
+            return ServiceResult.Ok(new ChangePasswordTxOutcome(userId, response));
+        }, CancellationToken.None);
+
+        if (!txResult.IsSuccess)
+        {
+            return txResult.ToFailure<JwtResponse>();
+        }
+
+        await _sessionRevocationService.DisconnectUserAsync(txResult.Data.UserId, CancellationToken.None);
+        _logger.LogInformation("Password changed successfully for user {UserId}", txResult.Data.UserId);
+        return ServiceResult.Ok(txResult.Data.Response);
+    }
+
+    private static UserProfile MapToUserProfile(
+        AccountUserInfo user,
+        IReadOnlyList<string> roles,
+        double? averageRating,
+        int reviewCount,
+        int upcomingMatchCount,
+        DateTime utcNow,
+        JwtResponse? jwtResponse = null) =>
+        new()
+        {
+            Id = user.Id,
+            FirstName = user.FirstName,
+            LastName = user.LastName,
+            Email = user.Email,
+            PhoneNumber = user.PhoneNumber,
+            PreferredLocale = user.PreferredLocale,
+            CreatedAt = user.CreatedAt,
+            EmailConfirmed = user.EmailConfirmed,
+            AverageRating = averageRating,
+            ReviewCount = reviewCount,
+            UpcomingMatchCount = upcomingMatchCount,
+            NoShowCooldownUntilUtc = user.NoShowCooldownUntilUtc.HasValue && user.NoShowCooldownUntilUtc.Value > utcNow
+                ? user.NoShowCooldownUntilUtc
+                : null,
+            Roles = roles,
+            JwtResponse = jwtResponse
+        };
+
+    private sealed record UpdateProfileTxOutcome(AccountUserInfo User, JwtResponse? JwtResponse, bool EmailChanged);
+    private sealed record ChangePasswordTxOutcome(Guid UserId, JwtResponse Response);
+}

@@ -22,6 +22,11 @@ public static class DependencyInjection
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IAccountDataExportRepository, AccountDataExportRepository>();
         services.AddScoped<IIdentityAdminGateway, IdentityAdminGateway>();
+        services.AddScoped<IIdentityAccountGateway, IdentityAccountGateway>();
+        services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
+        services.AddScoped<IJwtTokenService, JwtTokenService>();
+        services.AddSingleton<RefreshTokenGraceCache>();
+        services.AddSingleton<IRefreshTokenGraceCache>(sp => sp.GetRequiredService<RefreshTokenGraceCache>());
         services.Configure<FrontendOptions>(options =>
         {
             configuration.GetSection(FrontendOptions.SectionName).Bind(options);
