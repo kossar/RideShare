@@ -16,7 +16,7 @@ public class LocationService : ILocationService
         _unitOfWork = unitOfWork;
     }
 
-    public Task<PagedResult<CreateUpdateLocationModel>> GetAllByUserAsync(
+    public Task<PagedResult<LocationModel>> GetAllByUserAsync(
         Guid userId,
         int page = PaginationParams.DefaultPage,
         int pageSize = PaginationParams.DefaultPageSize,
@@ -26,12 +26,12 @@ public class LocationService : ILocationService
         return _unitOfWork.Locations.GetPagedByUserAsync(userId, normalizedPage, normalizedPageSize, cancellationToken);
     }
 
-    public Task<CreateUpdateLocationModel?> GetByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    public Task<LocationModel?> GetByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
         return _unitOfWork.Locations.GetDtoByIdAsync(id, userId, cancellationToken);
     }
 
-    public async Task<CreateUpdateLocationModel> CreateAsync(CreateUpdateLocationModel model, Guid userId, CancellationToken cancellationToken = default)
+    public async Task<LocationModel> CreateAsync(CreateUpdateLocationModel model, Guid userId, CancellationToken cancellationToken = default)
     {
         var entity = model.ToEntity(userId);
         var added = _unitOfWork.Locations.Add(entity);
@@ -119,7 +119,7 @@ public class LocationService : ILocationService
         existing.Country = model.Country;
         existing.Province = model.Province;
         existing.City = model.City;
-        existing.Address = model.Address ?? string.Empty;
+        existing.Address = model.Address;
         existing.Description = model.Description;
         existing.Latitude = model.Latitude;
         existing.Longitude = model.Longitude;

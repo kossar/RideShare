@@ -215,8 +215,22 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
         AssertNullable(schemas, "RideShare.Application.DTOs.TransportOffer.TransportOfferModel", "poster", expectedNullable: true);
         AssertNullable(schemas, "RideShare.Application.DTOs.Ad.PosterContactModel", "lastName", expectedNullable: true);
         AssertNullable(schemas, "RideShare.Application.DTOs.Ad.PosterContactModel", "email", expectedNullable: true);
-        AssertNullable(schemas, "RideShare.Application.DTOs.Location.CreateUpdateLocationModel", "address", expectedNullable: true);
-        AssertNullable(schemas, "RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel", "number", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Location.CreateUpdateLocationModel", "address", expectedNullable: false);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Location.LocationModel", "address", expectedNullable: false);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Location.MaskedLocationModel", "address", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel", "number", expectedNullable: false);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Vehicle.UpdateVehicleRequest", "number", expectedNullable: false);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Vehicle.VehicleModel", "number", expectedNullable: false);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Vehicle.MaskedVehicleModel", "number", expectedNullable: true);
+
+        // Write schemas mark address/number required; PII-masked read schemas omit them from required
+        AssertRequiredContains(schemas, "RideShare.Application.DTOs.Location.CreateUpdateLocationModel", "address", "city", "country");
+        AssertRequiredContains(schemas, "RideShare.Application.DTOs.Location.LocationModel", "id", "address", "city", "country");
+        AssertRequiredExcludes(schemas, "RideShare.Application.DTOs.Location.MaskedLocationModel", "address");
+        AssertRequiredContains(schemas, "RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel", "number");
+        AssertRequiredContains(schemas, "RideShare.Application.DTOs.Vehicle.UpdateVehicleRequest", "number");
+        AssertRequiredContains(schemas, "RideShare.Application.DTOs.Vehicle.VehicleModel", "id", "userId", "number");
+        AssertRequiredExcludes(schemas, "RideShare.Application.DTOs.Vehicle.MaskedVehicleModel", "number");
 
         // Enum serialization: string enums only (no integer enums)
         foreach (var schemaProp in schemas.EnumerateObject())
@@ -361,6 +375,7 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
         // PUT endpoints use dedicated Update*Request schemas excluding server-owned read-only fields
         var putSchemaExpectations = new (string Path, string SchemaName)[]
         {
+            ("/api/v1/Locations/{id}", "RideShare.Application.DTOs.Location.CreateUpdateLocationModel"),
             ("/api/v1/TransportNeeds/{id}", "RideShare.Application.DTOs.TransportNeed.UpdateTransportNeedRequest"),
             ("/api/v1/TransportOffers/{id}", "RideShare.Application.DTOs.TransportOffer.UpdateTransportOfferRequest"),
             ("/api/v1/Vehicles/{id}", "RideShare.Application.DTOs.Vehicle.UpdateVehicleRequest")
@@ -393,6 +408,38 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
                     $"{schemaName} must exclude server-owned read-only field '{forbidden}'");
             }
         }
+
+        // Write endpoints use non-nullable Location/Vehicle request schemas; read endpoints use PII-masked models
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel", "startLocation", "RideShare.Application.DTOs.Location.CreateUpdateLocationModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel", "destinationLocation", "RideShare.Application.DTOs.Location.CreateUpdateLocationModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportNeed.UpdateTransportNeedRequest", "startLocation", "RideShare.Application.DTOs.Location.CreateUpdateLocationModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportNeed.UpdateTransportNeedRequest", "destinationLocation", "RideShare.Application.DTOs.Location.CreateUpdateLocationModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel", "startLocation", "RideShare.Application.DTOs.Location.CreateUpdateLocationModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel", "destinationLocation", "RideShare.Application.DTOs.Location.CreateUpdateLocationModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel", "vehicle", "RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportOffer.UpdateTransportOfferRequest", "startLocation", "RideShare.Application.DTOs.Location.CreateUpdateLocationModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportOffer.UpdateTransportOfferRequest", "destinationLocation", "RideShare.Application.DTOs.Location.CreateUpdateLocationModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportOffer.UpdateTransportOfferRequest", "vehicle", "RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.Transport.OfferForNeedRequest", "vehicle", "RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel");
+
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportNeed.TransportNeedModel", "startLocation", "RideShare.Application.DTOs.Location.MaskedLocationModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportNeed.TransportNeedModel", "destinationLocation", "RideShare.Application.DTOs.Location.MaskedLocationModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportOffer.TransportOfferModel", "startLocation", "RideShare.Application.DTOs.Location.MaskedLocationModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportOffer.TransportOfferModel", "destinationLocation", "RideShare.Application.DTOs.Location.MaskedLocationModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportOffer.TransportOfferModel", "vehicle", "RideShare.Application.DTOs.Vehicle.MaskedVehicleModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.Transport.TransportMatchModel", "vehicle", "RideShare.Application.DTOs.Vehicle.MaskedVehicleModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.Transport.ScheduleItemModel", "vehicle", "RideShare.Application.DTOs.Vehicle.MaskedVehicleModel");
+
+        // Ad GET models exclude write-only request fields
+        foreach (var writeOnlyField in new[] { "saveStartLocationToProfile", "saveDestinationLocationToProfile", "recurrenceDates", "scheduleName" })
+        {
+            schemas.GetProperty("RideShare.Application.DTOs.TransportNeed.TransportNeedModel")
+                .GetProperty("properties").TryGetProperty(writeOnlyField, out _).Should().BeFalse();
+            schemas.GetProperty("RideShare.Application.DTOs.TransportOffer.TransportOfferModel")
+                .GetProperty("properties").TryGetProperty(writeOnlyField, out _).Should().BeFalse();
+        }
+        schemas.GetProperty("RideShare.Application.DTOs.TransportOffer.TransportOfferModel")
+            .GetProperty("properties").TryGetProperty("saveVehicleToProfile", out _).Should().BeFalse();
 
         // /mine endpoints declare status enum and 400 ValidationProblemDetails
         foreach (var minePath in new[] { "/api/v1/TransportNeeds/mine", "/api/v1/TransportOffers/mine" })
@@ -465,6 +512,34 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
         isNullable.Should().Be(
             expectedNullable,
             $"{schemaName}.{propertyName} nullable flag should be {expectedNullable}");
+    }
+
+    private static void AssertRequiredContains(JsonElement schemas, string schemaName, params string[] expectedFields)
+    {
+        var required = schemas.GetProperty(schemaName).GetProperty("required")
+            .EnumerateArray().Select(e => e.GetString()).ToArray();
+        required.Should().Contain(expectedFields, $"{schemaName} must require {string.Join(", ", expectedFields)}");
+    }
+
+    private static void AssertRequiredExcludes(JsonElement schemas, string schemaName, params string[] excludedFields)
+    {
+        var schema = schemas.GetProperty(schemaName);
+        if (!schema.TryGetProperty("required", out var reqProp))
+        {
+            return;
+        }
+
+        var required = reqProp.EnumerateArray().Select(e => e.GetString()).ToArray();
+        required.Should().NotContain(excludedFields, $"{schemaName} must not require {string.Join(", ", excludedFields)}");
+    }
+
+    private static void AssertSchemaPropertyRef(JsonElement schemas, string schemaName, string propertyName, string expectedTargetSchema)
+    {
+        var prop = schemas.GetProperty(schemaName).GetProperty("properties").GetProperty(propertyName);
+        var refValue = prop.TryGetProperty("$ref", out var directRef)
+            ? directRef.GetString()
+            : prop.GetProperty("allOf")[0].GetProperty("$ref").GetString();
+        refValue.Should().Be($"#/components/schemas/{expectedTargetSchema}");
     }
 
     private static void AssertStringEnum(JsonElement schemas, string schemaName, string propertyName, string[] expectedValues)

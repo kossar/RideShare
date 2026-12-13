@@ -446,9 +446,9 @@ public class AdDetailAndOfferUpdateTests : IClassFixture<RideShareWebApplication
             Address = "Viru 1"
         });
         createResp.StatusCode.Should().Be(HttpStatusCode.Created);
-        var created = await createResp.Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+        var created = await createResp.Content.ReadFromJsonAsync<LocationModel>();
         created.Should().NotBeNull();
-        created!.Id.Should().NotBeNull();
+        created!.Id.Should().NotBe(Guid.Empty);
 
         // 1. Omitted id succeeds with 204 No Content
         var putOmittedResp = await client.PutAsJsonAsync($"api/v1/Locations/{created.Id}", new
@@ -460,7 +460,7 @@ public class AdDetailAndOfferUpdateTests : IClassFixture<RideShareWebApplication
         putOmittedResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         var afterOmitted = await (await client.GetAsync($"api/v1/Locations/{created.Id}"))
-            .Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+            .Content.ReadFromJsonAsync<LocationModel>();
         afterOmitted!.City.Should().Be("Tartu");
         afterOmitted.Address.Should().Be("Riia 10");
 
@@ -475,7 +475,7 @@ public class AdDetailAndOfferUpdateTests : IClassFixture<RideShareWebApplication
         putNullResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         var afterNull = await (await client.GetAsync($"api/v1/Locations/{created.Id}"))
-            .Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+            .Content.ReadFromJsonAsync<LocationModel>();
         afterNull!.City.Should().Be("Pärnu");
         afterNull.Address.Should().Be("Rüütli 5");
 

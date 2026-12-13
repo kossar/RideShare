@@ -1,5 +1,7 @@
 import type {
   CreateUpdateLocationModel,
+  LocationModel,
+  MaskedLocationModel,
   StopLocationModel,
   TransportAdListModel,
 } from "../api/types";
@@ -10,7 +12,9 @@ export type DepartureTimePreset = "todayEvening" | "tomorrowMorning" | "thisFrid
 /**
  * Converts a saved API location DTO into an editable wizard LocationDraft.
  */
-export function toLocationDraft(location: CreateUpdateLocationModel): LocationDraft {
+export function toLocationDraft(
+  location: LocationModel | MaskedLocationModel | CreateUpdateLocationModel
+): LocationDraft {
   return {
     country: location.country ?? "",
     province: location.province ?? "",
@@ -68,7 +72,10 @@ export function formatLocationLabel(location: {
  * are not shown twice or picked as both origin and destination.
  */
 export function getLocationDedupeKey(
-  location: Pick<CreateUpdateLocationModel, "city" | "address" | "country">
+  location: Pick<
+    LocationModel | MaskedLocationModel | CreateUpdateLocationModel,
+    "city" | "address" | "country"
+  >
 ): string {
   const city = (location.city ?? "").trim().toLowerCase();
   const address = (location.address ?? "").trim().toLowerCase();
@@ -81,11 +88,11 @@ export function getLocationDedupeKey(
  * preferring any entry matching preferredId.
  */
 export function deduplicateSavedLocations(
-  locations: CreateUpdateLocationModel[],
+  locations: LocationModel[],
   preferredId?: string
-): CreateUpdateLocationModel[] {
+): LocationModel[] {
   const indexByKey = new Map<string, number>();
-  const result: CreateUpdateLocationModel[] = [];
+  const result: LocationModel[] = [];
 
   for (const loc of locations) {
     if (!loc.id) continue;
@@ -166,9 +173,9 @@ export function resolveReturnLocationIds(
  * backend recency order (CreatedAt descending) as a tie-breaker.
  */
 export function rankSavedLocations(
-  savedLocations: CreateUpdateLocationModel[],
+  savedLocations: LocationModel[],
   recentAds: TransportAdListModel[] = []
-): CreateUpdateLocationModel[] {
+): LocationModel[] {
   if (savedLocations.length <= 1 || recentAds.length === 0) {
     return [...savedLocations];
   }
@@ -196,9 +203,9 @@ export function rankSavedLocations(
 /**
  * Picks up to two distinct default saved locations for origin and destination steps.
  */
-export function pickDefaultSavedLocations(rankedLocations: CreateUpdateLocationModel[]): {
-  start?: CreateUpdateLocationModel;
-  destination?: CreateUpdateLocationModel;
+export function pickDefaultSavedLocations(rankedLocations: LocationModel[]): {
+  start?: LocationModel;
+  destination?: LocationModel;
 } {
   const withIds = rankedLocations.filter((loc) => Boolean(loc.id));
   const start = withIds[0];

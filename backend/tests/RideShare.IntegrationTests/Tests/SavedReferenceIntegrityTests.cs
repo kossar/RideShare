@@ -47,7 +47,7 @@ public class SavedReferenceIntegrityTests : IClassFixture<RideShareWebApplicatio
         return client;
     }
 
-    private static async Task<CreateUpdateLocationModel> CreateLocationAsync(
+    private static async Task<LocationModel> CreateLocationAsync(
         HttpClient client,
         string city,
         string address)
@@ -59,7 +59,7 @@ public class SavedReferenceIntegrityTests : IClassFixture<RideShareWebApplicatio
             Address = address
         });
         resp.StatusCode.Should().Be(HttpStatusCode.Created);
-        return (await resp.Content.ReadFromJsonAsync<CreateUpdateLocationModel>())!;
+        return (await resp.Content.ReadFromJsonAsync<LocationModel>())!;
     }
 
     private static async Task<VehicleModel> CreateVehicleAsync(
@@ -330,11 +330,11 @@ public class SavedReferenceIntegrityTests : IClassFixture<RideShareWebApplicatio
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         // Driver's saved location and vehicle show the updated values without duplicate snapshot rows
-        var updatedLoc = (await driver.GetFromJsonAsync<CreateUpdateLocationModel>($"api/v1/Locations/{startLoc.Id}"))!;
+        var updatedLoc = (await driver.GetFromJsonAsync<LocationModel>($"api/v1/Locations/{startLoc.Id}"))!;
         updatedLoc.City.Should().Be("Pärnu");
         updatedLoc.Address.Should().Be("Rüütli 99");
 
-        var driverLocs = (await driver.GetFromJsonAsync<PagedResult<CreateUpdateLocationModel>>("api/v1/Locations"))!;
+        var driverLocs = (await driver.GetFromJsonAsync<PagedResult<LocationModel>>("api/v1/Locations"))!;
         driverLocs.TotalCount.Should().Be(2);
 
         var updatedVeh = (await driver.GetFromJsonAsync<VehicleModel>($"api/v1/Vehicles/{vehicle.Id}"))!;
@@ -411,7 +411,7 @@ public class SavedReferenceIntegrityTests : IClassFixture<RideShareWebApplicatio
 
         // Deleted resources are hidden from profile GET and list endpoints
         (await passenger.GetAsync($"api/v1/Locations/{startLoc.Id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
-        var passengerLocs = (await passenger.GetFromJsonAsync<PagedResult<CreateUpdateLocationModel>>("api/v1/Locations"))!;
+        var passengerLocs = (await passenger.GetFromJsonAsync<PagedResult<LocationModel>>("api/v1/Locations"))!;
         passengerLocs.Items.Should().NotContain(l => l.Id == startLoc.Id);
 
         (await driver.GetAsync($"api/v1/Vehicles/{vehicle.Id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
@@ -496,7 +496,7 @@ public class SavedReferenceIntegrityTests : IClassFixture<RideShareWebApplicatio
         offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
         var offer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
 
-        (await driver.GetFromJsonAsync<PagedResult<CreateUpdateLocationModel>>("api/v1/Locations"))!.TotalCount.Should().Be(0);
+        (await driver.GetFromJsonAsync<PagedResult<LocationModel>>("api/v1/Locations"))!.TotalCount.Should().Be(0);
         (await driver.GetFromJsonAsync<PagedResult<VehicleModel>>("api/v1/Vehicles"))!.TotalCount.Should().Be(0);
 
         // 2. Driver edits inline address and vehicle -> cloned entities also stay snapshots
@@ -504,14 +504,24 @@ public class SavedReferenceIntegrityTests : IClassFixture<RideShareWebApplicatio
         {
             Id = offer.Id,
             StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Edited Start 2", Latitude = 59.44, Longitude = 24.76 },
-            DestinationLocation = offer.DestinationLocation,
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Id = offer.DestinationLocation!.Id,
+                Country = offer.DestinationLocation.Country,
+                Province = offer.DestinationLocation.Province,
+                City = offer.DestinationLocation.City,
+                Address = offer.DestinationLocation.Address!,
+                Description = offer.DestinationLocation.Description,
+                Latitude = offer.DestinationLocation.Latitude,
+                Longitude = offer.DestinationLocation.Longitude
+            },
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Superb", Color = "Silver", Number = "111SNP" },
             AvailableSeatCount = 4,
             Price = 16m,
             StartAt = offer.StartAt
         })).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        (await driver.GetFromJsonAsync<PagedResult<CreateUpdateLocationModel>>("api/v1/Locations"))!.TotalCount.Should().Be(0);
+        (await driver.GetFromJsonAsync<PagedResult<LocationModel>>("api/v1/Locations"))!.TotalCount.Should().Be(0);
         (await driver.GetFromJsonAsync<PagedResult<VehicleModel>>("api/v1/Vehicles"))!.TotalCount.Should().Be(0);
 
         // 3. Passenger posts a need opting in ONLY start location to profile
@@ -529,7 +539,7 @@ public class SavedReferenceIntegrityTests : IClassFixture<RideShareWebApplicatio
         needResp.StatusCode.Should().Be(HttpStatusCode.Created);
         var need = (await needResp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
 
-        var passengerLocs = (await passenger.GetFromJsonAsync<PagedResult<CreateUpdateLocationModel>>("api/v1/Locations"))!;
+        var passengerLocs = (await passenger.GetFromJsonAsync<PagedResult<LocationModel>>("api/v1/Locations"))!;
         passengerLocs.Items.Should().ContainSingle(l => l.City == "Pärnu" && l.Address == "Saved Need Start 1");
 
         // 4. Driver submits counter-offer with inline vehicle (default snapshot) -> driver's saved vehicles remains empty
@@ -558,7 +568,7 @@ public class SavedReferenceIntegrityTests : IClassFixture<RideShareWebApplicatio
         });
         optInOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
 
-        var driverLocs = (await driver.GetFromJsonAsync<PagedResult<CreateUpdateLocationModel>>("api/v1/Locations"))!;
+        var driverLocs = (await driver.GetFromJsonAsync<PagedResult<LocationModel>>("api/v1/Locations"))!;
         driverLocs.Items.Should().ContainSingle(l => l.Address == "Saved Dest 9");
 
         var driverVehs = (await driver.GetFromJsonAsync<PagedResult<VehicleModel>>("api/v1/Vehicles"))!;

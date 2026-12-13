@@ -220,8 +220,8 @@ public class SecurityHardeningTests : IClassFixture<RideShareWebApplicationFacto
             Address = "Original St 1"
         });
         origLocationResp.StatusCode.Should().Be(HttpStatusCode.Created);
-        var origLocation = await origLocationResp.Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
-        var existingLocationId = origLocation!.Id!.Value;
+        var origLocation = await origLocationResp.Content.ReadFromJsonAsync<LocationModel>();
+        var existingLocationId = origLocation!.Id;
         existingLocationId.Should().NotBe(Guid.Empty);
 
         var origVehicleResp = await ownerClient.PostAsJsonAsync("api/v1/Vehicles", new CreateUpdateVehicleModel
@@ -250,10 +250,9 @@ public class SecurityHardeningTests : IClassFixture<RideShareWebApplicationFacto
                 Address = $"Cloned {label} St 2"
             });
             locResp.StatusCode.Should().Be(HttpStatusCode.Created);
-            var createdLoc = await locResp.Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
-            createdLoc!.Id.Should().NotBeNull();
-            createdLoc.Id!.Value.Should().NotBe(Guid.Empty);
-            createdLoc.Id!.Value.Should().NotBe(probeLocationId);
+            var createdLoc = await locResp.Content.ReadFromJsonAsync<LocationModel>();
+            createdLoc!.Id.Should().NotBe(Guid.Empty);
+            createdLoc.Id.Should().NotBe(probeLocationId);
 
             var vehResp = await client.PostAsJsonAsync("api/v1/Vehicles", new CreateUpdateVehicleModel
             {
@@ -293,9 +292,9 @@ public class SecurityHardeningTests : IClassFixture<RideShareWebApplicationFacto
             createdNeed!.StartLocationId.Should().NotBeNull();
             createdNeed.StartLocationId!.Value.Should().NotBe(Guid.Empty);
             createdNeed.StartLocationId!.Value.Should().NotBe(probeLocationId);
-            createdNeed.StartLocation!.Id.Should().Be(createdNeed.StartLocationId);
+            createdNeed.StartLocation!.Id.Should().Be(createdNeed.StartLocationId!.Value);
             createdNeed.DestinationLocationId.Should().NotBeNull();
-            createdNeed.DestinationLocation!.Id.Should().Be(createdNeed.DestinationLocationId);
+            createdNeed.DestinationLocation!.Id.Should().Be(createdNeed.DestinationLocationId!.Value);
 
             var offerResp = await client.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
             {
@@ -329,19 +328,19 @@ public class SecurityHardeningTests : IClassFixture<RideShareWebApplicationFacto
             var createdOffer = await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>();
             createdOffer!.StartLocationId.Should().NotBeNull();
             createdOffer.StartLocationId!.Value.Should().NotBe(probeLocationId);
-            createdOffer.StartLocation!.Id.Should().Be(createdOffer.StartLocationId);
+            createdOffer.StartLocation!.Id.Should().Be(createdOffer.StartLocationId!.Value);
             createdOffer.DestinationLocationId.Should().NotBeNull();
             createdOffer.DestinationLocationId!.Value.Should().NotBe(probeLocationId);
-            createdOffer.DestinationLocation!.Id.Should().Be(createdOffer.DestinationLocationId);
+            createdOffer.DestinationLocation!.Id.Should().Be(createdOffer.DestinationLocationId!.Value);
             createdOffer.StartLocationId!.Value.Should().NotBe(createdOffer.DestinationLocationId!.Value);
             createdOffer.VehicleId.Should().NotBeNull();
             createdOffer.VehicleId!.Value.Should().NotBe(Guid.Empty);
             createdOffer.VehicleId!.Value.Should().NotBe(probeVehicleId);
-            createdOffer.Vehicle!.Id.Should().Be(createdOffer.VehicleId);
+            createdOffer.Vehicle!.Id.Should().Be(createdOffer.VehicleId!.Value);
         }
 
         // Owner's original records remain completely intact and unreadable by otherClient
-        var ownerCheckLoc = await ownerClient.GetFromJsonAsync<CreateUpdateLocationModel>($"api/v1/Locations/{existingLocationId}");
+        var ownerCheckLoc = await ownerClient.GetFromJsonAsync<LocationModel>($"api/v1/Locations/{existingLocationId}");
         ownerCheckLoc!.Address.Should().Be("Original St 1");
         var ownerCheckVeh = await ownerClient.GetFromJsonAsync<VehicleModel>($"api/v1/Vehicles/{existingVehicleId}");
         ownerCheckVeh!.Number.Should().Be("111ORIG");

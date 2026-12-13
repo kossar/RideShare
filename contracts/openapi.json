@@ -2779,7 +2779,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.PagedResult_CreateUpdateLocationModel"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Common.PagedResult_LocationModel"
                 }
               }
             }
@@ -2837,7 +2837,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.LocationModel"
                 }
               }
             }
@@ -2904,7 +2904,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.LocationModel"
                 }
               }
             }
@@ -8249,7 +8249,7 @@
         },
         "additionalProperties": false
       },
-      "RideShare.Application.DTOs.Common.PagedResult_CreateUpdateLocationModel": {
+      "RideShare.Application.DTOs.Common.PagedResult_LocationModel": {
         "required": [
           "hasMore",
           "items",
@@ -8263,7 +8263,7 @@
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+              "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.LocationModel"
             }
           },
           "page": {
@@ -9840,6 +9840,7 @@
       },
       "RideShare.Application.DTOs.Location.CreateUpdateLocationModel": {
         "required": [
+          "address",
           "city",
           "country"
         ],
@@ -9861,8 +9862,7 @@
             "type": "string"
           },
           "address": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "description": {
             "type": "string",
@@ -9915,6 +9915,92 @@
           "longitude": {
             "type": "number",
             "format": "double"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideShare.Application.DTOs.Location.LocationModel": {
+        "required": [
+          "address",
+          "city",
+          "country",
+          "id"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "country": {
+            "type": "string"
+          },
+          "province": {
+            "type": "string",
+            "nullable": true
+          },
+          "city": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideShare.Application.DTOs.Location.MaskedLocationModel": {
+        "required": [
+          "city",
+          "country",
+          "id"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "country": {
+            "type": "string"
+          },
+          "province": {
+            "type": "string",
+            "nullable": true
+          },
+          "city": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string",
+            "nullable": true
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -11148,7 +11234,7 @@
           "vehicle": {
             "allOf": [
               {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.MaskedVehicleModel"
               }
             ],
             "nullable": true
@@ -11329,7 +11415,7 @@
           "vehicle": {
             "allOf": [
               {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.MaskedVehicleModel"
               }
             ],
             "nullable": true
@@ -11532,6 +11618,19 @@
         ],
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scheduleId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "startLocationId": {
             "type": "string",
             "format": "uuid",
@@ -11545,7 +11644,7 @@
           "startLocation": {
             "allOf": [
               {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.MaskedLocationModel"
               }
             ],
             "nullable": true
@@ -11553,17 +11652,9 @@
           "destinationLocation": {
             "allOf": [
               {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.MaskedLocationModel"
               }
             ],
-            "nullable": true
-          },
-          "saveStartLocationToProfile": {
-            "type": "boolean",
-            "nullable": true
-          },
-          "saveDestinationLocationToProfile": {
-            "type": "boolean",
             "nullable": true
           },
           "personCount": {
@@ -11585,53 +11676,6 @@
             "type": "string",
             "format": "date-time"
           },
-          "luggageSize": {
-            "enum": [
-              "None",
-              "Small",
-              "Medium",
-              "Large"
-            ],
-            "type": "string",
-            "nullable": true
-          },
-          "petsAllowed": {
-            "type": "boolean",
-            "nullable": true
-          },
-          "smokingAllowed": {
-            "type": "boolean",
-            "nullable": true
-          },
-          "flexiblePickup": {
-            "type": "boolean",
-            "nullable": true
-          },
-          "recurrenceDates": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "format": "date-time"
-            },
-            "nullable": true
-          },
-          "scheduleName": {
-            "type": "string",
-            "nullable": true
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "userId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "scheduleId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
-          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -11652,6 +11696,28 @@
                 "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.PosterContactModel"
               }
             ],
+            "nullable": true
+          },
+          "luggageSize": {
+            "enum": [
+              "None",
+              "Small",
+              "Medium",
+              "Large"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "petsAllowed": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "smokingAllowed": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "flexiblePickup": {
+            "type": "boolean",
             "nullable": true
           }
         },
@@ -11937,6 +12003,19 @@
         ],
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scheduleId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "startLocationId": {
             "type": "string",
             "format": "uuid",
@@ -11955,7 +12034,7 @@
           "startLocation": {
             "allOf": [
               {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.MaskedLocationModel"
               }
             ],
             "nullable": true
@@ -11963,7 +12042,7 @@
           "destinationLocation": {
             "allOf": [
               {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.CreateUpdateLocationModel"
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Location.MaskedLocationModel"
               }
             ],
             "nullable": true
@@ -11978,26 +12057,26 @@
           "vehicle": {
             "allOf": [
               {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Vehicle.MaskedVehicleModel"
               }
             ],
-            "nullable": true
-          },
-          "saveStartLocationToProfile": {
-            "type": "boolean",
-            "nullable": true
-          },
-          "saveDestinationLocationToProfile": {
-            "type": "boolean",
-            "nullable": true
-          },
-          "saveVehicleToProfile": {
-            "type": "boolean",
             "nullable": true
           },
           "availableSeatCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "remainingSeatCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "legRemainingSeatCounts": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "nullable": true
           },
           "price": {
             "type": "number",
@@ -12013,6 +12092,28 @@
           "startAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "isOwner": {
+            "type": "boolean"
+          },
+          "contactUnlocked": {
+            "type": "boolean"
+          },
+          "activeMatchCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "poster": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.PosterContactModel"
+              }
+            ],
+            "nullable": true
           },
           "luggageSize": {
             "enum": [
@@ -12045,65 +12146,6 @@
           "instantBookMinRating": {
             "type": "number",
             "format": "double",
-            "nullable": true
-          },
-          "recurrenceDates": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "format": "date-time"
-            },
-            "nullable": true
-          },
-          "scheduleName": {
-            "type": "string",
-            "nullable": true
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "userId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "scheduleId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "isOwner": {
-            "type": "boolean"
-          },
-          "contactUnlocked": {
-            "type": "boolean"
-          },
-          "remainingSeatCount": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "legRemainingSeatCounts": {
-            "type": "array",
-            "items": {
-              "type": "integer",
-              "format": "int32"
-            },
-            "nullable": true
-          },
-          "activeMatchCount": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "poster": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.PosterContactModel"
-              }
-            ],
             "nullable": true
           }
         },
@@ -12223,12 +12265,48 @@
         "additionalProperties": false
       },
       "RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel": {
+        "required": [
+          "number"
+        ],
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
             "format": "uuid",
             "nullable": true
+          },
+          "make": {
+            "type": "string",
+            "nullable": true
+          },
+          "model": {
+            "type": "string",
+            "nullable": true
+          },
+          "color": {
+            "type": "string",
+            "nullable": true
+          },
+          "defaultSeatCount": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "number": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideShare.Application.DTOs.Vehicle.MaskedVehicleModel": {
+        "required": [
+          "id"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
           },
           "make": {
             "type": "string",

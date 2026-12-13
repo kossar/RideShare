@@ -73,7 +73,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             Address = "Viru 1"
         });
         createLocResp.StatusCode.Should().Be(HttpStatusCode.Created);
-        var createdLoc = await createLocResp.Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+        var createdLoc = await createLocResp.Content.ReadFromJsonAsync<LocationModel>();
 
         var createVehResp = await user.PostAsJsonAsync("api/v1/Vehicles", new CreateUpdateVehicleModel
         {
@@ -132,14 +132,14 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             Country = "Estonia",
             City = "Tallinn",
             Address = "Viru 1"
-        })).Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+        })).Content.ReadFromJsonAsync<LocationModel>();
 
         var destLoc = await (await user.PostAsJsonAsync("api/v1/Locations", new CreateUpdateLocationModel
         {
             Country = "Estonia",
             City = "Tartu",
             Address = "Riia 2"
-        })).Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+        })).Content.ReadFromJsonAsync<LocationModel>();
 
         var savedVehicle = await (await user.PostAsJsonAsync("api/v1/Vehicles", new CreateUpdateVehicleModel
         {
@@ -188,10 +188,10 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
         var need2After = await (await user.GetAsync($"api/v1/TransportNeeds/{need2Id}"))
             .Content.ReadFromJsonAsync<TransportNeedModel>();
         var savedStartAfter = await (await user.GetAsync($"api/v1/Locations/{startLoc.Id}"))
-            .Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+            .Content.ReadFromJsonAsync<LocationModel>();
 
         need1After!.StartLocation!.City.Should().Be("Pärnu");
-        need1After.StartLocationId.Should().NotBe(startLoc.Id!.Value);
+        need1After.StartLocationId.Should().NotBe(startLoc.Id);
         need2After!.StartLocation!.City.Should().Be("Tallinn");
         savedStartAfter!.City.Should().Be("Tallinn");
 
@@ -232,7 +232,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
         var offer2After = await (await user.GetAsync($"api/v1/TransportOffers/{offer2Id}"))
             .Content.ReadFromJsonAsync<TransportOfferModel>();
         var savedDestAfter = await (await user.GetAsync($"api/v1/Locations/{destLoc.Id}"))
-            .Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+            .Content.ReadFromJsonAsync<LocationModel>();
         var savedVehicleAfter = await (await user.GetAsync($"api/v1/Vehicles/{savedVehicle.Id}"))
             .Content.ReadFromJsonAsync<VehicleModel>();
 
@@ -1373,13 +1373,13 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
                 Country = "Estonia",
                 City = "Tallinn",
                 Address = $"LocStart {i + 1}"
-            })).Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+            })).Content.ReadFromJsonAsync<LocationModel>();
             var destLoc = await (await user.PostAsJsonAsync("api/v1/Locations", new CreateUpdateLocationModel
             {
                 Country = "Estonia",
                 City = "Tartu",
                 Address = $"LocDest {i + 1}"
-            })).Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+            })).Content.ReadFromJsonAsync<LocationModel>();
             var offerVehicle = await (await user.PostAsJsonAsync("api/v1/Vehicles", new CreateUpdateVehicleModel
             {
                 Make = "Opel",
@@ -1438,7 +1438,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
                     vehRow.IsSnapshot.Should().BeTrue();
 
                     var offerEntity = await db.TransportOffer.AsNoTracking().SingleAsync(o => o.Id == createdOffer!.Id);
-                    offerEntity.StartLocationId.Should().Be(startLoc.Id!.Value);
+                    offerEntity.StartLocationId.Should().Be(startLoc.Id);
                     offerEntity.VehicleId.Should().Be(offerVehicle.Id);
                 }
                 else
@@ -1456,13 +1456,13 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
                 Country = "Estonia",
                 City = "Pärnu",
                 Address = $"NeedLoc {i + 1}"
-            })).Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+            })).Content.ReadFromJsonAsync<LocationModel>();
             var needDestLoc = await (await passenger.PostAsJsonAsync("api/v1/Locations", new CreateUpdateLocationModel
             {
                 Country = "Estonia",
                 City = "Narva",
                 Address = $"NeedDest {i + 1}"
-            })).Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+            })).Content.ReadFromJsonAsync<LocationModel>();
 
             var needPayload = new CreateUpdateTransportNeedModel
             {

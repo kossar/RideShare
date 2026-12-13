@@ -49,9 +49,14 @@ export type StopLocationModel =
   ApiSchemas["RideShare.Application.DTOs.TransportOffer.StopLocationModel"];
 export type CreateUpdateLocationModel =
   ApiSchemas["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
+export type LocationModel = ApiSchemas["RideShare.Application.DTOs.Location.LocationModel"];
+export type MaskedLocationModel =
+  ApiSchemas["RideShare.Application.DTOs.Location.MaskedLocationModel"];
 export type GeocodeSuggestionModel =
   ApiSchemas["RideShare.Application.DTOs.Location.GeocodeSuggestionModel"];
 export type VehicleModel = ApiSchemas["RideShare.Application.DTOs.Vehicle.VehicleModel"];
+export type MaskedVehicleModel =
+  ApiSchemas["RideShare.Application.DTOs.Vehicle.MaskedVehicleModel"];
 export type CreateUpdateVehicleModel =
   ApiSchemas["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"];
 export type UpdateVehicleRequest =

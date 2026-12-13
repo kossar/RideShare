@@ -23,8 +23,8 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import type {
-  CreateUpdateLocationModel,
   GeocodeSuggestionModel,
+  LocationModel,
   TransportNeedModel,
   TransportOfferModel,
   VehicleModel,
@@ -121,7 +121,7 @@ const AdEditForm = ({ ad, isNeed, onSave, onCancel }: AdEditFormProps) => {
   const dateLocale = normalizeLanguage(i18n.language) === "en" ? enUS : et;
   const schema = useMemo(() => createEditAdSchema(isNeed, t), [isNeed, t]);
 
-  const [savedLocations, setSavedLocations] = useState<CreateUpdateLocationModel[]>([]);
+  const [savedLocations, setSavedLocations] = useState<LocationModel[]>([]);
   const [savedVehicles, setSavedVehicles] = useState<VehicleModel[]>([]);
 
   const {
@@ -148,7 +148,7 @@ const AdEditForm = ({ ad, isNeed, onSave, onCancel }: AdEditFormProps) => {
     const controller = new AbortController();
     const loadSavedReferences = async () => {
       const [locRes, vehRes] = await Promise.all([
-        BaseService.getPaged<CreateUpdateLocationModel>(
+        BaseService.getPaged<LocationModel>(
           `${CLocations}?page=1&pageSize=50`,
           token,
           controller.signal

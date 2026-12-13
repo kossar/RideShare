@@ -15,7 +15,7 @@ import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import type {
   BroadcastOfferMessageResponse,
-  CreateUpdateLocationModel,
+  MaskedLocationModel,
   StopLocationModel,
   TransportMatchModel,
   VehicleModel,
@@ -62,8 +62,8 @@ export interface RideMatchingSectionProps {
   routeInfo?: MatchRouteInfo;
   instantBookEnabled?: boolean;
   instantBookMinRating?: number | null;
-  startLocation?: CreateUpdateLocationModel | null;
-  destinationLocation?: CreateUpdateLocationModel | null;
+  startLocation?: MaskedLocationModel | null;
+  destinationLocation?: MaskedLocationModel | null;
   stopLocations?: StopLocationModel[];
   legRemainingSeatCounts?: number[] | null;
   selectedPickupStopId?: string | null;

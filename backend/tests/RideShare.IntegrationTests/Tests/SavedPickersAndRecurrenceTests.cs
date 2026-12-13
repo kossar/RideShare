@@ -64,14 +64,14 @@ public class SavedPickersAndRecurrenceTests : IClassFixture<RideShareWebApplicat
             Country = "Estonia",
             City = "Tallinn",
             Address = "Viru 1"
-        })).Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+        })).Content.ReadFromJsonAsync<LocationModel>();
 
         var loc2 = await (await ownerClient.PostAsJsonAsync("api/v1/Locations", new CreateUpdateLocationModel
         {
             Country = "Estonia",
             City = "Tartu",
             Address = "Raekoja 1"
-        })).Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+        })).Content.ReadFromJsonAsync<LocationModel>();
 
         var veh = await (await ownerClient.PostAsJsonAsync("api/v1/Vehicles", new CreateUpdateVehicleModel
         {
@@ -98,7 +98,7 @@ public class SavedPickersAndRecurrenceTests : IClassFixture<RideShareWebApplicat
         created.VehicleId.Should().Be(veh.Id);
 
         var ownerLocations = await (await ownerClient.GetAsync("api/v1/Locations"))
-            .Content.ReadFromJsonAsync<PagedResult<CreateUpdateLocationModel>>();
+            .Content.ReadFromJsonAsync<PagedResult<LocationModel>>();
         ownerLocations!.TotalCount.Should().Be(2);
 
         var ownerVehicles = await (await ownerClient.GetAsync("api/v1/Vehicles"))
@@ -181,7 +181,7 @@ public class SavedPickersAndRecurrenceTests : IClassFixture<RideShareWebApplicat
 
         // Inline locations default to snapshots (uncluttered GET /Locations) and are shared across all 3 occurrences
         var locRes = await (await client.GetAsync("api/v1/Locations"))
-            .Content.ReadFromJsonAsync<PagedResult<CreateUpdateLocationModel>>();
+            .Content.ReadFromJsonAsync<PagedResult<LocationModel>>();
         locRes!.TotalCount.Should().Be(0);
 
         using (var scope = _factory.Services.CreateScope())

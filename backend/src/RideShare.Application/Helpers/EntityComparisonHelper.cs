@@ -13,7 +13,7 @@ public static class EntityComparisonHelper
             incoming.Country,
             incoming.Province,
             incoming.City,
-            incoming.Address ?? string.Empty,
+            incoming.Address,
             incoming.Description,
             incoming.Latitude,
             incoming.Longitude);
@@ -65,7 +65,7 @@ public static class EntityComparisonHelper
             existing,
             incoming.Make,
             incoming.Model,
-            incoming.Number ?? string.Empty,
+            incoming.Number,
             incoming.Color,
             incoming.DefaultSeatCount,
             compareDefaultSeatCount);

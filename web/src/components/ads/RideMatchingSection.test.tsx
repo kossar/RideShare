@@ -176,7 +176,7 @@ describe("RideMatchingSection", () => {
     const ownerViewMatch: TransportMatchModel = {
       ...submittedMatch,
       canDecide: true,
-      vehicle: { make: "Skoda", model: "Octavia", number: null },
+      vehicle: { id: "veh-1", make: "Skoda", model: "Octavia", number: null },
       submitter: {
         firstName: "Kati",
         lastName: "Kask",
@@ -306,7 +306,7 @@ describe("RideMatchingSection", () => {
         data: paged([
           {
             ...submittedMatch,
-            vehicle: { make: "Skoda", model: "Octavia", number: null },
+            vehicle: { id: "veh-1", make: "Skoda", model: "Octavia", number: null },
             contactUnlocked: false,
             submitter: {
               ...submittedMatch.submitter!,

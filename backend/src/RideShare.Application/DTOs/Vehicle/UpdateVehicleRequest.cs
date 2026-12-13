@@ -6,7 +6,7 @@ public interface IVehicleRequest
     string? Model { get; }
     string? Color { get; }
     int? DefaultSeatCount { get; }
-    string? Number { get; }
+    string Number { get; }
 }
 
 public class UpdateVehicleRequest : IVehicleRequest

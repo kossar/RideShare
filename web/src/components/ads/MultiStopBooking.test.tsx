@@ -212,6 +212,7 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
       instantBookEnabled: false,
       instantBookVerifiedOnly: false,
       startLocation: {
+        id: "loc-start-1",
         country: "Estonia",
         city: "Tallinn",
         address: "Viru 1",
@@ -219,6 +220,7 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
         longitude: 24.7536,
       },
       destinationLocation: {
+        id: "loc-dest-1",
         country: "Estonia",
         city: "Tartu",
         address: "Raekoja 1",
@@ -226,7 +228,7 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
         longitude: 26.729,
       },
       stopLocations: sampleStops,
-      vehicle: { make: "Skoda", model: "Octavia", number: "111AAA" },
+      vehicle: { id: "veh-1", make: "Skoda", model: "Octavia", number: "111AAA" },
       poster: {
         firstName: "Jaan",
         lastName: "Tamm",
@@ -294,6 +296,7 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
       instantBookEnabled: false,
       instantBookVerifiedOnly: false,
       startLocation: {
+        id: "loc-start-1",
         country: "Estonia",
         city: "Tallinn",
         address: "Viru 1",
@@ -301,6 +304,7 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
         longitude: 24.7536,
       },
       destinationLocation: {
+        id: "loc-dest-1",
         country: "Estonia",
         city: "Tartu",
         address: "Raekoja 1",
@@ -308,7 +312,7 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
         longitude: 26.729,
       },
       stopLocations: sampleStops,
-      vehicle: { make: "Skoda", model: "Octavia", number: "111AAA" },
+      vehicle: { id: "veh-1", make: "Skoda", model: "Octavia", number: "111AAA" },
       poster: {
         firstName: "Jaan",
         lastName: "Tamm",

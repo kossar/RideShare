@@ -7,7 +7,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { CreateUpdateLocationModel, StopLocationModel } from "../../api/types";
+import type { MaskedLocationModel, StopLocationModel } from "../../api/types";
 import {
   estimateRouteMetrics,
   formatRouteSummary,
@@ -21,8 +21,8 @@ import {
 } from "./leafletHelpers";
 
 export interface AdRoutePreviewProps {
-  startLocation: CreateUpdateLocationModel;
-  destinationLocation: CreateUpdateLocationModel;
+  startLocation: MaskedLocationModel;
+  destinationLocation: MaskedLocationModel;
   stopLocations?: StopLocationModel[] | null;
   isNeed: boolean;
 }

@@ -234,6 +234,11 @@ public class DomainMappingsTests
         createUpdateDto.Color.Should().Be("Midnight Blue");
         createUpdateDto.DefaultSeatCount.Should().Be(4);
 
+        var maskedVehicleDto = vehicleEntity.ToMaskedDto();
+        maskedVehicleDto.Color.Should().Be("Midnight Blue");
+        maskedVehicleDto.DefaultSeatCount.Should().Be(4);
+        maskedVehicleDto.Number.Should().Be("123ABC");
+
         var defaultOffer = new CreateUpdateTransportOfferModel
         {
             StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },

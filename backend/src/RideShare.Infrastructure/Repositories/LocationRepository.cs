@@ -13,7 +13,7 @@ public class LocationRepository : BaseRepository<Location>, ILocationRepository
     {
     }
 
-    public async Task<PagedResult<CreateUpdateLocationModel>> GetPagedByUserAsync(
+    public async Task<PagedResult<LocationModel>> GetPagedByUserAsync(
         Guid userId,
         int page,
         int pageSize,
@@ -28,14 +28,14 @@ public class LocationRepository : BaseRepository<Location>, ILocationRepository
         var totalCount = await query.CountAsync(cancellationToken);
         if (totalCount == 0 || skip >= totalCount)
         {
-            return PaginationParams.EmptyResult<CreateUpdateLocationModel>(normalizedPage, normalizedPageSize, totalCount);
+            return PaginationParams.EmptyResult<LocationModel>(normalizedPage, normalizedPageSize, totalCount);
         }
 
         var items = await query
             .OrderByDescending(l => l.CreatedAt)
             .Skip(skip)
             .Take(normalizedPageSize)
-            .Select(l => new CreateUpdateLocationModel
+            .Select(l => new LocationModel
             {
                 Id = l.Id,
                 Country = l.Country,
@@ -48,7 +48,7 @@ public class LocationRepository : BaseRepository<Location>, ILocationRepository
             })
             .ToListAsync(cancellationToken);
 
-        return new PagedResult<CreateUpdateLocationModel>
+        return new PagedResult<LocationModel>
         {
             Items = items,
             Page = normalizedPage,
@@ -57,11 +57,11 @@ public class LocationRepository : BaseRepository<Location>, ILocationRepository
         };
     }
 
-    public Task<CreateUpdateLocationModel?> GetDtoByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    public Task<LocationModel?> GetDtoByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
         return ReadOnlyQueryable
             .Where(l => l.Id == id && l.UserId == userId && !l.IsSnapshot)
-            .Select(l => new CreateUpdateLocationModel
+            .Select(l => new LocationModel
             {
                 Id = l.Id,
                 Country = l.Country,

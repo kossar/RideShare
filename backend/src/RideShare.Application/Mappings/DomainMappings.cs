@@ -9,7 +9,19 @@ namespace RideShare.Application.Mappings;
 
 public static class DomainMappings
 {
-    public static CreateUpdateLocationModel ToDto(this Location entity) => new()
+    public static LocationModel ToDto(this Location entity) => new()
+    {
+        Id = entity.Id,
+        Country = entity.Country,
+        Province = entity.Province,
+        City = entity.City,
+        Address = entity.Address,
+        Description = entity.Description,
+        Latitude = entity.Latitude,
+        Longitude = entity.Longitude
+    };
+
+    public static MaskedLocationModel ToMaskedDto(this Location entity) => new()
     {
         Id = entity.Id,
         Country = entity.Country,
@@ -29,17 +41,40 @@ public static class DomainMappings
         Country = dto.Country,
         Province = dto.Province,
         City = dto.City,
-        Address = dto.Address ?? string.Empty,
+        Address = dto.Address,
         Description = dto.Description,
         Latitude = dto.Latitude,
         Longitude = dto.Longitude,
         IsSnapshot = isSnapshot
     };
 
+    public static Location ToEntity(this MaskedLocationModel dto, Guid userId) => new()
+    {
+        Id = dto.Id,
+        UserId = userId,
+        Country = dto.Country,
+        Province = dto.Province,
+        City = dto.City,
+        Address = dto.Address ?? string.Empty,
+        Description = dto.Description,
+        Latitude = dto.Latitude,
+        Longitude = dto.Longitude
+    };
+
     public static VehicleModel ToDto(this Vehicle entity) => new()
     {
         Id = entity.Id,
         UserId = entity.UserId,
+        Make = entity.Make,
+        Model = entity.Model,
+        Color = entity.Color,
+        DefaultSeatCount = entity.DefaultSeatCount,
+        Number = entity.Number
+    };
+
+    public static MaskedVehicleModel ToMaskedDto(this Vehicle entity) => new()
+    {
+        Id = entity.Id,
         Make = entity.Make,
         Model = entity.Model,
         Color = entity.Color,
@@ -66,11 +101,11 @@ public static class DomainMappings
         Model = dto.Model,
         Color = string.IsNullOrWhiteSpace(dto.Color) ? null : dto.Color.Trim(),
         DefaultSeatCount = dto.DefaultSeatCount,
-        Number = dto.Number ?? string.Empty,
+        Number = dto.Number,
         IsSnapshot = isSnapshot
     };
 
-    public static Vehicle ToEntity(this VehicleModel dto, Guid userId) => new()
+    public static Vehicle ToEntity(this MaskedVehicleModel dto, Guid userId) => new()
     {
         Id = dto.Id,
         UserId = userId,
@@ -81,6 +116,17 @@ public static class DomainMappings
         Number = dto.Number ?? string.Empty
     };
 
+    public static Vehicle ToEntity(this VehicleModel dto, Guid userId) => new()
+    {
+        Id = dto.Id,
+        UserId = userId,
+        Make = dto.Make,
+        Model = dto.Model,
+        Color = string.IsNullOrWhiteSpace(dto.Color) ? null : dto.Color.Trim(),
+        DefaultSeatCount = dto.DefaultSeatCount,
+        Number = dto.Number
+    };
+
     public static TransportNeedModel ToDto(this TransportNeed entity) => new()
     {
         Id = entity.Id,
@@ -88,8 +134,8 @@ public static class DomainMappings
         ScheduleId = entity.ScheduleId,
         StartLocationId = entity.StartLocationId == Guid.Empty ? null : entity.StartLocationId,
         DestinationLocationId = entity.DestinationLocationId == Guid.Empty ? null : entity.DestinationLocationId,
-        StartLocation = entity.StartLocation?.ToDto(),
-        DestinationLocation = entity.DestinationLocation?.ToDto(),
+        StartLocation = entity.StartLocation?.ToMaskedDto(),
+        DestinationLocation = entity.DestinationLocation?.ToMaskedDto(),
         PersonCount = entity.PersonCount,
         Price = entity.Price,
         IsAd = entity.IsAd,
@@ -182,14 +228,14 @@ public static class DomainMappings
         StartLocationId = entity.StartLocationId == Guid.Empty ? null : entity.StartLocationId,
         DestinationLocationId = entity.DestinationLocationId == Guid.Empty ? null : entity.DestinationLocationId,
         VehicleId = entity.VehicleId == Guid.Empty ? null : entity.VehicleId,
-        StartLocation = entity.StartLocation?.ToDto(),
-        DestinationLocation = entity.DestinationLocation?.ToDto(),
+        StartLocation = entity.StartLocation?.ToMaskedDto(),
+        DestinationLocation = entity.DestinationLocation?.ToMaskedDto(),
         StopLocations = entity.StopLocations?
             .Where(s => !s.IsDeleted)
             .OrderBy(s => s.OrderIndex)
             .Select(s => s.ToDto())
             .ToList() ?? new List<StopLocationModel>(),
-        Vehicle = entity.Vehicle?.ToCreateUpdateDto(),
+        Vehicle = entity.Vehicle?.ToMaskedDto(),
         AvailableSeatCount = entity.AvailableSeatCount,
         RemainingSeatCount = entity.AvailableSeatCount,
         Price = entity.Price,
