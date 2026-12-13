@@ -130,6 +130,9 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
         "jwt-123"
       );
     });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
 
     // Edit existing vehicle
     await user.click(await screen.findByRole("button", { name: /Muuda Skoda Octavia/i }));
@@ -146,6 +149,9 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
         expect.objectContaining({ id: "veh-1", make: "Skoda", model: "Octavia", number: "123UPD" }),
         "jwt-123"
       );
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
     // Delete existing vehicle (wait for edit dialog exit transition to finish)
@@ -230,6 +236,9 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
         "Locations",
         "jwt-123"
       );
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
     // Delete existing location
