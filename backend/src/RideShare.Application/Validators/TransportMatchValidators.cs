@@ -66,6 +66,25 @@ public class RequestForOfferRequestValidator : AbstractValidator<RequestForOffer
     }
 }
 
+public class UpdateTransportRequestValidator : AbstractValidator<UpdateTransportRequest>
+{
+    public UpdateTransportRequestValidator()
+    {
+        RuleFor(x => x.PersonCount)
+            .GreaterThan(0)
+            .LessThanOrEqualTo(50);
+
+        RuleFor(x => x.Price)
+            .GreaterThanOrEqualTo(0)
+            .LessThanOrEqualTo(9_999_999.99m)
+            .When(x => x.Price.HasValue);
+
+        RuleFor(x => x.Description)
+            .MaximumLength(512)
+            .When(x => x.Description != null);
+    }
+}
+
 public class CancelTransportRequestValidator : AbstractValidator<CancelTransportRequest>
 {
     public const int MaxReasonLength = 300;

@@ -26,6 +26,12 @@ public interface ITransportService
         Guid passengerUserId,
         CancellationToken cancellationToken = default);
 
+    Task<ServiceResult<TransportMatchModel>> UpdateRequestAsync(
+        Guid transportId,
+        UpdateTransportRequest request,
+        Guid actingUserId,
+        CancellationToken cancellationToken = default);
+
     Task<ServiceResult<TransportMatchModel>> AcceptAsync(
         Guid transportId,
         Guid actingUserId,

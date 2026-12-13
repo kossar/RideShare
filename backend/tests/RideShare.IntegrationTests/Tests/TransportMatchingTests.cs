@@ -10,6 +10,7 @@ using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
+using RideShare.Application.DTOs.Notification;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
@@ -737,6 +738,172 @@ public class TransportMatchingTests : IClassFixture<RideShareWebApplicationFacto
             $"api/v1/Transports/for-offer/{offer.Id}");
         afterReviewDriver!.Items[0].CanReview.Should().BeTrue();
         afterReviewDriver.Items[0].HasReviewed.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task UpdateRequest_PreservesMatchIdStatusAndChatThread_EnforcesCapacityAndConflicts()
+    {
+        using var anonClient = CreateClient();
+        using var driverClient = CreateClient();
+        using var passenger1Client = CreateClient();
+        using var passenger2Client = CreateClient();
+
+        var driverToken = await RegisterAsync(driverClient, $"upd-drv-{Guid.NewGuid():N}@rideshare.ee", "+372 5600 0001", "Jaan", "Tamm");
+        var p1Token = await RegisterAsync(passenger1Client, $"upd-p1-{Guid.NewGuid():N}@rideshare.ee", "+372 5600 0002", "Kati", "Kask");
+        var p2Token = await RegisterAsync(passenger2Client, $"upd-p2-{Guid.NewGuid():N}@rideshare.ee", "+372 5600 0003", "Mati", "Mets");
+
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passenger1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p1Token);
+        passenger2Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p2Token);
+
+        // Driver creates an offer with 3 seats
+        var offerResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "321UPD" },
+            AvailableSeatCount = 3,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        // Passenger 1 books 2 seats and driver accepts (leaving 1 remaining seat)
+        var p1Resp = await passenger1Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 2 });
+        p1Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var p1Match = (await p1Resp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driverClient.PostAsync($"api/v1/Transports/{p1Match.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Passenger 2 submits a 1-seat request
+        var p2Resp = await passenger2Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 12m, Description = "Original pickup note" });
+        p2Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var match = (await p2Resp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        // Passenger 2 sends a chat message before editing
+        var chatBeforeResp = await passenger2Client.PostAsJsonAsync(
+            $"api/v1/Transports/{match.Id}/messages",
+            new SendChatMessageRequest { Content = "Can we meet near station?" });
+        chatBeforeResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Auth & ownership checks
+        (await anonClient.PutAsJsonAsync($"api/v1/Transports/{match.Id}", new UpdateTransportRequest { PersonCount = 1, Price = 12m }))
+            .StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await driverClient.PutAsJsonAsync($"api/v1/Transports/{match.Id}", new UpdateTransportRequest { PersonCount = 1, Price = 12m }))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await passenger1Client.PutAsJsonAsync($"api/v1/Transports/{match.Id}", new UpdateTransportRequest { PersonCount = 1, Price = 12m }))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // Validation error (0 seats) -> 400
+        (await passenger2Client.PutAsJsonAsync($"api/v1/Transports/{match.Id}", new UpdateTransportRequest { PersonCount = 0, Price = 12m }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Seat capacity over-allocation (2 seats when only 1 remains) -> 409 Conflict
+        var overCapResp = await passenger2Client.PutAsJsonAsync(
+            $"api/v1/Transports/{match.Id}",
+            new UpdateTransportRequest { PersonCount = 2, Price = 24m, Description = "Two seats" });
+        overCapResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // Valid in-place edit (within 1 remaining seat, updated price and note) with Idempotency-Key -> 200 OK
+        var idemKey = $"upd-req-{Guid.NewGuid():N}";
+        using (var putReq1 = new HttpRequestMessage(HttpMethod.Put, $"api/v1/Transports/{match.Id}")
+        {
+            Content = JsonContent.Create(new UpdateTransportRequest
+            {
+                PersonCount = 1,
+                Price = 14m,
+                Description = "  Updated pickup at Ülemiste  "
+            })
+        })
+        {
+            putReq1.Headers.Add("Idempotency-Key", idemKey);
+            var updateResp = await passenger2Client.SendAsync(putReq1);
+            updateResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            var updated = (await updateResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+            updated.Id.Should().Be(match.Id);
+            updated.Status.Should().Be("Submitted");
+            updated.PersonCount.Should().Be(1);
+            updated.Price.Should().Be(14m);
+            updated.Description.Should().Be("Updated pickup at Ülemiste");
+        }
+
+        // Idempotent replay returns same 200 OK with Idempotency-Replayed header
+        using (var putReq2 = new HttpRequestMessage(HttpMethod.Put, $"api/v1/Transports/{match.Id}")
+        {
+            Content = JsonContent.Create(new UpdateTransportRequest
+            {
+                PersonCount = 1,
+                Price = 14m,
+                Description = "  Updated pickup at Ülemiste  "
+            })
+        })
+        {
+            putReq2.Headers.Add("Idempotency-Key", idemKey);
+            var replayResp = await passenger2Client.SendAsync(putReq2);
+            replayResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            replayResp.Headers.Contains("Idempotency-Replayed").Should().BeTrue();
+        }
+
+        // Chat thread remains active and preserves earlier messages
+        var chatAfterResp = await passenger2Client.PostAsJsonAsync(
+            $"api/v1/Transports/{match.Id}/messages",
+            new SendChatMessageRequest { Content = "Updated my note!" });
+        chatAfterResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var messages = (await passenger2Client.GetFromJsonAsync<ChatMessagesResponse>($"api/v1/Transports/{match.Id}/messages"))!;
+        messages.Items.Should().HaveCount(2);
+
+        // Driver received RideUpdated (seatRequestUpdated) and NO MatchCancelled notification
+        var driverNotifs = (await driverClient.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20"))!;
+        driverNotifs.Items.Should().Contain(n =>
+            n.Type == "RideUpdated"
+            && n.TemplateKey == "notification.seatRequestUpdated"
+            && n.RelatedTransportId == match.Id);
+        driverNotifs.Items.Should().NotContain(n =>
+            n.Type == "MatchCancelled" && n.RelatedTransportId == match.Id);
+
+        // Post-departure update -> 409 Conflict (create another pending match on a second offer, then move StartAt to past)
+        var offer2Resp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 5" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "322UPD" },
+            AvailableSeatCount = 2,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(2)
+        });
+        offer2Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer2 = (await offer2Resp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        var m2Resp = await passenger2Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer2.Id}",
+            new RequestForOfferRequest { PersonCount = 1 });
+        m2Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var m2 = (await m2Resp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var entity = await db.TransportOffer.SingleAsync(o => o.Id == offer2.Id);
+            entity.StartAt = DateTime.UtcNow.AddHours(-1);
+            await db.SaveChangesAsync();
+        }
+
+        (await passenger2Client.PutAsJsonAsync(
+            $"api/v1/Transports/{m2.Id}",
+            new UpdateTransportRequest { PersonCount = 1, Price = 11m }))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // Post-decision (Accepted) update -> 409 Conflict
+        (await driverClient.PostAsync($"api/v1/Transports/{match.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await passenger2Client.PutAsJsonAsync(
+            $"api/v1/Transports/{match.Id}",
+            new UpdateTransportRequest { PersonCount = 1, Price = 15m }))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 
     private sealed class MutableTimeProvider : TimeProvider

@@ -1852,4 +1852,188 @@ describe("RideMatchingSection", () => {
       "jwt-unverified"
     );
   });
+
+  it("allows passenger to edit a Submitted seat request in place with pre-populated fields and preserves chat", async () => {
+    const user = userEvent.setup();
+    const initialSubmitted: TransportMatchModel = {
+      ...submittedMatch,
+      personCount: 2,
+      price: 25,
+      description: "Ülemiste peatus",
+    };
+    const updatedSubmitted: TransportMatchModel = {
+      ...initialSubmitted,
+      personCount: 3,
+      price: 35,
+      description: "Lennujaama peatus",
+    };
+
+    vi.spyOn(TransportService, "getForOffer")
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([initialSubmitted]) })
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([updatedSubmitted]) });
+
+    const updateSpy = vi.spyOn(TransportService, "updateRequest").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: updatedSubmitted,
+    });
+    const cancelSpy = vi.spyOn(TransportService, "cancel");
+
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={false}
+          defaultCount={4}
+          remainingSeats={3}
+          defaultPrice={15}
+          jwt="jwt-passenger"
+        />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("Ülemiste peatus")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Muuda taotlust$/i }));
+
+    const seatsInput = screen.getByLabelText(/Inimeste arv/i);
+    const priceInput = screen.getByLabelText(/Pakutav koguhind/i);
+    const notesInput = screen.getByLabelText(/Lisainfo/i);
+
+    expect(seatsInput).toHaveValue(2);
+    expect(priceInput).toHaveValue(25);
+    expect(notesInput).toHaveValue("Ülemiste peatus");
+
+    await user.clear(seatsInput);
+    await user.type(seatsInput, "3");
+    // Custom price stays 25 until explicitly changed
+    expect(priceInput).toHaveValue(25);
+    await user.clear(priceInput);
+    await user.type(priceInput, "35");
+    await user.clear(notesInput);
+    await user.type(notesInput, "Lennujaama peatus");
+
+    await user.click(screen.getByRole("button", { name: /^Salvesta muudatused$/i }));
+
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith(
+        "match-1",
+        {
+          personCount: 3,
+          price: 35,
+          description: "Lennujaama peatus",
+        },
+        "jwt-passenger"
+      );
+    });
+    expect(cancelSpy).not.toHaveBeenCalled();
+    expect(await screen.findByText(/Sõidusoov on uuendatud\./i)).toBeInTheDocument();
+    expect(screen.getByText("Lennujaama peatus")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Vestlus$/i })).toBeInTheDocument();
+  });
+
+  it("enforces remaining-seat limit, surfaces 409 conflicts on request edit, and hides Edit on Accepted or expired matches", async () => {
+    const user = userEvent.setup();
+    const pendingMatch: TransportMatchModel = {
+      ...submittedMatch,
+      personCount: 1,
+      price: 15,
+      description: "Algne märkus",
+    };
+
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: paged([pendingMatch]),
+    });
+    const updateSpy = vi.spyOn(TransportService, "updateRequest").mockResolvedValueOnce({
+      ok: false,
+      statusCode: 409,
+      messages: ["Not enough available seats on this ride offer."],
+    });
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={false}
+          defaultCount={4}
+          remainingSeats={2}
+          defaultPrice={15}
+          jwt="jwt-passenger"
+        />
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole("button", { name: /^Muuda taotlust$/i }));
+    const seatsInput = screen.getByLabelText(/Inimeste arv/i);
+
+    // Client-side validation rejects exceeding remainingSeats (2)
+    await user.clear(seatsInput);
+    await user.type(seatsInput, "3");
+    await user.click(screen.getByRole("button", { name: /^Salvesta muudatused$/i }));
+    expect(await screen.findByText(/Maksimaalselt 2 kohta/i)).toBeInTheDocument();
+    expect(updateSpy).not.toHaveBeenCalled();
+
+    // Valid seat count hitting server-side 409 Conflict surfaces error and keeps form open
+    await user.clear(seatsInput);
+    await user.type(seatsInput, "2");
+    await user.click(screen.getByRole("button", { name: /^Salvesta muudatused$/i }));
+
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(
+      await screen.findByText(/Not enough available seats on this ride offer\./i)
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Salvesta muudatused$/i })).toBeInTheDocument();
+    unmount();
+
+    // Accepted match does not expose Edit button
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValueOnce({
+      ok: true,
+      statusCode: 200,
+      data: paged([{ ...pendingMatch, status: "Accepted" }]),
+    });
+    const { unmount: unmountAccepted } = render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={false}
+          defaultCount={4}
+          remainingSeats={2}
+          defaultPrice={15}
+          jwt="jwt-passenger"
+        />
+      </MemoryRouter>
+    );
+    expect(await screen.findByText(/^Kinnitatud$/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Muuda taotlust$/i })).not.toBeInTheDocument();
+    unmountAccepted();
+
+    // Expired offer does not expose Edit button
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValueOnce({
+      ok: true,
+      statusCode: 200,
+      data: paged([pendingMatch]),
+    });
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={false}
+          isExpired={true}
+          defaultCount={4}
+          remainingSeats={2}
+          defaultPrice={15}
+          jwt="jwt-passenger"
+        />
+      </MemoryRouter>
+    );
+    expect(await screen.findByText(/^Ootel$/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Muuda taotlust$/i })).not.toBeInTheDocument();
+  });
 });

@@ -439,6 +439,213 @@ public class TransportService : ITransportService
         return await CompleteSubmissionAsync(outcome.CommitInfo!, passengerUserId, cancellationToken);
     }
 
+    private sealed record RequestUpdateCommitInfo(
+        Guid TransportId,
+        Guid TransportNeedId,
+        Guid TransportOfferId,
+        Guid NeedOwnerUserId,
+        Guid OfferOwnerUserId,
+        bool HasChanged);
+
+    public async Task<ServiceResult<TransportMatchModel>> UpdateRequestAsync(
+        Guid transportId,
+        UpdateTransportRequest request,
+        Guid actingUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var outcome = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var transport = await _unitOfWork.Transports.GetByIdForDecisionAsync(transportId, ct);
+            if (IsMissingOrDeleted(transport, allowDeletedParentAds: false))
+            {
+                return (
+                    Failure: ServiceResult.NotFound<TransportMatchModel>("Transport match not found."),
+                    CommitInfo: (RequestUpdateCommitInfo?)null);
+            }
+
+            if (transport!.UserId != actingUserId)
+            {
+                return (
+                    Failure: ServiceResult.Forbidden<TransportMatchModel>("Only the request submitter can update this ride request."),
+                    CommitInfo: (RequestUpdateCommitInfo?)null);
+            }
+
+            if (transport.TransportNeed!.IsAd
+                || !transport.TransportOffer!.IsAd
+                || transport.TransportNeed.UserId != actingUserId)
+            {
+                return (
+                    Failure: ServiceResult.BadRequest<TransportMatchModel>("Only passenger seat requests can be updated."),
+                    CommitInfo: (RequestUpdateCommitInfo?)null);
+            }
+
+            await _unitOfWork.Transports.LockParentListingForDecisionAsync(transport, ct);
+
+            if (IsMissingOrDeleted(transport, allowDeletedParentAds: false))
+            {
+                return (
+                    Failure: ServiceResult.NotFound<TransportMatchModel>("Transport match not found."),
+                    CommitInfo: (RequestUpdateCommitInfo?)null);
+            }
+
+            if (transport.UserId != actingUserId)
+            {
+                return (
+                    Failure: ServiceResult.Forbidden<TransportMatchModel>("Only the request submitter can update this ride request."),
+                    CommitInfo: (RequestUpdateCommitInfo?)null);
+            }
+
+            if (transport.TransportNeed!.IsAd
+                || !transport.TransportOffer!.IsAd
+                || transport.TransportNeed.UserId != actingUserId)
+            {
+                return (
+                    Failure: ServiceResult.BadRequest<TransportMatchModel>("Only passenger seat requests can be updated."),
+                    CommitInfo: (RequestUpdateCommitInfo?)null);
+            }
+
+            if (!await _unitOfWork.Users.IsActiveAsync(transport.TransportOffer.UserId, ct))
+            {
+                return (
+                    Failure: ServiceResult.NotFound<TransportMatchModel>("Ride offer listing not found."),
+                    CommitInfo: (RequestUpdateCommitInfo?)null);
+            }
+
+            if (await _unitOfWork.UserBlocks.IsBlockedAsync(transport.TransportOffer.UserId, actingUserId, ct))
+            {
+                return (
+                    Failure: ServiceResult.Forbidden<TransportMatchModel>("You cannot update this request because this user has blocked you."),
+                    CommitInfo: (RequestUpdateCommitInfo?)null);
+            }
+
+            if (await _unitOfWork.UserBlocks.IsBlockedAsync(actingUserId, transport.TransportOffer.UserId, ct))
+            {
+                return (
+                    Failure: ServiceResult.Forbidden<TransportMatchModel>("You cannot update a request for a user you have blocked."),
+                    CommitInfo: (RequestUpdateCommitInfo?)null);
+            }
+
+            if (transport.Status != ETransportStatus.Submitted)
+            {
+                return (
+                    Failure: ServiceResult.Conflict<TransportMatchModel>($"Cannot update a ride request in status '{transport.Status}'."),
+                    CommitInfo: (RequestUpdateCommitInfo?)null);
+            }
+
+            var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+            if (ResolveStartAt(transport) <= utcNow)
+            {
+                return (
+                    Failure: ServiceResult.Conflict<TransportMatchModel>("Cannot update a ride request after the scheduled departure time."),
+                    CommitInfo: (RequestUpdateCommitInfo?)null);
+            }
+
+            var (segmentRemaining, segmentUnitPrice) = await EvaluatePersistedOfferSegmentAsync(
+                transport.TransportOffer,
+                transport.PickupStopId,
+                transport.DropoffStopId,
+                ct);
+
+            if (request.PersonCount > segmentRemaining)
+            {
+                return (
+                    Failure: ServiceResult.Conflict<TransportMatchModel>("Not enough available seats on this ride offer."),
+                    CommitInfo: (RequestUpdateCommitInfo?)null);
+            }
+
+            var nextPrice = request.Price ?? (segmentUnitPrice * request.PersonCount);
+            var nextDescription = string.IsNullOrWhiteSpace(request.Description)
+                ? null
+                : request.Description.Trim();
+
+            var need = transport.TransportNeed;
+            var hasChanged = need.PersonCount != request.PersonCount
+                             || need.Price != nextPrice
+                             || !string.Equals(need.Description, nextDescription, StringComparison.Ordinal);
+
+            if (hasChanged)
+            {
+                need.PersonCount = request.PersonCount;
+                need.Price = nextPrice;
+                need.Description = nextDescription;
+                need.ModifiedAt = utcNow;
+                transport.ModifiedAt = utcNow;
+                await _unitOfWork.SaveChangesAsync(ct);
+            }
+
+            return (
+                Failure: (ServiceResult<TransportMatchModel>?)null,
+                CommitInfo: new RequestUpdateCommitInfo(
+                    transport.Id,
+                    transport.TransportNeedId,
+                    transport.TransportOfferId,
+                    need.UserId,
+                    transport.TransportOffer.UserId,
+                    hasChanged));
+        }, cancellationToken);
+
+        if (outcome.Failure != null)
+        {
+            return outcome.Failure;
+        }
+
+        var commitInfo = outcome.CommitInfo!;
+        if (commitInfo.HasChanged)
+        {
+            await NotifyTemplatedSafelyAsync(
+                commitInfo.OfferOwnerUserId,
+                ENotificationType.RideUpdated,
+                new NotificationTemplate(NotificationContentKey.SeatRequestUpdated, new Dictionary<string, string>()),
+                $"/transportoffers/{commitInfo.TransportOfferId}",
+                commitInfo.TransportId,
+                CancellationToken.None);
+
+            await BroadcastMatchStatusChangedSafelyAsync(
+                commitInfo.TransportId,
+                commitInfo.TransportNeedId,
+                commitInfo.TransportOfferId,
+                ETransportStatus.Submitted,
+                commitInfo.NeedOwnerUserId,
+                commitInfo.OfferOwnerUserId,
+                CancellationToken.None);
+        }
+
+        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(commitInfo.TransportId, actingUserId, CancellationToken.None);
+        return ServiceResult.Ok(dto!);
+    }
+
+    private async Task<(int SegmentRemaining, decimal SegmentUnitPrice)> EvaluatePersistedOfferSegmentAsync(
+        TransportOffer offer,
+        Guid? pickupStopId,
+        Guid? dropoffStopId,
+        CancellationToken cancellationToken)
+    {
+        var routeData = await _unitOfWork.TransportOffers.GetRouteDataForBookingAsync(offer.Id, cancellationToken);
+        var stops = routeData?.Stops ?? [];
+        var (boardIndex, alightIndex) = MultiStopRouteHelper.ResolvePersistedSegmentBounds(
+            stops,
+            pickupStopId,
+            dropoffStopId);
+        var acceptedSegments = await _unitOfWork.Transports.GetAcceptedBookedSegmentsForOfferAsync(offer.Id, cancellationToken);
+        var legRemaining = MultiStopRouteHelper.ComputeLegRemainingSeats(
+            offer.AvailableSeatCount,
+            stops,
+            acceptedSegments);
+        var segmentRemaining = MultiStopRouteHelper.GetSegmentRemainingSeats(legRemaining, boardIndex, alightIndex);
+
+        var startEndpoint = routeData?.StartLocation ?? new RouteEndpointInfo(string.Empty, null, null, null);
+        var destEndpoint = routeData?.DestinationLocation ?? new RouteEndpointInfo(string.Empty, null, null, null);
+        var segmentUnitPrice = MultiStopRouteHelper.ComputeSegmentPrice(
+            offer.Price,
+            startEndpoint,
+            stops,
+            destEndpoint,
+            boardIndex,
+            alightIndex);
+
+        return (segmentRemaining, segmentUnitPrice);
+    }
+
     private async Task<(ETransportStatus Status, bool Fallback, string? FallbackReason)> EvaluateInstantBookEligibilityAsync(
         TransportOffer offer,
         Guid passengerUserId,
@@ -583,18 +790,11 @@ public class TransportService : ITransportService
                 }
                 else
                 {
-                    var routeData = await _unitOfWork.TransportOffers.GetRouteDataForBookingAsync(transport.TransportOfferId, ct);
-                    var stops = routeData?.Stops ?? [];
-                    var acceptedSegments = await _unitOfWork.Transports.GetAcceptedBookedSegmentsForOfferAsync(transport.TransportOfferId, ct);
-                    var (boardIndex, alightIndex) = MultiStopRouteHelper.ResolvePersistedSegmentBounds(
-                        stops,
+                    var (segmentRemaining, _) = await EvaluatePersistedOfferSegmentAsync(
+                        transport.TransportOffer,
                         transport.PickupStopId,
-                        transport.DropoffStopId);
-                    var legRemaining = MultiStopRouteHelper.ComputeLegRemainingSeats(
-                        transport.TransportOffer.AvailableSeatCount,
-                        stops,
-                        acceptedSegments);
-                    var segmentRemaining = MultiStopRouteHelper.GetSegmentRemainingSeats(legRemaining, boardIndex, alightIndex);
+                        transport.DropoffStopId,
+                        ct);
                     if (transport.TransportNeed!.PersonCount > segmentRemaining)
                     {
                         return ServiceResult.Conflict<TransportMatchModel>("Not enough available seats to accept this request.");

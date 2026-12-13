@@ -24,6 +24,7 @@ import type {
   UpdateSavedAlertRequest,
   UpdateTransportNeedRequest,
   UpdateTransportOfferRequest,
+  UpdateTransportRequest,
   UpdateVehicleRequest,
   UserDeviceModel,
 } from "./types";
@@ -45,6 +46,7 @@ describe("OpenAPI generated contract types", () => {
       "/api/v1/TransportOffers",
       "/api/v1/Transports/Latest",
       "/api/v1/Transports/suggestions",
+      "/api/v1/Transports/{id}",
       "/api/v1/Transports/{id}/complete",
       "/api/v1/Transports/{id}/no-show",
       "/api/v1/Locations",
@@ -58,7 +60,7 @@ describe("OpenAPI generated contract types", () => {
       "/api/v1/Devices/{id}",
     ];
 
-    expect(expectedRoutes).toHaveLength(24);
+    expect(expectedRoutes).toHaveLength(25);
   });
 
   it("keeps auth and alert request/response DTOs compatible with generated schema", () => {
@@ -298,6 +300,11 @@ describe("OpenAPI generated contract types", () => {
     const updateVehicleReq: UpdateVehicleRequest = {
       number: "123ABC",
     };
+    const updateTransportReq: UpdateTransportRequest = {
+      personCount: 2,
+      price: 25,
+      description: "Updated pickup note",
+    };
     expect(noShowRequest.reason).toBe("Counterpart did not arrive");
     expect(noShowMatch.status).toBe("NoShow");
     expect(expiredScheduleItem.status).toBe("Expired");
@@ -305,5 +312,6 @@ describe("OpenAPI generated contract types", () => {
     expect(updateNeedReq.personCount).toBe(2);
     expect(updateOfferReq.availableSeatCount).toBe(3);
     expect(updateVehicleReq.number).toBe("123ABC");
+    expect(updateTransportReq.personCount).toBe(2);
   });
 });

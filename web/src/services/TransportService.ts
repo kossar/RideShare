@@ -15,6 +15,7 @@ import type {
   TransportAdListModel,
   TransportMatchModel,
   TripShareLinkModel,
+  UpdateTransportRequest,
 } from "../api/types";
 import { CTransportOffers, CTransports } from "../configuration";
 import { notifyUnreadMessagesChanged } from "../helpers/chatEvents";
@@ -134,6 +135,14 @@ export abstract class TransportService {
       `${CTransports}/request-for-offer/${offerId}`,
       jwt
     );
+  }
+
+  static async updateRequest(
+    id: string,
+    payload: UpdateTransportRequest,
+    jwt: string
+  ): Promise<IFetchResponse<TransportMatchModel>> {
+    return BaseService.put<TransportMatchModel>(CTransports, id, payload, jwt);
   }
 
   static async accept(id: string, jwt: string): Promise<IFetchResponse<TransportMatchModel>> {

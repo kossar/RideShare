@@ -44,6 +44,10 @@ export interface RequestForOfferFormProps {
   totalSeats?: number;
   initialPickupStopId?: string | null;
   initialDropoffStopId?: string | null;
+  initialPersonCount?: number;
+  initialPrice?: number;
+  initialDescription?: string | null;
+  isEditing?: boolean;
   onSubmit: (values: RequestFormValues) => Promise<void>;
   onCancel: () => void;
 }
@@ -64,6 +68,10 @@ const RequestForOfferForm = ({
   totalSeats,
   initialPickupStopId,
   initialDropoffStopId,
+  initialPersonCount,
+  initialPrice,
+  initialDescription,
+  isEditing = false,
   onSubmit,
   onCancel,
 }: RequestForOfferFormProps) => {
@@ -84,6 +92,10 @@ const RequestForOfferForm = ({
   );
   const hasStops = orderedStops.length > 0;
 
+  const resolvedInitialPersonCount = initialPersonCount ?? 1;
+  const resolvedInitialPrice = initialPrice ?? defaultPrice;
+  const resolvedInitialDescription = initialDescription ?? "";
+
   const {
     register,
     handleSubmit,
@@ -96,9 +108,9 @@ const RequestForOfferForm = ({
     resolver: (values, context, options) =>
       zodResolver(schemaRef.current)(values, context, options),
     defaultValues: {
-      personCount: 1,
-      price: defaultPrice,
-      description: "",
+      personCount: resolvedInitialPersonCount,
+      price: resolvedInitialPrice,
+      description: resolvedInitialDescription,
       pickupStopId: initialPickupStopId ?? "",
       dropoffStopId: initialDropoffStopId ?? "",
     },
@@ -203,16 +215,30 @@ const RequestForOfferForm = ({
     }
   }, [hasStops, segmentMaxSeats, trigger, watchedPersonCount]);
 
+  const initialUnitPriceRef = useRef(effectiveUnitPrice);
+  initialUnitPriceRef.current = effectiveUnitPrice;
+
   useEffect(() => {
-    priceEditedManuallyRef.current = false;
+    const nextCount = initialPersonCount ?? 1;
+    const nextPrice = initialPrice ?? defaultPrice;
+    const expectedListTotal = roundCurrency(nextCount * initialUnitPriceRef.current);
+    priceEditedManuallyRef.current = initialPrice !== undefined && nextPrice !== expectedListTotal;
     reset({
-      personCount: 1,
-      price: defaultPrice,
-      description: "",
+      personCount: nextCount,
+      price: nextPrice,
+      description: initialDescription ?? "",
       pickupStopId: initialPickupStopId ?? "",
       dropoffStopId: initialDropoffStopId ?? "",
     });
-  }, [defaultPrice, initialDropoffStopId, initialPickupStopId, reset]);
+  }, [
+    defaultPrice,
+    initialDescription,
+    initialDropoffStopId,
+    initialPersonCount,
+    initialPickupStopId,
+    initialPrice,
+    reset,
+  ]);
 
   useEffect(() => {
     if (!priceEditedManuallyRef.current) {
@@ -285,6 +311,7 @@ const RequestForOfferForm = ({
                   id="request-pickup-stop-select"
                   label={t("matching.pickupStopLabel")}
                   value={watchedPickupStopId}
+                  disabled={isEditing}
                   onChange={(e) => handlePickupChange(e.target.value)}
                 >
                   <MenuItem value="">
@@ -311,6 +338,7 @@ const RequestForOfferForm = ({
                   id="request-dropoff-stop-select"
                   label={t("matching.dropoffStopLabel")}
                   value={watchedDropoffStopId}
+                  disabled={isEditing}
                   onChange={(e) => setValue("dropoffStopId", e.target.value, { shouldDirty: true })}
                 >
                   {validDropoffStops.map((stop) => (
@@ -407,7 +435,11 @@ const RequestForOfferForm = ({
           disabled={isSubmitting || (hasStops && segmentMaxSeats <= 0)}
           startIcon={isSubmitting ? <CircularProgress size={16} color="inherit" /> : null}
         >
-          {instantBookEnabled ? t("matching.instantBookSend") : t("matching.sendRequest")}
+          {isEditing
+            ? t("matching.saveRequest")
+            : instantBookEnabled
+              ? t("matching.instantBookSend")
+              : t("matching.sendRequest")}
         </Button>
         <Button variant="outlined" onClick={onCancel}>
           {t("common.cancel")}

@@ -129,6 +129,7 @@ const RideMatchingSection = ({
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
   const [showSubmitForm, setShowSubmitForm] = useState(false);
+  const [editingMatchId, setEditingMatchId] = useState<string | null>(null);
   const [savedVehicles, setSavedVehicles] = useState<VehicleModel[]>([]);
   const [selectedVehicleId, setSelectedVehicleId] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -221,6 +222,7 @@ const RideMatchingSection = ({
 
   useEffect(() => {
     setShowSubmitForm(false);
+    setEditingMatchId(null);
     setCancelTargetId(null);
     setNoShowTargetId(null);
     setDisputeNoShowTargetId(null);
@@ -326,6 +328,18 @@ const RideMatchingSection = ({
       null,
     [matches]
   );
+
+  useEffect(() => {
+    if (
+      editingMatchId &&
+      (!activeUserMatch ||
+        activeUserMatch.id !== editingMatchId ||
+        activeUserMatch.status !== "Submitted" ||
+        isExpired)
+    ) {
+      setEditingMatchId(null);
+    }
+  }, [activeUserMatch, editingMatchId, isExpired]);
 
   const canResubmitPriorMatch = Boolean(
     activeUserMatch &&
@@ -642,6 +656,32 @@ const RideMatchingSection = ({
       setEmailVerificationRequired(true);
     } else {
       setActionErrors(res.messages ?? [t("matching.requestSubmitFailed")]);
+    }
+  };
+
+  const handleUpdateRequest = async (values: RequestFormValues) => {
+    const token = tokenRef.current;
+    if (!token || !editingMatchId) return;
+    setActionErrors([]);
+    setEmailVerificationRequired(false);
+    setActionMessage(null);
+    setFallbackNotice(null);
+    const res = await TransportService.updateRequest(
+      editingMatchId,
+      {
+        personCount: values.personCount,
+        price: values.price,
+        description: values.description?.trim() || null,
+      },
+      token
+    );
+    if (res.ok) {
+      setEditingMatchId(null);
+      setActionMessage(t("matching.requestUpdated"));
+      await loadMatches();
+      onMatchesChanged?.();
+    } else {
+      setActionErrors(res.messages ?? [t("matching.requestUpdateFailed")]);
     }
   };
 
@@ -967,8 +1007,20 @@ const RideMatchingSection = ({
             routeInfo={routeInfo}
             adOwnerUserId={adOwnerUserId}
             adOwnerName={adOwnerName}
+            canEdit={
+              !isNeed &&
+              activeUserMatch.status === "Submitted" &&
+              !isExpired &&
+              editingMatchId !== activeUserMatch.id
+            }
             canRequestAgain={canResubmitPriorMatch && !showSubmitForm}
             onOpenChat={setChatTarget}
+            onEdit={() => {
+              setActionErrors([]);
+              setActionMessage(null);
+              setFallbackNotice(null);
+              setEditingMatchId(activeUserMatch.id ?? null);
+            }}
             onRequestCancel={setCancelTargetId}
             onComplete={(matchId) => void handleComplete(matchId)}
             onReportNoShow={setNoShowTargetId}
@@ -990,6 +1042,35 @@ const RideMatchingSection = ({
             onReportUser={setReportTarget}
             onShareTrip={setShareTransportId}
           />
+          {!isNeed &&
+          activeUserMatch.status === "Submitted" &&
+          !isExpired &&
+          editingMatchId === activeUserMatch.id ? (
+            <Box sx={{ mt: 2 }}>
+              <RequestForOfferForm
+                isEditing
+                defaultCount={maxRequestSeats}
+                totalSeats={defaultCount}
+                defaultPrice={defaultPrice}
+                initialPersonCount={activeUserMatch.personCount ?? 1}
+                initialPrice={activeUserMatch.price ?? defaultPrice}
+                initialDescription={activeUserMatch.description ?? ""}
+                startCity={startLocation?.city}
+                destinationCity={destinationLocation?.city}
+                startLat={startLocation?.latitude}
+                startLng={startLocation?.longitude}
+                destLat={destinationLocation?.latitude}
+                destLng={destinationLocation?.longitude}
+                startAt={startAt}
+                stopLocations={orderedStops}
+                legRemainingSeatCounts={legRemainingSeatCounts}
+                initialPickupStopId={activeUserMatch.matchedPickupStop?.stopId ?? null}
+                initialDropoffStopId={activeUserMatch.matchedDropoffStop?.stopId ?? null}
+                onSubmit={handleUpdateRequest}
+                onCancel={() => setEditingMatchId(null)}
+              />
+            </Box>
+          ) : null}
           {activeUserMatch.status === "Cancelled" || activeUserMatch.status === "Denied" ? (
             isExpired ? (
               <Alert severity="info" sx={{ mt: 1.5 }}>
