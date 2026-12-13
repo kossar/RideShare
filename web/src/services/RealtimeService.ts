@@ -396,14 +396,20 @@ class RealtimeServiceImpl {
       ) {
         return;
       }
-      void this.ensureConnected(this.currentJwt).then(async (connected) => {
-        if (connected && activeGeneration === this.generation) {
-          if (this.connection) {
-            await this.rejoinActiveRides(this.connection, activeGeneration);
-          }
-          for (const listener of Array.from(this.reconnectedListeners)) {
-            listener();
-          }
+      const connectPromise = this.ensureConnected(this.currentJwt);
+      const retryGeneration = this.generation;
+      void connectPromise.then(async (connected) => {
+        if (!connected || retryGeneration !== this.generation) {
+          return;
+        }
+        if (this.connection) {
+          await this.rejoinActiveRides(this.connection, retryGeneration);
+        }
+        if (retryGeneration !== this.generation) {
+          return;
+        }
+        for (const listener of Array.from(this.reconnectedListeners)) {
+          listener();
         }
       });
     }, RETRY_DELAY_MS);

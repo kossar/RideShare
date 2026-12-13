@@ -235,4 +235,156 @@ describe("RealtimeService", () => {
 
     unsubNotif();
   });
+
+  it("rejoins active ride groups and fires onReconnected after onclose and 15s scheduleRetry reconnect", async () => {
+    vi.useFakeTimers();
+
+    const onReconnected = vi.fn();
+    const joinStates: boolean[] = [];
+    const unsubReconnected = RealtimeService.onReconnected(onReconnected);
+    const unsubRide = RealtimeService.subscribeRideChat(
+      "jwt-participant",
+      "tr-retry-close",
+      () => {},
+      (joined) => joinStates.push(joined)
+    );
+
+    await vi.waitFor(() => {
+      expect(mockHub.connection.invoke).toHaveBeenCalledWith("JoinRide", "tr-retry-close");
+    });
+    expect(joinStates[joinStates.length - 1]).toBe(true);
+
+    mockHub.connection.invoke.mockClear();
+    onReconnected.mockClear();
+    mockHub.triggerClose();
+
+    expect(RealtimeService.getStatus()).toBe("disconnected");
+    expect(joinStates[joinStates.length - 1]).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    await vi.waitFor(() => {
+      expect(mockHub.connection.start).toHaveBeenCalledTimes(2);
+      expect(mockHub.connection.invoke).toHaveBeenCalledWith("JoinRide", "tr-retry-close");
+      expect(onReconnected).toHaveBeenCalledTimes(1);
+    });
+    expect(joinStates[joinStates.length - 1]).toBe(true);
+
+    unsubRide();
+    unsubReconnected();
+  });
+
+  it("rejoins active ride groups and fires onReconnected after failed start and 15s scheduleRetry reconnect", async () => {
+    vi.useFakeTimers();
+
+    mockHub.connection.start.mockRejectedValueOnce(new Error("WebSocket unavailable"));
+    const onReconnected = vi.fn();
+    const joinStates: boolean[] = [];
+    const unsubReconnected = RealtimeService.onReconnected(onReconnected);
+    const unsubRide = RealtimeService.subscribeRideChat(
+      "jwt-participant",
+      "tr-retry-start-fail",
+      () => {},
+      (joined) => joinStates.push(joined)
+    );
+
+    await vi.waitFor(() => {
+      expect(mockHub.connection.start).toHaveBeenCalledTimes(1);
+    });
+    expect(RealtimeService.getStatus()).toBe("disconnected");
+    expect(mockHub.connection.invoke).not.toHaveBeenCalledWith("JoinRide", "tr-retry-start-fail");
+    expect(onReconnected).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    await vi.waitFor(() => {
+      expect(mockHub.connection.start).toHaveBeenCalledTimes(2);
+      expect(mockHub.connection.invoke).toHaveBeenCalledWith("JoinRide", "tr-retry-start-fail");
+      expect(onReconnected).toHaveBeenCalledTimes(1);
+    });
+    expect(joinStates[joinStates.length - 1]).toBe(true);
+
+    unsubRide();
+    unsubReconnected();
+  });
+
+  it("skips rejoinActiveRides and reconnectedListeners if stopConnection or reset is called during in-flight retry", async () => {
+    vi.useFakeTimers();
+
+    const onReconnected = vi.fn();
+    const unsubReconnected = RealtimeService.onReconnected(onReconnected);
+    const unsubRide = RealtimeService.subscribeRideChat("jwt-participant", "tr-inflight", () => {});
+
+    await vi.waitFor(() => {
+      expect(mockHub.connection.invoke).toHaveBeenCalledWith("JoinRide", "tr-inflight");
+    });
+
+    mockHub.connection.invoke.mockClear();
+    onReconnected.mockClear();
+
+    let resolveRetryStart!: () => void;
+    mockHub.connection.start.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveRetryStart = () => {
+            mockHub.connection.state = HubConnectionState.Connected;
+            resolve();
+          };
+        })
+    );
+
+    mockHub.triggerClose();
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    expect(mockHub.connection.start).toHaveBeenCalledTimes(2);
+
+    // Calling ensureConnected("") triggers stopConnection() while preserving listeners/refcounts
+    await RealtimeService.ensureConnected("");
+    resolveRetryStart();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(mockHub.connection.invoke).not.toHaveBeenCalledWith("JoinRide", "tr-inflight");
+    expect(onReconnected).not.toHaveBeenCalled();
+
+    // Also verify reset() during an in-flight retry skips rejoin and listeners
+    await RealtimeService.reset();
+    mockHub.reset();
+
+    const onReconnectedAfterReset = vi.fn();
+    RealtimeService.onReconnected(onReconnectedAfterReset);
+    RealtimeService.subscribeRideChat("jwt-participant", "tr-inflight-reset", () => {});
+
+    await vi.waitFor(() => {
+      expect(mockHub.connection.invoke).toHaveBeenCalledWith("JoinRide", "tr-inflight-reset");
+    });
+
+    mockHub.connection.invoke.mockClear();
+    onReconnectedAfterReset.mockClear();
+
+    let resolveResetRetryStart!: () => void;
+    mockHub.connection.start.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveResetRetryStart = () => {
+            mockHub.connection.state = HubConnectionState.Connected;
+            resolve();
+          };
+        })
+    );
+
+    mockHub.triggerClose();
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    expect(mockHub.connection.start).toHaveBeenCalledTimes(2);
+
+    await RealtimeService.reset();
+    resolveResetRetryStart();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(mockHub.connection.invoke).not.toHaveBeenCalledWith("JoinRide", "tr-inflight-reset");
+    expect(onReconnectedAfterReset).not.toHaveBeenCalled();
+
+    unsubRide();
+    unsubReconnected();
+  });
 });
