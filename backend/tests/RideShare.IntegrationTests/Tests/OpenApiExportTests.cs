@@ -93,6 +93,7 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
             "POST /api/v1/Account/ResetPassword",
             "POST /api/v1/Account/ConfirmEmail",
             "GET /api/v1/Faq",
+            "GET /api/v1/Locations/geocode",
             "GET /api/v1/Reviews/user/{userId}",
             "GET /api/v1/TransportNeeds",
             "GET /api/v1/TransportNeeds/{id}",

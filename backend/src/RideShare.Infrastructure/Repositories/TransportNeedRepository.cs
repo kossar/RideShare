@@ -181,7 +181,9 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
         {
             var isNpgsql = DbContext.Database.IsNpgsql();
 
-            if (!string.IsNullOrWhiteSpace(filter.OriginCity))
+            // Skip strict city ILike filters when corridor coordinates cover that endpoint
+            // so along-the-way rides are included in corridor results.
+            if (!filter.HasOriginCorridor() && !string.IsNullOrWhiteSpace(filter.OriginCity))
             {
                 var origin = filter.OriginCity.Trim();
                 if (isNpgsql)
@@ -195,7 +197,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                 }
             }
 
-            if (!string.IsNullOrWhiteSpace(filter.DestinationCity))
+            if (!filter.HasDestCorridor() && !string.IsNullOrWhiteSpace(filter.DestinationCity))
             {
                 var dest = filter.DestinationCity.Trim();
                 if (isNpgsql)

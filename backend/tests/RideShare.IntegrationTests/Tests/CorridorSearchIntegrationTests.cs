@@ -409,4 +409,166 @@ public class CorridorSearchIntegrationTests : IClassFixture<RideShareWebApplicat
         updatedView.StopLocations[0].Address.Should().Be("Keskväljak 5");
         updatedView.StopLocations[1].City.Should().Be("Põltsamaa");
     }
+
+    [Fact]
+    public async Task CorridorSearch_WithCityNamesAndCorridorCoordinates_IncludesAlongTheWayRidesOnOffersAndNeeds()
+    {
+        var driverClient = CreateClient();
+        var driverJwt = await RegisterAsync(driverClient, $"corridor-city-d-{Guid.NewGuid():N}@test.ee");
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverJwt);
+
+        var anonClient = CreateClient();
+        var futureDate = DateTime.UtcNow.AddDays(14);
+
+        // Direct along-the-way offer: Tallinn -> Tartu (no Paide stop)
+        var tallinnTartuOfferResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Viru 1",
+                Latitude = 59.4370,
+                Longitude = 24.7536
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tartu",
+                Address = "Raekoja plats 1",
+                Latitude = 58.3780,
+                Longitude = 26.7290
+            },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "101COR" },
+            AvailableSeatCount = 3,
+            Price = 15m,
+            IsAd = true,
+            StartAt = futureDate
+        });
+        tallinnTartuOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var tallinnTartuOffer = await tallinnTartuOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        // Off-route offer: Tallinn -> Pärnu
+        var tallinnParnuOfferResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Viru 2",
+                Latitude = 59.4370,
+                Longitude = 24.7536
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Pärnu",
+                Address = "Rüütli 1",
+                Latitude = 58.3859,
+                Longitude = 24.4971
+            },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "102COR" },
+            AvailableSeatCount = 3,
+            Price = 12m,
+            IsAd = true,
+            StartAt = futureDate
+        });
+        tallinnParnuOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var tallinnParnuOffer = await tallinnParnuOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        // Multi-stop offer: Tallinn -> Paide (stop) -> Tartu
+        var stopOfferResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Viru 3",
+                Latitude = 59.4370,
+                Longitude = 24.7536
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tartu",
+                Address = "Raekoja plats 3",
+                Latitude = 58.3780,
+                Longitude = 26.7290
+            },
+            StopLocations =
+            [
+                new StopLocationModel
+                {
+                    OrderIndex = 0,
+                    City = "Paide",
+                    Address = "Keskväljak 1",
+                    Latitude = 58.8856,
+                    Longitude = 25.5572,
+                    EstimatedOffsetMinutes = 55,
+                    PriceFromStart = 7m
+                }
+            ],
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Superb", Number = "103COR" },
+            AvailableSeatCount = 3,
+            Price = 16m,
+            IsAd = true,
+            StartAt = futureDate
+        });
+        stopOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var stopOffer = await stopOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        // Intermediate need: Paide -> Põltsamaa
+        var paideNeedResp = await driverClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Paide",
+                Address = "Keskväljak 1",
+                Latitude = 58.8856,
+                Longitude = 25.5572
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Põltsamaa",
+                Address = "Kesk 1",
+                Latitude = 58.6525,
+                Longitude = 25.9706
+            },
+            PersonCount = 1,
+            Price = 6m,
+            IsAd = true,
+            StartAt = futureDate
+        });
+        paideNeedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var paideNeed = await paideNeedResp.Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        // 1. Unified search sends BOTH city names (Tallinn -> Paide) and corridor coordinates.
+        //    Direct Tallinn -> Tartu offer must NOT be dropped by DestinationCity ILike "Paide".
+        var offersTallinnToPaide = await anonClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>(
+            "api/v1/TransportOffers?originCity=Tallinn&destinationCity=Paide&originLat=59.4370&originLng=24.7536&destLat=58.8856&destLng=25.5572&maxDetourKm=25");
+        offersTallinnToPaide!.Items.Select(i => i.Id).Should().Contain(tallinnTartuOffer!.Id);
+        offersTallinnToPaide.Items.Select(i => i.Id).Should().Contain(stopOffer!.Id);
+        offersTallinnToPaide.Items.Select(i => i.Id).Should().NotContain(tallinnParnuOffer!.Id);
+
+        // 2. Searching near a stop with a different place name (Mäo -> Tartu) still resolves Paide stop metadata.
+        var offersMaoToTartu = await anonClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>(
+            "api/v1/TransportOffers?originCity=M%C3%A4o&destinationCity=Tartu&originLat=58.9114&originLng=25.6186&destLat=58.3780&destLng=26.7290&maxDetourKm=25");
+        var matchedStopOffer = offersMaoToTartu!.Items.Should().ContainSingle(i => i.Id == stopOffer.Id).Subject;
+        matchedStopOffer.MatchedPickupStop!.City.Should().Be("Paide");
+        matchedStopOffer.MatchedDropoffStop!.City.Should().Be("Tartu");
+
+        // 3. Single-sided origin corridor + plain-text destinationCity filters origin by corridor and destination by city.
+        var singleSidedPlusText = await anonClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>(
+            "api/v1/TransportOffers?originCity=Paide&originLat=58.8856&originLng=25.5572&destinationCity=Tartu&maxDetourKm=25");
+        singleSidedPlusText!.Items.Select(i => i.Id).Should().Contain(tallinnTartuOffer.Id);
+        singleSidedPlusText.Items.Select(i => i.Id).Should().Contain(stopOffer.Id);
+        singleSidedPlusText.Items.Select(i => i.Id).Should().NotContain(tallinnParnuOffer.Id);
+
+        // 4. Needs search with BOTH city names (Tallinn -> Tartu) and corridor coordinates includes Paide -> Põltsamaa.
+        var needsTallinnToTartu = await anonClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>(
+            "api/v1/TransportNeeds?originCity=Tallinn&destinationCity=Tartu&originLat=59.4370&originLng=24.7536&destLat=58.3780&destLng=26.7290&maxDetourKm=25");
+        needsTallinnToTartu!.Items.Select(i => i.Id).Should().Contain(paideNeed!.Id);
+    }
 }

@@ -359,6 +359,7 @@
       "sortPriceDesc": "Hind (kallimad ees)",
       "originCity": "Alguskoht",
       "destinationCity": "Sihtkoht",
+      "swapRoute": "Vaheta algus- ja sihtkoht",
       "fromDate": "Miinimum kuupäev",
       "toDate": "Maksimum kuupäev",
       "maxPrice": "Maksimum hind (€)",

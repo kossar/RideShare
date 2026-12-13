@@ -11,6 +11,8 @@ import { BaseService } from "../services/BaseService";
 export interface LocationAutocompleteProps {
   onSelectSuggestion: (suggestion: GeocodeSuggestionModel) => void;
   onClear?: () => void;
+  onInputTextChange?: (nextText: string) => void;
+  freeSolo?: boolean;
   value?: string;
   id?: string;
   label?: string;
@@ -23,6 +25,8 @@ export interface LocationAutocompleteProps {
 const LocationAutocomplete = ({
   onSelectSuggestion,
   onClear,
+  onInputTextChange,
+  freeSolo = false,
   value,
   id,
   label,
@@ -37,9 +41,14 @@ const LocationAutocomplete = ({
   const [options, setOptions] = useState<GeocodeSuggestionModel[]>([]);
   const [loading, setLoading] = useState(false);
   const skipNextFetchRef = useRef(false);
+  const lastEmittedInputRef = useRef(value ?? "");
 
   useEffect(() => {
     if (value === undefined) return;
+    if (value === lastEmittedInputRef.current) {
+      return;
+    }
+    lastEmittedInputRef.current = value;
     skipNextFetchRef.current = true;
     setInputValue(value);
   }, [value]);
@@ -53,7 +62,7 @@ const LocationAutocomplete = ({
 
     const controller = new AbortController();
     const trimmed = inputValue.trim();
-    if (!auth.token || trimmed.length < 2) {
+    if (trimmed.length < 2) {
       setOptions([]);
       setLoading(false);
       return;
@@ -84,36 +93,49 @@ const LocationAutocomplete = ({
   }, [auth.token, debounceMs, inputValue]);
 
   return (
-    <Autocomplete<GeocodeSuggestionModel, false, false, false>
+    <Autocomplete<GeocodeSuggestionModel, false, false, boolean>
       id={id}
+      freeSolo={freeSolo}
       options={options}
       loading={loading}
       value={null}
       inputValue={inputValue}
       filterOptions={(x) => x}
       noOptionsText={noOptionsText ?? t("wizard.locationAutocompleteNoOptions")}
-      getOptionLabel={(option) => option.displayName ?? ""}
+      getOptionLabel={(option) =>
+        typeof option === "string" ? option : (option.displayName ?? "")
+      }
       isOptionEqualToValue={(a, b) =>
         a.displayName === b.displayName && a.latitude === b.latitude && a.longitude === b.longitude
       }
       onInputChange={(_, nextInput, reason) => {
         if (reason === "input") {
+          lastEmittedInputRef.current = nextInput;
           setInputValue(nextInput);
+          onInputTextChange?.(nextInput);
           if (!nextInput.trim()) {
             onClear?.();
           }
         } else if (reason === "clear") {
+          lastEmittedInputRef.current = "";
           setInputValue("");
           setOptions([]);
+          onInputTextChange?.("");
           onClear?.();
         }
       }}
       onChange={(_, selected) => {
+        if (typeof selected === "string") {
+          return;
+        }
         if (selected) {
+          const nextLabel = selected.displayName ?? "";
+          lastEmittedInputRef.current = nextLabel;
           skipNextFetchRef.current = true;
           onSelectSuggestion(selected);
-          setInputValue(selected.displayName ?? "");
+          setInputValue(nextLabel);
         } else {
+          lastEmittedInputRef.current = "";
           onClear?.();
         }
       }}

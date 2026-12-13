@@ -36,10 +36,10 @@ public class LocationsController : ControllerBase
     /// Searches geocoded address and city suggestions for autocomplete.
     /// </summary>
     [HttpGet("geocode")]
+    [AllowAnonymous]
     [EnableRateLimiting("geocode")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(IReadOnlyList<GeocodeSuggestionModel>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<IReadOnlyList<GeocodeSuggestionModel>>> Geocode(
         [FromQuery] string? q,

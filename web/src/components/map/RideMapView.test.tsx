@@ -208,7 +208,7 @@ describe("RideMapView and corridor filter URL sync", () => {
       </MemoryRouter>
     );
 
-    const tallinnHeading = await screen.findByText("Tallinn");
+    const tallinnHeading = await screen.findByText("Tallinn", { selector: "p" });
     expect(await screen.findByRole("region", { name: "Sõitude kaart" })).toBeInTheDocument();
 
     // Hovering a card displays its route summary on the map
@@ -260,7 +260,7 @@ describe("RideMapView and corridor filter URL sync", () => {
       </MemoryRouter>
     );
 
-    const tallinnHeading = await screen.findByText("Tallinn");
+    const tallinnHeading = await screen.findByText("Tallinn", { selector: "p" });
     await user.click(tallinnHeading);
     expect(await screen.findByText("Offer Detail ride-2")).toBeInTheDocument();
   });

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { vi } from "vitest";
@@ -8,6 +8,7 @@ import { AppContextProvider } from "../../context/AppContext";
 import { setAppLanguage } from "../../i18n";
 import { BaseService } from "../../services/BaseService";
 import { TransportService } from "../../services/TransportService";
+import TransportOffersIndex from "../transport-offers/TransportOffersIndex";
 import HomeIndex from "./HomeIndex";
 
 function mockMatchMedia(matches: boolean) {
@@ -199,9 +200,104 @@ describe("HomeIndex responsive sidebar & request cancellation", () => {
 
     expect(
       await screen.findByText(
-        "Target: needs ?originCity=Tallinn&destinationCity=Tartu&fromDate=2026-12-20"
+        "Target: needs ?originCity=Tallinn&destinationCity=Tartu&fromDate=2026-12-20&toDate=2026-12-20"
       )
     ).toBeInTheDocument();
+  });
+
+  it("supports anonymous geocode autocomplete, quick city presets, swap, and Home-to-list search parity", async () => {
+    mockMatchMedia(false);
+    const user = userEvent.setup();
+    const getAllSpy = vi
+      .spyOn(BaseService, "getAll")
+      .mockImplementation(async (endpoint: string) => {
+        if (endpoint.startsWith("Locations/geocode")) {
+          return {
+            ok: true,
+            statusCode: 200,
+            data: [
+              {
+                displayName: "Mäo, Järva maakond, Estonia",
+                country: "Estonia",
+                city: "Mäo",
+                address: "Mäo liiklussõlm",
+                latitude: 58.9114,
+                longitude: 25.6186,
+              },
+            ],
+          };
+        }
+        return { ok: true, statusCode: 200, data: [] };
+      });
+    const getPagedSpy = vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 10, totalCount: 0, totalPages: 1 },
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: null, firstname: "", lastname: "" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/" element={<HomeIndex />} />
+            <Route path="/transportoffers" element={<TransportOffersIndex />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    // Anonymous geocode autocomplete in HomeSearchBar origin
+    const originInput = await screen.findByLabelText("Alguskoht");
+    fireEvent.change(originInput, { target: { value: "Mäo" } });
+    await waitFor(() => {
+      expect(getAllSpy).toHaveBeenCalledWith(
+        "Locations/geocode?q=M%C3%A4o&limit=5",
+        null,
+        expect.any(AbortSignal)
+      );
+    });
+    await user.click(await screen.findByText("Mäo, Järva maakond, Estonia"));
+
+    // Quick city preset for destination (Paide)
+    const destPresetGroup = screen.getByRole("group", {
+      name: /Sihtkoht — Kiirvalik linnadest/i,
+    });
+    await user.click(within(destPresetGroup).getByRole("button", { name: "Paide" }));
+
+    // Swap origin & destination, then swap back
+    await user.click(screen.getByRole("button", { name: /Vaheta algus- ja sihtkoht/i }));
+    expect(screen.getByLabelText("Alguskoht")).toHaveValue("Paide");
+    expect(screen.getByLabelText("Sihtkoht")).toHaveValue("Mäo, Järva maakond, Estonia");
+    await user.click(screen.getByRole("button", { name: /Vaheta algus- ja sihtkoht/i }));
+
+    await user.type(screen.getByLabelText("Kuupäev"), "2026-12-20");
+    await user.click(screen.getByRole("button", { name: /^Otsi$/i }));
+
+    // Navigates to /transportoffers and hydrates AdFilterBar with identical route + corridor + single-day params
+    await waitFor(() => {
+      expect(getPagedSpy).toHaveBeenCalledWith(
+        expect.stringContaining("originCity=M%C3%A4o"),
+        null,
+        expect.any(AbortSignal)
+      );
+      const calledUrl = getPagedSpy.mock.calls[0][0];
+      expect(calledUrl).toContain("destinationCity=Paide");
+      expect(calledUrl).toContain("originLat=58.9114");
+      expect(calledUrl).toContain("originLng=25.6186");
+      expect(calledUrl).toContain("destLat=58.8856");
+      expect(calledUrl).toContain("destLng=25.5572");
+      expect(calledUrl).toContain("fromDate=2026-12-20");
+      expect(calledUrl).toContain("toDate=2026-12-20");
+    });
+
+    expect(await screen.findByLabelText("Alguskoht")).toHaveValue("Mäo");
+    expect(screen.getByLabelText("Sihtkoht")).toHaveValue("Paide");
+    expect(screen.getByLabelText(/Miinimum kuupäev/i)).toHaveValue("2026-12-20");
   });
 
   it("mounts UpcomingRidesSidebar and fetches schedule on desktop (>= lg) viewports", async () => {

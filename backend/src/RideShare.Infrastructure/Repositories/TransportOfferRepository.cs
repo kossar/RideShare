@@ -429,8 +429,10 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         if (filter != null)
         {
             var isNpgsql = DbContext.Database.IsNpgsql();
-            var hasOriginCity = !string.IsNullOrWhiteSpace(filter.OriginCity);
-            var hasDestCity = !string.IsNullOrWhiteSpace(filter.DestinationCity);
+            // Skip strict city ILike filters when corridor coordinates cover that endpoint
+            // so along-the-way rides (e.g. Tallinn -> Tartu when searching Tallinn -> Paide) are preserved.
+            var hasOriginCity = !filter.HasOriginCorridor() && !string.IsNullOrWhiteSpace(filter.OriginCity);
+            var hasDestCity = !filter.HasDestCorridor() && !string.IsNullOrWhiteSpace(filter.DestinationCity);
 
             if (hasOriginCity && hasDestCity)
             {

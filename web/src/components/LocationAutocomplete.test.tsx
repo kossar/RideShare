@@ -7,6 +7,7 @@ import { ValidationInitializer } from "../helpers/ValidationInitializer";
 import { BaseService } from "../services/BaseService";
 import type { LocationDraft } from "../types/adWizardTypes";
 import { createLocationSchema } from "../validation/schemas";
+import LocationAutocomplete from "./LocationAutocomplete";
 import LocationCreateEdit from "./LocationCreateEdit";
 
 const LocationHarness = () => {
@@ -131,5 +132,64 @@ describe("LocationCreateEdit geocoding autocomplete & coordinate validation", ()
         longitude: null,
       }).success
     ).toBe(false);
+  });
+
+  it("fetches geocode suggestions for anonymous users and supports freeSolo text editing", async () => {
+    const getAllSpy = vi.spyOn(BaseService, "getAll").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [
+        {
+          displayName: "Paide, Järva maakond, Estonia",
+          country: "Estonia",
+          city: "Paide",
+          address: "Paide",
+          latitude: 58.8856,
+          longitude: 25.5572,
+        },
+      ],
+    });
+    const onInputTextChange = vi.fn();
+    const onSelectSuggestion = vi.fn();
+
+    render(
+      <AppContextProvider
+        value={{
+          auth: { firstname: "", lastname: "", token: null },
+          setState: vi.fn(),
+        }}
+      >
+        <LocationAutocomplete
+          id="anon-geo"
+          freeSolo
+          label="Alguskoht"
+          value=""
+          debounceMs={10}
+          onInputTextChange={onInputTextChange}
+          onSelectSuggestion={onSelectSuggestion}
+        />
+      </AppContextProvider>
+    );
+
+    const input = screen.getByLabelText("Alguskoht");
+    fireEvent.change(input, { target: { value: "Paide" } });
+
+    expect(onInputTextChange).toHaveBeenCalledWith("Paide");
+    await waitFor(() => {
+      expect(getAllSpy).toHaveBeenCalledWith(
+        "Locations/geocode?q=Paide&limit=5",
+        null,
+        expect.any(AbortSignal)
+      );
+    });
+
+    fireEvent.click(await screen.findByText("Paide, Järva maakond, Estonia"));
+    expect(onSelectSuggestion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        city: "Paide",
+        latitude: 58.8856,
+        longitude: 25.5572,
+      })
+    );
   });
 });
