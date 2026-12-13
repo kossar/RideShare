@@ -495,4 +495,87 @@ test.describe("RideShare browser click-through smoke suite", () => {
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
     expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);
   });
+
+  for (const viewportWidth of [360, 375]) {
+    test(`ResponsiveAppBar renders without horizontal overflow on ${viewportWidth}px viewport (unauthenticated and authenticated)`, async ({
+      page,
+    }) => {
+      const { pageErrors, consoleErrors } = attachErrorTrackers(page);
+      await mockApiAndTiles(page);
+
+      const assertHeaderFitsViewport = async (authenticated: boolean) => {
+        const header = page.locator("header");
+        await expect(header).toBeVisible();
+
+        const overflow = await page.evaluate(() => {
+          const headerEl = document.querySelector("header");
+          const toolbarEl = headerEl?.querySelector(".MuiToolbar-root");
+          return {
+            docOverflow: document.documentElement.scrollWidth > window.innerWidth,
+            docScrollWidth: document.documentElement.scrollWidth,
+            innerWidth: window.innerWidth,
+            headerOverflow: headerEl ? headerEl.scrollWidth > headerEl.clientWidth : true,
+            toolbarOverflow: toolbarEl ? toolbarEl.scrollWidth > toolbarEl.clientWidth : true,
+          };
+        });
+        expect(overflow.docOverflow, JSON.stringify(overflow)).toBe(false);
+        expect(overflow.headerOverflow, JSON.stringify(overflow)).toBe(false);
+        expect(overflow.toolbarOverflow, JSON.stringify(overflow)).toBe(false);
+
+        const controls = [
+          page.getByRole("button", { name: "Ava navigeerimismenüü" }),
+          page.getByRole("button", { name: /Lülitu (tumedale|heledale) režiimile/i }),
+          page.getByRole("button", { name: "Lülitu eesti keelele" }),
+          page.getByRole("button", { name: "Lülitu inglise keelele" }),
+        ];
+        if (authenticated) {
+          controls.push(header.getByRole("button", { name: /Teavitused/i }));
+        }
+
+        for (const control of controls) {
+          await expect(control).toBeVisible();
+          const box = await control.boundingBox();
+          expect(box).not.toBeNull();
+          expect(box!.x).toBeGreaterThanOrEqual(0);
+          expect(box!.x + box!.width).toBeLessThanOrEqual(viewportWidth);
+        }
+      };
+
+      await page.setViewportSize({ width: viewportWidth, height: 800 });
+      await page.goto("/");
+      await assertHeaderFitsViewport(false);
+
+      const mockToken = createMockJwt({
+        sub: "user-me-1",
+        exp: Math.floor(Date.now() / 1000) + 3600,
+      });
+      await page.addInitScript((token) => {
+        window.localStorage.setItem(
+          "rideshare_auth",
+          JSON.stringify({ token, firstname: "Mari", lastname: "Mets" })
+        );
+      }, mockToken);
+      await page.route("**/api/v1/Notifications**", async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            items: [],
+            unreadCount: 2,
+            page: 1,
+            pageSize: 30,
+            totalCount: 0,
+            totalPages: 0,
+            hasMore: false,
+          }),
+        });
+      });
+
+      await page.goto("/");
+      await assertHeaderFitsViewport(true);
+
+      expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
+      expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);
+    });
+  }
 });
