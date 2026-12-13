@@ -27,7 +27,11 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
-import type { CreateUpdateLocationModel, GeocodeSuggestionModel } from "../../api/types";
+import type {
+  CreateUpdateLocationModel,
+  GeocodeSuggestionModel,
+  LocationModel,
+} from "../../api/types";
 import { CLocations } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
 import { getUserIdFromToken } from "../../helpers/authStorage";
@@ -40,7 +44,7 @@ const SavedLocationsSection = () => {
   const { t, i18n } = useTranslation();
   const { auth, serverUnreachable = false, connectivityRetryTick = 0 } = useContext(AppContext);
 
-  const [locations, setLocations] = useState<CreateUpdateLocationModel[]>([]);
+  const [locations, setLocations] = useState<LocationModel[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -50,7 +54,7 @@ const SavedLocationsSection = () => {
   const [editingId, setEditingId] = useState<string | undefined>(undefined);
   const [dialogErrors, setDialogErrors] = useState<string[]>([]);
 
-  const [deleteTarget, setDeleteTarget] = useState<CreateUpdateLocationModel | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<LocationModel | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const controllerRef = useRef<AbortController | null>(null);
@@ -102,7 +106,7 @@ const SavedLocationsSection = () => {
 
     setLoading(true);
     setLoadError(null);
-    const res = await BaseService.getPaged<CreateUpdateLocationModel>(
+    const res = await BaseService.getPaged<LocationModel>(
       `${CLocations}?page=1&pageSize=50`,
       token,
       controller.signal
@@ -142,7 +146,7 @@ const SavedLocationsSection = () => {
     setDialogOpen(true);
   };
 
-  const openEditDialog = (location: CreateUpdateLocationModel) => {
+  const openEditDialog = (location: LocationModel) => {
     setEditingId(location.id ?? undefined);
     reset({
       country: location.country?.trim() || t("common.defaultCountry"),
@@ -192,7 +196,7 @@ const SavedLocationsSection = () => {
 
     const res = editingId
       ? await BaseService.put(CLocations, editingId, payload, token)
-      : await BaseService.post<CreateUpdateLocationModel>(payload, CLocations, token);
+      : await BaseService.post<LocationModel>(payload, CLocations, token);
 
     if (res.ok) {
       setDialogOpen(false);

@@ -996,7 +996,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             Vehicle = (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)
                       && t.TransportOffer != null
                       && t.TransportOffer.Vehicle != null
-                ? new CreateUpdateVehicleModel
+                ? new MaskedVehicleModel
                 {
                     Id = t.TransportOffer.Vehicle.Id,
                     Make = t.TransportOffer.Vehicle.Make,
@@ -1865,7 +1865,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             NoShowReason = t.NoShowReason,
             ContactUnlocked = t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed,
             Vehicle = t.TransportOffer != null && t.TransportOffer.Vehicle != null
-                ? new CreateUpdateVehicleModel
+                ? new MaskedVehicleModel
                 {
                     Id = t.TransportOffer.Vehicle.Id,
                     Make = t.TransportOffer.Vehicle.Make,

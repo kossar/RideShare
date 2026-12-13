@@ -858,7 +858,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                 InstantBookMinRating = to.InstantBookMinRating,
                 StartLocation = to.StartLocation == null
                     ? null!
-                    : new CreateUpdateLocationModel
+                    : new MaskedLocationModel
                     {
                         Id = to.StartLocation.Id,
                         Country = to.StartLocation.Country,
@@ -871,7 +871,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                     },
                 DestinationLocation = to.DestinationLocation == null
                     ? null!
-                    : new CreateUpdateLocationModel
+                    : new MaskedLocationModel
                     {
                         Id = to.DestinationLocation.Id,
                         Country = to.DestinationLocation.Country,
@@ -901,7 +901,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                     : new List<StopLocationModel>(),
                 Vehicle = to.Vehicle == null
                     ? null!
-                    : new CreateUpdateVehicleModel
+                    : new MaskedVehicleModel
                     {
                         Id = to.Vehicle.Id,
                         Make = to.Vehicle.Make,

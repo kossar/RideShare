@@ -60,9 +60,9 @@ public class LocationsController : ControllerBase
     /// </summary>
     [HttpGet]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(PagedResult<CreateUpdateLocationModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PagedResult<LocationModel>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
-    public async Task<ActionResult<PagedResult<CreateUpdateLocationModel>>> GetLocations(
+    public async Task<ActionResult<PagedResult<LocationModel>>> GetLocations(
         [FromQuery] int page = PaginationParams.DefaultPage,
         [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
         CancellationToken cancellationToken = default)
@@ -76,10 +76,10 @@ public class LocationsController : ControllerBase
     /// </summary>
     [HttpGet("{id:guid}")]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(CreateUpdateLocationModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(LocationModel), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<CreateUpdateLocationModel>> GetLocation(Guid id, CancellationToken cancellationToken)
+    public async Task<ActionResult<LocationModel>> GetLocation(Guid id, CancellationToken cancellationToken)
     {
         var location = await _locationService.GetByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
         if (location == null)
@@ -126,10 +126,10 @@ public class LocationsController : ControllerBase
     [Idempotent]
     [Consumes("application/json")]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(CreateUpdateLocationModel), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(LocationModel), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
-    public async Task<ActionResult<CreateUpdateLocationModel>> PostLocation(CreateUpdateLocationModel createUpdateLocation, CancellationToken cancellationToken)
+    public async Task<ActionResult<LocationModel>> PostLocation(CreateUpdateLocationModel createUpdateLocation, CancellationToken cancellationToken)
     {
         var created = await _locationService.CreateAsync(createUpdateLocation, User.GetUserId()!.Value, cancellationToken);
         return CreatedAtAction(nameof(GetLocation), new { id = created.Id }, created);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CreateUpdateLocationModel, TransportAdListModel } from "../api/types";
+import type { LocationModel, TransportAdListModel } from "../api/types";
 import { CLocations, CTransportNeeds, CTransportOffers } from "../configuration";
 import {
   deduplicateSavedLocations,
@@ -28,7 +28,7 @@ export function useWizardLocations({
   onSetDestLocation,
   onSwapLocations,
 }: UseWizardLocationsOptions) {
-  const [savedLocations, setSavedLocations] = useState<CreateUpdateLocationModel[]>([]);
+  const [savedLocations, setSavedLocations] = useState<LocationModel[]>([]);
   const [selectedStartLocationId, setSelectedStartLocationId] = useState("");
   const [selectedDestLocationId, setSelectedDestLocationId] = useState("");
   const userEditedStartRef = useRef(false);
@@ -45,7 +45,7 @@ export function useWizardLocations({
 
     const loadSaved = async () => {
       const [locSettled, offersSettled, needsSettled] = await Promise.allSettled([
-        BaseService.getPaged<CreateUpdateLocationModel>(
+        BaseService.getPaged<LocationModel>(
           `${CLocations}?page=1&pageSize=50`,
           token,
           controller.signal

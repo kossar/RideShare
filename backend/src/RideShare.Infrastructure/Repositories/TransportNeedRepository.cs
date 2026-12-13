@@ -501,7 +501,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                 FlexiblePickup = tn.FlexiblePickup,
                 StartLocation = tn.StartLocation == null
                     ? null!
-                    : new CreateUpdateLocationModel
+                    : new MaskedLocationModel
                     {
                         Id = tn.StartLocation.Id,
                         Country = tn.StartLocation.Country,
@@ -514,7 +514,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                     },
                 DestinationLocation = tn.DestinationLocation == null
                     ? null!
-                    : new CreateUpdateLocationModel
+                    : new MaskedLocationModel
                     {
                         Id = tn.DestinationLocation.Id,
                         Country = tn.DestinationLocation.Country,

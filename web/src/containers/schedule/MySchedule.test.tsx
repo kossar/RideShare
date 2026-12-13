@@ -26,7 +26,7 @@ const sampleSchedule: ScheduleItemModel[] = [
     counterpartUserId: "user-kati",
     counterpartName: "Kati Kask",
     counterpartPhoneNumber: "+372 5111 2222",
-    vehicle: { make: "Skoda", model: "Octavia", number: "123ABC" },
+    vehicle: { id: "veh-1", make: "Skoda", model: "Octavia", number: "123ABC" },
     unreadMessageCount: 0,
     canDecide: false,
     canReview: false,

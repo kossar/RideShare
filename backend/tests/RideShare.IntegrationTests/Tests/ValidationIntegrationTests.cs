@@ -147,4 +147,54 @@ public class ValidationIntegrationTests : IClassFixture<RideShareWebApplicationF
         Assert.True(changeProblem.Errors.ContainsKey("NewPassword"));
         Assert.True(changeProblem.Errors.ContainsKey("ConfirmNewPassword"));
     }
+
+    [Fact]
+    public async Task WriteEndpoints_WithMissingLocationAddressOrVehicleNumber_ReturnValidationProblemDetails400()
+    {
+        using var factory = _factory.WithWebHostBuilder(b =>
+            b.UseSetting("test_database_name", Guid.NewGuid().ToString()));
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var loginResp = await client.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = "test@user2.ee",
+            Password = "Test123"
+        });
+        loginResp.EnsureSuccessStatusCode();
+        var jwt = await loginResp.GetResultAsync<JwtResponse>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt.Token);
+
+        var locResp = await client.PostAsJsonAsync("api/v1/Locations", new
+        {
+            country = "Estonia",
+            city = "Tallinn"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, locResp.StatusCode);
+        var locProblem = await locResp.GetResultAsync<ValidationProblemDetails>();
+        Assert.True(locProblem.Errors.ContainsKey("Address"));
+
+        var vehResp = await client.PostAsJsonAsync("api/v1/Vehicles", new
+        {
+            make = "Skoda",
+            model = "Octavia"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, vehResp.StatusCode);
+        var vehProblem = await vehResp.GetResultAsync<ValidationProblemDetails>();
+        Assert.True(vehProblem.Errors.ContainsKey("Number"));
+
+        var offerResp = await client.PostAsJsonAsync("api/v1/TransportOffers", new
+        {
+            startLocation = new { country = "Estonia", city = "Tallinn" },
+            destinationLocation = new { country = "Estonia", city = "Tartu", address = "Raekoja 1" },
+            vehicle = new { make = "Skoda", model = "Octavia" },
+            availableSeatCount = 2,
+            price = 10m,
+            isAd = true,
+            startAt = DateTime.UtcNow.AddDays(2)
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, offerResp.StatusCode);
+        var offerProblem = await offerResp.GetResultAsync<ValidationProblemDetails>();
+        Assert.True(offerProblem.Errors.ContainsKey("StartLocation.Address"));
+        Assert.True(offerProblem.Errors.ContainsKey("Vehicle.Number"));
+    }
 }

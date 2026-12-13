@@ -32,7 +32,7 @@ public class ScheduleItemModel
     public Guid? CounterpartUserId { get; set; }
     public string? CounterpartName { get; set; }
     public string? CounterpartPhoneNumber { get; set; }
-    public CreateUpdateVehicleModel? Vehicle { get; set; }
+    public MaskedVehicleModel? Vehicle { get; set; }
     public string? CancellationReason { get; set; }
     public string? NoShowReason { get; set; }
     public int UnreadMessageCount { get; set; }

@@ -17,11 +17,7 @@ import {
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink, useLocation } from "react-router-dom";
-import type {
-  CreateUpdateLocationModel,
-  TransportNeedModel,
-  TransportOfferModel,
-} from "../../api/types";
+import type { MaskedLocationModel, TransportNeedModel, TransportOfferModel } from "../../api/types";
 import { formatVehicleTitle } from "../../helpers/adWizardHelpers";
 import {
   computeEstimatedPickupIso,
@@ -39,7 +35,7 @@ import RidePreferenceChips, { hasRidePreferences } from "./RidePreferenceChips";
 
 const AdRoutePreview = lazy(() => import("../map/AdRoutePreview"));
 
-function formatLocationLine(loc?: CreateUpdateLocationModel | null, includeAddress = true): string {
+function formatLocationLine(loc?: MaskedLocationModel | null, includeAddress = true): string {
   if (!loc) return "-";
   return [includeAddress ? loc.address : null, loc.city, loc.province, loc.country]
     .filter(Boolean)

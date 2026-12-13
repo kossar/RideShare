@@ -114,14 +114,14 @@ public class IdempotencyIntegrationTests : IClassFixture<RideShareWebApplication
 
         var loc1 = await PostJsonWithKeyAsync(client, "api/v1/Locations", locPayload, locKey);
         loc1.StatusCode.Should().Be(HttpStatusCode.Created);
-        var dto1 = await loc1.Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+        var dto1 = await loc1.Content.ReadFromJsonAsync<LocationModel>();
 
         var loc2 = await PostJsonWithKeyAsync(client, "api/v1/Locations", locPayload, locKey);
         loc2.StatusCode.Should().Be(HttpStatusCode.Created);
         loc2.Headers.TryGetValues(IdempotencyHeaders.Replayed, out var locReplayed).Should().BeTrue();
         locReplayed.Should().Contain("true");
         loc2.Headers.Location.Should().Be(loc1.Headers.Location);
-        var dto2 = await loc2.Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+        var dto2 = await loc2.Content.ReadFromJsonAsync<LocationModel>();
         dto2!.Id.Should().Be(dto1!.Id);
 
         var vehKey = $"veh-{Guid.NewGuid():N}";

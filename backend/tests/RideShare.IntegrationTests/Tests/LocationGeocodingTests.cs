@@ -158,14 +158,14 @@ public class LocationGeocodingTests : IClassFixture<RideShareWebApplicationFacto
         });
 
         createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
-        var created = await createResponse.Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+        var created = await createResponse.Content.ReadFromJsonAsync<LocationModel>();
         created.Should().NotBeNull();
         created!.Latitude.Should().BeApproximately(59.43696, 0.0001);
         created.Longitude.Should().BeApproximately(24.75353, 0.0001);
 
         var getResponse = await client.GetAsync($"api/v1/Locations/{created.Id}");
         getResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-        var fetched = await getResponse.Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+        var fetched = await getResponse.Content.ReadFromJsonAsync<LocationModel>();
         fetched!.Latitude.Should().BeApproximately(59.43696, 0.0001);
         fetched.Longitude.Should().BeApproximately(24.75353, 0.0001);
 
@@ -182,7 +182,7 @@ public class LocationGeocodingTests : IClassFixture<RideShareWebApplicationFacto
         });
         putResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        var updated = await client.GetFromJsonAsync<CreateUpdateLocationModel>($"api/v1/Locations/{created.Id}");
+        var updated = await client.GetFromJsonAsync<LocationModel>($"api/v1/Locations/{created.Id}");
         updated!.Latitude.Should().BeApproximately(58.38062, 0.0001);
         updated.Longitude.Should().BeApproximately(26.72509, 0.0001);
 

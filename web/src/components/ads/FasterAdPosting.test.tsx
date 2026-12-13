@@ -2,11 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type {
-  CreateUpdateLocationModel,
-  TransportAdListModel,
-  VehicleModel,
-} from "../../api/types";
+import type { LocationModel, TransportAdListModel, VehicleModel } from "../../api/types";
 import { AppContextProvider } from "../../context/AppContext";
 import { ValidationInitializer } from "../../helpers/ValidationInitializer";
 import { AccountService } from "../../services/AccountService";
@@ -25,7 +21,7 @@ vi.mock("react-router-dom", async (importOriginal) => {
   };
 });
 
-const SAVED_LOCATIONS: CreateUpdateLocationModel[] = [
+const SAVED_LOCATIONS: LocationModel[] = [
   {
     id: "loc-parnu",
     country: "Eesti",

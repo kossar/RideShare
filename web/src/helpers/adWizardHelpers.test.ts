@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CreateUpdateLocationModel, TransportAdListModel } from "../api/types";
+import type { LocationModel, TransportAdListModel } from "../api/types";
 import {
   deduplicateSavedLocations,
   getDeparturePresetDate,
@@ -11,7 +11,7 @@ import {
 
 describe("adWizardHelpers", () => {
   it("ranks saved locations by frequency in recent ads while preserving recency ties", () => {
-    const locations: CreateUpdateLocationModel[] = [
+    const locations: LocationModel[] = [
       { id: "loc-parnu", country: "Eesti", city: "Pärnu", address: "Rüütli 1" },
       { id: "loc-tartu", country: "Eesti", city: "Tartu", address: "Raekoja 1" },
       { id: "loc-tallinn", country: "Eesti", city: "Tallinn", address: "Viru 1" },
@@ -157,7 +157,7 @@ describe("adWizardHelpers", () => {
   });
 
   it("deduplicates identical saved addresses and avoids picking duplicate defaults", () => {
-    const withDuplicates: CreateUpdateLocationModel[] = [
+    const withDuplicates: LocationModel[] = [
       { id: "loc-1", country: "Eesti", city: "Tallinn", address: "Viru 1" },
       { id: "loc-2", country: "eesti", city: " tallinn ", address: "VIRU 1" },
       { id: "loc-3", country: "Eesti", city: "Tartu", address: "Raekoja 1" },
