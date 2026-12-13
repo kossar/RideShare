@@ -418,6 +418,13 @@ const TransportOfferCreateEdit = () => {
       setSubmitError(t("validation.startAtRequired"));
       return;
     }
+    if (
+      typeof transportOffer.availableSeatCount !== "number" ||
+      transportOffer.availableSeatCount < 1
+    ) {
+      setSubmitError(t("validation.seatCountRequired"));
+      return;
+    }
     const returnCheck = validateReturnTrip(
       returnTripEnabled,
       returnStartAt,

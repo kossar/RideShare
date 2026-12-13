@@ -10,6 +10,17 @@ import type { LocationDraft, StopLocationDraft } from "../types/adWizardTypes";
 export type DepartureTimePreset = "todayEvening" | "tomorrowMorning" | "thisFriday";
 
 /**
+ * Parses a controlled numeric input string into a finite number, returning undefined for empty or invalid values.
+ */
+export function parseOptionalNumberInput(raw: string): number | undefined {
+  if (raw.trim() === "") {
+    return undefined;
+  }
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+/**
  * Converts a saved API location DTO into an editable wizard LocationDraft.
  */
 export function toLocationDraft(

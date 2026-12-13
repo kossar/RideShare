@@ -53,7 +53,7 @@ const TransportNeedCreateEditSummary = (props: {
       ) : null}
       <SummaryLine
         itemName={t("ads.fields.personCount")}
-        mainText={props.transportNeed.personCount.toString()}
+        mainText={props.transportNeed.personCount?.toString()}
       />
       <SummaryLine
         itemName={t("ads.fields.maxPrice")}

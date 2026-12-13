@@ -268,6 +268,10 @@ const TransportNeedCreateEdit = () => {
       setSubmitError(t("validation.startAtRequired"));
       return;
     }
+    if (typeof transportNeed.personCount !== "number" || transportNeed.personCount < 1) {
+      setSubmitError(t("validation.personCountRequired"));
+      return;
+    }
     const returnCheck = validateReturnTrip(returnTripEnabled, returnStartAt, transportNeed.startAt);
     if (!returnCheck.valid) {
       const msg = returnCheck.errorKey ? t(returnCheck.errorKey) : t("wizard.saveFailed");

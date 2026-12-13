@@ -226,7 +226,11 @@ export type SavedAlertFormValues = z.infer<ReturnType<typeof createSavedAlertSch
 
 export function createTransportNeedSchema(t: TFunction = defaultT) {
   return z.object({
-    personCount: z.number().int().min(1, t("validation.personCountMin")).max(50),
+    personCount: z
+      .number({ message: t("validation.personCountRequired") })
+      .int()
+      .min(1, t("validation.personCountMin"))
+      .max(50),
     price: z.number().min(0, t("validation.priceNonNegative")),
     startAt: z
       .date({ message: t("validation.startAtRequired") })
@@ -242,7 +246,11 @@ export const transportNeedSchema = createTransportNeedSchema();
 
 export function createTransportOfferSchema(t: TFunction = defaultT) {
   return z.object({
-    availableSeatCount: z.number().int().min(1, t("validation.availableSeatsMin")).max(50),
+    availableSeatCount: z
+      .number({ message: t("validation.seatCountRequired") })
+      .int()
+      .min(1, t("validation.availableSeatsMin"))
+      .max(50),
     price: z.number().min(0, t("validation.priceNonNegative")),
     startAt: z
       .date({ message: t("validation.startAtRequired") })

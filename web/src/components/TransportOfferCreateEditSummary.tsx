@@ -81,7 +81,7 @@ const TransportOfferCreateEditSummary = (props: {
       ) : null}
       <SummaryLine
         itemName={`${t("ads.fields.availableSeatsShort")}:`}
-        mainText={props.transportOffer.availableSeatCount.toString()}
+        mainText={props.transportOffer.availableSeatCount?.toString()}
       />
       <SummaryLine
         itemName={`${t("ads.fields.price")}:`}
