@@ -31,10 +31,12 @@ public interface IModerationService
 
     Task<ServiceResult> DeleteReviewAsync(
         Guid reviewId,
+        Guid? actingAdminUserId = null,
         CancellationToken cancellationToken = default);
 
     Task<ServiceResult<AdminUserModel>> ClearNoShowCooldownAsync(
         Guid targetUserId,
+        Guid? actingAdminUserId = null,
         CancellationToken cancellationToken = default);
 
     Task<PagedResult<AdminUserModel>> GetUsersAsync(
@@ -43,8 +45,13 @@ public interface IModerationService
         int pageSize = PaginationParams.DefaultPageSize,
         CancellationToken cancellationToken = default);
 
-    Task<ServiceResult<AdminUserModel>> ExecuteLockUserAsync(
+    Task<ServiceResult<AdminUserModel>> LockUserAsync(
         Guid targetUserId,
-        Func<CancellationToken, Task<ServiceResult<AdminUserModel>>> lockIdentityAsync,
+        Guid actingAdminUserId,
+        CancellationToken cancellationToken = default);
+
+    Task<ServiceResult<AdminUserModel>> UnlockUserAsync(
+        Guid targetUserId,
+        Guid actingAdminUserId,
         CancellationToken cancellationToken = default);
 }

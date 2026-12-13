@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using RideShare.Application.Common;
 using RideShare.Application.Interfaces;
 using RideShare.Infrastructure.Persistence;
 using RideShare.Infrastructure.Repositories;
@@ -20,6 +21,16 @@ public static class DependencyInjection
         services.AddScoped<IIdempotencyMutationState, IdempotencyMutationState>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IAccountDataExportRepository, AccountDataExportRepository>();
+        services.AddScoped<IIdentityAdminGateway, IdentityAdminGateway>();
+        services.Configure<FrontendOptions>(options =>
+        {
+            configuration.GetSection(FrontendOptions.SectionName).Bind(options);
+            if (string.IsNullOrWhiteSpace(options.BaseUrl))
+            {
+                options.BaseUrl = configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()?.FirstOrDefault();
+            }
+        });
+        services.AddSingleton<IFrontendUrlProvider, FrontendUrlProvider>();
 
         services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
         var emailProvider = configuration[$"{EmailOptions.SectionName}:Provider"];

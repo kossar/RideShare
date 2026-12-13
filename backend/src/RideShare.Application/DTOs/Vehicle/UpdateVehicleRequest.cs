@@ -1,3 +1,5 @@
+using RideShare.Application.DTOs.Common;
+
 namespace RideShare.Application.DTOs.Vehicle;
 
 public interface IVehicleRequest
@@ -9,7 +11,7 @@ public interface IVehicleRequest
     string Number { get; }
 }
 
-public class UpdateVehicleRequest : IVehicleRequest
+public class UpdateVehicleRequest : IVehicleRequest, IHasOptionalId
 {
     public Guid? Id { get; set; }
     public string? Make { get; set; }

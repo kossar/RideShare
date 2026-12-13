@@ -16,18 +16,22 @@ public class TripShareService : ITripShareService
     private const int TokenByteLength = 24;
 
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IFrontendUrlProvider _frontendUrlProvider;
     private readonly TimeProvider _timeProvider;
 
-    public TripShareService(IUnitOfWork unitOfWork, TimeProvider? timeProvider = null)
+    public TripShareService(
+        IUnitOfWork unitOfWork,
+        IFrontendUrlProvider? frontendUrlProvider = null,
+        TimeProvider? timeProvider = null)
     {
         _unitOfWork = unitOfWork;
+        _frontendUrlProvider = frontendUrlProvider ?? DefaultFrontendUrlProvider.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public async Task<ServiceResult<CalendarExportFile>> GetCalendarExportAsync(
         Guid transportId,
         Guid actingUserId,
-        string frontendBaseUrl,
         CancellationToken cancellationToken = default)
     {
         var info = await _unitOfWork.Transports.GetCalendarExportInfoAsync(transportId, cancellationToken);
@@ -57,8 +61,7 @@ public class TripShareService : ITripShareService
             info.StopWaypoints);
 
         var adSegment = info.IsNeedAd ? "transportneeds" : "transportoffers";
-        var normalizedBaseUrl = NormalizeBaseUrl(frontendBaseUrl);
-        var deepLinkUrl = $"{normalizedBaseUrl}/{adSegment}/{info.TargetAdId}";
+        var deepLinkUrl = _frontendUrlProvider.BuildUrl($"/{adSegment}/{info.TargetAdId}");
 
         var bytes = IcsCalendarBuilder.BuildRideCalendarBytes(new CalendarRideDetails(
             info.TransportId,
@@ -81,7 +84,6 @@ public class TripShareService : ITripShareService
     public async Task<ServiceResult<TripShareLinkModel>> CreateOrGetShareLinkAsync(
         Guid transportId,
         Guid actingUserId,
-        string frontendBaseUrl,
         CancellationToken cancellationToken = default)
     {
         var access = await _unitOfWork.Transports.GetShareAccessInfoAsync(transportId, cancellationToken);
@@ -107,7 +109,7 @@ public class TripShareService : ITripShareService
             utcNow,
             cancellationToken);
 
-        var normalizedBaseUrl = NormalizeBaseUrl(frontendBaseUrl);
+        var normalizedBaseUrl = _frontendUrlProvider.BaseUrl;
         if (existing != null)
         {
             return ServiceResult.Ok(ToModel(existing, normalizedBaseUrl));
@@ -192,10 +194,24 @@ public class TripShareService : ITripShareService
             .TrimEnd('=');
     }
 
-    private static string NormalizeBaseUrl(string frontendBaseUrl)
+    private sealed class DefaultFrontendUrlProvider : IFrontendUrlProvider
     {
-        var trimmed = frontendBaseUrl?.Trim().TrimEnd('/');
-        return string.IsNullOrWhiteSpace(trimmed) ? "https://rideshare.ee" : trimmed;
+        public static readonly DefaultFrontendUrlProvider Instance = new();
+        public string BaseUrl => FrontendOptions.DefaultBaseUrl;
+
+        public string BuildUrl(string relativePath, params (string Key, string Value)[] queryParameters)
+        {
+            var normalizedPath = relativePath.StartsWith('/') ? relativePath : $"/{relativePath}";
+            if (queryParameters.Length == 0)
+            {
+                return $"{BaseUrl}{normalizedPath}";
+            }
+
+            var query = string.Join(
+                "&",
+                queryParameters.Select(p => $"{Uri.EscapeDataString(p.Key)}={Uri.EscapeDataString(p.Value)}"));
+            return $"{BaseUrl}{normalizedPath}?{query}";
+        }
     }
 
     private static TripShareLinkModel ToModel(TripShare share, string baseUrl)

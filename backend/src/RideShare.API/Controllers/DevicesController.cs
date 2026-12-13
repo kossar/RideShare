@@ -75,18 +75,10 @@ public class DevicesController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> UnregisterDeviceByToken(
-        [FromQuery] string? pushToken,
+        [FromQuery] UnregisterDeviceByTokenQuery query,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(pushToken))
-        {
-            return this.ValidationProblemResponse(
-                "pushToken is required.",
-                field: "pushToken",
-                errorCode: ApiErrorCodes.ValidationFailed);
-        }
-
-        var result = await _deviceService.UnregisterByTokenAsync(pushToken, User.GetUserId()!.Value, cancellationToken);
+        var result = await _deviceService.UnregisterByTokenAsync(query.PushToken!, User.GetUserId()!.Value, cancellationToken);
         return this.ToNoContentActionResult(result);
     }
 

@@ -189,8 +189,9 @@ public class PostCommitNotificationCancellationTests
     }
 
     [Fact]
-    public async Task ModerationService_ExecuteLockUserAsync_CompletesSessionRevocationNotificationsAndBroadcasts_WhenCallerCancelsAfterCommit()
+    public async Task ModerationService_LockUserAsync_CompletesSessionRevocationNotificationsAndBroadcasts_WhenCallerCancelsAfterCommit()
     {
+        var adminUserId = Guid.NewGuid();
         var targetUserId = Guid.NewGuid();
         var counterpartId = Guid.NewGuid();
         var offer = CreateOffer(targetUserId);
@@ -200,9 +201,9 @@ public class PostCommitNotificationCancellationTests
         using var cts = new CancellationTokenSource();
         harness.UnitOfWork.OnAfterTransactionCommitted = cts.Cancel;
 
-        var result = await harness.ModerationService.ExecuteLockUserAsync(
+        var result = await harness.ModerationService.LockUserAsync(
             targetUserId,
-            _ => Task.FromResult(ServiceResult.Ok(new AdminUserModel { Id = targetUserId })),
+            adminUserId,
             cts.Token);
 
         result.Outcome.Should().Be(ServiceOutcome.Success);
@@ -212,8 +213,9 @@ public class PostCommitNotificationCancellationTests
     }
 
     [Fact]
-    public async Task ModerationService_ExecuteLockUserAsync_LogsPostCommitErrorsWithoutFailingMutation_WhenCallerCancelsAfterCommit()
+    public async Task ModerationService_LockUserAsync_LogsPostCommitErrorsWithoutFailingMutation_WhenCallerCancelsAfterCommit()
     {
+        var adminUserId = Guid.NewGuid();
         var targetUserId = Guid.NewGuid();
         var counterpartId = Guid.NewGuid();
         var offer = CreateOffer(targetUserId);
@@ -227,9 +229,9 @@ public class PostCommitNotificationCancellationTests
         using var cts = new CancellationTokenSource();
         harness.UnitOfWork.OnAfterTransactionCommitted = cts.Cancel;
 
-        var result = await harness.ModerationService.ExecuteLockUserAsync(
+        var result = await harness.ModerationService.LockUserAsync(
             targetUserId,
-            _ => Task.FromResult(ServiceResult.Ok(new AdminUserModel { Id = targetUserId })),
+            adminUserId,
             cts.Token);
 
         result.Outcome.Should().Be(ServiceOutcome.Success);
@@ -329,6 +331,7 @@ public class PostCommitNotificationCancellationTests
             lifecycleService,
             new RecordingLogger<TransportOfferService>(),
             clock);
+        var identityAdminGateway = new StubIdentityAdminGateway();
         var moderationService = new ModerationService(
             uow,
             lifecycleService,
@@ -336,7 +339,8 @@ public class PostCommitNotificationCancellationTests
             notificationService,
             realtimeNotifier,
             clock,
-            moderationLogger);
+            moderationLogger,
+            identityAdminGateway);
 
         return new TestHarness(
             uow,
@@ -360,6 +364,18 @@ public class PostCommitNotificationCancellationTests
         RecordingRealtimeSessionRevoker SessionRevoker,
         RecordingLogger<MatchLifecycleService> LifecycleLogger,
         RecordingLogger<ModerationService> ModerationLogger);
+
+    private sealed class StubIdentityAdminGateway : IIdentityAdminGateway
+    {
+        public Task<ServiceResult<AdminUserModel>> LockUserAsync(Guid targetUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(ServiceResult.Ok(new AdminUserModel { Id = targetUserId, IsLockedOut = true }));
+
+        public Task<ServiceResult<AdminUserModel>> UnlockUserAsync(Guid targetUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(ServiceResult.Ok(new AdminUserModel { Id = targetUserId, IsLockedOut = false }));
+
+        public Task<ServiceResult<AdminUserModel>> GetAdminUserAsync(Guid targetUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(ServiceResult.Ok(new AdminUserModel { Id = targetUserId }));
+    }
 
     private sealed class FixedTimeProvider(DateTime utcNow) : TimeProvider
     {

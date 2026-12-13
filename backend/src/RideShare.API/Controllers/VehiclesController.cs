@@ -70,14 +70,6 @@ public class VehiclesController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> PutVehicle(Guid id, UpdateVehicleRequest vehicle, CancellationToken cancellationToken)
     {
-        if (vehicle.Id.HasValue && vehicle.Id.Value != id)
-        {
-            return this.ValidationProblemResponse(
-                "Route ID does not match payload ID.",
-                field: "id",
-                errorCode: ApiErrorCodes.RouteBodyIdMismatch);
-        }
-
         var result = await _vehicleService.UpdateAsync(id, vehicle, User.GetUserId()!.Value, cancellationToken);
         return this.ToNoContentActionResult(result);
     }

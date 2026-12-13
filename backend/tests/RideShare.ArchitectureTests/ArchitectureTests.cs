@@ -17,27 +17,17 @@ public class ArchitectureTests
 
     // Ratchet allowlists for pre-existing controller/hub boundary violations.
     // New offenders fail immediately; remove entries here as follow-up refactors land.
-    private static readonly string[] IdentityRatchetAllowlist =
-    [
-        // Injects UserManager<User> directly for user moderation actions.
-        $"{ApiNamespace}.Controllers.AdminController"
-    ];
+    private static readonly string[] IdentityRatchetAllowlist = [];
 
     private static readonly string[] ApplicationInterfacesRatchetAllowlist =
     [
         // Injects IGeocodingService directly instead of an Application service.
         $"{ApiNamespace}.Controllers.LocationsController",
-        // Injects IUnitOfWork directly to verify participant membership on hub join.
-        $"{ApiNamespace}.Hubs.RidesHub",
         // Implements IRealtimeSessionRevoker inside RideShare.API.Hubs.
         $"{ApiNamespace}.Hubs.SignalRConnectionRegistry"
     ];
 
-    private static readonly string[] ConfigurationRatchetAllowlist =
-    [
-        // Reads Frontend:BaseUrl / Cors:AllowedOrigins from IConfiguration directly.
-        $"{ApiNamespace}.Controllers.TransportsController"
-    ];
+    private static readonly string[] ConfigurationRatchetAllowlist = [];
 
     private static readonly string[] DomainEntitiesRatchetAllowlist = [];
 

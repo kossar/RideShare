@@ -248,6 +248,16 @@ public class ProblemDetailsContractTests : IClassFixture<RideShareWebApplication
         var badIdemResp = await client.SendAsync(badIdemReq);
         var badIdemProblem = await AssertValidationProblemDetailsAsync(badIdemResp, ApiErrorCodes.InvalidIdempotencyKey);
         badIdemProblem.Errors.Should().ContainKey(IdempotencyHeaders.Key);
+
+        // 7. Account/Refresh invalid Idempotency-Key header -> 400 ValidationProblemDetails
+        using var refreshOverlongReq = new HttpRequestMessage(HttpMethod.Post, "api/v1/Account/Refresh")
+        {
+            Content = JsonContent.Create(new RefreshTokenRequest { RefreshToken = "dummy-refresh-token" })
+        };
+        refreshOverlongReq.Headers.Add(IdempotencyHeaders.Key, new string('k', IdempotencyHeaders.MaxKeyLength + 1));
+        var refreshOverlongResp = await client.SendAsync(refreshOverlongReq);
+        var refreshOverlongProblem = await AssertValidationProblemDetailsAsync(refreshOverlongResp, ApiErrorCodes.InvalidIdempotencyKey);
+        refreshOverlongProblem.Errors.Should().ContainKey(IdempotencyHeaders.Key);
     }
 
     [Fact]

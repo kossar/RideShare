@@ -1,6 +1,8 @@
+using RideShare.Application.DTOs.Common;
+
 namespace RideShare.Application.DTOs.Location;
 
-public class CreateUpdateLocationModel
+public class CreateUpdateLocationModel : IHasOptionalId
 {
     public Guid? Id { get; set; }
     public string Country { get; set; } = default!;
