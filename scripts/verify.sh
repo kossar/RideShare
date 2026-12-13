@@ -5,6 +5,46 @@ SCOPE="${1:-all}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 run_backend() {
+  local pg_container=""
+  local prev_pg_conn="${TEST_POSTGRES_CONNECTION:-}"
+  cleanup_pg() {
+    if [ -n "$pg_container" ]; then
+      echo "==> Backend: Stopping ephemeral PostgreSQL container ($pg_container)"
+      docker rm -f "$pg_container" >/dev/null 2>&1 || true
+      if [ -n "$prev_pg_conn" ]; then
+        export TEST_POSTGRES_CONNECTION="$prev_pg_conn"
+      else
+        unset TEST_POSTGRES_CONNECTION
+      fi
+    fi
+  }
+  trap cleanup_pg EXIT
+
+  if [ "${USE_POSTGRES:-0}" = "1" ]; then
+    pg_container="rideshare-verify-pg-$$"
+    echo "==> Backend: Starting ephemeral PostgreSQL 16 container ($pg_container)"
+    docker run -d --rm --name "$pg_container" \
+      -e POSTGRES_DB=ridesharedb \
+      -e POSTGRES_USER=postgres \
+      -e POSTGRES_PASSWORD=verify_test_password \
+      -p 127.0.0.1:15432:5432 \
+      --tmpfs /var/lib/postgresql/data \
+      postgres:16-alpine >/dev/null
+    local ready=0
+    for _ in $(seq 1 30); do
+      if docker exec "$pg_container" pg_isready -U postgres -d ridesharedb >/dev/null 2>&1; then
+        ready=1
+        break
+      fi
+      sleep 1
+    done
+    if [ "$ready" != "1" ]; then
+      echo "Ephemeral PostgreSQL container did not become ready in time." >&2
+      exit 1
+    fi
+    export TEST_POSTGRES_CONNECTION="Host=127.0.0.1;Port=15432;Database=ridesharedb;Username=postgres;Password=verify_test_password"
+  fi
+
   echo "==> Backend: dotnet format --verify-no-changes"
   (cd "$REPO_ROOT/backend" && dotnet format RideShare.sln --verify-no-changes --exclude src/RideShare.Infrastructure/Persistence/Migrations)
 

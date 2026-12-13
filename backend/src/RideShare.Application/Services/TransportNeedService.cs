@@ -386,7 +386,7 @@ public class TransportNeedService : ITransportNeedService
                     Cascade: MatchCascadeResult.Empty);
             }
 
-            var utcNow = DateTime.UtcNow;
+            var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
             if (await _unitOfWork.Transports.HasHistoricalOrPastAcceptedMatchForNeedAsync(need.Id, utcNow, ct))
             {
                 return (
@@ -426,7 +426,7 @@ public class TransportNeedService : ITransportNeedService
 
         var cascadeState = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            var utcNow = DateTime.UtcNow;
+            var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
             var needs = await _unitOfWork.TransportNeeds.GetFutureByScheduleForDeleteAsync(
                 scheduleId,
                 userId,

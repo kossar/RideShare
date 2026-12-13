@@ -38,3 +38,4 @@ Applies to all changes under `/backend`.
 - Add unit tests for validators/domain logic and integration tests for new endpoints, authorization rules, and edge cases.
 - Keep NuGet audit clean (0 vulnerabilities); do not add `NoWarn` suppressions for `NU190*`.
 - Local verify: `.\scripts\verify.ps1 -Scope backend`.
+- **PostgreSQL & coverage ratchet**: When modifying EF migrations, repository locking/queries (`IsRelational()` paths), concurrency, or idempotency, run `.\scripts\verify.ps1 -Scope backend -UsePostgres -CheckCoverage` (requires Docker; enforces >= 85% line / >= 70% branch coverage via `scripts/check-coverage.ps1`, excluding Migrations and `obj/`).

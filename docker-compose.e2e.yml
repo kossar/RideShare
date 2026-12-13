@@ -1,0 +1,80 @@
+# Ephemeral full-stack E2E environment (Browser -> Web/Nginx -> .NET API -> PostgreSQL 16 + Mailpit).
+# Usage: .\scripts\test-e2e-fullstack.ps1  (or ./scripts/test-e2e-fullstack.sh)
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: rideshare_e2e
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: e2e_test_password
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d rideshare_e2e"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+      start_period: 3s
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "127.0.0.1:${E2E_MAILPIT_PORT:-18025}:8025"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8025/api/v1/info || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+      start_period: 2s
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: src/RideShare.API/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__Connection: "Host=postgres;Port=5432;Database=rideshare_e2e;Username=postgres;Password=e2e_test_password"
+      JWT__Key: "E2EFullStackTestSigningKey_NotForProductionUse_64Bytes!"
+      JWT__Issuer: "rideshare.ee"
+      JWT__AccessTokenExpireMinutes: "15"
+      JWT__RefreshTokenExpireDays: "7"
+      Cors__AllowedOrigins__0: "http://127.0.0.1:${E2E_WEB_PORT:-18080}"
+      Frontend__BaseUrl: "http://127.0.0.1:${E2E_WEB_PORT:-18080}"
+      AUTO_MIGRATE: "true"
+      DISABLE_HTTPS_REDIRECTION: "true"
+      RateLimiting__Enabled: "false"
+      Email__Provider: "Smtp"
+      Email__SmtpHost: "mailpit"
+      Email__SmtpPort: "1025"
+      Email__UseSsl: "false"
+      Email__FromEmail: "noreply@rideshare.ee"
+      Email__FromName: "Tahan Kuuti E2E"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf \"GET /health/ready HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n\" >&3 && grep -q \"200 OK\" <&3'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api/
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${E2E_WEB_PORT:-18080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8080/nginx-health || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+      start_period: 2s
