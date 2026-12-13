@@ -13,7 +13,7 @@ import ProtectedRoute from "./components/ProtectedRoute";
 import ServerStatusBanner from "./components/ServerStatusBanner";
 import { EMPTY_AUTH, loadAuthState, saveAuthState } from "./helpers/authStorage";
 import { AccountService } from "./services/AccountService";
-import { BaseService } from "./services/BaseService";
+import { BaseService, isTerminalRefreshFailure } from "./services/BaseService";
 
 const HomeIndex = lazy(() => import("./containers/home/HomeIndex"));
 const Login = lazy(() => import("./containers/identity/Login"));
@@ -67,7 +67,7 @@ function App() {
     BaseService.setTokenRefreshHandler(async () => {
       const currentAuth = authRef.current;
       if (!currentAuth.refreshToken) {
-        return null;
+        return { status: "rejected" };
       }
       const result = await AccountService.refreshToken(currentAuth.refreshToken);
       if (result.ok && result.data?.token) {
@@ -78,9 +78,12 @@ function App() {
           lastname: result.data.lastName ?? currentAuth.lastname,
         };
         setState(nextAuth);
-        return result.data.token;
+        return { status: "refreshed", token: result.data.token };
       }
-      return null;
+      if (isTerminalRefreshFailure(result.statusCode)) {
+        return { status: "rejected" };
+      }
+      return { status: "transient_error" };
     });
     BaseService.setConnectivityHandler((unreachable) => {
       setServerUnreachable(unreachable);
