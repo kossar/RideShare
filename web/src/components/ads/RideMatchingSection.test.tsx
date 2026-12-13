@@ -1484,6 +1484,8 @@ describe("RideMatchingSection", () => {
         reviewerName: "Kati Kask",
         revieweeId: "driver-1",
         rating: 5,
+        isPublished: false,
+        publishedAt: null,
         createdAt: "2026-12-12T00:00:00Z",
       },
     });
@@ -2095,6 +2097,8 @@ describe("RideMatchingSection", () => {
         revieweeId: "user-2",
         rating: 5,
         comment: "Väga täpne juht",
+        isPublished: false,
+        publishedAt: null,
         createdAt: "2026-12-13T00:00:00Z",
       },
     });

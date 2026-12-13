@@ -176,12 +176,24 @@ public class ReliabilityScorecardTests : IClassFixture<RideShareWebApplicationFa
             Rating = 5,
             Comment = "Suurepärane juht"
         })).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await subject.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
+        {
+            TransportId = req1.Id,
+            Rating = 5,
+            Comment = "Hea reisija"
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
 
         (await other1.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
         {
             TransportId = pasReq.Id,
             Rating = 4,
             Comment = "Meeldiv reisija"
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await subject.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
+        {
+            TransportId = pasReq.Id,
+            Rating = 5,
+            Comment = "Hea juht"
         })).StatusCode.Should().Be(HttpStatusCode.Created);
 
         // 4. Subject does:

@@ -338,6 +338,8 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         reviewerName: "Jaan Tamm",
         revieweeId: "user-2",
         rating: 5,
+        isPublished: false,
+        publishedAt: null,
         createdAt: "2026-12-08T00:00:00Z",
       },
     });
@@ -360,6 +362,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
     expect(
       await screen.findByText(/Sul on 1 lõpetatud sõit, mis ootab sinu hinnangut/i)
     ).toBeInTheDocument();
+    expect(screen.getByText(/14 päeva jooksul pärast väljumist/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Ootab hinnangut/i)).not.toHaveLength(0);
 
     // Deep link opens ReviewDialog automatically for the completed ride
@@ -1510,5 +1513,83 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       expect(screen.queryByRole("button", { name: /^Olen teel$/i })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /^Pealevõtmiskohas$/i })).not.toBeInTheDocument();
     });
+  });
+
+  it("announces immediate double-blind reveal when second review publishes both", async () => {
+    const completedItem: ScheduleItemModel = {
+      id: "completed-match-2",
+      targetAdId: "offer-100",
+      targetAdType: "Offer",
+      role: "Driver",
+      status: "Completed",
+      originCity: "Tartu",
+      originAddress: "Raekoja 1",
+      destinationCity: "Tallinn",
+      destinationAddress: "Viru 1",
+      startAt: "2026-12-01T10:00:00Z",
+      price: 14,
+      seatCount: 1,
+      counterpartName: "Liis Lepp",
+      unreadMessageCount: 0,
+      canDecide: false,
+      canReview: true,
+      hasReviewed: false,
+      canComplete: false,
+      canReportNoShow: false,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
+      canCheckIn: false,
+    };
+
+    vi.spyOn(TransportService, "getSchedulePaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [completedItem],
+        page: 1,
+        pageSize: 50,
+        totalCount: 1,
+        totalPages: 1,
+      },
+    });
+    vi.spyOn(ReviewService, "create").mockResolvedValue({
+      ok: true,
+      statusCode: 201,
+      data: {
+        id: "rev-2",
+        transportId: "completed-match-2",
+        reviewerId: "user-1",
+        reviewerName: "Jaan Tamm",
+        revieweeId: "user-2",
+        rating: 5,
+        isPublished: true,
+        publishedAt: "2026-12-08T00:00:00Z",
+        createdAt: "2026-12-08T00:00:00Z",
+      },
+    });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={["/my-schedule?tab=needsReview"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <MySchedule />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const rateButtons = await screen.findAllByRole("button", { name: /Hinda sõitu/i });
+    await user.click(rateButtons[0]);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Kahepoolne pimehinnang/i)).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: /Saada hinnang/i }));
+    expect(
+      await screen.findByText(/mõlemad hinnangud on nüüd profiilidel nähtavad/i)
+    ).toBeInTheDocument();
   });
 });

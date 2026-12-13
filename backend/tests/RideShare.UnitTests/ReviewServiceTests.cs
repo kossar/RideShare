@@ -1,6 +1,7 @@
 using FluentAssertions;
 using RideShare.Application.Common;
 using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Notification;
 using RideShare.Application.DTOs.Review;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.Interfaces;
@@ -85,7 +86,7 @@ public class ReviewServiceTests
             fixedNow.UtcDateTime.AddDays(-14).AddMinutes(-1));
 
         var uow = new StubUnitOfWork(access);
-        var service = new ReviewService(uow, new FixedTimeProvider(fixedNow));
+        var service = new ReviewService(uow, timeProvider: new FixedTimeProvider(fixedNow));
 
         var result = await service.CreateAsync(
             new CreateReviewRequest { TransportId = transportId, Rating = 5, Comment = "Late review" },
@@ -96,21 +97,162 @@ public class ReviewServiceTests
         uow.ReviewRepo.AddedReviews.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task CreateAsync_FirstReview_SavesUnpublishedAndNotifiesCounterpart()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
+        var transportId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var access = new TransportReviewAccessInfo(
+            transportId,
+            ETransportStatus.Completed,
+            passengerId,
+            driverId,
+            fixedNow.UtcDateTime.AddHours(-3),
+            NeedUserFullName: "Liis Lepp",
+            OfferUserFullName: "Rasmus Rand",
+            OriginCity: "Tallinn",
+            DestinationCity: "Tartu");
+
+        var uow = new StubUnitOfWork(access, throwUniqueOnSave: false);
+        var notifier = new RecordingNotificationService();
+        var service = new ReviewService(uow, new FixedTimeProvider(fixedNow), notifier);
+
+        var result = await service.CreateAsync(
+            new CreateReviewRequest { TransportId = transportId, Rating = 5, Comment = "Great ride!" },
+            passengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        result.Data!.IsPublished.Should().BeFalse();
+        result.Data.PublishedAt.Should().BeNull();
+        uow.ReviewRepo.AddedReviews.Should().ContainSingle(r => !r.IsPublished && r.PublishedAt == null);
+
+        notifier.TemplatedNotifications.Should().ContainSingle();
+        var sent = notifier.TemplatedNotifications[0];
+        sent.RecipientUserId.Should().Be(driverId);
+        sent.Type.Should().Be(ENotificationType.RideUpdated);
+        sent.Template.Key.Should().Be(NotificationContentKey.CounterpartReviewSubmitted);
+        sent.Template.Params["counterpartName"].Should().Be("Liis Lepp");
+        sent.Template.Params["originCity"].Should().Be("Tallinn");
+        sent.Template.Params["destinationCity"].Should().Be("Tartu");
+        sent.LinkUrl.Should().Be($"/my-schedule?reviewTransportId={transportId}");
+        sent.RelatedTransportId.Should().Be(transportId);
+    }
+
+    [Fact]
+    public async Task CreateAsync_SecondReview_AtomicallyPublishesBothAndDoesNotNotifyCounterpart()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
+        var transportId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var access = new TransportReviewAccessInfo(
+            transportId,
+            ETransportStatus.Completed,
+            passengerId,
+            driverId,
+            fixedNow.UtcDateTime.AddHours(-3));
+
+        var existingFirstReview = new Review
+        {
+            Id = Guid.NewGuid(),
+            TransportId = transportId,
+            ReviewerId = passengerId,
+            RevieweeId = driverId,
+            Rating = 5,
+            Comment = "First"
+        };
+
+        var uow = new StubUnitOfWork(access, throwUniqueOnSave: false);
+        uow.ReviewRepo.PersistedReviews.Add(existingFirstReview);
+        var notifier = new RecordingNotificationService();
+        var service = new ReviewService(uow, new FixedTimeProvider(fixedNow), notifier);
+
+        var result = await service.CreateAsync(
+            new CreateReviewRequest { TransportId = transportId, Rating = 4, Comment = "Second" },
+            driverId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        result.Data!.IsPublished.Should().BeTrue();
+        result.Data.PublishedAt.Should().Be(fixedNow.UtcDateTime);
+        existingFirstReview.IsPublished.Should().BeTrue();
+        existingFirstReview.PublishedAt.Should().Be(fixedNow.UtcDateTime);
+        uow.ReviewRepo.AddedReviews.Should().ContainSingle(r => r.IsPublished && r.PublishedAt == fixedNow.UtcDateTime);
+        notifier.TemplatedNotifications.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CreateAsync_WhenNotificationFails_StillReturnsCreatedReview()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
+        var transportId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var access = new TransportReviewAccessInfo(
+            transportId,
+            ETransportStatus.Completed,
+            passengerId,
+            driverId,
+            fixedNow.UtcDateTime.AddHours(-3));
+
+        var uow = new StubUnitOfWork(access, throwUniqueOnSave: false);
+        var notifier = new RecordingNotificationService { ThrowOnNotify = true };
+        var service = new ReviewService(uow, new FixedTimeProvider(fixedNow), notifier);
+
+        var result = await service.CreateAsync(
+            new CreateReviewRequest { TransportId = transportId, Rating = 5, Comment = "Great ride!" },
+            passengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        result.Data!.IsPublished.Should().BeFalse();
+        uow.ClearChangeTrackerCalls.Should().Be(1);
+    }
+
     private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => utcNow;
     }
 
+    private sealed class RecordingNotificationService : INotificationService
+    {
+        public bool ThrowOnNotify { get; set; }
+        public List<(Guid RecipientUserId, ENotificationType Type, NotificationTemplate Template, string? LinkUrl, Guid? RelatedTransportId)> TemplatedNotifications { get; } = [];
+
+        public Task<NotificationsResponse> GetForUserAsync(Guid userId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, bool unreadOnly = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ServiceResult<NotificationModel>> MarkAsReadAsync(Guid notificationId, Guid actingUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<MarkAllReadResponse> MarkAllAsReadAsync(Guid actingUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<NotificationPreferencesResponse> GetPreferencesAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<NotificationPreferencesResponse> UpdatePreferencesAsync(Guid userId, UpdateNotificationPreferencesRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task NotifyAsync(Guid recipientUserId, ENotificationType type, string title, string body, string? linkUrl = null, Guid? relatedTransportId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task NotifyManyAsync(ENotificationType type, IReadOnlyList<NotificationRecipientPayload> recipients, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task NotifyTemplatedAsync(Guid recipientUserId, ENotificationType type, NotificationTemplate notificationTemplate, string? linkUrl = null, Guid? relatedTransportId = null, CancellationToken cancellationToken = default)
+        {
+            if (ThrowOnNotify)
+            {
+                throw new InvalidOperationException("Simulated notification failure.");
+            }
+
+            TemplatedNotifications.Add((recipientUserId, type, notificationTemplate, linkUrl, relatedTransportId));
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed class StubUnitOfWork : IUnitOfWork
     {
-        public StubUnitOfWork(TransportReviewAccessInfo access)
+        private readonly bool _throwUniqueOnSave;
+
+        public StubUnitOfWork(TransportReviewAccessInfo access, bool throwUniqueOnSave = true)
         {
+            _throwUniqueOnSave = throwUniqueOnSave;
             TransportRepo = new StubTransportRepository(access);
         }
 
         public StubTransportRepository TransportRepo { get; }
         public StubReviewRepository ReviewRepo { get; } = new();
         public List<object> DetachedEntities { get; } = [];
+        public int ClearChangeTrackerCalls { get; private set; }
 
         public ILocationRepository Locations => throw new NotSupportedException();
         public IVehicleRepository Vehicles => throw new NotSupportedException();
@@ -133,12 +275,32 @@ public class ReviewServiceTests
 
         public Schedule AddSchedule(Schedule schedule) => throw new NotSupportedException();
         public void Detach(object entity) => DetachedEntities.Add(entity);
-        public void ClearChangeTracker() { }
+        public void ClearChangeTracker() => ClearChangeTrackerCalls++;
 
-        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
-            throw new UniqueConstraintViolationException(
-                "IX_Reviews_ReviewerId_TransportId",
-                new InvalidOperationException("Simulated concurrent duplicate review."));
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            if (_throwUniqueOnSave)
+            {
+                throw new UniqueConstraintViolationException(
+                    "IX_Reviews_ReviewerId_TransportId",
+                    new InvalidOperationException("Simulated concurrent duplicate review."));
+            }
+
+            foreach (var added in ReviewRepo.AddedReviews)
+            {
+                if (added.Id == Guid.Empty)
+                {
+                    added.Id = Guid.NewGuid();
+                }
+
+                if (!ReviewRepo.PersistedReviews.Contains(added))
+                {
+                    ReviewRepo.PersistedReviews.Add(added);
+                }
+            }
+
+            return Task.FromResult(ReviewRepo.AddedReviews.Count);
+        }
 
         public Task<T> ExecuteInTransactionAsync<T>(
             Func<CancellationToken, Task<T>> action,
@@ -149,15 +311,36 @@ public class ReviewServiceTests
     private sealed class StubReviewRepository : IReviewRepository
     {
         public List<Review> AddedReviews { get; } = [];
+        public List<Review> PersistedReviews { get; } = [];
 
         public Task<bool> ExistsAsync(Guid reviewerId, Guid transportId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(false);
+            Task.FromResult(PersistedReviews.Any(r => !r.IsDeleted && r.ReviewerId == reviewerId && r.TransportId == transportId));
+
+        public Task<Review?> GetCounterpartReviewForTransportAsync(Guid transportId, Guid actingReviewerId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(PersistedReviews.FirstOrDefault(r => !r.IsDeleted && r.TransportId == transportId && r.ReviewerId != actingReviewerId));
 
         public Task<HashSet<Guid>> GetReviewerIdsForTransportAsync(Guid transportId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task<ReviewModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
+        public Task<ReviewModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default)
+        {
+            var r = PersistedReviews.FirstOrDefault(x => x.Id == id);
+            return Task.FromResult(r == null
+                ? null
+                : new ReviewModel
+                {
+                    Id = r.Id,
+                    TransportId = r.TransportId,
+                    ReviewerId = r.ReviewerId,
+                    ReviewerName = string.Empty,
+                    RevieweeId = r.RevieweeId,
+                    Rating = r.Rating,
+                    Comment = r.Comment,
+                    IsPublished = r.IsPublished,
+                    PublishedAt = r.PublishedAt,
+                    CreatedAt = r.CreatedAt
+                });
+        }
 
         public Task<UserRatingSummaryModel> GetSummaryForUserAsync(Guid revieweeUserId, int page, int pageSize, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();

@@ -230,12 +230,18 @@ public class PublicUserProfileTests : IClassFixture<RideShareWebApplicationFacto
             Price = 11m
         })).StatusCode.Should().Be(HttpStatusCode.Created);
 
-        // Add two reviews for the driver
+        // Add two reviews for the driver (counterpart also submits so double-blind reveal publishes immediately)
         (await passenger1.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
         {
             TransportId = match1.Id,
             Rating = 5,
             Comment = "Väga hea juht"
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await driver.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
+        {
+            TransportId = match1.Id,
+            Rating = 5,
+            Comment = "Täpne reisija"
         })).StatusCode.Should().Be(HttpStatusCode.Created);
 
         (await passenger2.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
@@ -243,6 +249,12 @@ public class PublicUserProfileTests : IClassFixture<RideShareWebApplicationFacto
             TransportId = match2.Id,
             Rating = 4,
             Comment = "Sõbralik ja täpne"
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await driver.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
+        {
+            TransportId = match2.Id,
+            Rating = 5,
+            Comment = "Hea reisija"
         })).StatusCode.Should().Be(HttpStatusCode.Created);
 
         // Inspect raw JSON for privacy boundary enforcement

@@ -407,6 +407,14 @@ public class AdListQueryProjectionTests : IClassFixture<RideShareWebApplicationF
             Comment = "Friendly passenger."
         })).StatusCode.Should().Be(HttpStatusCode.Created);
 
+        // Driver also reviews match2 so reviewer2Client's review of driver is revealed under double-blind rules
+        (await driverClient.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
+        {
+            TransportId = match2.Id,
+            Rating = 5,
+            Comment = "Polite passenger."
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+
         // Add soft-deleted reviews to verify deleted reviews are excluded from count and average.
         using (var scope = _factory.Services.CreateScope())
         {

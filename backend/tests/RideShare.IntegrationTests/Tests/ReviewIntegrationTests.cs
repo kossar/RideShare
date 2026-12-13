@@ -6,16 +6,19 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
+using RideShare.Application.DTOs.Notification;
 using RideShare.Application.DTOs.Review;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Infrastructure.Persistence;
+using RideShare.Infrastructure.Services;
 using RideShare.IntegrationTests.Factories;
 using RideShare.IntegrationTests.Helpers;
 using Xunit;
@@ -208,6 +211,15 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
         passengerReview!.Rating.Should().Be(5);
         passengerReview.Comment.Should().Be("Suurepärane juht!");
         passengerReview.ReviewerName.Should().Be("Liis Lepp");
+        passengerReview.IsPublished.Should().BeFalse();
+        passengerReview.PublishedAt.Should().BeNull();
+
+        // While only one participant has reviewed, the rating stays hidden from public summaries & profiles
+        var hiddenSummary = await (await anon.GetAsync($"api/v1/Reviews/user/{passengerReview.RevieweeId}"))
+            .Content.ReadFromJsonAsync<UserRatingSummaryModel>();
+        hiddenSummary!.ReviewCount.Should().Be(0);
+        hiddenSummary.AverageRating.Should().BeNull();
+        hiddenSummary.RecentReviews.Should().BeEmpty();
 
         // Duplicate review by same participant rejected -> 409
         (await passenger.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
@@ -221,7 +233,7 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
             .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
         scheduleAfter!.Items.Should().ContainSingle(s => s.Id == pastMatch.Id && !s.CanReview && s.HasReviewed);
 
-        // Driver can also review passenger -> 201 Created
+        // Driver can also review passenger -> 201 Created and atomically publishes both reviews
         var driverReviewResp = await driver.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
         {
             TransportId = pastMatch.Id,
@@ -229,6 +241,9 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
             Comment = "Täpne ja sõbralik reisija"
         });
         driverReviewResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var driverReview = await driverReviewResp.Content.ReadFromJsonAsync<ReviewModel>();
+        driverReview!.IsPublished.Should().BeTrue();
+        driverReview.PublishedAt.Should().NotBeNull();
 
         // Public user rating summary endpoint reflects driver's rating
         var driverSummary = await (await anon.GetAsync($"api/v1/Reviews/user/{passengerReview.RevieweeId}"))
@@ -319,6 +334,14 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
             revResp.StatusCode.Should().Be(HttpStatusCode.Created);
             var created = await revResp.Content.ReadFromJsonAsync<ReviewModel>();
             driverUserId ??= created!.RevieweeId;
+
+            // Counterpart also reviews so the review is revealed under double-blind rules
+            (await driver.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
+            {
+                TransportId = match.Id,
+                Rating = 5,
+                Comment = $"Driver review {i + 1}"
+            })).StatusCode.Should().Be(HttpStatusCode.Created);
         }
 
         // Page 1 (pageSize=2) of 3 reviews
@@ -448,5 +471,181 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
             Comment = "Updated review"
         });
         replacementResp.StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    [Fact]
+    public async Task Reviews_DoubleBlindReveal_HidesUnpublishedAcrossEndpoints_NotifiesCounterpart_AndRevealsOnSecondSubmissionOr14DaySweep()
+    {
+        using var passenger = CreateClient();
+        using var driver = CreateClient();
+        using var anon = CreateClient();
+
+        var passengerToken = await RegisterAsync(passenger, $"dbl-p-{Guid.NewGuid():N}@rideshare.ee", "Liis", "Lepp");
+        var driverToken = await RegisterAsync(driver, $"dbl-d-{Guid.NewGuid():N}@rideshare.ee", "Rasmus", "Rand");
+
+        passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+        driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+
+        var driverProfile = await (await driver.GetAsync("api/v1/Account/Profile"))
+            .Content.ReadFromJsonAsync<UserProfile>();
+        var passengerProfile = await (await passenger.GetAsync("api/v1/Account/Profile"))
+            .Content.ReadFromJsonAsync<UserProfile>();
+        var driverId = driverProfile!.Id;
+        var passengerId = passengerProfile!.Id;
+
+        // Ride 1: passenger submits first -> unpublished, hidden across all public endpoints + reviewee export, notifies driver
+        var match1Id = await CreatePastAcceptedMatchAsync(passenger, driver);
+        var firstReviewResp = await passenger.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
+        {
+            TransportId = match1Id,
+            Rating = 5,
+            Comment = "Honest hidden review"
+        });
+        firstReviewResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var firstReview = await firstReviewResp.Content.ReadFromJsonAsync<ReviewModel>();
+        firstReview!.IsPublished.Should().BeFalse();
+        firstReview.PublishedAt.Should().BeNull();
+
+        // Driver creates an upcoming offer & passenger creates an upcoming need so listing projections can be checked
+        var driverUpcomingOffer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "333CCC" },
+            AvailableSeatCount = 3,
+            Price = 14m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(5)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var passengerUpcomingNeed = await (await passenger.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            PersonCount = 1,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(5)
+        })).Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        // Verify hidden on: Reviews/user, public-profile, Account/Profile, TransportOffers list/detail/minRating, Transports/{id} Submitter, Driver ExportData
+        var summaryBefore = await anon.GetFromJsonAsync<UserRatingSummaryModel>($"api/v1/Reviews/user/{driverId}");
+        summaryBefore!.ReviewCount.Should().Be(0);
+        summaryBefore.AverageRating.Should().BeNull();
+        summaryBefore.RecentReviews.Should().BeEmpty();
+
+        var publicBefore = await passenger.GetFromJsonAsync<PublicUserProfileModel>($"api/v1/Users/{driverId}/public-profile");
+        publicBefore!.ReviewCount.Should().Be(0);
+        publicBefore.AverageRating.Should().BeNull();
+        publicBefore.RecentReviews.Items.Should().BeEmpty();
+
+        var ownProfileBefore = await driver.GetFromJsonAsync<UserProfile>("api/v1/Account/Profile");
+        ownProfileBefore!.ReviewCount.Should().Be(0);
+        ownProfileBefore.AverageRating.Should().BeNull();
+
+        var offerListBefore = await anon.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportOffers?pageSize=50");
+        offerListBefore!.Items.Should().ContainSingle(o => o.Id == driverUpcomingOffer!.Id && o.PosterReviewCount == 0 && o.PosterAverageRating == null);
+
+        var minRatingOffers = await anon.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportOffers?minRating=4&pageSize=50");
+        minRatingOffers!.Items.Should().NotContain(o => o.Id == driverUpcomingOffer!.Id);
+
+        var offerDetailBefore = await anon.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{driverUpcomingOffer!.Id}");
+        offerDetailBefore!.Poster!.ReviewCount.Should().Be(0);
+        offerDetailBefore.Poster.AverageRating.Should().BeNull();
+
+        var match1DetailBefore = await passenger.GetFromJsonAsync<TransportMatchModel>($"api/v1/Transports/{match1Id}");
+        match1DetailBefore!.Submitter!.ReviewCount.Should().Be(0);
+        match1DetailBefore.Submitter.AverageRating.Should().BeNull();
+
+        var driverExportBefore = await driver.GetFromJsonAsync<AccountDataExportModel>("api/v1/Account/ExportData");
+        driverExportBefore!.Reviews.Should().NotContain(r => r.Id == firstReview.Id);
+
+        var passengerExportBefore = await passenger.GetFromJsonAsync<AccountDataExportModel>("api/v1/Account/ExportData");
+        passengerExportBefore!.Reviews.Should().ContainSingle(r => r.Id == firstReview.Id && r.Direction == "Given");
+
+        // Driver received notification inviting them to submit their review within 14 days
+        var driverNotifs = await driver.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications");
+        driverNotifs!.Items.Should().ContainSingle(n =>
+            n.TemplateKey == "notification.counterpartReviewSubmitted"
+            && n.RelatedTransportId == match1Id
+            && n.LinkUrl == $"/my-schedule?reviewTransportId={match1Id}");
+
+        // Counterpart (driver) submits second review -> atomically publishes BOTH reviews without notifying passenger
+        var secondReviewResp = await driver.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
+        {
+            TransportId = match1Id,
+            Rating = 4,
+            Comment = "Great passenger too!"
+        });
+        secondReviewResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var secondReview = await secondReviewResp.Content.ReadFromJsonAsync<ReviewModel>();
+        secondReview!.IsPublished.Should().BeTrue();
+        secondReview.PublishedAt.Should().NotBeNull();
+
+        var passengerNotifsAfter = await passenger.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications");
+        passengerNotifsAfter!.Items.Should().NotContain(n =>
+            n.TemplateKey == "notification.counterpartReviewSubmitted"
+            && n.RelatedTransportId == match1Id);
+
+        // Both reviews are now public across all endpoints
+        var driverSummaryAfter = await anon.GetFromJsonAsync<UserRatingSummaryModel>($"api/v1/Reviews/user/{driverId}");
+        driverSummaryAfter!.ReviewCount.Should().Be(1);
+        driverSummaryAfter.AverageRating.Should().Be(5.0);
+        driverSummaryAfter.RecentReviews.Should().ContainSingle(r => r.Id == firstReview.Id && r.IsPublished);
+
+        var passengerSummaryAfter = await anon.GetFromJsonAsync<UserRatingSummaryModel>($"api/v1/Reviews/user/{passengerId}");
+        passengerSummaryAfter!.ReviewCount.Should().Be(1);
+        passengerSummaryAfter.AverageRating.Should().Be(4.0);
+
+        var offerListAfter = await anon.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportOffers?pageSize=50");
+        offerListAfter!.Items.Should().ContainSingle(o => o.Id == driverUpcomingOffer.Id && o.PosterReviewCount == 1 && o.PosterAverageRating == 5.0);
+
+        var needListAfter = await anon.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportNeeds?pageSize=50");
+        needListAfter!.Items.Should().ContainSingle(n => n.Id == passengerUpcomingNeed!.Id && n.PosterReviewCount == 1 && n.PosterAverageRating == 4.0);
+
+        var needDetailAfter = await anon.GetFromJsonAsync<TransportNeedModel>($"api/v1/TransportNeeds/{passengerUpcomingNeed!.Id}");
+        needDetailAfter!.Poster!.ReviewCount.Should().Be(1);
+        needDetailAfter.Poster.AverageRating.Should().Be(4.0);
+
+        var match1DetailAfter = await passenger.GetFromJsonAsync<TransportMatchModel>($"api/v1/Transports/{match1Id}");
+        match1DetailAfter!.Submitter!.ReviewCount.Should().Be(1);
+        match1DetailAfter.Submitter.AverageRating.Should().Be(5.0);
+
+        // Ride 2: passenger submits within window, then ride ages past 14 days -> RideCompletion sweep auto-publishes
+        var match2Id = await CreatePastAcceptedMatchAsync(passenger, driver);
+        var soloReviewResp = await passenger.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
+        {
+            TransportId = match2Id,
+            Rating = 3,
+            Comment = "Revealed after 14 days"
+        });
+        soloReviewResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var soloReview = await soloReviewResp.Content.ReadFromJsonAsync<ReviewModel>();
+        soloReview!.IsPublished.Should().BeFalse();
+
+        // Running sweep while ride is < 14 days old does NOT publish soloReview
+        var backgroundService = _factory.Services.GetServices<IHostedService>()
+            .OfType<RideCompletionBackgroundService>()
+            .Single();
+        await backgroundService.RunSweepOnceAsync();
+
+        var beforeExpirySummary = await anon.GetFromJsonAsync<UserRatingSummaryModel>($"api/v1/Reviews/user/{driverId}");
+        beforeExpirySummary!.ReviewCount.Should().Be(1);
+
+        // Age ride 2 StartAt beyond 14 days -> sweep publishes soloReview (average becomes (5+3)/2 = 4.0)
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var match2 = await db.Transports.Include(t => t.TransportNeed).SingleAsync(t => t.Id == match2Id);
+            match2.TransportNeed!.StartAt = DateTime.UtcNow.AddDays(-14).AddMinutes(-5);
+            await db.SaveChangesAsync();
+        }
+
+        await backgroundService.RunSweepOnceAsync();
+
+        var afterExpirySummary = await anon.GetFromJsonAsync<UserRatingSummaryModel>($"api/v1/Reviews/user/{driverId}");
+        afterExpirySummary!.ReviewCount.Should().Be(2);
+        afterExpirySummary.AverageRating.Should().Be(4.0);
+        afterExpirySummary.RecentReviews.Should().Contain(r => r.Id == soloReview.Id && r.IsPublished && r.PublishedAt != null);
     }
 }

@@ -25,7 +25,8 @@ public enum NotificationContentKey
     InstantBookDriverConfirmed,
     DepartureReminder,
     SeatRequestUpdated,
-    RideCheckInUpdated
+    RideCheckInUpdated,
+    CounterpartReviewSubmitted
 }
 
 public sealed record NotificationTemplate(
@@ -55,6 +56,7 @@ public sealed record NotificationTemplate(
         NotificationContentKey.DepartureReminder => "notification.departureReminder",
         NotificationContentKey.SeatRequestUpdated => "notification.seatRequestUpdated",
         NotificationContentKey.RideCheckInUpdated => "notification.rideCheckInUpdated",
+        NotificationContentKey.CounterpartReviewSubmitted => "notification.counterpartReviewSubmitted",
         _ => "notification.generic"
     };
 
@@ -128,6 +130,7 @@ public static class NotificationLocalizer
                 ? ("Kohasoovi muudeti", "Reisija uuendas oma ootel kohasoovi sinu sõidupakkumisel.")
                 : ("Seat request updated", "A passenger updated their pending seat request on your ride offer."),
             NotificationContentKey.RideCheckInUpdated => RenderRideCheckInUpdated(p, isEstonian),
+            NotificationContentKey.CounterpartReviewSubmitted => RenderCounterpartReviewSubmitted(p, isEstonian),
             _ => (string.Empty, string.Empty)
         };
 
@@ -363,6 +366,35 @@ public static class NotificationLocalizer
             var body = string.IsNullOrWhiteSpace(counterpart)
                 ? $"Your ride ({route}) is complete. Leave a rating and review to help the community."
                 : $"Your ride ({route}) with {counterpart.Trim()} is complete. Leave a rating and review to help the community.";
+            return (title, body);
+        }
+    }
+
+    private static (string Title, string Body) RenderCounterpartReviewSubmitted(IReadOnlyDictionary<string, string> p, bool isEstonian)
+    {
+        var origin = p.GetValueOrDefault("originCity");
+        var dest = p.GetValueOrDefault("destinationCity");
+        var hasRoute = !string.IsNullOrWhiteSpace(origin) && !string.IsNullOrWhiteSpace(dest);
+        var counterpart = p.GetValueOrDefault("counterpartName");
+
+        if (isEstonian)
+        {
+            var title = hasRoute
+                ? $"Uus hinnang ootab: {origin!.Trim()} → {dest!.Trim()}"
+                : "Sinu sõidukaaslane jättis sulle hinnangu";
+            var body = string.IsNullOrWhiteSpace(counterpart)
+                ? "Sinu sõidukaaslane jättis sulle hinnangu — saada oma hinnang 14 päeva jooksul, et seda näha."
+                : $"{counterpart.Trim()} jättis sulle hinnangu — saada oma hinnang 14 päeva jooksul, et seda näha.";
+            return (title, body);
+        }
+        else
+        {
+            var title = hasRoute
+                ? $"New review waiting: {origin!.Trim()} → {dest!.Trim()}"
+                : "Your co-traveler left you a review";
+            var body = string.IsNullOrWhiteSpace(counterpart)
+                ? "Your co-traveler left you a review — submit yours within 14 days to view it."
+                : $"{counterpart.Trim()} left you a review — submit yours within 14 days to view it.";
             return (title, body);
         }
     }

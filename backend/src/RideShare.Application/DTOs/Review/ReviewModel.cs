@@ -16,5 +16,7 @@ public class ReviewModel
     public string? DestinationCity { get; set; }
     public int Rating { get; set; }
     public string? Comment { get; set; }
+    public bool IsPublished { get; set; }
+    public DateTime? PublishedAt { get; set; }
     public DateTime CreatedAt { get; set; }
 }

@@ -21,7 +21,13 @@ public sealed record TransportReviewAccessInfo(
     ETransportStatus Status,
     Guid NeedUserId,
     Guid OfferUserId,
-    DateTime StartAt);
+    DateTime StartAt,
+    bool NeedUserIsDeleted = false,
+    bool OfferUserIsDeleted = false,
+    string? NeedUserFullName = null,
+    string? OfferUserFullName = null,
+    string? OriginCity = null,
+    string? DestinationCity = null);
 
 public sealed record DueRideCompletionInfo(
     Guid TransportId,
@@ -177,6 +183,8 @@ public interface ITransportRepository
             cancellationToken: cancellationToken);
     Task<TransportChatAccessInfo?> GetChatAccessInfoAsync(Guid id, CancellationToken cancellationToken = default);
     Task<TransportReviewAccessInfo?> GetReviewAccessInfoAsync(Guid id, CancellationToken cancellationToken = default);
+    Task LockForReviewSubmissionAsync(Guid transportId, CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
     Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default);
     Task<bool> HasActiveSubmissionForOfferAsync(Guid offerId, Guid userId, CancellationToken cancellationToken = default);
     Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default);

@@ -37,6 +37,8 @@ const sampleProfile: PublicUserProfileModel = {
         destinationCity: "Tartu",
         rating: 5,
         comment: "Väga täpne ja sõbralik juht.",
+        isPublished: true,
+        publishedAt: "2026-12-01T14:30:00Z",
         createdAt: "2026-12-01T14:30:00Z",
       },
       {
@@ -50,6 +52,8 @@ const sampleProfile: PublicUserProfileModel = {
         destinationCity: "Tallinn",
         rating: 4,
         comment: null,
+        isPublished: true,
+        publishedAt: "2026-11-20T09:00:00Z",
         createdAt: "2026-11-20T09:00:00Z",
       },
     ],

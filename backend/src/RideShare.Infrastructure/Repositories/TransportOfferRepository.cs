@@ -721,10 +721,10 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             PosterFirstName = to.User != null ? to.User.FirstName : null,
             PosterEmailConfirmed = to.User != null && to.User.EmailConfirmed,
             PosterReviewCount = to.User != null
-                ? to.User.ReviewsReceived!.Count(r => !r.IsDeleted)
+                ? to.User.ReviewsReceived!.Count(r => !r.IsDeleted && r.IsPublished)
                 : 0,
             PosterAverageRating = to.User != null
-                ? to.User.ReviewsReceived!.Where(r => !r.IsDeleted).Average(r => (double?)r.Rating)
+                ? to.User.ReviewsReceived!.Where(r => !r.IsDeleted && r.IsPublished).Average(r => (double?)r.Rating)
                 : null,
             VehicleMake = to.Vehicle != null ? to.Vehicle.Make : null,
             VehicleModel = to.Vehicle != null ? to.Vehicle.Model : null,
@@ -816,10 +816,10 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                         ContactUnlocked = contactUnlocked,
                         EmailConfirmed = to.User.EmailConfirmed,
                         ReviewCount = to.User.ReviewsReceived != null
-                            ? to.User.ReviewsReceived.Count(r => !r.IsDeleted)
+                            ? to.User.ReviewsReceived.Count(r => !r.IsDeleted && r.IsPublished)
                             : 0,
                         AverageRating = to.User.ReviewsReceived != null
-                            ? to.User.ReviewsReceived.Where(r => !r.IsDeleted).Average(r => (double?)r.Rating)
+                            ? to.User.ReviewsReceived.Where(r => !r.IsDeleted && r.IsPublished).Average(r => (double?)r.Rating)
                             : null
                     },
                 AvailableSeatCount = to.AvailableSeatCount,

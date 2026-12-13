@@ -19,17 +19,20 @@ public class RideCompletionService : IRideCompletionService
     private readonly INotificationService _notificationService;
     private readonly ILogger<RideCompletionService> _logger;
     private readonly IRealtimeNotifier _realtimeNotifier;
+    private readonly TimeProvider _timeProvider;
 
     public RideCompletionService(
         IUnitOfWork unitOfWork,
         INotificationService notificationService,
         ILogger<RideCompletionService> logger,
-        IRealtimeNotifier? realtimeNotifier = null)
+        IRealtimeNotifier? realtimeNotifier = null,
+        TimeProvider? timeProvider = null)
     {
         _unitOfWork = unitOfWork;
         _notificationService = notificationService;
         _logger = logger;
         _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public async Task<int> CompleteDueRidesAsync(
@@ -38,7 +41,7 @@ public class RideCompletionService : IRideCompletionService
         DateTime? utcNow = null,
         CancellationToken cancellationToken = default)
     {
-        var nowUtc = utcNow ?? DateTime.UtcNow;
+        var nowUtc = utcNow ?? _timeProvider.GetUtcNow().UtcDateTime;
         var effectiveGrace = gracePeriod < TimeSpan.Zero ? TimeSpan.Zero : gracePeriod;
         var effectiveBatchSize = batchSize <= 0 ? DefaultBatchSize : Math.Min(batchSize, MaxBatchSize);
         var cutoffUtc = nowUtc - effectiveGrace;
@@ -55,6 +58,11 @@ public class RideCompletionService : IRideCompletionService
             cancellationToken);
 
         var totalExpired = await ExpireOverdueSubmittedMatchesAsync(
+            nowUtc,
+            effectiveBatchSize,
+            cancellationToken);
+
+        await PublishExpiredWindowReviewsAsync(
             nowUtc,
             effectiveBatchSize,
             cancellationToken);
@@ -303,6 +311,55 @@ public class RideCompletionService : IRideCompletionService
         }
 
         return totalExpired;
+    }
+
+    private async Task PublishExpiredWindowReviewsAsync(
+        DateTime nowUtc,
+        int effectiveBatchSize,
+        CancellationToken cancellationToken)
+    {
+        var windowCutoffUtc = nowUtc - ReviewService.ReviewSubmissionWindow;
+        var totalPublished = 0;
+
+        try
+        {
+            for (var batchIndex = 0; batchIndex < MaxBatchesPerSweep; batchIndex++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var publishedInBatch = await _unitOfWork.Reviews.PublishExpiredWindowReviewsAsync(
+                    windowCutoffUtc,
+                    nowUtc,
+                    effectiveBatchSize,
+                    cancellationToken);
+
+                totalPublished += publishedInBatch;
+                if (publishedInBatch < effectiveBatchSize || publishedInBatch == 0)
+                {
+                    break;
+                }
+            }
+
+            if (totalPublished > 0)
+            {
+                _logger.LogInformation(
+                    "Published {PublishedCount} review(s) whose 14-day blind window expired at {UtcNow}.",
+                    totalPublished,
+                    nowUtc);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _unitOfWork.ClearChangeTracker();
+            _logger.LogWarning(
+                ex,
+                "Failed to publish expired-window reviews at {UtcNow}.",
+                nowUtc);
+        }
     }
 
     private async Task SendExpirationNotificationSafelyAsync(
