@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Localization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using RideShare.API.Configuration;
 using RideShare.Application.Common;
@@ -134,11 +135,12 @@ public class AccountController : ControllerBase
     [HttpPost]
     [AllowAnonymous]
     [Produces("application/json")]
-    [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
-    public async Task<IActionResult> Logout([FromBody] LogoutRequest? dto, CancellationToken cancellationToken)
+    public async Task<IActionResult> Logout(
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] LogoutRequest? dto = null,
+        CancellationToken cancellationToken = default)
     {
         var result = await _accountService.LogoutAsync(dto, User.GetUserId(), User.GetSessionId(), cancellationToken);
         return result.Outcome switch
