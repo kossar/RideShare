@@ -273,7 +273,7 @@ public class NoShowDisputeCooldownAndReviewModerationTests : IClassFixture<RideS
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var t2 = await db.Transports.SingleAsync(t => t.Id == match2.Id);
-            t2.NoShowReportedAt = DateTime.UtcNow.AddHours(-49);
+            db.Entry(t2).Property(x => x.NoShowReportedAt).CurrentValue = DateTime.UtcNow.AddHours(-49);
             await db.SaveChangesAsync();
         }
 

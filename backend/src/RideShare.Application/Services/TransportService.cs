@@ -208,8 +208,7 @@ public class TransportService : ITransportService
                 {
                     UserId = driverUserId,
                     TransportNeedId = need.Id,
-                    TransportOffer = counterOffer,
-                    Status = ETransportStatus.Submitted
+                    TransportOffer = counterOffer
                 };
 
                 _unitOfWork.Transports.Add(transport);
@@ -397,10 +396,12 @@ public class TransportService : ITransportService
                     TransportNeed = counterNeed,
                     PickupStopId = request.PickupStopId,
                     DropoffStopId = request.DropoffStopId,
-                    EstimatedPickupAt = estimatedPickupAt,
-                    Status = status,
-                    WasAccepted = status == ETransportStatus.Accepted
+                    EstimatedPickupAt = estimatedPickupAt
                 };
+                if (status == ETransportStatus.Accepted)
+                {
+                    transport.ConfirmInstantBooking();
+                }
 
                 _unitOfWork.Transports.Add(transport);
                 await _unitOfWork.SaveChangesAsync(ct);
@@ -1188,22 +1189,18 @@ public class TransportService : ITransportService
                 var offerUserId = transport.TransportOffer!.UserId;
                 var counterpartUserId = actingUserId == needUserId ? offerUserId : needUserId;
                 var targetAdId = transport.TransportNeed.IsAd ? transport.TransportNeedId : transport.TransportOfferId;
-                var targetAdType = transport.TransportNeed.IsAd ? "Need" : "Offer";
+                var targetAdType = transport.TransportNeed.IsAd ? EReportTargetAdType.Need : EReportTargetAdType.Offer;
                 var reportReason = normalizedReason == null
                     ? $"No-show reported on ride match {transport.Id}."
                     : $"No-show reported: {normalizedReason}";
 
-                _unitOfWork.Reports.Add(new Report
-                {
-                    ReporterId = actingUserId,
-                    TargetUserId = counterpartUserId != actingUserId ? counterpartUserId : null,
-                    TargetAdId = targetAdId,
-                    TargetAdType = targetAdType,
-                    TransportId = transport.Id,
-                    Category = EReportCategory.NoShow,
-                    Reason = reportReason.Length <= 1000 ? reportReason : reportReason[..1000],
-                    Status = EReportStatus.Open
-                });
+                _unitOfWork.Reports.Add(Report.CreateForNoShow(
+                    actingUserId,
+                    transport.Id,
+                    counterpartUserId != actingUserId ? counterpartUserId : null,
+                    targetAdId,
+                    targetAdType,
+                    reportReason.Length <= Report.MaxReasonLength ? reportReason : reportReason[..Report.MaxReasonLength]));
                 await _unitOfWork.SaveChangesAsync(ct);
 
                 NotificationTemplate? cooldownWarningTemplate = null;
@@ -1363,30 +1360,24 @@ public class TransportService : ITransportService
                             CommitInfo: null);
                     }
 
-                    report.DisputedAt = utcNow;
-                    report.DisputedByUserId = actingUserId;
-                    report.DisputeReason = normalizedReason;
+                    report.FileNoShowDispute(actingUserId, normalizedReason, utcNow);
                 }
                 else
                 {
                     var targetAdId = transport.TransportNeed!.IsAd ? transport.TransportNeedId : transport.TransportOfferId;
-                    var targetAdType = transport.TransportNeed.IsAd ? "Need" : "Offer";
-                    _unitOfWork.Reports.Add(new Report
-                    {
-                        ReporterId = transport.NoShowReportedByUserId.Value,
-                        TargetUserId = actingUserId,
-                        TargetAdId = targetAdId,
-                        TargetAdType = targetAdType,
-                        TransportId = transport.Id,
-                        Category = EReportCategory.NoShow,
-                        Reason = string.IsNullOrWhiteSpace(transport.NoShowReason)
-                            ? $"No-show reported on ride match {transport.Id}."
-                            : $"No-show reported: {transport.NoShowReason}",
-                        DisputedAt = utcNow,
-                        DisputedByUserId = actingUserId,
-                        DisputeReason = normalizedReason,
-                        Status = EReportStatus.Open
-                    });
+                    var targetAdType = transport.TransportNeed.IsAd ? EReportTargetAdType.Need : EReportTargetAdType.Offer;
+                    var fallbackReason = string.IsNullOrWhiteSpace(transport.NoShowReason)
+                        ? $"No-show reported on ride match {transport.Id}."
+                        : $"No-show reported: {transport.NoShowReason}";
+                    var fallbackReport = Report.CreateForNoShow(
+                        transport.NoShowReportedByUserId.Value,
+                        transport.Id,
+                        actingUserId,
+                        targetAdId,
+                        targetAdType,
+                        fallbackReason.Length <= Report.MaxReasonLength ? fallbackReason : fallbackReason[..Report.MaxReasonLength]);
+                    fallbackReport.FileNoShowDispute(actingUserId, normalizedReason, utcNow);
+                    _unitOfWork.Reports.Add(fallbackReport);
                 }
 
                 await _unitOfWork.SaveChangesAsync(ct);

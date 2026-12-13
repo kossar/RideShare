@@ -442,15 +442,23 @@ public class NotificationServiceTests
         {
             var copies = Persisted
                 .Where(p => !p.IsDeleted && p.UserId == userId)
-                .Select(p => new UserNotificationPreference
+                .Select(p =>
                 {
-                    Id = p.Id,
-                    UserId = p.UserId,
-                    NotificationType = p.NotificationType,
-                    EmailEnabled = p.EmailEnabled,
-                    PushEnabled = p.PushEnabled,
-                    InAppEnabled = p.InAppEnabled,
-                    IsDeleted = p.IsDeleted
+                    var copy = new UserNotificationPreference
+                    {
+                        Id = p.Id,
+                        UserId = p.UserId,
+                        NotificationType = p.NotificationType,
+                        EmailEnabled = p.EmailEnabled,
+                        PushEnabled = p.PushEnabled,
+                        InAppEnabled = p.InAppEnabled
+                    };
+                    if (p.IsDeleted)
+                    {
+                        copy.SoftDelete(p.DeletedAt ?? DateTime.UtcNow);
+                    }
+
+                    return copy;
                 })
                 .ToList();
             TrackedCopies.AddRange(copies);

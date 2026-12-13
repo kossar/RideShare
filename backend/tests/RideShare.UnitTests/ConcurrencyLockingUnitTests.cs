@@ -109,7 +109,7 @@ public class ConcurrencyLockingUnitTests
             NeedRepo =
             {
                 Need = need,
-                OnLock = n => n.IsDeleted = true
+                OnLock = n => n.SoftDelete(DateTime.UtcNow)
             }
         };
 
@@ -200,7 +200,7 @@ public class ConcurrencyLockingUnitTests
             OfferRepo =
             {
                 Offer = offer,
-                OnLock = o => o.IsDeleted = true
+                OnLock = o => o.SoftDelete(DateTime.UtcNow)
             }
         };
 
@@ -391,7 +391,7 @@ public class ConcurrencyLockingUnitTests
             LocationRepo =
             {
                 Locations = { [loc.Id] = loc },
-                OnLock = l => l.IsDeleted = true
+                OnLock = l => l.SoftDelete(DateTime.UtcNow)
             }
         };
 
@@ -495,7 +495,7 @@ public class ConcurrencyLockingUnitTests
                     callLog.Add($"lock:{o.Id}");
                     if (o.Id == offer1.Id)
                     {
-                        o.IsDeleted = true;
+                        o.SoftDelete(DateTime.UtcNow);
                     }
                 }
             },

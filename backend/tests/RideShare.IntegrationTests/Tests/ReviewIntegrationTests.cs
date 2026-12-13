@@ -474,8 +474,7 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var entity = await db.Reviews.SingleAsync(r => r.Id == firstReview!.Id);
-            entity.IsDeleted = true;
-            entity.DeletedAt = DateTime.UtcNow;
+            entity.SoftDelete(DateTime.UtcNow);
             await db.SaveChangesAsync();
         }
 

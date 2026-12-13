@@ -220,7 +220,7 @@ public class PublicUserProfileTests : IClassFixture<RideShareWebApplicationFacto
             var n2 = await db.TransportNeed.SingleAsync(n => n.Id == pastNeed2.Id);
             n2.StartAt = DateTime.UtcNow.AddHours(-4);
             var t1 = await db.Transports.SingleAsync(t => t.Id == match1.Id);
-            t1.Status = ETransportStatus.Completed;
+            t1.Complete();
             await db.SaveChangesAsync();
         }
 

@@ -127,8 +127,7 @@ public class UserBlockRepository : BaseRepository<UserBlock>, IUserBlockReposito
 
         foreach (var block in blocks)
         {
-            block.IsDeleted = true;
-            block.DeletedAt = deletedAtUtc;
+            block.SoftDelete(deletedAtUtc);
         }
 
         return blocks.Count;

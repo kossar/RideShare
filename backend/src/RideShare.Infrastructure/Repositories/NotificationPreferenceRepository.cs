@@ -89,8 +89,7 @@ public class NotificationPreferenceRepository
 
         foreach (var item in items)
         {
-            item.IsDeleted = true;
-            item.DeletedAt = deletedAtUtc;
+            item.SoftDelete(deletedAtUtc);
         }
 
         return items.Count;

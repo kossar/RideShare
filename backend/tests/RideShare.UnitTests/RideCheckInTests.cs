@@ -260,9 +260,34 @@ public class RideCheckInTests
             TransportNeed = need,
             TransportOfferId = offer.Id,
             TransportOffer = offer,
-            Status = status,
             CreatedAt = startAt.AddDays(-1)
         };
+        switch (status)
+        {
+            case ETransportStatus.Submitted:
+                break;
+            case ETransportStatus.Accepted:
+                transport.Accept(startAt.AddHours(-12));
+                break;
+            case ETransportStatus.Denied:
+                transport.Decline(startAt.AddHours(-12));
+                break;
+            case ETransportStatus.Completed:
+                transport.Accept(startAt.AddHours(-12));
+                transport.Complete();
+                break;
+            case ETransportStatus.Cancelled:
+                transport.Accept(startAt.AddHours(-12));
+                transport.Cancel("Cancelled in test", passengerId, startAt.AddHours(-6));
+                break;
+            case ETransportStatus.NoShow:
+                transport.Accept(startAt.AddHours(-12));
+                transport.ReportNoShow(passengerId, startAt.AddHours(1));
+                break;
+            case ETransportStatus.Expired:
+                transport.Expire();
+                break;
+        }
 
         var timeProvider = new FixedTimeProvider(startAt + offsetFromStart);
         var repo = new FakeTransportRepository(transport, timeProvider);

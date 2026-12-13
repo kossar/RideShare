@@ -69,14 +69,12 @@ public class ModerationService : IModerationService
                 $"Report reason cannot exceed {CreateReportRequestValidator.MaxReasonLength} characters.");
         }
 
-        Guid? resolvedTargetUserId = request.TargetUserId;
-        string? normalizedAdType = null;
-
         if (request.TargetAdId.HasValue && request.TargetReviewId.HasValue)
         {
             return ServiceResult.BadRequest<ReportModel>("Cannot specify both a target listing and a target review.");
         }
 
+        Report report;
         if (request.TargetReviewId.HasValue)
         {
             var review = await _unitOfWork.Reviews.GetByIdAsync(request.TargetReviewId.Value, cancellationToken);
@@ -90,13 +88,20 @@ public class ModerationService : IModerationService
                 return ServiceResult.BadRequest<ReportModel>("You cannot report your own review.");
             }
 
-            resolvedTargetUserId = review.ReviewerId;
+            report = Report.CreateForReview(
+                reporterUserId,
+                request.TargetReviewId.Value,
+                review.ReviewerId,
+                parsedCategory,
+                sanitizedReason);
         }
         else if (request.TargetAdId.HasValue)
         {
+            EReportTargetAdType targetAdType;
+            Guid targetOwnerUserId;
             if (string.Equals(request.TargetAdType, "Need", StringComparison.OrdinalIgnoreCase))
             {
-                normalizedAdType = "Need";
+                targetAdType = EReportTargetAdType.Need;
                 var need = await _unitOfWork.TransportNeeds.GetActiveEntityByIdAsync(request.TargetAdId.Value, cancellationToken);
                 if (need == null || !need.IsAd)
                 {
@@ -108,11 +113,11 @@ public class ModerationService : IModerationService
                     return ServiceResult.BadRequest<ReportModel>("You cannot report your own listing.");
                 }
 
-                resolvedTargetUserId = need.UserId;
+                targetOwnerUserId = need.UserId;
             }
             else if (string.Equals(request.TargetAdType, "Offer", StringComparison.OrdinalIgnoreCase))
             {
-                normalizedAdType = "Offer";
+                targetAdType = EReportTargetAdType.Offer;
                 var offer = await _unitOfWork.TransportOffers.GetActiveEntityByIdAsync(request.TargetAdId.Value, cancellationToken);
                 if (offer == null || !offer.IsAd)
                 {
@@ -124,42 +129,43 @@ public class ModerationService : IModerationService
                     return ServiceResult.BadRequest<ReportModel>("You cannot report your own listing.");
                 }
 
-                resolvedTargetUserId = offer.UserId;
+                targetOwnerUserId = offer.UserId;
             }
             else
             {
                 return ServiceResult.BadRequest<ReportModel>("TargetAdType must be 'Need' or 'Offer'.");
             }
+
+            report = Report.CreateForAd(
+                reporterUserId,
+                request.TargetAdId.Value,
+                targetAdType,
+                targetOwnerUserId,
+                parsedCategory,
+                sanitizedReason);
         }
-        else if (resolvedTargetUserId.HasValue)
+        else if (request.TargetUserId.HasValue)
         {
-            if (resolvedTargetUserId.Value == reporterUserId)
+            if (request.TargetUserId.Value == reporterUserId)
             {
                 return ServiceResult.BadRequest<ReportModel>("You cannot report yourself.");
             }
 
-            if (!await _unitOfWork.Reports.ActiveUserExistsAsync(resolvedTargetUserId.Value, cancellationToken))
+            if (!await _unitOfWork.Reports.ActiveUserExistsAsync(request.TargetUserId.Value, cancellationToken))
             {
                 return ServiceResult.NotFound<ReportModel>("Target user not found.");
             }
-        }
 
-        if (resolvedTargetUserId.HasValue && resolvedTargetUserId.Value == reporterUserId)
-        {
-            return ServiceResult.BadRequest<ReportModel>("You cannot report yourself.");
+            report = Report.CreateForUser(
+                reporterUserId,
+                request.TargetUserId.Value,
+                parsedCategory,
+                sanitizedReason);
         }
-
-        var report = new Report
+        else
         {
-            ReporterId = reporterUserId,
-            TargetUserId = resolvedTargetUserId,
-            TargetAdId = request.TargetAdId,
-            TargetAdType = normalizedAdType,
-            TargetReviewId = request.TargetReviewId,
-            Category = parsedCategory,
-            Reason = sanitizedReason,
-            Status = EReportStatus.Open
-        };
+            return ServiceResult.BadRequest<ReportModel>("Either a target user, target listing, or target review must be specified.");
+        }
 
         _unitOfWork.Reports.Add(report);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -230,13 +236,25 @@ public class ModerationService : IModerationService
                     PostCommit: (ResolveReportPostCommitInfo?)null);
             }
 
+            if (report.Status != EReportStatus.Open)
+            {
+                return (
+                    Failure: ServiceResult.Conflict<ReportModel>(
+                        $"Report has already been {report.Status.ToString().ToLowerInvariant()}."),
+                    PostCommit: (ResolveReportPostCommitInfo?)null);
+            }
+
             var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
             var wasDisputed = report.DisputedAt.HasValue;
 
-            report.Status = parsedStatus;
-            report.ResolutionNote = note;
-            report.ResolvedByUserId = adminUserId;
-            report.ResolvedAt = utcNow;
+            if (parsedStatus == EReportStatus.Resolved)
+            {
+                report.Resolve(adminUserId, note, utcNow);
+            }
+            else
+            {
+                report.Dismiss(adminUserId, note, utcNow);
+            }
 
             Guid? notifyUserId = null;
             NotificationTemplate? notifyTemplate = null;

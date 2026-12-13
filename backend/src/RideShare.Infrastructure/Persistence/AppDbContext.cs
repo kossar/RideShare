@@ -386,7 +386,7 @@ public class AppDbContext : IdentityDbContext<
 
         builder.Entity<Report>().Property(r => r.Reason).HasMaxLength(1000).IsRequired();
         builder.Entity<Report>().Property(r => r.DisputeReason).HasMaxLength(500);
-        builder.Entity<Report>().Property(r => r.TargetAdType).HasMaxLength(16);
+        builder.Entity<Report>().Property(r => r.TargetAdType).HasConversion<string>().HasMaxLength(16);
         builder.Entity<Report>().Property(r => r.ResolutionNote).HasMaxLength(500);
         builder.Entity<Report>().HasIndex(r => new { r.IsDeleted, r.Status, r.CreatedAt });
         builder.Entity<Report>().HasIndex(r => new { r.IsDeleted, r.Status, r.Category, r.CreatedAt });
@@ -594,8 +594,7 @@ public class AppDbContext : IdentityDbContext<
                     break;
                 case EntityState.Deleted:
                     entry.State = EntityState.Modified;
-                    entry.Entity.IsDeleted = true;
-                    entry.Entity.DeletedAt = DateTime.UtcNow;
+                    entry.Entity.SoftDelete(DateTime.UtcNow);
                     break;
             }
         }

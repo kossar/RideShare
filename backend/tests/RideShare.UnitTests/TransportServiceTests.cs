@@ -19,7 +19,7 @@ public class TransportServiceTests
     public async Task DeclineAsync_WhenLockedReloadShowsCancelled_ReturnsConflictWithoutTransitionOrNotification()
     {
         var harness = CreateOfferMatchHarness(ETransportStatus.Submitted);
-        harness.OnLockAction = t => t.Status = ETransportStatus.Cancelled;
+        harness.OnLockAction = t => t.Cancel("Concurrent cancel");
 
         var result = await harness.Service.DeclineAsync(harness.Transport.Id, harness.DriverId);
 
@@ -34,7 +34,7 @@ public class TransportServiceTests
     public async Task CancelAsync_WhenLockedReloadShowsDenied_ReturnsConflictWithoutTransitionOrNotification()
     {
         var harness = CreateOfferMatchHarness(ETransportStatus.Submitted);
-        harness.OnLockAction = t => t.Status = ETransportStatus.Denied;
+        harness.OnLockAction = t => t.Decline(DateTime.UtcNow);
 
         var result = await harness.Service.CancelAsync(
             harness.Transport.Id,
@@ -360,9 +360,8 @@ public class TransportServiceTests
             ETransportStatus.NoShow,
             startAt: fixedNow.UtcDateTime.AddHours(-60),
             isNeedAd: false,
-            timeProvider: new MutableTimeProvider(fixedNow));
-        expiredHarness.Transport.NoShowReportedByUserId = expiredHarness.PassengerId;
-        expiredHarness.Transport.NoShowReportedAt = fixedNow.UtcDateTime.AddHours(-49);
+            timeProvider: new MutableTimeProvider(fixedNow),
+            noShowReportedAtUtc: fixedNow.UtcDateTime.AddHours(-49));
         var expiredDispute = await expiredHarness.Service.DisputeNoShowAsync(
             expiredHarness.Transport.Id,
             new DisputeNoShowRequest { Reason = "Too late" },
@@ -601,9 +600,13 @@ public class TransportServiceTests
     [Fact]
     public async Task GetByIdAsync_WhenViewerIsParticipantAndAdDeleted_ReturnsMatch()
     {
-        var harness = CreateOfferMatchHarness(ETransportStatus.Cancelled);
-        harness.Transport.TransportOffer!.IsDeleted = true;
-        harness.Transport.CancellationReason = "Listing was deleted by owner.";
+        var harness = CreateMatchHarness(
+            ETransportStatus.Cancelled,
+            startAt: null,
+            isNeedAd: false,
+            timeProvider: null,
+            cancellationReason: "Listing was deleted by owner.");
+        harness.Transport.TransportOffer!.SoftDelete(DateTime.UtcNow);
 
         var result = await harness.Service.GetByIdAsync(harness.Transport.Id, harness.PassengerId);
 
@@ -801,7 +804,7 @@ public class TransportServiceTests
     public async Task UpdateRequestAsync_WhenLockedReloadShowsDecision_ReturnsConflictWithoutSavingOrNotifying()
     {
         var harness = CreateOfferMatchHarness(ETransportStatus.Submitted);
-        harness.OnLockAction = t => t.Status = ETransportStatus.Accepted;
+        harness.OnLockAction = t => t.Accept(DateTime.UtcNow);
 
         var result = await harness.Service.UpdateRequestAsync(
             harness.Transport.Id,
@@ -881,9 +884,12 @@ public class TransportServiceTests
         ETransportStatus initialStatus,
         DateTime? startAt,
         bool isNeedAd,
-        TimeProvider? timeProvider)
+        TimeProvider? timeProvider,
+        DateTime? noShowReportedAtUtc = null,
+        string? cancellationReason = null)
     {
         var effectiveStartAt = startAt ?? DateTime.UtcNow.AddDays(2);
+        var nowUtc = timeProvider?.GetUtcNow().UtcDateTime ?? DateTime.UtcNow;
         var driverId = Guid.NewGuid();
         var passengerId = Guid.NewGuid();
         var needId = Guid.NewGuid();
@@ -915,9 +921,34 @@ public class TransportServiceTests
             TransportNeedId = needId,
             TransportNeed = need,
             TransportOfferId = offerId,
-            TransportOffer = offer,
-            Status = initialStatus
+            TransportOffer = offer
         };
+
+        switch (initialStatus)
+        {
+            case ETransportStatus.Submitted:
+                break;
+            case ETransportStatus.Accepted:
+                transport.Accept(nowUtc);
+                break;
+            case ETransportStatus.Denied:
+                transport.Decline(nowUtc);
+                break;
+            case ETransportStatus.Cancelled:
+                transport.Cancel(cancellationReason);
+                break;
+            case ETransportStatus.Completed:
+                transport.Accept(nowUtc);
+                transport.Complete();
+                break;
+            case ETransportStatus.NoShow:
+                transport.Accept(nowUtc);
+                transport.ReportNoShow(passengerId, noShowReportedAtUtc ?? nowUtc);
+                break;
+            case ETransportStatus.Expired:
+                transport.Expire();
+                break;
+        }
 
         var unitOfWork = new StubUnitOfWork(transport);
         var notifications = new StubNotificationService();
@@ -1076,23 +1107,25 @@ public class TransportServiceTests
                 return Task.FromResult(false);
             }
 
-            target.Status = newStatus;
-            if (respondedAtUtc.HasValue)
+            switch (newStatus)
             {
-                target.RespondedAt = respondedAtUtc.Value;
-            }
-
-            if (wasAccepted.HasValue)
-            {
-                target.WasAccepted = wasAccepted.Value;
-            }
-
-            if (newStatus == ETransportStatus.Cancelled)
-            {
-                target.CancellationReason = cancellationReason;
-                target.CancelledByUserId = cancelledByUserId;
-                target.CancelledAt = cancelledAtUtc;
-                target.IsLateCancellation = isLateCancellation ?? false;
+                case ETransportStatus.Accepted:
+                    target.Accept(respondedAtUtc ?? DateTime.UtcNow);
+                    break;
+                case ETransportStatus.Denied:
+                    target.Decline(respondedAtUtc ?? DateTime.UtcNow);
+                    break;
+                case ETransportStatus.Cancelled:
+                    target.Cancel(cancellationReason, cancelledByUserId, cancelledAtUtc, isLateCancellation ?? false);
+                    break;
+                case ETransportStatus.Completed:
+                    target.Complete();
+                    break;
+                case ETransportStatus.Expired:
+                    target.Expire();
+                    break;
+                default:
+                    throw new InvalidOperationException($"Unsupported decision transition to '{newStatus}'.");
             }
 
             return Task.FromResult(true);
@@ -1112,8 +1145,7 @@ public class TransportServiceTests
                     return Task.FromResult(false);
                 }
 
-                target.Status = ETransportStatus.Completed;
-                target.ReviewRemindersClaimedUntilUtc = reviewRemindersClaimedUntilUtc;
+                target.Complete(reviewRemindersClaimedUntilUtc);
                 return Task.FromResult(true);
             }
         }
@@ -1259,8 +1291,7 @@ public class TransportServiceTests
                     return Task.FromResult(false);
                 }
 
-                transport.ReviewRemindersClaimedUntilUtc = leaseUntilUtc;
-                return Task.FromResult(true);
+                return Task.FromResult(transport.TryClaimReviewReminders(utcNow, leaseUntilUtc));
             }
         }
 
@@ -1270,7 +1301,7 @@ public class TransportServiceTests
             {
                 if (transportId == transport.Id && transport.ReviewRemindersProcessedAt == null)
                 {
-                    transport.ReviewRemindersClaimedUntilUtc = null;
+                    transport.ReleaseReviewRemindersClaim();
                 }
             }
 
@@ -1283,8 +1314,7 @@ public class TransportServiceTests
             {
                 if (transportId == transport.Id && transport.ReviewRemindersProcessedAt == null)
                 {
-                    transport.ReviewRemindersProcessedAt = processedAtUtc;
-                    transport.ReviewRemindersClaimedUntilUtc = null;
+                    transport.MarkReviewRemindersProcessed(processedAtUtc);
                 }
             }
 
@@ -1298,10 +1328,7 @@ public class TransportServiceTests
                 return Task.FromResult(false);
             }
 
-            target.Status = ETransportStatus.NoShow;
-            target.NoShowReportedByUserId = reportedByUserId;
-            target.NoShowReportedAt = reportedAtUtc;
-            target.NoShowReason = reason;
+            target.ReportNoShow(reportedByUserId, reportedAtUtc, reason);
             return Task.FromResult(true);
         }
         public Task<IReadOnlyList<OverdueSubmittedMatchInfo>> GetOverdueSubmittedAsync(DateTime utcNow, int batchSize, CancellationToken cancellationToken = default) =>

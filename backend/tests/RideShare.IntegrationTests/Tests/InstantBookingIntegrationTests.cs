@@ -178,9 +178,10 @@ public class InstantBookingIntegrationTests : IClassFixture<RideShareWebApplicat
         {
             UserId = reviewerId,
             TransportNeed = need,
-            TransportOffer = offer,
-            Status = ETransportStatus.Completed
+            TransportOffer = offer
         };
+        transport.Accept(DateTime.UtcNow.AddDays(-3));
+        transport.Complete();
         db.Transports.Add(transport);
         await db.SaveChangesAsync();
 

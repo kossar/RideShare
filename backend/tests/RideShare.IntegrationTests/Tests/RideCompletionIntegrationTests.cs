@@ -816,9 +816,7 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
         {
             var db = setupScope.ServiceProvider.GetRequiredService<AppDbContext>();
             var entity = await db.Transports.SingleAsync(t => t.Id == match.Id);
-            entity.Status = ETransportStatus.Completed;
-            entity.ReviewRemindersProcessedAt = null;
-            entity.ReviewRemindersClaimedUntilUtc = null;
+            entity.Complete();
             await db.SaveChangesAsync();
         }
 

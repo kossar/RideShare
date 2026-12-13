@@ -2246,9 +2246,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
                 await WaitForPostgresLockWaiterAsync(db1, blockTask);
 
                 var tr1 = await db1.Transports.SingleAsync(t => t.Id == match.Id);
-                tr1.Status = ETransportStatus.Accepted;
-                tr1.WasAccepted = true;
-                tr1.RespondedAt = DateTime.UtcNow;
+                tr1.Accept(DateTime.UtcNow);
                 await db1.SaveChangesAsync();
                 await tx1.CommitAsync();
 
@@ -2351,9 +2349,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
                 await WaitForPostgresLockWaiterAsync(db1, cascadeTask);
 
                 var tr1 = await db1.Transports.SingleAsync(t => t.Id == match.Id);
-                tr1.Status = ETransportStatus.NoShow;
-                tr1.NoShowReportedByUserId = passengerId;
-                tr1.NoShowReportedAt = DateTime.UtcNow;
+                tr1.ReportNoShow(passengerId, DateTime.UtcNow);
                 await db1.SaveChangesAsync();
                 await tx1.CommitAsync();
 
