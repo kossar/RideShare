@@ -216,6 +216,13 @@ public class ValidatorTests
         requestValidator.Validate(new RequestForOfferRequest { PersonCount = 0 }).IsValid.Should().BeFalse();
         requestValidator.Validate(new RequestForOfferRequest { PersonCount = 1, Price = -5m }).IsValid.Should().BeFalse();
 
+        var updateRequestValidator = new UpdateTransportRequestValidator();
+        updateRequestValidator.Validate(new UpdateTransportRequest { PersonCount = 2, Price = 15m, Description = "Near gate" }).IsValid.Should().BeTrue();
+        updateRequestValidator.Validate(new UpdateTransportRequest { PersonCount = 0 }).IsValid.Should().BeFalse();
+        updateRequestValidator.Validate(new UpdateTransportRequest { PersonCount = 51 }).IsValid.Should().BeFalse();
+        updateRequestValidator.Validate(new UpdateTransportRequest { PersonCount = 1, Price = -1m }).IsValid.Should().BeFalse();
+        updateRequestValidator.Validate(new UpdateTransportRequest { PersonCount = 1, Description = new string('x', 513) }).IsValid.Should().BeFalse();
+
         var cancelValidator = new CancelTransportRequestValidator();
         cancelValidator.Validate(new CancelTransportRequest()).IsValid.Should().BeTrue();
         cancelValidator.Validate(new CancelTransportRequest { Reason = null }).IsValid.Should().BeTrue();

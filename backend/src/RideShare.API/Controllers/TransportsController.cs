@@ -122,6 +122,30 @@ public class TransportsController : ControllerBase
     }
 
     /// <summary>
+    /// Passenger updates a pending (Submitted) seat request in place without cancelling the match or chat thread.
+    /// </summary>
+    [HttpPut("{id:guid}")]
+    [Idempotent]
+    [EnableRateLimiting("write")]
+    [Consumes("application/json")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<TransportMatchModel>> UpdateRequest(
+        Guid id,
+        [FromBody] UpdateTransportRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _transportService.UpdateRequestAsync(id, request, User.GetUserId()!.Value, cancellationToken);
+        return this.ToActionResult(result);
+    }
+
+    /// <summary>
     /// Listing owner accepts a submitted ride match.
     /// </summary>
     [HttpPost("{id:guid}/accept")]

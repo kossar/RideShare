@@ -751,6 +751,132 @@ public class TransportServiceTests
         submittedHarness.Transport.WasAccepted.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task UpdateRequestAsync_WhenSubmittedAndCapacitySufficient_UpdatesCounterNeedLocksAndNotifiesDriverWithoutCancelling()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
+        var timeProvider = new MutableTimeProvider(fixedNow);
+        var harness = CreateMatchHarness(
+            ETransportStatus.Submitted,
+            startAt: fixedNow.UtcDateTime.AddHours(6),
+            isNeedAd: false,
+            timeProvider: timeProvider);
+        harness.Transport.TransportOffer!.AvailableSeatCount = 4;
+        harness.UnitOfWork.TransportRepo.AcceptedSegments = [new BookedSegmentInfo(null, null, 1)];
+
+        var result = await harness.Service.UpdateRequestAsync(
+            harness.Transport.Id,
+            new UpdateTransportRequest
+            {
+                PersonCount = 3,
+                Price = 42m,
+                Description = "  Pickup by bus stop  "
+            },
+            harness.PassengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        result.Data!.Id.Should().Be(harness.Transport.Id);
+        result.Data.Status.Should().Be("Submitted");
+        result.Data.PersonCount.Should().Be(3);
+        result.Data.Price.Should().Be(42m);
+        result.Data.Description.Should().Be("Pickup by bus stop");
+
+        harness.Transport.Status.Should().Be(ETransportStatus.Submitted);
+        harness.Transport.TransportNeed!.PersonCount.Should().Be(3);
+        harness.Transport.TransportNeed.Price.Should().Be(42m);
+        harness.Transport.TransportNeed.Description.Should().Be("Pickup by bus stop");
+        harness.UnitOfWork.TransactionCount.Should().Be(1);
+        harness.UnitOfWork.TransportRepo.LockCalls.Should().Be(1);
+        harness.Notifications.SentCalls.Should().Be(1);
+        harness.Notifications.LastRecipientId.Should().Be(harness.DriverId);
+        harness.Notifications.LastNotificationType.Should().Be(ENotificationType.RideUpdated);
+        harness.Realtime.StatusEvents.Should().ContainSingle(e =>
+            e.Event.TransportId == harness.Transport.Id
+            && e.Event.Status == "Submitted"
+            && e.Participants.Contains(harness.PassengerId)
+            && e.Participants.Contains(harness.DriverId));
+    }
+
+    [Fact]
+    public async Task UpdateRequestAsync_WhenLockedReloadShowsDecision_ReturnsConflictWithoutSavingOrNotifying()
+    {
+        var harness = CreateOfferMatchHarness(ETransportStatus.Submitted);
+        harness.OnLockAction = t => t.Status = ETransportStatus.Accepted;
+
+        var result = await harness.Service.UpdateRequestAsync(
+            harness.Transport.Id,
+            new UpdateTransportRequest { PersonCount = 2, Price = 20m },
+            harness.PassengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        harness.UnitOfWork.TransportRepo.LockCalls.Should().Be(1);
+        harness.Notifications.SentCalls.Should().Be(0);
+        harness.Realtime.StatusEvents.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task UpdateRequestAsync_WhenAfterDepartureOrOverCapacityOrUnauthorized_ReturnsExpectedErrors()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
+        var timeProvider = new MutableTimeProvider(fixedNow);
+
+        var pastHarness = CreateMatchHarness(
+            ETransportStatus.Submitted,
+            startAt: fixedNow.UtcDateTime.AddMinutes(-5),
+            isNeedAd: false,
+            timeProvider: timeProvider);
+        var pastResult = await pastHarness.Service.UpdateRequestAsync(
+            pastHarness.Transport.Id,
+            new UpdateTransportRequest { PersonCount = 1, Price = 10m },
+            pastHarness.PassengerId);
+        pastResult.Outcome.Should().Be(ServiceOutcome.Conflict);
+        pastHarness.Notifications.SentCalls.Should().Be(0);
+
+        var overCapHarness = CreateMatchHarness(
+            ETransportStatus.Submitted,
+            startAt: fixedNow.UtcDateTime.AddHours(3),
+            isNeedAd: false,
+            timeProvider: timeProvider);
+        overCapHarness.Transport.TransportOffer!.AvailableSeatCount = 3;
+        overCapHarness.UnitOfWork.TransportRepo.AcceptedSegments = [new BookedSegmentInfo(null, null, 2)];
+        var overCapResult = await overCapHarness.Service.UpdateRequestAsync(
+            overCapHarness.Transport.Id,
+            new UpdateTransportRequest { PersonCount = 2, Price = 20m },
+            overCapHarness.PassengerId);
+        overCapResult.Outcome.Should().Be(ServiceOutcome.Conflict);
+        overCapHarness.Notifications.SentCalls.Should().Be(0);
+
+        var driverForbidden = await overCapHarness.Service.UpdateRequestAsync(
+            overCapHarness.Transport.Id,
+            new UpdateTransportRequest { PersonCount = 1, Price = 10m },
+            overCapHarness.DriverId);
+        driverForbidden.Outcome.Should().Be(ServiceOutcome.Forbidden);
+
+        var bystanderForbidden = await overCapHarness.Service.UpdateRequestAsync(
+            overCapHarness.Transport.Id,
+            new UpdateTransportRequest { PersonCount = 1, Price = 10m },
+            Guid.NewGuid());
+        bystanderForbidden.Outcome.Should().Be(ServiceOutcome.Forbidden);
+    }
+
+    [Fact]
+    public async Task UpdateRequestAsync_WhenValuesUnchanged_ReturnsSuccessWithoutDuplicateNotification()
+    {
+        var harness = CreateOfferMatchHarness(ETransportStatus.Submitted);
+        harness.Transport.TransportNeed!.PersonCount = 1;
+        harness.Transport.TransportNeed.Price = 15m;
+        harness.Transport.TransportNeed.Description = "Corner";
+
+        var result = await harness.Service.UpdateRequestAsync(
+            harness.Transport.Id,
+            new UpdateTransportRequest { PersonCount = 1, Price = 15m, Description = "  Corner  " },
+            harness.PassengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        harness.Notifications.SentCalls.Should().Be(0);
+        harness.Realtime.StatusEvents.Should().BeEmpty();
+    }
+
     private static TestHarness CreateMatchHarness(
         ETransportStatus initialStatus,
         DateTime? startAt,
@@ -904,6 +1030,7 @@ public class TransportServiceTests
         public int TransitionCalls { get; private set; }
         public bool RejectTransition { get; set; }
         public Action<Transport>? OnLock { get; set; }
+        public IReadOnlyList<BookedSegmentInfo> AcceptedSegments { get; set; } = [];
 
         public Task<Transport?> GetByIdForDecisionAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult<Transport?>(id == transport.Id ? transport : null);
@@ -989,16 +1116,24 @@ public class TransportServiceTests
                 TransportOfferId = transport.TransportOfferId,
                 SubmitterUserId = transport.UserId,
                 Status = transport.Status.ToString(),
+                PersonCount = transport.TransportNeed?.PersonCount ?? 0,
+                AvailableSeatCount = transport.TransportOffer?.AvailableSeatCount ?? 0,
+                Price = transport.TransportNeed?.IsAd == true
+                    ? (transport.TransportOffer?.Price ?? 0)
+                    : (transport.TransportNeed?.Price ?? 0),
+                Description = transport.TransportNeed?.IsAd == true
+                    ? transport.TransportOffer?.Description
+                    : transport.TransportNeed?.Description,
                 CancellationReason = transport.CancellationReason,
                 NoShowReason = transport.NoShowReason
             });
         }
 
         public Task<int> GetAcceptedSeatCountForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(0);
+            Task.FromResult(AcceptedSegments.Sum(s => s.PersonCount));
 
         public Task<IReadOnlyList<BookedSegmentInfo>> GetAcceptedBookedSegmentsForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<BookedSegmentInfo>>([]);
+            Task.FromResult(AcceptedSegments);
 
         public Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
@@ -1288,6 +1423,7 @@ public class TransportServiceTests
         public Func<Task>? OnNotifyManyAsync { get; set; }
         public int SentCalls { get; private set; }
         public Guid? LastRecipientId { get; private set; }
+        public ENotificationType? LastNotificationType { get; private set; }
         public List<(ENotificationType Type, IReadOnlyList<NotificationRecipientPayload> Recipients)> ManyBatches { get; } = [];
 
         public Task NotifyAsync(
@@ -1306,6 +1442,7 @@ public class TransportServiceTests
 
             SentCalls++;
             LastRecipientId = recipientUserId;
+            LastNotificationType = type;
             return Task.CompletedTask;
         }
 

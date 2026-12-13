@@ -1,4 +1,5 @@
 import ChatIcon from "@mui/icons-material/ChatBubbleOutline";
+import EditIcon from "@mui/icons-material/EditOutlined";
 import FlagIcon from "@mui/icons-material/FlagOutlined";
 import ShareIcon from "@mui/icons-material/ShareOutlined";
 import StarIcon from "@mui/icons-material/StarRounded";
@@ -435,8 +436,10 @@ export interface ActiveUserMatchCardProps {
   routeInfo?: MatchRouteInfo;
   adOwnerUserId?: string;
   adOwnerName?: string | null;
+  canEdit?: boolean;
   canRequestAgain?: boolean;
   onOpenChat: (target: ChatTarget) => void;
+  onEdit?: () => void;
   onRequestCancel: (matchId: string) => void;
   onComplete?: (matchId: string) => void;
   onReportNoShow?: (matchId: string) => void;
@@ -455,8 +458,10 @@ export const ActiveUserMatchCard = ({
   routeInfo,
   adOwnerUserId,
   adOwnerName,
+  canEdit = false,
   canRequestAgain = false,
   onOpenChat,
+  onEdit,
   onRequestCancel,
   onComplete,
   onReportNoShow,
@@ -510,6 +515,11 @@ export const ActiveUserMatchCard = ({
                 {ToTextHelper.dateToText(match.estimatedPickupAt, lang)}
               </>
             ) : null}
+          </Typography>
+        ) : null}
+        {match.description ? (
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+            {match.description}
           </Typography>
         ) : null}
         {!match.contactUnlocked && match.status === "Submitted" ? (
@@ -574,6 +584,17 @@ export const ActiveUserMatchCard = ({
               onClick={() => onShareTrip(match.id!)}
             >
               {t("trips.shareStatus")}
+            </Button>
+          ) : null}
+          {canEdit && onEdit && match.id ? (
+            <Button
+              variant="outlined"
+              size="small"
+              startIcon={<EditIcon fontSize="small" />}
+              disabled={isBusy}
+              onClick={onEdit}
+            >
+              {t("matching.editRequest")}
             </Button>
           ) : null}
           {match.canCancel && match.id ? (
