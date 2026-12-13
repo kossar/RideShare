@@ -21,6 +21,7 @@ Follow this repeatable loop for `/ticket` (auto-picks the next ready issue) or `
 
 ## Step 2: Brief Plan (Autonomous)
 - Think through key decisions, affected files, migration impact, and test plan before coding.
+- **Layer placement & domain invariants (backend changes):** Explicitly decide before writing code what belongs in `RideShare.Domain` (entities, value objects, state transitions, invariants keeping invalid states unrepresentable), `RideShare.Application` (cohesive use-case orchestration, `ServiceResult`/`ApiErrorCodes`, validators, SQL projections), and `RideShare.API` (thin controller/hub binding, `[Authorize]`, `ControllerProblemExtensions`) — never dump business logic, Identity/repository access, or `IConfiguration` into controllers/hubs or bloat existing god-services.
 - **Do not pause for user plan approval** — proceed directly to Step 3 unless the issue has genuinely ambiguous requirements or a risky breaking/data-loss decision.
 - Record the key design decisions in the PR description (Step 6) so they remain permanently linked to the issue and commit after merge. For repo-wide architectural decisions, add an ADR in `docs/adr/`.
 

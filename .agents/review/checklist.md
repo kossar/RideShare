@@ -10,13 +10,17 @@ Reviewers must cite these stable IDs (e.g., `[SEC-01]`, `[BE-03]`) for every fin
 - `SEC-05`: Missing or bypassed input validation (`FluentValidation` / `zod`) or unbounded pagination/payload size.
 
 ## Backend (`BE-*`)
-- `BE-01`: Architecture violation (Domain/Application referencing Infrastructure/API, or business logic dumped directly in controllers).
+- `BE-01`: Layer dependency violation — `RideShare.Domain` or `RideShare.Application` referencing Infrastructure/API/EF Core/ASP.NET Core, or a new regression added to `ArchitectureTests` allowlists.
 - `BE-02`: Unbounded query or `.Include(...)` entity graph on a list/read endpoint instead of SQL `.Select(...)` projection + `.AsNoTracking()`.
 - `BE-03`: Missing `PagedResult<T>` / `PaginationParams` on list endpoint or missing DB index for new filter/sort columns.
-- `BE-04`: `DateTime.Now` used instead of `DateTime.UtcNow` (breaks Npgsql `timestamptz`).
+- `BE-04`: Inconsistent clock usage — `DateTime.Now` used (breaks Npgsql `timestamptz`), wall-clock `DateTime.UtcNow` used instead of injected `TimeProvider`, or `DateTime.UtcNow` mixed inside a `TimeProvider`-injected service.
 - `BE-05`: API contract changed without regenerating `contracts/openapi.json` and `web/src/api/generated.ts`.
 - `BE-06`: Missing EF migration, unsafe/destructive migration, or missing rollback consideration.
 - `BE-07`: Swallowed exceptions, wrong HTTP status code, or non-`ProblemDetails` error response.
+- `BE-08`: Fat controller or SignalR hub — injects `UserManager`/`SignInManager`, `IUnitOfWork`/repositories, or `IConfiguration`, constructs/mutates `RideShare.Domain.Entities` directly, maps DTOs manually, or performs multi-step orchestration instead of calling a single Application service method and returning via `ControllerProblemExtensions`.
+- `BE-09`: Anemic domain model or representable invalid state — state transitions, invariants, or coupled fields modeled as public-setter property bags or scattered service checks instead of encapsulated methods, value objects, or enums in `RideShare.Domain`.
+- `BE-10`: Non-unified service result or control flow — uses ad-hoc raw error code strings instead of `ApiErrorCodes`, invents a parallel result type instead of `ServiceResult`/`ServiceResult<T>`, or throws custom rollback exceptions for normal control flow.
+- `BE-11`: God-service bloat or copy-pasted cross-cutting helper — adds unrelated responsibilities to an oversized service instead of cohesive domain/application components, or duplicates validation/mapping/error-handling helpers across services.
 
 ## Frontend (`FE-*`)
 - `FE-01`: Hand-edited `web/src/api/generated.ts` or duplicated DTO interfaces instead of importing from `src/api/types.ts`.
