@@ -17,6 +17,29 @@ export function isEmailVerificationRequiredError(
   return response?.statusCode === 403 && response?.errorCode === "email_verification_required";
 }
 
+/**
+ * Outcome of a silent token refresh attempt.
+ * - `refreshed`: a new access token was issued and should be used to retry the failed request.
+ * - `transient_error`: connectivity or server/rate-limit failure; preserve existing auth/refresh token.
+ * - `rejected`: terminal auth failure (e.g. invalid/revoked refresh token); clear local auth state.
+ */
+export type TokenRefreshResult =
+  { status: "refreshed"; token: string } | { status: "transient_error" } | { status: "rejected" };
+
+export type TokenRefreshHandler = () => Promise<TokenRefreshResult | string | null>;
+
+/**
+ * Returns `true` when an Account/Refresh HTTP status represents a terminal auth rejection
+ * (4xx client/auth errors other than transient 408 Request Timeout and 429 Too Many Requests).
+ * Network failures (`0`) and `5xx` responses return `false` so still-valid refresh tokens are preserved.
+ */
+export function isTerminalRefreshFailure(statusCode?: number | null): boolean {
+  if (typeof statusCode !== "number") {
+    return false;
+  }
+  return statusCode >= 400 && statusCode < 500 && statusCode !== 408 && statusCode !== 429;
+}
+
 export interface IPagedResult<T> {
   items: T[];
   page: number;
@@ -28,8 +51,8 @@ export interface IPagedResult<T> {
 
 export abstract class BaseService {
   private static onUnauthorized?: () => void;
-  private static onTokenRefresh?: () => Promise<string | null>;
-  private static refreshPromise: Promise<string | null> | null = null;
+  private static onTokenRefresh?: TokenRefreshHandler;
+  private static refreshPromise: Promise<TokenRefreshResult> | null = null;
   private static onConnectivityChange?: (unreachable: boolean) => void;
 
   protected static axios = (() => {
@@ -73,14 +96,16 @@ export abstract class BaseService {
             BaseService.onTokenRefresh
           ) {
             originalConfig._retry = true;
-            const newToken = await BaseService.runSingleFlightRefresh();
-            if (newToken) {
+            const refreshResult = await BaseService.runSingleFlightRefresh();
+            if (refreshResult.status === "refreshed") {
               const headers = AxiosHeaders.from(originalConfig.headers as AxiosHeaders);
-              headers.set("Authorization", `Bearer ${newToken}`);
+              headers.set("Authorization", `Bearer ${refreshResult.token}`);
               originalConfig.headers = headers;
               return BaseService.axios.request(originalConfig);
             }
-            BaseService.onUnauthorized?.();
+            if (refreshResult.status === "rejected") {
+              BaseService.onUnauthorized?.();
+            }
             return Promise.reject(error);
           }
 
@@ -106,16 +131,31 @@ export abstract class BaseService {
     return (headers as Record<string, unknown>).Authorization;
   }
 
-  private static async runSingleFlightRefresh(): Promise<string | null> {
+  private static normalizeRefreshResult(
+    result: TokenRefreshResult | string | null | undefined
+  ): TokenRefreshResult {
+    if (typeof result === "string") {
+      return result ? { status: "refreshed", token: result } : { status: "rejected" };
+    }
+    if (!result) {
+      return { status: "rejected" };
+    }
+    if (result.status === "refreshed" && !result.token) {
+      return { status: "rejected" };
+    }
+    return result;
+  }
+
+  private static async runSingleFlightRefresh(): Promise<TokenRefreshResult> {
     if (!this.onTokenRefresh) {
-      return null;
+      return { status: "rejected" };
     }
     if (!this.refreshPromise) {
       this.refreshPromise = (async () => {
         try {
-          return await this.onTokenRefresh!();
+          return BaseService.normalizeRefreshResult(await this.onTokenRefresh!());
         } catch {
-          return null;
+          return { status: "transient_error" };
         } finally {
           this.refreshPromise = null;
         }
@@ -128,7 +168,7 @@ export abstract class BaseService {
     this.onUnauthorized = handler;
   }
 
-  static setTokenRefreshHandler(handler?: () => Promise<string | null>): void {
+  static setTokenRefreshHandler(handler?: TokenRefreshHandler): void {
     this.onTokenRefresh = handler;
     this.refreshPromise = null;
   }
