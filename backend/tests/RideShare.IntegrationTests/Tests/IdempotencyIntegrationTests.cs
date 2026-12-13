@@ -926,8 +926,8 @@ public class IdempotencyIntegrationTests : IClassFixture<RideShareWebApplication
         public Task<PagedResult<SavedAlertModel>> GetAllByUserAsync(Guid userId, int page = 1, int pageSize = 20, CancellationToken cancellationToken = default) =>
             Task.FromResult(new PagedResult<SavedAlertModel>());
 
-        public Task<SavedAlertModel?> GetByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<SavedAlertModel?>(null);
+        public Task<ServiceResult<SavedAlertModel>> GetByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(ServiceResult.NotFound<SavedAlertModel>("Saved alert not found."));
 
         public Task<ServiceResult<SavedAlertModel>> CreateAsync(CreateSavedAlertRequest request, Guid userId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
@@ -941,8 +941,8 @@ public class IdempotencyIntegrationTests : IClassFixture<RideShareWebApplication
         public Task<ServiceResult<PagedResult<RideShare.Application.DTOs.Ad.TransportAdListModel>>> GetMatchesAsync(Guid id, Guid userId, int page = 1, int pageSize = 20, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task<bool> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(false);
+        public Task<ServiceResult> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(ServiceResult.NotFound("Saved alert not found."));
 
         public Task NotifyMatchingAlertsAsync(AlertMatchContext context, CancellationToken cancellationToken = default)
         {

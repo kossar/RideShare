@@ -167,7 +167,7 @@ public class UserBlockService : IUserBlockService
         return ServiceResult.Ok(dto);
     }
 
-    public async Task<ServiceResult<bool>> UnblockUserAsync(
+    public async Task<ServiceResult> UnblockUserAsync(
         Guid blockerId,
         Guid blockedUserId,
         CancellationToken cancellationToken = default)
@@ -175,11 +175,11 @@ public class UserBlockService : IUserBlockService
         var block = await _unitOfWork.UserBlocks.GetActiveBlockAsync(blockerId, blockedUserId, cancellationToken);
         if (block == null)
         {
-            return ServiceResult.NotFound<bool>("Block entry not found.");
+            return ServiceResult.NotFound("Block entry not found.");
         }
 
         _unitOfWork.UserBlocks.Remove(block);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return ServiceResult.Ok(true);
+        return ServiceResult.Ok();
     }
 }

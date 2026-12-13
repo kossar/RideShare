@@ -87,9 +87,7 @@ public class DevicesController : ControllerBase
         }
 
         var result = await _deviceService.UnregisterByTokenAsync(pushToken, User.GetUserId()!.Value, cancellationToken);
-        return result.Outcome == ServiceOutcome.Success
-            ? NoContent()
-            : this.ToProblemActionResult(result);
+        return this.ToNoContentActionResult(result);
     }
 
     /// <summary>
@@ -106,8 +104,6 @@ public class DevicesController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _deviceService.UnregisterByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
-        return result.Outcome == ServiceOutcome.Success
-            ? NoContent()
-            : this.ToProblemActionResult(result);
+        return this.ToNoContentActionResult(result);
     }
 }

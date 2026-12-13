@@ -2036,7 +2036,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
                 await db1.SaveChangesAsync();
                 await tx1.CommitAsync();
 
-                (await deleteScheduleTask).Should().BeTrue();
+                (await deleteScheduleTask).IsSuccess.Should().BeTrue();
             }
         }
         else

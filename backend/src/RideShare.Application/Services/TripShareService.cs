@@ -133,7 +133,7 @@ public class TripShareService : ITripShareService
         return ServiceResult.Ok(ToModel(share, normalizedBaseUrl));
     }
 
-    public async Task<ServiceResult<bool>> RevokeShareLinkAsync(
+    public async Task<ServiceResult> RevokeShareLinkAsync(
         Guid transportId,
         Guid actingUserId,
         CancellationToken cancellationToken = default)
@@ -141,12 +141,12 @@ public class TripShareService : ITripShareService
         var access = await _unitOfWork.Transports.GetShareAccessInfoAsync(transportId, cancellationToken);
         if (access == null)
         {
-            return ServiceResult.NotFound<bool>("Transport match not found.");
+            return ServiceResult.NotFound("Transport match not found.");
         }
 
         if (access.NeedUserId != actingUserId && access.OfferUserId != actingUserId)
         {
-            return ServiceResult.Forbidden<bool>("You are not a participant of this ride match.");
+            return ServiceResult.Forbidden("You are not a participant of this ride match.");
         }
 
         var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
@@ -160,7 +160,7 @@ public class TripShareService : ITripShareService
             await _unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
-        return ServiceResult.Ok(true);
+        return ServiceResult.Ok();
     }
 
     public async Task<ServiceResult<PublicTripShareModel>> GetPublicTripShareAsync(

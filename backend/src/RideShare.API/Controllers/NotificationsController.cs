@@ -65,9 +65,7 @@ public class NotificationsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _notificationService.MarkAsReadAsync(id, User.GetUserId()!.Value, cancellationToken);
-        return result.Outcome == ServiceOutcome.Success
-            ? Ok(result.Data)
-            : this.ToProblemActionResult(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>

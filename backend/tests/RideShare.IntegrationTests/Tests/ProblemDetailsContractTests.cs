@@ -214,7 +214,7 @@ public class ProblemDetailsContractTests : IClassFixture<RideShareWebApplication
         var missingPushTokenProblem = await AssertValidationProblemDetailsAsync(missingPushTokenResp, ApiErrorCodes.ValidationFailed);
         missingPushTokenProblem.Errors.Should().ContainKey("pushToken");
 
-        // 5. AccountOutcome.BadRequest (duplicate Register + invalid ConfirmEmail) -> 400 ValidationProblemDetails
+        // 5. ServiceOutcome.BadRequest (duplicate Register + invalid ConfirmEmail) -> 400 ValidationProblemDetails
         var dupRegResp = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
         {
             Email = email,
@@ -304,6 +304,49 @@ public class ProblemDetailsContractTests : IClassFixture<RideShareWebApplication
         errorJson.ToString().Should().NotContain("Sensitive internal failure");
     }
 
+    [Fact]
+    public async Task MigratedEndpoints_ReturnProblemDetailsNotFound_ForMissingResourceIds()
+    {
+        using var factory = _factory.WithWebHostBuilder(b =>
+            b.UseSetting("test_database_name", Guid.NewGuid().ToString()));
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var (token, _) = await RegisterUserAsync(factory, client, "migrated-404");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        var missingId = Guid.NewGuid();
+        var notFoundGetPaths = new[]
+        {
+            $"api/v1/Alerts/{missingId}",
+            $"api/v1/Locations/{missingId}",
+            $"api/v1/Vehicles/{missingId}",
+            $"api/v1/TransportNeeds/{missingId}",
+            $"api/v1/TransportOffers/{missingId}"
+        };
+
+        foreach (var path in notFoundGetPaths)
+        {
+            var resp = await client.GetAsync(path);
+            await AssertProblemDetailsAsync(resp, HttpStatusCode.NotFound, ApiErrorCodes.NotFound);
+        }
+
+        var notFoundDeletePaths = new[]
+        {
+            $"api/v1/Alerts/{missingId}",
+            $"api/v1/Locations/{missingId}",
+            $"api/v1/Vehicles/{missingId}",
+            $"api/v1/TransportNeeds/{missingId}",
+            $"api/v1/TransportOffers/{missingId}",
+            $"api/v1/TransportNeeds/schedule/{missingId}",
+            $"api/v1/TransportOffers/schedule/{missingId}"
+        };
+
+        foreach (var path in notFoundDeletePaths)
+        {
+            var resp = await client.DeleteAsync(path);
+            await AssertProblemDetailsAsync(resp, HttpStatusCode.NotFound, ApiErrorCodes.NotFound);
+        }
+    }
+
     private static async Task<(string Token, string Email)> RegisterUserAsync(
         WebApplicationFactory<Program> factory,
         HttpClient client,
@@ -364,13 +407,13 @@ public class ProblemDetailsContractTests : IClassFixture<RideShareWebApplication
         public Task<IReadOnlyList<FaqItemModel>> GetAllAsync(string? search = null, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("Sensitive internal failure");
 
-        public Task<FaqItemModel> CreateAsync(CreateUpdateFaqRequest request, Guid adminUserId, CancellationToken cancellationToken = default) =>
+        public Task<ServiceResult<FaqItemModel>> CreateAsync(CreateUpdateFaqRequest request, Guid adminUserId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task<FaqItemModel?> UpdateAsync(Guid id, CreateUpdateFaqRequest request, CancellationToken cancellationToken = default) =>
+        public Task<ServiceResult<FaqItemModel>> UpdateAsync(Guid id, CreateUpdateFaqRequest request, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
+        public Task<ServiceResult> DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
     }
 }

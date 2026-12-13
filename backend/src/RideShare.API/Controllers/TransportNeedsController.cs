@@ -85,13 +85,8 @@ public class TransportNeedsController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TransportNeedModel>> GetTransportNeed(Guid id, CancellationToken cancellationToken)
     {
-        var transportNeed = await _transportNeedService.GetByIdAsync(id, User.GetUserId(), cancellationToken);
-        if (transportNeed == null)
-        {
-            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot find this id: " + id);
-        }
-
-        return transportNeed;
+        var result = await _transportNeedService.GetByIdAsync(id, User.GetUserId(), cancellationToken);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -116,9 +111,7 @@ public class TransportNeedsController : ControllerBase
         }
 
         var result = await _transportNeedService.UpdateAsync(id, transportNeed, User.GetUserId()!.Value, cancellationToken);
-        return result.Outcome == ServiceOutcome.Success
-            ? NoContent()
-            : this.ToProblemActionResult(result);
+        return this.ToNoContentActionResult(result);
     }
 
     /// <summary>
@@ -138,12 +131,7 @@ public class TransportNeedsController : ControllerBase
     public async Task<ActionResult<TransportNeedModel>> PostTransportNeed(CreateUpdateTransportNeedModel transportNeed, CancellationToken cancellationToken)
     {
         var result = await _transportNeedService.CreateResultAsync(transportNeed, User.GetUserId()!.Value, cancellationToken);
-        if (result.Outcome != ServiceOutcome.Success || result.Data == null)
-        {
-            return this.ToProblemActionResult(result);
-        }
-
-        return CreatedAtAction(nameof(GetTransportNeed), new { id = result.Data.Id }, result.Data);
+        return this.ToCreatedActionResult(result, nameof(GetTransportNeed), created => new { id = created.Id });
     }
 
     /// <summary>
@@ -158,9 +146,7 @@ public class TransportNeedsController : ControllerBase
     public async Task<IActionResult> DeleteTransportNeed(Guid id, CancellationToken cancellationToken)
     {
         var result = await _transportNeedService.DeleteAsync(id, User.GetUserId()!.Value, cancellationToken);
-        return result.Outcome == ServiceOutcome.Success
-            ? NoContent()
-            : this.ToProblemActionResult(result);
+        return this.ToNoContentActionResult(result);
     }
 
     /// <summary>
@@ -173,12 +159,7 @@ public class TransportNeedsController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteTransportNeedSchedule(Guid scheduleId, CancellationToken cancellationToken)
     {
-        var deleted = await _transportNeedService.DeleteScheduleAsync(scheduleId, User.GetUserId()!.Value, cancellationToken);
-        if (!deleted)
-        {
-            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot delete. Cannot find future occurrences for schedule id: " + scheduleId);
-        }
-
-        return NoContent();
+        var result = await _transportNeedService.DeleteScheduleAsync(scheduleId, User.GetUserId()!.Value, cancellationToken);
+        return this.ToNoContentActionResult(result);
     }
 }

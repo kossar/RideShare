@@ -17,7 +17,7 @@ public interface IUserBlockService
         CreateUserBlockRequest request,
         CancellationToken cancellationToken = default);
 
-    Task<ServiceResult<bool>> UnblockUserAsync(
+    Task<ServiceResult> UnblockUserAsync(
         Guid blockerId,
         Guid blockedUserId,
         CancellationToken cancellationToken = default);

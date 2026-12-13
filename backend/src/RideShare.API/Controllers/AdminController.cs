@@ -93,9 +93,7 @@ public class AdminController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _moderationService.ResolveReportAsync(id, request, User.GetUserId()!.Value, cancellationToken);
-        return result.Outcome == ServiceOutcome.Success
-            ? Ok(result.Data)
-            : this.ToProblemActionResult(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -114,9 +112,7 @@ public class AdminController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _moderationService.HideAdAsync(adType, id, cancellationToken);
-        return result.Outcome == ServiceOutcome.Success
-            ? NoContent()
-            : this.ToProblemActionResult(result);
+        return this.ToNoContentActionResult(result);
     }
 
     /// <summary>
@@ -131,13 +127,13 @@ public class AdminController : ControllerBase
     public async Task<IActionResult> DeleteReview(Guid id, CancellationToken cancellationToken = default)
     {
         var result = await _moderationService.DeleteReviewAsync(id, cancellationToken);
-        if (result.Outcome != ServiceOutcome.Success)
-        {
-            return this.ToProblemActionResult(result);
-        }
-
-        _logger.LogInformation("Admin {AdminId} soft-deleted review {ReviewId}", User.GetUserId()!.Value, id);
-        return NoContent();
+        return result.Match<IActionResult>(
+            () =>
+            {
+                _logger.LogInformation("Admin {AdminId} soft-deleted review {ReviewId}", User.GetUserId()!.Value, id);
+                return NoContent();
+            },
+            failure => this.ToProblemActionResult(failure));
     }
 
     /// <summary>
@@ -203,16 +199,16 @@ public class AdminController : ControllerBase
                 var updateResult = await _userManager.UpdateAsync(user);
                 if (!updateResult.Succeeded)
                 {
-                    return ServiceResult.BadRequest<AdminUserModel>(
-                        string.Join(" ", updateResult.Errors.Select(e => e.Description)));
+                    var errors = updateResult.Errors.Select(e => e.Description).Where(d => !string.IsNullOrWhiteSpace(d)).ToArray();
+                    return ServiceResult.BadRequest<AdminUserModel>(errors.Length > 0 ? errors : ["Failed to update user."]);
                 }
 
                 ct.ThrowIfCancellationRequested();
                 var stampResult = await _userManager.UpdateSecurityStampAsync(user);
                 if (!stampResult.Succeeded)
                 {
-                    return ServiceResult.BadRequest<AdminUserModel>(
-                        string.Join(" ", stampResult.Errors.Select(e => e.Description)));
+                    var errors = stampResult.Errors.Select(e => e.Description).Where(d => !string.IsNullOrWhiteSpace(d)).ToArray();
+                    return ServiceResult.BadRequest<AdminUserModel>(errors.Length > 0 ? errors : ["Failed to update security stamp."]);
                 }
 
                 return ServiceResult.Ok(new AdminUserModel
@@ -229,7 +225,7 @@ public class AdminController : ControllerBase
             },
             cancellationToken);
 
-        if (result.Outcome != ServiceOutcome.Success)
+        if (!result.IsSuccess)
         {
             return this.ToProblemActionResult(result);
         }
@@ -307,7 +303,7 @@ public class AdminController : ControllerBase
         }
 
         var result = await _moderationService.ClearNoShowCooldownAsync(id, cancellationToken);
-        if (result.Outcome != ServiceOutcome.Success)
+        if (!result.IsSuccess)
         {
             return this.ToProblemActionResult(result);
         }

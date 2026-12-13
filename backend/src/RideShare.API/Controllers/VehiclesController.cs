@@ -54,13 +54,8 @@ public class VehiclesController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<VehicleModel>> GetVehicle(Guid id, CancellationToken cancellationToken)
     {
-        var vehicle = await _vehicleService.GetByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
-        if (vehicle == null)
-        {
-            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot find this id: " + id);
-        }
-
-        return vehicle;
+        var result = await _vehicleService.GetByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -83,13 +78,8 @@ public class VehiclesController : ControllerBase
                 errorCode: ApiErrorCodes.RouteBodyIdMismatch);
         }
 
-        var updated = await _vehicleService.UpdateAsync(id, vehicle, User.GetUserId()!.Value, cancellationToken);
-        if (!updated)
-        {
-            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot update. Cannot find id: " + id);
-        }
-
-        return NoContent();
+        var result = await _vehicleService.UpdateAsync(id, vehicle, User.GetUserId()!.Value, cancellationToken);
+        return this.ToNoContentActionResult(result);
     }
 
     /// <summary>
@@ -104,8 +94,8 @@ public class VehiclesController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<VehicleModel>> PostVehicle([FromBody] CreateUpdateVehicleModel createUpdateVehicle, CancellationToken cancellationToken)
     {
-        var created = await _vehicleService.CreateAsync(createUpdateVehicle, User.GetUserId()!.Value, cancellationToken);
-        return CreatedAtAction(nameof(GetVehicle), new { id = created.Id }, created);
+        var result = await _vehicleService.CreateAsync(createUpdateVehicle, User.GetUserId()!.Value, cancellationToken);
+        return this.ToCreatedActionResult(result, nameof(GetVehicle), created => new { id = created.Id });
     }
 
     /// <summary>
@@ -117,12 +107,7 @@ public class VehiclesController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteVehicle(Guid id, CancellationToken cancellationToken)
     {
-        var deleted = await _vehicleService.DeleteAsync(id, User.GetUserId()!.Value, cancellationToken);
-        if (deleted == null)
-        {
-            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot delete. Cannot find id: " + id);
-        }
-
-        return NoContent();
+        var result = await _vehicleService.DeleteAsync(id, User.GetUserId()!.Value, cancellationToken);
+        return this.ToNoContentActionResult(result);
     }
 }

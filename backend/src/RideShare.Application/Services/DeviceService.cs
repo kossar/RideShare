@@ -84,7 +84,7 @@ public class DeviceService : IDeviceService
         }
     }
 
-    public async Task<ServiceResult<bool>> UnregisterByIdAsync(
+    public async Task<ServiceResult> UnregisterByIdAsync(
         Guid deviceId,
         Guid actingUserId,
         CancellationToken cancellationToken = default)
@@ -92,22 +92,22 @@ public class DeviceService : IDeviceService
         var device = await _unitOfWork.UserDevices.GetByIdAsync(deviceId, cancellationToken);
         if (device == null)
         {
-            return ServiceResult.NotFound<bool>("Device not found.");
+            return ServiceResult.NotFound("Device not found.");
         }
 
         if (device.UserId != actingUserId)
         {
-            return ServiceResult.Forbidden<bool>("You are not authorized to unregister this device.");
+            return ServiceResult.Forbidden("You are not authorized to unregister this device.");
         }
 
         SoftDeleteDevice(device);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         _logger.LogInformation("Unregistered push device {DeviceId} for user {UserId}.", deviceId, actingUserId);
-        return ServiceResult.Ok(true);
+        return ServiceResult.Ok();
     }
 
-    public async Task<ServiceResult<bool>> UnregisterByTokenAsync(
+    public async Task<ServiceResult> UnregisterByTokenAsync(
         string pushToken,
         Guid actingUserId,
         CancellationToken cancellationToken = default)
@@ -120,14 +120,14 @@ public class DeviceService : IDeviceService
 
         if (device == null)
         {
-            return ServiceResult.NotFound<bool>("Device not found.");
+            return ServiceResult.NotFound("Device not found.");
         }
 
         SoftDeleteDevice(device);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         _logger.LogInformation("Unregistered push device {DeviceId} by token for user {UserId}.", device.Id, actingUserId);
-        return ServiceResult.Ok(true);
+        return ServiceResult.Ok();
     }
 
     private static void ApplyDeviceRegistration(

@@ -418,19 +418,19 @@ public class ModerationService : IModerationService
         }
     }
 
-    public async Task<ServiceResult<bool>> DeleteReviewAsync(
+    public async Task<ServiceResult> DeleteReviewAsync(
         Guid reviewId,
         CancellationToken cancellationToken = default)
     {
         var review = await _unitOfWork.Reviews.GetByIdAsync(reviewId, cancellationToken);
         if (review == null)
         {
-            return ServiceResult.NotFound<bool>("Review not found.");
+            return ServiceResult.NotFound("Review not found.");
         }
 
         _unitOfWork.Reviews.Remove(review);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return ServiceResult.Ok(true);
+        return ServiceResult.Ok();
     }
 
     public async Task<ServiceResult<AdminUserModel>> ClearNoShowCooldownAsync(
@@ -450,7 +450,7 @@ public class ModerationService : IModerationService
         });
     }
 
-    public Task<ServiceResult<bool>> HideAdAsync(
+    public Task<ServiceResult> HideAdAsync(
         string adType,
         Guid adId,
         CancellationToken cancellationToken = default)
@@ -483,10 +483,10 @@ public class ModerationService : IModerationService
                 cancellationToken);
         }
 
-        return Task.FromResult(ServiceResult.BadRequest<bool>("adType must be 'Need' or 'Offer'."));
+        return Task.FromResult(ServiceResult.BadRequest("adType must be 'Need' or 'Offer'."));
     }
 
-    private async Task<ServiceResult<bool>> HideAdCoreAsync<TAd>(
+    private async Task<ServiceResult> HideAdCoreAsync<TAd>(
         Guid adId,
         Func<CancellationToken, Task<TAd?>> loadForDeleteAsync,
         Func<TAd, CancellationToken, Task> lockForUpdateAsync,
@@ -527,11 +527,11 @@ public class ModerationService : IModerationService
 
         if (!outcome.Found)
         {
-            return ServiceResult.NotFound<bool>(notFoundMessage);
+            return ServiceResult.NotFound(notFoundMessage);
         }
 
         await _matchLifecycleService.DispatchCancellationNotificationsAsync(outcome.Cascade, CancellationToken.None);
-        return ServiceResult.Ok(true);
+        return ServiceResult.Ok();
     }
 
     public Task<PagedResult<AdminUserModel>> GetUsersAsync(

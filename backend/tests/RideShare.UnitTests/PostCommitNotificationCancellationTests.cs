@@ -90,7 +90,7 @@ public class PostCommitNotificationCancellationTests
 
         var deleted = await harness.NeedService.DeleteScheduleAsync(scheduleId, ownerId, cts.Token);
 
-        deleted.Should().BeTrue();
+        deleted.IsSuccess.Should().BeTrue();
         AssertCascadeCancellationDispatched(harness, match.TransportId, counterpartId);
     }
 
@@ -160,7 +160,7 @@ public class PostCommitNotificationCancellationTests
 
         var deleted = await harness.OfferService.DeleteScheduleAsync(scheduleId, ownerId, cts.Token);
 
-        deleted.Should().BeTrue();
+        deleted.IsSuccess.Should().BeTrue();
         AssertCascadeCancellationDispatched(harness, match.TransportId, counterpartId);
     }
 
@@ -687,12 +687,12 @@ public class PostCommitNotificationCancellationTests
     private sealed class NoOpSavedAlertService : ISavedAlertService
     {
         public Task<PagedResult<SavedAlertModel>> GetAllByUserAsync(Guid userId, int page = 1, int pageSize = 20, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<SavedAlertModel?> GetByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ServiceResult<SavedAlertModel>> GetByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult<SavedAlertModel>> CreateAsync(CreateSavedAlertRequest request, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult<SavedAlertModel>> UpdateAsync(Guid id, UpdateSavedAlertRequest request, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult<SavedAlertModel>> SetActiveAsync(Guid id, bool isActive, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult<PagedResult<TransportAdListModel>>> GetMatchesAsync(Guid id, Guid userId, int page = 1, int pageSize = 20, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<bool> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ServiceResult> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task NotifyMatchingAlertsAsync(AlertMatchContext context, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 }

@@ -17,12 +17,12 @@ public interface IDeviceService
         Guid? sessionFamilyId = null,
         CancellationToken cancellationToken = default);
 
-    Task<ServiceResult<bool>> UnregisterByIdAsync(
+    Task<ServiceResult> UnregisterByIdAsync(
         Guid deviceId,
         Guid actingUserId,
         CancellationToken cancellationToken = default);
 
-    Task<ServiceResult<bool>> UnregisterByTokenAsync(
+    Task<ServiceResult> UnregisterByTokenAsync(
         string pushToken,
         Guid actingUserId,
         CancellationToken cancellationToken = default);
