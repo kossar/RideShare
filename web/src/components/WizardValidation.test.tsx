@@ -1,7 +1,9 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { vi } from "vitest";
 import { CreateInitialObjects } from "../helpers/CreateInitialObjects";
+import type { TransportNeedDraft, TransportOfferDraft } from "../types/adWizardTypes";
 import {
   locationValidation,
   transportNeedValidation,
@@ -234,5 +236,123 @@ describe("Wizard Step 3 validation display & AddStepper double-submit guard", ()
         instantBookMinRating: 4.5,
       })
     );
+  });
+
+  it("keeps personCount and price empty instead of coercing cleared values to 0 in TransportNeedMainCreateEdit", async () => {
+    const user = userEvent.setup();
+    const initialNeed: TransportNeedDraft = {
+      ...CreateInitialObjects.initTransportNeed(),
+      personCount: 2,
+      price: 15,
+      startAt: new Date(Date.now() + 86_400_000),
+    };
+    const onDraftChange = vi.fn();
+    let latestNeed = initialNeed;
+
+    function ControlledNeedHarness() {
+      const [need, setNeed] = useState<TransportNeedDraft>(initialNeed);
+      return (
+        <TransportNeedMainCreateEdit
+          transportNeed={need}
+          setTransportNeed={(next) => {
+            latestNeed = next;
+            onDraftChange(next);
+            setNeed(next);
+          }}
+          errors={transportNeedValidation(need)}
+        />
+      );
+    }
+
+    render(<ControlledNeedHarness />);
+
+    const personCountInput = screen.getByRole("spinbutton", {
+      name: /Inimeste arv/i,
+    }) as HTMLInputElement;
+    const priceInput = screen.getByRole("spinbutton", { name: /^Hind$/i }) as HTMLInputElement;
+
+    await user.clear(personCountInput);
+    expect(personCountInput.value).toBe("");
+    expect(onDraftChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ personCount: undefined })
+    );
+    const clearedErrors = transportNeedValidation(latestNeed);
+    expect(clearedErrors.personCountError).toBe(true);
+    expect(clearedErrors.personCountErrorText).toBe("Inimeste arv on kohustuslik");
+
+    await user.type(personCountInput, "3");
+    expect(personCountInput.value).toBe("3");
+    expect(onDraftChange).toHaveBeenLastCalledWith(expect.objectContaining({ personCount: 3 }));
+
+    await user.clear(priceInput);
+    expect(priceInput.value).toBe("");
+    expect(onDraftChange).toHaveBeenLastCalledWith(expect.objectContaining({ price: undefined }));
+    const clearedPriceErrors = transportNeedValidation(latestNeed);
+    expect(clearedPriceErrors.anyError).toBe(false);
+    expect(clearedPriceErrors.priceError).toBeFalsy();
+
+    await user.type(priceInput, "0");
+    expect(priceInput.value).toBe("0");
+    expect(onDraftChange).toHaveBeenLastCalledWith(expect.objectContaining({ price: 0 }));
+  });
+
+  it("keeps availableSeatCount and price empty instead of coercing cleared values to 0 in TransportOfferMainCreateEdit", async () => {
+    const user = userEvent.setup();
+    const initialOffer: TransportOfferDraft = {
+      ...CreateInitialObjects.initTransportOffer(),
+      availableSeatCount: 4,
+      price: 20,
+      startAt: new Date(Date.now() + 86_400_000),
+    };
+    const onDraftChange = vi.fn();
+    let latestOffer = initialOffer;
+
+    function ControlledOfferHarness() {
+      const [offer, setOffer] = useState<TransportOfferDraft>(initialOffer);
+      return (
+        <TransportOfferMainCreateEdit
+          transportOffer={offer}
+          setTransportOffer={(next) => {
+            latestOffer = next;
+            onDraftChange(next);
+            setOffer(next);
+          }}
+          errors={transportOfferValidation(offer)}
+        />
+      );
+    }
+
+    render(<ControlledOfferHarness />);
+
+    const seatCountInput = screen.getByRole("spinbutton", {
+      name: /Vabu kohti/i,
+    }) as HTMLInputElement;
+    const priceInput = screen.getByRole("spinbutton", { name: /^Hind$/i }) as HTMLInputElement;
+
+    await user.clear(seatCountInput);
+    expect(seatCountInput.value).toBe("");
+    expect(onDraftChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ availableSeatCount: undefined })
+    );
+    const clearedErrors = transportOfferValidation(latestOffer);
+    expect(clearedErrors.availableSeatCountError).toBe(true);
+    expect(clearedErrors.availableSeatCountErrorText).toBe("Kohtade arv on kohustuslik");
+
+    await user.type(seatCountInput, "3");
+    expect(seatCountInput.value).toBe("3");
+    expect(onDraftChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ availableSeatCount: 3 })
+    );
+
+    await user.clear(priceInput);
+    expect(priceInput.value).toBe("");
+    expect(onDraftChange).toHaveBeenLastCalledWith(expect.objectContaining({ price: undefined }));
+    const clearedPriceErrors = transportOfferValidation(latestOffer);
+    expect(clearedPriceErrors.anyError).toBe(false);
+    expect(clearedPriceErrors.priceError).toBeFalsy();
+
+    await user.type(priceInput, "0");
+    expect(priceInput.value).toBe("0");
+    expect(onDraftChange).toHaveBeenLastCalledWith(expect.objectContaining({ price: 0 }));
   });
 });

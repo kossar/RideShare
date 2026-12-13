@@ -5,6 +5,7 @@ import { DateTimePicker } from "@mui/x-date-pickers/DateTimePicker";
 import { enUS } from "date-fns/locale/en-US";
 import { et } from "date-fns/locale/et";
 import { useTranslation } from "react-i18next";
+import { parseOptionalNumberInput } from "../helpers/adWizardHelpers";
 import { normalizeLanguage } from "../i18n";
 import { ITransportNeedCreateEditProps } from "../types/ITransportNeedCreateEditProps";
 import DepartureTimePresets from "./ads/DepartureTimePresets";
@@ -39,7 +40,10 @@ const TransportNeedMainCreateEdit = (props: ITransportNeedCreateEditProps) => {
         helperText={props.errors.personCountError ? props.errors.personCountErrorText : undefined}
         value={props.transportNeed.personCount ?? ""}
         onChange={(e) =>
-          props.setTransportNeed({ ...props.transportNeed, personCount: Number(e.target.value) })
+          props.setTransportNeed({
+            ...props.transportNeed,
+            personCount: parseOptionalNumberInput(e.target.value),
+          })
         }
       />
       <TextField
@@ -53,7 +57,10 @@ const TransportNeedMainCreateEdit = (props: ITransportNeedCreateEditProps) => {
         helperText={props.errors.priceError ? props.errors.priceErrorText : undefined}
         value={props.transportNeed.price ?? ""}
         onChange={(e) =>
-          props.setTransportNeed({ ...props.transportNeed, price: Number(e.target.value) })
+          props.setTransportNeed({
+            ...props.transportNeed,
+            price: parseOptionalNumberInput(e.target.value),
+          })
         }
       />
       <TextField

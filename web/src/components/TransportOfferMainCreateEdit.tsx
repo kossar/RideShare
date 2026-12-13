@@ -5,6 +5,7 @@ import { DateTimePicker } from "@mui/x-date-pickers/DateTimePicker";
 import { enUS } from "date-fns/locale/en-US";
 import { et } from "date-fns/locale/et";
 import { useTranslation } from "react-i18next";
+import { parseOptionalNumberInput } from "../helpers/adWizardHelpers";
 import { normalizeLanguage } from "../i18n";
 import { ITransportOfferCreateEditProps } from "../types/ITransportOfferCreateEditProps";
 import DepartureTimePresets from "./ads/DepartureTimePresets";
@@ -46,7 +47,7 @@ const TransportOfferMainCreateEdit = (props: ITransportOfferCreateEditProps) => 
         onChange={(e) =>
           props.setTransportOffer({
             ...props.transportOffer,
-            availableSeatCount: Number(e.target.value),
+            availableSeatCount: parseOptionalNumberInput(e.target.value),
           })
         }
       />
@@ -61,7 +62,10 @@ const TransportOfferMainCreateEdit = (props: ITransportOfferCreateEditProps) => 
         helperText={props.errors.priceError ? props.errors.priceErrorText : undefined}
         value={props.transportOffer.price ?? ""}
         onChange={(e) =>
-          props.setTransportOffer({ ...props.transportOffer, price: Number(e.target.value) })
+          props.setTransportOffer({
+            ...props.transportOffer,
+            price: parseOptionalNumberInput(e.target.value),
+          })
         }
       />
       <TextField

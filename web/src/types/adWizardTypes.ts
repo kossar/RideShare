@@ -24,7 +24,7 @@ export interface TransportNeedDraft {
   id: string;
   startLocation: LocationDraft;
   destinationLocation: LocationDraft;
-  personCount: number;
+  personCount: number | undefined;
   price: number | undefined;
   isAd: boolean;
   description: string | undefined;
@@ -51,7 +51,7 @@ export interface TransportOfferDraft {
   destinationLocation: LocationDraft;
   stopLocations: StopLocationDraft[];
   vehicle: VehicleDraft;
-  availableSeatCount: number;
+  availableSeatCount: number | undefined;
   price: number | undefined;
   isAd: boolean;
   description: string | undefined;
