@@ -1,11 +1,13 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { AxiosAdapter, AxiosError, AxiosHeaders } from "axios";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { vi } from "vitest";
 import { AppContextProvider } from "../../context/AppContext";
 import { EMPTY_AUTH } from "../../helpers/authStorage";
 import { AccountService } from "../../services/AccountService";
+import { BaseService } from "../../services/BaseService";
 import { NotificationService } from "../../services/NotificationService";
 import { IAuth } from "../../types/IAuth";
 import Profile from "./Profile";
@@ -843,5 +845,171 @@ describe("Profile page", () => {
     expect(
       await screen.findByText(/Sul on 2 eelseisvat aktiivset sõidubroneeringut, mis tühistatakse/i)
     ).toBeInTheDocument();
+  });
+
+  it("preserves silently refreshed token and rotated refreshToken after 401 retry during profile update when jwtResponse is null", async () => {
+    const user = userEvent.setup();
+    const setStateSpy = vi.fn();
+
+    const axiosInstance = (
+      BaseService as unknown as { axios: { defaults: { adapter?: AxiosAdapter } } }
+    ).axios;
+    const originalAdapter = axiosInstance.defaults.adapter;
+
+    vi.spyOn(AccountService, "getProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        id: "user-1",
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        phoneNumber: "+372 5551 2345",
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+        roles: [],
+      },
+    });
+
+    axiosInstance.defaults.adapter = async (config) => {
+      if (config.url?.includes("Account/Refresh")) {
+        return {
+          data: {
+            token: "jwt-refreshed",
+            refreshToken: "rt-rotated",
+            expiresAt: "2026-12-14T18:00:00Z",
+            userId: "user-1",
+            firstName: "Mari",
+            lastName: "Tamm",
+            roles: [],
+          },
+          status: 200,
+          statusText: "OK",
+          headers: new AxiosHeaders(),
+          config,
+        };
+      }
+
+      const authHeader =
+        typeof config.headers?.get === "function"
+          ? config.headers.get("Authorization")
+          : (config.headers as Record<string, unknown> | undefined)?.Authorization;
+
+      if (config.url?.includes("Account/Profile") && config.method?.toLowerCase() === "put") {
+        if (authHeader === "Bearer jwt-expired") {
+          throw new AxiosError("Unauthorized", "ERR_BAD_REQUEST", config, undefined, {
+            status: 401,
+            statusText: "Unauthorized",
+            headers: new AxiosHeaders(),
+            config,
+            data: {},
+          });
+        }
+        expect(authHeader).toBe("Bearer jwt-refreshed");
+        return {
+          data: {
+            id: "user-1",
+            firstName: "Mari-Liis",
+            lastName: "Tamm",
+            email: "mari@rideshare.ee",
+            phoneNumber: "+372 5551 2345",
+            createdAt: "2026-01-01T00:00:00Z",
+            emailConfirmed: true,
+            reviewCount: 0,
+            upcomingMatchCount: 0,
+            roles: [],
+            jwtResponse: null,
+          },
+          status: 200,
+          statusText: "OK",
+          headers: new AxiosHeaders(),
+          config,
+        };
+      }
+
+      throw new Error(`Unexpected request: ${config.method} ${config.url}`);
+    };
+
+    const StatefulHarness = () => {
+      const [auth, setAuth] = useState<IAuth>({
+        token: "jwt-expired",
+        refreshToken: "rt-old",
+        firstname: "Mari",
+        lastname: "Tamm",
+      });
+      const authRef = useRef(auth);
+      authRef.current = auth;
+
+      const handleSetState = useCallback((next: IAuth) => {
+        authRef.current = next;
+        setStateSpy(next);
+        setAuth(next);
+      }, []);
+
+      const getAuth = useCallback(() => authRef.current, []);
+
+      useEffect(() => {
+        BaseService.setTokenRefreshHandler(async () => {
+          const currentAuth = authRef.current;
+          if (!currentAuth.refreshToken) {
+            return { status: "rejected" };
+          }
+          const result = await AccountService.refreshToken(currentAuth.refreshToken);
+          if (result.ok && result.data?.token) {
+            handleSetState({
+              token: result.data.token,
+              refreshToken: result.data.refreshToken ?? currentAuth.refreshToken,
+              firstname: result.data.firstName ?? currentAuth.firstname,
+              lastname: result.data.lastName ?? currentAuth.lastname,
+            });
+            return { status: "refreshed", token: result.data.token };
+          }
+          return { status: "rejected" };
+        });
+        return () => {
+          BaseService.setTokenRefreshHandler(undefined);
+        };
+      }, [handleSetState]);
+
+      return (
+        <MemoryRouter>
+          <AppContextProvider
+            value={{
+              auth,
+              setState: handleSetState,
+              getAuth,
+            }}
+          >
+            <Profile />
+            <div data-testid="ctx-token">{auth.token}</div>
+            <div data-testid="ctx-refresh-token">{auth.refreshToken}</div>
+          </AppContextProvider>
+        </MemoryRouter>
+      );
+    };
+
+    try {
+      render(<StatefulHarness />);
+
+      const firstNameInput = await screen.findByLabelText(/Eesnimi/i);
+      await user.clear(firstNameInput);
+      await user.type(firstNameInput, "Mari-Liis");
+      await user.click(screen.getByRole("button", { name: /Salvesta muudatused/i }));
+
+      expect(await screen.findByText(/Profiili andmed on salvestatud/i)).toBeInTheDocument();
+      expect(screen.getByTestId("ctx-token")).toHaveTextContent("jwt-refreshed");
+      expect(screen.getByTestId("ctx-refresh-token")).toHaveTextContent("rt-rotated");
+      expect(setStateSpy).toHaveBeenLastCalledWith({
+        token: "jwt-refreshed",
+        refreshToken: "rt-rotated",
+        firstname: "Mari-Liis",
+        lastname: "Tamm",
+      });
+    } finally {
+      axiosInstance.defaults.adapter = originalAdapter;
+      BaseService.setTokenRefreshHandler(undefined);
+    }
   });
 });

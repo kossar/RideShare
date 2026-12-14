@@ -4,6 +4,7 @@ import { IAuth } from "../types/IAuth";
 export interface IAppState {
   auth: IAuth;
   setState: (auth: IAuth, rememberMe?: boolean) => void;
+  getAuth?: () => IAuth;
   serverUnreachable?: boolean;
   connectivityRetryTick?: number;
 }

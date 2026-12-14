@@ -110,12 +110,12 @@ const Profile = () => {
   }, [i18n.language, trigger]);
 
   const loadControllerRef = useRef<AbortController | null>(null);
-  const tokenRef = useRef(appState.auth.token);
-  tokenRef.current = appState.auth.token;
+  const authRef = useRef(appState.auth);
+  authRef.current = appState.auth;
   const hasToken = Boolean(appState.auth.token);
 
   const loadProfile = useCallback(async () => {
-    const token = tokenRef.current;
+    const token = authRef.current.token;
     if (!hasToken || !token) {
       return;
     }
@@ -156,7 +156,8 @@ const Profile = () => {
   }, [loadProfile]);
 
   const onSubmit = async (values: ProfileFormValues) => {
-    const token = appState.auth.token;
+    const currentAuth = appState.getAuth?.() ?? authRef.current;
+    const token = currentAuth.token;
     if (!token) {
       return;
     }
@@ -176,11 +177,12 @@ const Profile = () => {
     if (result.ok && result.data) {
       const updatedFirstName = result.data.firstName ?? values.firstName.trim();
       const updatedLastName = result.data.lastName ?? values.lastName.trim();
+      const latestAuth = appState.getAuth?.() ?? authRef.current;
       const refreshedJwt = result.data.jwtResponse;
-      const nextToken = refreshedJwt?.token || appState.auth.token;
-      const nextRefreshToken = refreshedJwt?.refreshToken || appState.auth.refreshToken;
+      const nextToken = refreshedJwt?.token || latestAuth.token;
+      const nextRefreshToken = refreshedJwt?.refreshToken || latestAuth.refreshToken;
       appState.setState({
-        ...appState.auth,
+        ...latestAuth,
         token: nextToken,
         ...(nextRefreshToken ? { refreshToken: nextRefreshToken } : {}),
         firstname: updatedFirstName,

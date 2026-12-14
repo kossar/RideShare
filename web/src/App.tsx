@@ -58,6 +58,8 @@ function App() {
     saveAuthState(nextAuth, rememberMe);
   }, []);
 
+  const getAuth = useCallback((): IAuth => authRef.current, []);
+
   useEffect(() => {
     BaseService.setUnauthorizedHandler(() => {
       authRef.current = EMPTY_AUTH;
@@ -96,8 +98,8 @@ function App() {
   }, [setState]);
 
   const appState = useMemo(
-    () => ({ auth, setState, serverUnreachable, connectivityRetryTick }),
-    [auth, setState, serverUnreachable, connectivityRetryTick]
+    () => ({ auth, setState, getAuth, serverUnreachable, connectivityRetryTick }),
+    [auth, setState, getAuth, serverUnreachable, connectivityRetryTick]
   );
 
   return (
