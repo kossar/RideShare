@@ -53,6 +53,9 @@ run_backend() {
 
   echo "==> Backend: dotnet test"
   (cd "$REPO_ROOT/backend" && dotnet test RideShare.sln --configuration Release --no-build --verbosity minimal)
+
+  echo "==> Contracts: OpenAPI contract invariants check"
+  (cd "$REPO_ROOT" && node ./scripts/check-openapi-contract.mjs)
 }
 
 run_web() {

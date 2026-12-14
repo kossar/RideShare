@@ -129,6 +129,15 @@ if ($Scope -in @("all", "backend")) {
             }
         }
     }
+
+    Push-Location $repoRoot
+    try {
+        Invoke-Step "Contracts: OpenAPI contract invariants check" {
+            node ./scripts/check-openapi-contract.mjs
+        }
+    } finally {
+        Pop-Location
+    }
 }
 
 if ($Scope -in @("all", "web")) {
