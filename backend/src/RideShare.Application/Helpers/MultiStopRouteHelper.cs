@@ -132,8 +132,7 @@ public static class MultiStopRouteHelper
         return (boardIndex, alightIndex);
     }
 
-    public static int[] ComputeLegRemainingSeats(
-        int availableSeatCount,
+    public static int[] ComputeLegOccupiedSeats(
         IReadOnlyList<RouteStopInfo> activeOrderedStops,
         IReadOnlyList<BookedSegmentInfo> acceptedBookings)
     {
@@ -145,7 +144,10 @@ public static class MultiStopRouteHelper
             var stopIndexById = new Dictionary<Guid, int>(activeOrderedStops.Count);
             for (var i = 0; i < activeOrderedStops.Count; i++)
             {
-                stopIndexById[activeOrderedStops[i].Id] = 1 + i;
+                if (activeOrderedStops[i].Id != Guid.Empty)
+                {
+                    stopIndexById[activeOrderedStops[i].Id] = 1 + i;
+                }
             }
 
             foreach (var booking in acceptedBookings)
@@ -175,8 +177,17 @@ public static class MultiStopRouteHelper
             }
         }
 
-        var remaining = new int[legCount];
-        for (var leg = 0; leg < legCount; leg++)
+        return occupied;
+    }
+
+    public static int[] ComputeLegRemainingSeats(
+        int availableSeatCount,
+        IReadOnlyList<RouteStopInfo> activeOrderedStops,
+        IReadOnlyList<BookedSegmentInfo> acceptedBookings)
+    {
+        var occupied = ComputeLegOccupiedSeats(activeOrderedStops, acceptedBookings);
+        var remaining = new int[occupied.Length];
+        for (var leg = 0; leg < occupied.Length; leg++)
         {
             remaining[leg] = Math.Max(0, availableSeatCount - occupied[leg]);
         }

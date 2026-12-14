@@ -512,4 +512,178 @@ public class MultiStopBookingIntegrationTests : IClassFixture<RideShareWebApplic
         var combinedIds = page1.Items.Concat(page2.Items).Select(i => i.Id).ToList();
         combinedIds.Should().BeEquivalentTo(expectedIds);
     }
+
+    [Fact]
+    public async Task ReorderingStops_WithDisjointAcceptedBookings_Rejects409WhenAggregateLegCapacityExceeded()
+    {
+        var driverClient = CreateClient();
+        var driverJwt = await RegisterAsync(driverClient, "Driver", $"ms-reorder-drv-{Guid.NewGuid():N}@test.ee");
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverJwt);
+
+        var passAClient = CreateClient();
+        var passAJwt = await RegisterAsync(passAClient, "Alice", $"ms-reorder-a-{Guid.NewGuid():N}@test.ee");
+        passAClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passAJwt);
+
+        var passBClient = CreateClient();
+        var passBJwt = await RegisterAsync(passBClient, "Bob", $"ms-reorder-b-{Guid.NewGuid():N}@test.ee");
+        passBClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passBJwt);
+
+        var departure = DateTime.UtcNow.AddDays(24);
+
+        // 1-seat Instant Book offer: Tallinn -> Paide -> Põltsamaa -> Tartu
+        var createResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Viru 10",
+                Latitude = 59.4370,
+                Longitude = 24.7536
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tartu",
+                Address = "Raekoja plats 10",
+                Latitude = 58.3780,
+                Longitude = 26.7290
+            },
+            StopLocations =
+            [
+                new StopLocationModel
+                {
+                    OrderIndex = 0,
+                    City = "Paide",
+                    Address = "Keskväljak 12",
+                    Latitude = 58.8856,
+                    Longitude = 25.5572,
+                    EstimatedOffsetMinutes = 50,
+                    PriceFromStart = 6m
+                },
+                new StopLocationModel
+                {
+                    OrderIndex = 1,
+                    City = "Põltsamaa",
+                    Address = "Kesk 2",
+                    Latitude = 58.6525,
+                    Longitude = 25.9706,
+                    EstimatedOffsetMinutes = 80,
+                    PriceFromStart = 10m
+                }
+            ],
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "999ORD" },
+            AvailableSeatCount = 1,
+            Price = 16m,
+            IsAd = true,
+            InstantBookEnabled = true,
+            StartAt = departure
+        });
+        createResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = await createResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+        var paideId = offer!.StopLocations![0].Id!.Value;
+        var poltsamaaId = offer.StopLocations[1].Id!.Value;
+
+        // Disjoint accepted bookings: Alice books [Tallinn -> Paide] (1 seat), Bob books [Põltsamaa -> Tartu] (1 seat)
+        var aliceResp = await passAClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            DropoffStopId = paideId
+        });
+        aliceResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var bobResp = await passBClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            PickupStopId = poltsamaaId
+        });
+        bobResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Swapping Paide and Põltsamaa makes leg Põltsamaa -> Paide occupy 2/1 seats -> 409 Conflict
+        var swapAtOneSeatResp = await driverClient.PutAsJsonAsync($"api/v1/TransportOffers/{offer.Id}", new UpdateTransportOfferRequest
+        {
+            Id = offer.Id,
+            StartLocationId = offer.StartLocationId,
+            DestinationLocationId = offer.DestinationLocationId,
+            VehicleId = offer.VehicleId,
+            StopLocations =
+            [
+                new StopLocationModel
+                {
+                    Id = poltsamaaId,
+                    OrderIndex = 0,
+                    City = "Põltsamaa",
+                    Address = "Kesk 2",
+                    Latitude = 58.6525,
+                    Longitude = 25.9706,
+                    EstimatedOffsetMinutes = 50,
+                    PriceFromStart = 6m
+                },
+                new StopLocationModel
+                {
+                    Id = paideId,
+                    OrderIndex = 1,
+                    City = "Paide",
+                    Address = "Keskväljak 12",
+                    Latitude = 58.8856,
+                    Longitude = 25.5572,
+                    EstimatedOffsetMinutes = 80,
+                    PriceFromStart = 10m
+                }
+            ],
+            AvailableSeatCount = 1,
+            Price = 16m,
+            StartAt = departure,
+            InstantBookEnabled = true
+        });
+        swapAtOneSeatResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // Offer stops and leg remaining seats must remain unchanged
+        var unchangedOffer = await driverClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        unchangedOffer!.StopLocations!.OrderBy(s => s.OrderIndex).Select(s => s.Id).Should().Equal(paideId, poltsamaaId);
+        unchangedOffer.LegRemainingSeatCounts.Should().Equal([0, 1, 0]);
+
+        // Reordering with AvailableSeatCount increased to 2 satisfies aggregate leg capacity and succeeds
+        var swapAtTwoSeatsResp = await driverClient.PutAsJsonAsync($"api/v1/TransportOffers/{offer.Id}", new UpdateTransportOfferRequest
+        {
+            Id = offer.Id,
+            StartLocationId = offer.StartLocationId,
+            DestinationLocationId = offer.DestinationLocationId,
+            VehicleId = offer.VehicleId,
+            StopLocations =
+            [
+                new StopLocationModel
+                {
+                    Id = poltsamaaId,
+                    OrderIndex = 0,
+                    City = "Põltsamaa",
+                    Address = "Kesk 2",
+                    Latitude = 58.6525,
+                    Longitude = 25.9706,
+                    EstimatedOffsetMinutes = 50,
+                    PriceFromStart = 6m
+                },
+                new StopLocationModel
+                {
+                    Id = paideId,
+                    OrderIndex = 1,
+                    City = "Paide",
+                    Address = "Keskväljak 12",
+                    Latitude = 58.8856,
+                    Longitude = 25.5572,
+                    EstimatedOffsetMinutes = 80,
+                    PriceFromStart = 10m
+                }
+            ],
+            AvailableSeatCount = 2,
+            Price = 16m,
+            StartAt = departure,
+            InstantBookEnabled = true
+        });
+        swapAtTwoSeatsResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var updatedOffer = await driverClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        updatedOffer!.StopLocations!.OrderBy(s => s.OrderIndex).Select(s => s.Id).Should().Equal(poltsamaaId, paideId);
+        updatedOffer.LegRemainingSeatCounts.Should().Equal([1, 0, 1]);
+    }
 }

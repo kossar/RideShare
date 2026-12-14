@@ -80,6 +80,36 @@ public class MultiStopRouteHelperTests
     }
 
     [Fact]
+    public void ComputeLegOccupiedSeats_DetectsOverlapExceedingCapacityAfterStopReorder()
+    {
+        var stopAId = Guid.NewGuid();
+        var stopBId = Guid.NewGuid();
+        var originalStops = new List<RouteStopInfo>
+        {
+            new(stopAId, 0, "Paide", null, PaideLat, PaideLon, 60, null),
+            new(stopBId, 1, "Põltsamaa", null, PoltsamaaLat, PoltsamaaLon, 90, null)
+        };
+        var reorderedStops = new List<RouteStopInfo>
+        {
+            new(stopBId, 0, "Põltsamaa", null, PoltsamaaLat, PoltsamaaLon, 60, null),
+            new(stopAId, 1, "Paide", null, PaideLat, PaideLon, 90, null),
+            new(Guid.Empty, 2, "NewStop", null, null, null, 110, null)
+        };
+
+        var bookings = new List<BookedSegmentInfo>
+        {
+            new(null, stopAId, 1),
+            new(stopBId, null, 1)
+        };
+
+        MultiStopRouteHelper.ComputeLegOccupiedSeats(originalStops, bookings)
+            .Should().Equal([1, 0, 1]);
+
+        MultiStopRouteHelper.ComputeLegOccupiedSeats(reorderedStops, bookings)
+            .Should().Equal([1, 2, 1, 1]);
+    }
+
+    [Fact]
     public void ComputeSegmentPrice_ProratesViaHaversineKmWhenOmitted_AndHonorsExplicitStopPrice()
     {
         var start = new RouteEndpointInfo("Tallinn", null, TallinnLat, TallinnLon);

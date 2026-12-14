@@ -295,12 +295,11 @@ public class TransportOfferService : ITransportOfferService
             var acceptedSegments = await _unitOfWork.Transports.GetAcceptedBookedSegmentsForOfferAsync(existing.Id, ct);
             var activeSegments = await _unitOfWork.Transports.GetActiveBookedSegmentsForOfferAsync(existing.Id, ct);
             var protectedSegments = activeSegments.Count > 0 ? activeSegments : acceptedSegments;
-            var legRemainingAtCurrentCapacity = MultiStopRouteHelper.ComputeLegRemainingSeats(
-                existing.AvailableSeatCount,
+            var legOccupiedAtCurrentOrder = MultiStopRouteHelper.ComputeLegOccupiedSeats(
                 activeStopInfos,
                 acceptedSegments);
-            var maxOccupiedSeats = legRemainingAtCurrentCapacity.Length > 0
-                ? existing.AvailableSeatCount - legRemainingAtCurrentCapacity.Min()
+            var maxOccupiedSeats = legOccupiedAtCurrentOrder.Length > 0
+                ? legOccupiedAtCurrentOrder.Max()
                 : 0;
             if (model.AvailableSeatCount < maxOccupiedSeats)
             {
@@ -315,7 +314,9 @@ public class TransportOfferService : ITransportOfferService
                 var stopValidationError = ValidateStopUpdatesAgainstBookings(
                     activeExistingStops,
                     model.StopLocations,
-                    protectedSegments);
+                    protectedSegments,
+                    acceptedSegments,
+                    model.AvailableSeatCount);
                 if (stopValidationError != null)
                 {
                     return UpdateFailure(stopValidationError);
@@ -552,7 +553,9 @@ public class TransportOfferService : ITransportOfferService
     private static ServiceResult? ValidateStopUpdatesAgainstBookings(
         List<TransportOfferStop> activeExistingStops,
         IReadOnlyList<StopLocationModel>? incoming,
-        IReadOnlyList<BookedSegmentInfo> protectedSegments)
+        IReadOnlyList<BookedSegmentInfo> protectedSegments,
+        IReadOnlyList<BookedSegmentInfo> acceptedSegments,
+        int availableSeatCount)
     {
         var orderedIncoming = incoming?
             .OrderBy(s => s.OrderIndex)
@@ -576,7 +579,7 @@ public class TransportOfferService : ITransportOfferService
             }
         }
 
-        if (protectedSegments.Count == 0)
+        if (protectedSegments.Count == 0 && acceptedSegments.Count == 0)
         {
             return null;
         }
@@ -618,6 +621,17 @@ public class TransportOfferService : ITransportOfferService
             {
                 return ServiceResult.Conflict(
                     "Cannot reorder intermediate stops in a way that invalidates active bookings.");
+            }
+        }
+
+        if (acceptedSegments.Count > 0)
+        {
+            var nextLegOccupied = MultiStopRouteHelper.ComputeLegOccupiedSeats(nextRouteInfos, acceptedSegments);
+            var maxOccupiedUnderNewOrder = nextLegOccupied.Length > 0 ? nextLegOccupied.Max() : 0;
+            if (maxOccupiedUnderNewOrder > availableSeatCount)
+            {
+                return ServiceResult.Conflict(
+                    $"Cannot reorder intermediate stops because accepted bookings on an overlapping leg ({maxOccupiedUnderNewOrder} seats) would exceed available seat count ({availableSeatCount}).");
             }
         }
 
