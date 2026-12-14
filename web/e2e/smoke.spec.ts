@@ -1,5 +1,11 @@
 import { expect, Page, test } from "@playwright/test";
-import { attachErrorTrackers, createMockJwt, mockExternalAssets } from "./helpers";
+import {
+  attachErrorTrackers,
+  createMockJwt,
+  expectFitsViewportWidth,
+  expectNoHorizontalOverflow,
+  mockExternalAssets,
+} from "./helpers";
 
 const MOCK_NEEDS = [
   {
@@ -210,7 +216,12 @@ async function mockApiAndTiles(page: Page) {
 test.describe("RideShare browser click-through smoke suite", () => {
   test("desktop click-through across all primary views, i18n, and Light/Dark mode has zero runtime errors", async ({
     page,
+    isMobile,
   }) => {
+    test.skip(
+      isMobile,
+      "Desktop top-bar click-through; mobile drawer and layout smoke tests cover mobile viewports"
+    );
     const pageErrors: string[] = [];
     const consoleErrors: string[] = [];
     page.on("pageerror", (err) => pageErrors.push(err.message));
@@ -361,6 +372,7 @@ test.describe("RideShare browser click-through smoke suite", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await mockApiAndTiles(page);
     await page.goto("/transportoffers");
+    await expectNoHorizontalOverflow(page, "Mobile offers list");
 
     // Open mobile navigation drawer
     await page.getByRole("button", { name: "Ava navigeerimismenüü" }).click();
@@ -368,17 +380,144 @@ test.describe("RideShare browser click-through smoke suite", () => {
     await page.keyboard.press("Escape");
 
     // Switch mobile view from List to Map and back
+    await expectFitsViewportWidth(page.getByRole("button", { name: "Kaart" }), page, "Map toggle");
     await page.getByRole("button", { name: "Kaart" }).click();
     await expect(page.getByRole("region", { name: "Sõitude kaart" })).toBeVisible();
+    await expectNoHorizontalOverflow(page, "Mobile offers map");
     await page.getByRole("button", { name: "Nimekiri" }).click();
     await expect(page.locator("p", { hasText: "Tallinn" })).toBeVisible();
+    await expectFitsViewportWidth(
+      page.getByRole("link", { name: "Vaata" }).first(),
+      page,
+      "Mobile offer card CTA"
+    );
 
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
     expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);
   });
 
+  test("mobile click-through across primary public views checks overflow, primary CTAs, and error banners", async ({
+    page,
+  }) => {
+    const { pageErrors, consoleErrors } = attachErrorTrackers(page);
+    await page.setViewportSize({ width: 375, height: 812 });
+    await mockApiAndTiles(page);
+
+    // Mock 401 on login to verify error banner visibility on mobile
+    await page.route("**/api/v1/Account/Login", async (route) => {
+      await route.fulfill({
+        status: 401,
+        contentType: "application/json",
+        body: JSON.stringify({ messages: ["Vale e-mail või parool."] }),
+      });
+    });
+
+    // Home: no horizontal overflow, primary CTAs fit, identical-route validation banner is visible
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Tahan Küüti" })).toBeVisible();
+    await expectNoHorizontalOverflow(page, "Mobile Home");
+    await expectFitsViewportWidth(
+      page.getByRole("link", { name: "Logi sisse" }).first(),
+      page,
+      "Mobile Home login CTA"
+    );
+    await expectFitsViewportWidth(
+      page.getByRole("link", { name: "Registreeru" }).first(),
+      page,
+      "Mobile Home register CTA"
+    );
+    await expectFitsViewportWidth(
+      page.getByRole("button", { name: "Otsi" }),
+      page,
+      "Mobile Home search CTA"
+    );
+
+    await page.locator("#home-route-origin").fill("Tallinn");
+    await page.locator("#home-route-destination").fill("Tallinn");
+    await page.getByRole("button", { name: "Otsi" }).click();
+    const homeErrorAlert = page.getByRole("alert");
+    await expectFitsViewportWidth(homeErrorAlert, page, "Mobile Home identical-route alert");
+    await expectNoHorizontalOverflow(page, "Mobile Home with error banner");
+
+    // Navigate via mobile drawer to Needs, Offers, Ride Detail, and Public Profile
+    await page.getByRole("button", { name: "Ava navigeerimismenüü" }).click();
+    await page.getByRole("link", { name: "Soovid" }).click();
+    await expect(page.getByRole("heading", { name: "Soovid" })).toBeVisible();
+    await expectNoHorizontalOverflow(page, "Mobile Needs");
+    await expectFitsViewportWidth(
+      page.getByRole("link", { name: "Vaata" }).first(),
+      page,
+      "Mobile Needs card CTA"
+    );
+
+    await page.getByRole("button", { name: "Ava navigeerimismenüü" }).click();
+    await page.getByRole("link", { name: "Pakkumised" }).click();
+    await expect(page.getByRole("heading", { name: "Pakkumised" })).toBeVisible();
+    await expectNoHorizontalOverflow(page, "Mobile Offers");
+
+    await page.getByRole("link", { name: "Vaata" }).first().click();
+    await expect(page.getByText("Skoda Octavia")).toBeVisible();
+    await expectNoHorizontalOverflow(page, "Mobile Ride Detail");
+    await expectFitsViewportWidth(
+      page.getByRole("link", { name: "Logi sisse, et kohta küsida" }),
+      page,
+      "Mobile Ride Detail CTA"
+    );
+
+    await page.getByRole("link", { name: "Jaan" }).click();
+    await expect(page.getByRole("heading", { name: "Jaan" })).toBeVisible();
+    await expectNoHorizontalOverflow(page, "Mobile Public Profile");
+
+    // Login: empty validation + 401 backend error banner visible without overflow
+    await page.getByRole("button", { name: "Ava navigeerimismenüü" }).click();
+    await page.getByRole("link", { name: "Logi sisse" }).click();
+    await expect(page.getByRole("heading", { name: "Logi sisse" })).toBeVisible();
+    await expectNoHorizontalOverflow(page, "Mobile Login");
+    const loginSubmitBtn = page.getByRole("button", { name: "Logi sisse" });
+    await expectFitsViewportWidth(loginSubmitBtn, page, "Mobile Login CTA");
+
+    await loginSubmitBtn.click();
+    await expect(page.getByText(/Sisesta korrektne e-posti aadress|E-mail/i).first()).toBeVisible();
+    await page.locator("#login-email").fill("mari@rideshare.ee");
+    await page.locator("#login-password").fill("WrongPassword1!");
+    await loginSubmitBtn.click();
+    const loginErrorText = page.getByText("Vale e-mail või parool.");
+    await expectFitsViewportWidth(loginErrorText, page, "Mobile Login error banner");
+    await expectNoHorizontalOverflow(page, "Mobile Login with error banner");
+
+    // Register, FAQ, Legal, and Trip Safety Card
+    await page.getByRole("button", { name: "Ava navigeerimismenüü" }).click();
+    await page.getByRole("link", { name: "Registreeru" }).click();
+    await expect(page.getByRole("heading", { name: "Registreeru" })).toBeVisible();
+    await expectNoHorizontalOverflow(page, "Mobile Register");
+    await expectFitsViewportWidth(
+      page.getByRole("button", { name: "Registreeru" }),
+      page,
+      "Mobile Register CTA"
+    );
+
+    await page.getByRole("button", { name: "Ava navigeerimismenüü" }).click();
+    await page.getByRole("link", { name: "KKK" }).click();
+    await expect(page.getByRole("heading", { name: /Korduma kippuvad küsimused/i })).toBeVisible();
+    await expectNoHorizontalOverflow(page, "Mobile FAQ");
+
+    await page.goto("/trip/demo-safety-token");
+    await expect(page.getByRole("heading", { name: "Sõidu turvakaart" })).toBeVisible();
+    await expectNoHorizontalOverflow(page, "Mobile Trip Safety Card");
+
+    const unexpectedConsoleErrors = consoleErrors.filter(
+      (msg) => !msg.includes("401 (Unauthorized)")
+    );
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
+    expect(
+      unexpectedConsoleErrors,
+      `Console errors: ${unexpectedConsoleErrors.join("\n")}`
+    ).toEqual([]);
+  });
+
   test("ErrorBoundary catches stale chunk failures in Light/Dark mode with ET/EN and recovers", async ({
     page,
+    isMobile,
   }) => {
     await mockApiAndTiles(page);
 
@@ -392,13 +531,25 @@ test.describe("RideShare browser click-through smoke suite", () => {
     });
 
     await page.goto("/");
+    if (isMobile) {
+      await page.getByRole("button", { name: "Ava navigeerimismenüü" }).click();
+    }
     await page.getByRole("link", { name: "KKK" }).click();
 
     const alert = page.getByRole("alert");
     await expect(alert).toBeVisible();
     await expect(alert).toContainText("Rakendusest on saadaval uus versioon");
-    await expect(page.getByRole("button", { name: "Laadi uuesti" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Tagasi avalehele" })).toBeVisible();
+    await expectNoHorizontalOverflow(page, "ErrorBoundary fallback");
+    await expectFitsViewportWidth(
+      page.getByRole("button", { name: "Laadi uuesti" }),
+      page,
+      "ErrorBoundary reload CTA"
+    );
+    await expectFitsViewportWidth(
+      page.getByRole("button", { name: "Tagasi avalehele" }),
+      page,
+      "ErrorBoundary back-home CTA"
+    );
 
     // Language switch ET -> EN works on the error fallback
     await page.getByRole("button", { name: "Lülitu inglise keelele" }).click();
@@ -430,6 +581,7 @@ test.describe("RideShare browser click-through smoke suite", () => {
 
   test("authenticated Messages inbox renders split-pane on desktop and stacked navigation on mobile with zero runtime errors", async ({
     page,
+    isMobile,
   }) => {
     const { pageErrors, consoleErrors } = attachErrorTrackers(page);
     await mockExternalAssets(page);
@@ -543,13 +695,24 @@ test.describe("RideShare browser click-through smoke suite", () => {
 
     await page.goto("/messages");
     await expect(page.getByRole("heading", { name: "Sõnumid" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Vestlus: Kalle Kivi" })).toBeVisible();
-    await expect(page.getByText("Kohtume Balti jaamas").first()).toBeVisible();
+    if (isMobile) {
+      await expectNoHorizontalOverflow(page, "Messages mobile list");
+      await page.getByText("Kalle Kivi").first().click();
+      await expect(page.getByRole("heading", { name: "Vestlus: Kalle Kivi" })).toBeVisible();
+      await expect(page.getByText("Kohtume Balti jaamas").locator("visible=true")).toBeVisible();
+      await expectNoHorizontalOverflow(page, "Messages mobile thread");
+      await page.getByRole("button", { name: "Kõik vestlused" }).click();
+      await expect(page.getByText("Kalle Kivi").first()).toBeVisible();
+    } else {
+      await expect(page.getByRole("heading", { name: "Vestlus: Kalle Kivi" })).toBeVisible();
+      await expect(page.getByText("Kohtume Balti jaamas").first()).toBeVisible();
 
-    // Mobile stacked view: back button returns to list
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole("button", { name: "Kõik vestlused" }).click();
-    await expect(page.getByText("Kalle Kivi").first()).toBeVisible();
+      // Mobile stacked view: back button returns to list
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expectNoHorizontalOverflow(page, "Messages mobile stacked");
+      await page.getByRole("button", { name: "Kõik vestlused" }).click();
+      await expect(page.getByText("Kalle Kivi").first()).toBeVisible();
+    }
 
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
     expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);

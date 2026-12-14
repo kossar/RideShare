@@ -29,6 +29,7 @@ Reviewers must cite these stable IDs (e.g., `[SEC-01]`, `[BE-03]`) for every fin
 - `FE-04`: Hardcoded hex colors/inline styles that break dark/light mode instead of MUI theme tokens.
 - `FE-05`: Hardcoded user-facing text when i18n is active for the touched area.
 - `FE-06`: Broken state cleanup, missing `useEffect` dependencies, or memory/listener leak.
+- `FE-07`: Mobile responsiveness regression (`360px`–`390px`) — horizontal overflow (`scrollWidth > clientWidth`), clipped or overlapping labels/controls, wrapped or off-screen primary CTAs, or off-screen/hidden validation and error banners on small screens.
 
 ## Testing (`TEST-*`)
 - `TEST-01`: New behavior, bug fix, or security rule lacks automated test coverage.
