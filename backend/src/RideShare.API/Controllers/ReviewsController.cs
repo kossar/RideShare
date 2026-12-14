@@ -33,6 +33,7 @@ public class ReviewsController : ControllerBase
     /// Creates a rating and optional review for a completed/past accepted ride match.
     /// </summary>
     [HttpPost]
+    [Idempotent]
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(ReviewModel), StatusCodes.Status201Created)]

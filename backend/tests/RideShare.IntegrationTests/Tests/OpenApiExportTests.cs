@@ -328,6 +328,7 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
             ("/api/v1/Vehicles", "post"),
             ("/api/v1/Alerts", "post"),
             ("/api/v1/Reports", "post"),
+            ("/api/v1/Reviews", "post"),
             ("/api/v1/Account/Blocks", "post")
         };
 

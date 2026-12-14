@@ -5233,7 +5233,10 @@ export interface operations {
     Reviews_CreateReview: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
