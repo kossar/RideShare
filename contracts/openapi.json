@@ -3418,6 +3418,17 @@
         ],
         "summary": "Creates a rating and optional review for a completed/past accepted ride match.",
         "operationId": "Reviews_CreateReview",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests.",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {

@@ -19,6 +19,7 @@ using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.Moderation;
 using RideShare.Application.DTOs.Notification;
+using RideShare.Application.DTOs.Review;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
@@ -298,6 +299,83 @@ public class IdempotencyIntegrationTests : IClassFixture<RideShareWebApplication
         (await db.Reports.CountAsync(r => r.ReporterId == passengerId && !r.IsDeleted)).Should().Be(1);
         // 1 OfferReceived + 1 ChatMessageReceived (not 2)
         (await db.Notifications.CountAsync(n => n.UserId == passengerId && !n.IsDeleted)).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task CreateReview_WithIdempotencyKey_ReplaysCreatedWithoutConflict()
+    {
+        var (passenger, passengerId) = await CreateAuthenticatedClientAsync("idem-rev-p");
+        var (driver, _) = await CreateAuthenticatedClientAsync("idem-rev-d");
+        using var _p = passenger;
+        using var _d = driver;
+
+        var needResp = await passenger.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddHours(3)
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need = await needResp.Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        var matchResp = await driver.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need!.Id}", new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "338REV" },
+            AvailableSeatCount = 2,
+            Price = 10m
+        });
+        matchResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var match = await matchResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        (await passenger.PostAsync($"api/v1/Transports/{match!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var needEntity = await db.TransportNeed.SingleAsync(n => n.Id == need.Id);
+            needEntity.StartAt = DateTime.UtcNow.AddHours(-3);
+            await db.SaveChangesAsync();
+        }
+
+        var reviewKey = $"rev-{Guid.NewGuid():N}";
+        var reviewPayload = new CreateReviewRequest
+        {
+            TransportId = match.Id,
+            Rating = 5,
+            Comment = "Smooth ride!"
+        };
+
+        var rev1 = await PostJsonWithKeyAsync(passenger, "api/v1/Reviews", reviewPayload, reviewKey);
+        rev1.StatusCode.Should().Be(HttpStatusCode.Created);
+        rev1.Headers.Contains(IdempotencyHeaders.Replayed).Should().BeFalse();
+        var revDto1 = await rev1.Content.ReadFromJsonAsync<ReviewModel>();
+        revDto1.Should().NotBeNull();
+        revDto1!.Rating.Should().Be(5);
+        revDto1.Comment.Should().Be("Smooth ride!");
+
+        var rev2 = await PostJsonWithKeyAsync(passenger, "api/v1/Reviews", reviewPayload, reviewKey);
+        rev2.StatusCode.Should().Be(HttpStatusCode.Created);
+        rev2.Headers.TryGetValues(IdempotencyHeaders.Replayed, out var replayed).Should().BeTrue();
+        replayed.Should().Contain("true");
+        var revDto2 = await rev2.Content.ReadFromJsonAsync<ReviewModel>();
+        revDto2!.Id.Should().Be(revDto1.Id);
+        revDto2.Rating.Should().Be(revDto1.Rating);
+        revDto2.Comment.Should().Be(revDto1.Comment);
+
+        var differentKeyConflict = await PostJsonWithKeyAsync(
+            passenger,
+            "api/v1/Reviews",
+            reviewPayload,
+            $"rev-other-{Guid.NewGuid():N}");
+        differentKeyConflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        using var verifyScope = _factory.Services.CreateScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await verifyDb.Reviews.CountAsync(r =>
+            r.TransportId == match.Id && r.ReviewerId == passengerId && !r.IsDeleted)).Should().Be(1);
     }
 
     [Fact]
