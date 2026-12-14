@@ -22,6 +22,13 @@ public interface ITripShareRepository
         DateTime utcNow,
         CancellationToken cancellationToken = default);
 
+    Task<int> RevokeExpiredForTransportAndUserAsync(
+        Guid transportId,
+        Guid userId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(0);
+
     Task<int> RevokeAllForUserAsync(
         Guid userId,
         DateTime utcNow,

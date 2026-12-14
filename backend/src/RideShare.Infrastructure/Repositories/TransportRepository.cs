@@ -390,7 +390,13 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .FirstOrDefaultAsync(cancellationToken);
     }
 
-    public async Task LockForReviewSubmissionAsync(Guid transportId, CancellationToken cancellationToken = default)
+    public Task LockForReviewSubmissionAsync(Guid transportId, CancellationToken cancellationToken = default) =>
+        LockTransportRowAsync(transportId, cancellationToken);
+
+    public Task LockForShareLinkAsync(Guid transportId, CancellationToken cancellationToken = default) =>
+        LockTransportRowAsync(transportId, cancellationToken);
+
+    private async Task LockTransportRowAsync(Guid transportId, CancellationToken cancellationToken)
     {
         if (!DbContext.Database.IsNpgsql())
         {

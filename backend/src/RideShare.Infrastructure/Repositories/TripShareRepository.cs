@@ -83,11 +83,26 @@ public class TripShareRepository : BaseRepository<TripShare>, ITripShareReposito
             .FirstOrDefaultAsync(cancellationToken);
     }
 
-    public async Task<int> RevokeActiveForTransportAndUserAsync(
+    public Task<int> RevokeActiveForTransportAndUserAsync(
         Guid transportId,
         Guid userId,
         DateTime utcNow,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        RevokeForTransportAndUserAsync(transportId, userId, utcNow, onlyExpired: false, cancellationToken);
+
+    public Task<int> RevokeExpiredForTransportAndUserAsync(
+        Guid transportId,
+        Guid userId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default) =>
+        RevokeForTransportAndUserAsync(transportId, userId, utcNow, onlyExpired: true, cancellationToken);
+
+    private async Task<int> RevokeForTransportAndUserAsync(
+        Guid transportId,
+        Guid userId,
+        DateTime utcNow,
+        bool onlyExpired,
+        CancellationToken cancellationToken)
     {
         if (DbContext.Database.IsRelational())
         {
@@ -95,7 +110,8 @@ public class TripShareRepository : BaseRepository<TripShare>, ITripShareReposito
                 .Where(s => !s.IsDeleted
                             && s.TransportId == transportId
                             && s.CreatedByUserId == userId
-                            && s.RevokedAtUtc == null)
+                            && s.RevokedAtUtc == null
+                            && (!onlyExpired || s.ExpiresAtUtc <= utcNow))
                 .ExecuteUpdateAsync(
                     setters => setters
                         .SetProperty(s => s.RevokedAtUtc, utcNow)
@@ -106,7 +122,8 @@ public class TripShareRepository : BaseRepository<TripShare>, ITripShareReposito
         var items = await Queryable
             .Where(s => s.TransportId == transportId
                         && s.CreatedByUserId == userId
-                        && s.RevokedAtUtc == null)
+                        && s.RevokedAtUtc == null
+                        && (!onlyExpired || s.ExpiresAtUtc <= utcNow))
             .ToListAsync(cancellationToken);
 
         foreach (var item in items)

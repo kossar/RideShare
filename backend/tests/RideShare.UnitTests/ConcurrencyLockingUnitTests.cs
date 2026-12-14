@@ -1135,6 +1135,117 @@ public class ConcurrencyLockingUnitTests
         uow.SaveChangesCount.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(ETransportStatus.Cancelled)]
+    [InlineData(ETransportStatus.Completed)]
+    [InlineData(ETransportStatus.NoShow)]
+    public async Task TripShareService_CreateOrGetShareLinkAsync_LocksTransportAndReturnsConflict_WhenRideBecomesTerminal(
+        ETransportStatus terminalStatus)
+    {
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var transportId = Guid.NewGuid();
+        var now = new DateTime(2026, 12, 15, 10, 0, 0, DateTimeKind.Utc);
+        var uow = new LockingTestUnitOfWork
+        {
+            TransportRepo =
+            {
+                ShareAccessInfo = new TransportShareAccessInfo(
+                    transportId,
+                    ETransportStatus.Accepted,
+                    passengerId,
+                    driverId,
+                    now.AddDays(1)),
+                OnLockForShareLink = current => current with { Status = terminalStatus }
+            }
+        };
+
+        var service = new TripShareService(uow, timeProvider: new FixedTimeProvider(now));
+        var result = await service.CreateOrGetShareLinkAsync(transportId, passengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        uow.TransactionCount.Should().Be(1);
+        uow.TransportRepo.ShareLockCalls.Should().Be(1);
+        uow.SaveChangesCount.Should().Be(0);
+        uow.TripShareRepo.AddedShares.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TripShareService_CreateOrGetShareLinkAsync_OnUniqueConstraintViolation_ClearsTrackerAndReturnsCommittedShare()
+    {
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var transportId = Guid.NewGuid();
+        var now = new DateTime(2026, 12, 15, 10, 0, 0, DateTimeKind.Utc);
+        var committedShare = new TripShare
+        {
+            Id = Guid.NewGuid(),
+            TransportId = transportId,
+            CreatedByUserId = passengerId,
+            Token = "committed-concurrent-token-123456",
+            ExpiresAtUtc = now.AddDays(1).AddHours(24),
+            CreatedAt = now
+        };
+
+        var uow = new LockingTestUnitOfWork
+        {
+            TransportRepo =
+            {
+                ShareAccessInfo = new TransportShareAccessInfo(
+                    transportId,
+                    ETransportStatus.Accepted,
+                    passengerId,
+                    driverId,
+                    now.AddDays(1))
+            }
+        };
+        uow.OnSaveChanges = () =>
+        {
+            uow.TripShareRepo.ActiveShare = committedShare;
+            throw new UniqueConstraintViolationException(
+                "IX_TripShares_Transport_User_Active",
+                new InvalidOperationException("Simulated duplicate active TripShare."));
+        };
+
+        var service = new TripShareService(uow, timeProvider: new FixedTimeProvider(now));
+        var result = await service.CreateOrGetShareLinkAsync(transportId, passengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        result.Data!.Token.Should().Be(committedShare.Token);
+        uow.ClearChangeTrackerCount.Should().Be(1);
+        uow.TransactionCount.Should().Be(1);
+        uow.TransportRepo.ShareLockCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task TripShareService_CreateOrGetShareLinkAsync_RevokesExpiredShareBeforeInsertingNewActiveShare()
+    {
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var transportId = Guid.NewGuid();
+        var now = new DateTime(2026, 12, 15, 10, 0, 0, DateTimeKind.Utc);
+        var uow = new LockingTestUnitOfWork
+        {
+            TransportRepo =
+            {
+                ShareAccessInfo = new TransportShareAccessInfo(
+                    transportId,
+                    ETransportStatus.Accepted,
+                    passengerId,
+                    driverId,
+                    now.AddDays(1))
+            }
+        };
+
+        var service = new TripShareService(uow, timeProvider: new FixedTimeProvider(now));
+        var result = await service.CreateOrGetShareLinkAsync(transportId, passengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        uow.TripShareRepo.RevokeExpiredCalls.Should().Be(1);
+        uow.TripShareRepo.AddedShares.Should().ContainSingle();
+        uow.SaveChangesCount.Should().Be(1);
+    }
+
     private sealed class FixedTimeProvider(DateTime utcNow) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() =>
@@ -1145,6 +1256,8 @@ public class ConcurrencyLockingUnitTests
     {
         public int TransactionCount { get; private set; }
         public int SaveChangesCount { get; private set; }
+        public int ClearChangeTrackerCount { get; private set; }
+        public Action? OnSaveChanges { get; set; }
         public StubLocationRepository LocationRepo { get; } = new();
         public StubVehicleRepository VehicleRepo { get; } = new();
         public StubTransportNeedRepository NeedRepo { get; } = new();
@@ -1176,11 +1289,12 @@ public class ConcurrencyLockingUnitTests
 
         public Schedule AddSchedule(Schedule schedule) => schedule;
         public void Detach(object entity) { }
-        public void ClearChangeTracker() { }
+        public void ClearChangeTracker() => ClearChangeTrackerCount++;
 
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {
             SaveChangesCount++;
+            OnSaveChanges?.Invoke();
             return Task.FromResult(1);
         }
 
@@ -1488,24 +1602,53 @@ public class ConcurrencyLockingUnitTests
         public Task<bool> HasUpcomingAcceptedMatchBetweenUsersAsync(Guid userAId, Guid userBId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult(HasUpcomingAcceptedRideBetweenUsers);
         public Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(Guid userId, int page, int pageSize, bool includePast = false, ScheduleTimeframeFilter? timeframe = null, ScheduleStatusFilter? status = null, bool needsReview = false, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
+        public TransportShareAccessInfo? ShareAccessInfo { get; set; }
+        public int ShareLockCalls { get; private set; }
+        public Func<TransportShareAccessInfo, TransportShareAccessInfo>? OnLockForShareLink { get; set; }
+
+        public Task LockForShareLinkAsync(Guid transportId, CancellationToken cancellationToken = default)
+        {
+            ShareLockCalls++;
+            if (ShareAccessInfo != null && OnLockForShareLink != null)
+            {
+                ShareAccessInfo = OnLockForShareLink(ShareAccessInfo);
+            }
+
+            return Task.CompletedTask;
+        }
+
         public Task<TransportCalendarExportInfo?> GetCalendarExportInfoAsync(Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<TransportShareAccessInfo?> GetShareAccessInfoAsync(Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportShareAccessInfo?> GetShareAccessInfoAsync(Guid transportId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(ShareAccessInfo != null && ShareAccessInfo.TransportId == transportId ? ShareAccessInfo : null);
         public Task<IReadOnlyList<DueDepartureReminderCandidate>> GetAcceptedRidesForDepartureRemindersAsync(DateTime minStartAtUtc, DateTime maxStartAtUtc, int batchSize, DateTime? afterStartAtUtc = null, Guid? afterTransportId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class NoOpTripShareRepository : ITripShareRepository
     {
         public List<Guid> ExpiredTransportIds { get; } = [];
-        public Task<TripShare?> GetActiveByTransportAndUserAsync(Guid transportId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult<TripShare?>(null);
+        public List<TripShare> AddedShares { get; } = [];
+        public TripShare? ActiveShare { get; set; }
+        public int RevokeExpiredCalls { get; private set; }
+        public Task<TripShare?> GetActiveByTransportAndUserAsync(Guid transportId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) =>
+            Task.FromResult(ActiveShare != null && ActiveShare.TransportId == transportId && ActiveShare.CreatedByUserId == userId && ActiveShare.RevokedAtUtc == null && ActiveShare.ExpiresAtUtc > utcNow ? ActiveShare : null);
         public Task<PublicTripShareModel?> GetPublicByTokenAsync(string token, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult<PublicTripShareModel?>(null);
         public Task<int> RevokeActiveForTransportAndUserAsync(Guid transportId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<int> RevokeExpiredForTransportAndUserAsync(Guid transportId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default)
+        {
+            RevokeExpiredCalls++;
+            return Task.FromResult(0);
+        }
         public Task<int> RevokeAllForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult(0);
         public Task<int> ExpireActiveForTransportsAsync(IReadOnlyCollection<Guid> transportIds, DateTime maxExpiresAtUtc, CancellationToken cancellationToken = default)
         {
             ExpiredTransportIds.AddRange(transportIds);
             return Task.FromResult(transportIds.Count);
         }
-        public TripShare Add(TripShare share) => share;
+        public TripShare Add(TripShare share)
+        {
+            AddedShares.Add(share);
+            return share;
+        }
     }
 
     private sealed class StubUserRepository : IUserRepository
