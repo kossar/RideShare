@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 const TRANSPARENT_PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
@@ -48,4 +48,37 @@ export function attachErrorTrackers(page: Page): {
     }
   });
   return { pageErrors, consoleErrors };
+}
+
+export async function expectNoHorizontalOverflow(page: Page, contextLabel?: string): Promise<void> {
+  const metrics = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+    innerWidth: window.innerWidth,
+  }));
+  const prefix = contextLabel ? `${contextLabel}: ` : "";
+  expect(
+    metrics.scrollWidth,
+    `${prefix}unexpected horizontal overflow (${JSON.stringify(metrics)})`
+  ).toBeLessThanOrEqual(metrics.clientWidth);
+}
+
+export async function expectFitsViewportWidth(
+  locator: Locator,
+  page: Page,
+  contextLabel?: string
+): Promise<void> {
+  await expect(locator, contextLabel).toBeVisible();
+  const box = await locator.boundingBox();
+  const viewportWidth = page.viewportSize()?.width ?? 0;
+  const prefix = contextLabel ? `${contextLabel}: ` : "";
+  expect(box, `${prefix}missing bounding box`).not.toBeNull();
+  expect(box!.width, `${prefix}element has zero width`).toBeGreaterThan(0);
+  expect(box!.x, `${prefix}element clipped on left`).toBeGreaterThanOrEqual(0);
+  if (viewportWidth > 0) {
+    expect(
+      box!.x + box!.width,
+      `${prefix}element exceeds viewport width ${viewportWidth} (right=${box!.x + box!.width})`
+    ).toBeLessThanOrEqual(viewportWidth + 1);
+  }
 }

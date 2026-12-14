@@ -21,6 +21,7 @@ Applies to all changes under `/web`.
 ## 4. Testing & Verification
 - Add Vitest + `@testing-library/react` tests for new forms, flows, and state logic.
 - Add or update Playwright real-browser smoke checks in `web/e2e/smoke.spec.ts` (`npm run test:e2e`) when adding new top-level routes or navigation flows — jsdom unit tests do not catch Vite bundle/runtime interop crashes.
+- Always test and verify UI layouts, navigation, forms, and error feedback on mobile viewports (`360px`–`390px`) in addition to desktop when implementing or modifying UI: confirm zero horizontal overflow (`scrollWidth <= clientWidth`), unclipped labels/controls, visible primary CTAs, and visible validation/error banners on small screens (`npm run test:e2e` runs both `chromium` desktop and `mobile-chromium` projects).
 - For cross-stack changes (auth/session, API proxy/Nginx, SignalR real-time flows, or critical PostgreSQL-backed user journeys), add or update golden-path coverage in `web/e2e-fullstack/fullstack.spec.ts` and run `.\scripts\test-e2e-fullstack.ps1` (Docker PostgreSQL 16 + Mailpit + real API + Nginx).
 - Use direct subpath default imports from `@mui/icons-material/<IconName>` (e.g. `import MenuIcon from "@mui/icons-material/Menu"`), never barrel-import from `"@mui/icons-material"` (blocked by ESLint `no-restricted-imports`). `vite.config.ts` aliases icon subpaths to `@mui/icons-material/esm/*` so Vite 8 Rolldown resolves pure ESM icons without CJS interop crashes.
 - No debug `console.log` statements or dead/unused files.
