@@ -13,21 +13,26 @@ internal static class UserReliabilityQueryHelper
 {
     public const int RollingCancellationDays = 90;
     public const int MinimumResolvedMatchesForCompletionRate = 3;
+    internal const int MaxResponseLatencySamplesPerUser = 100;
 
-    private sealed record ReliabilityTransportRow(
-        Guid SubmitterUserId,
-        Guid NeedUserId,
-        Guid OfferUserId,
-        ETransportStatus Status,
-        DateTime StartAt,
+    internal sealed record UserCountRow(Guid UserId, int Count);
+
+    internal sealed record PassengerCompletedCountRow(
+        Guid UserId,
+        int TotalCount,
+        int NonSelfMatchCount);
+
+    internal sealed record CancellationCountRow(
+        Guid UserId,
+        int AllTimeAccepted,
+        int RollingAccepted,
+        int RollingLate);
+
+    internal sealed record ResponseLatencyRow(
+        Guid DeciderUserId,
         DateTime CreatedAt,
-        DateTime? RespondedAt,
-        bool WasAccepted,
-        Guid? CancelledByUserId,
-        DateTime? CancelledAt,
-        bool IsLateCancellation,
-        Guid? NoShowReportedByUserId,
-        bool IsDisputedNoShow);
+        DateTime RespondedAt,
+        Guid TransportId);
 
     private sealed class UserAccumulator
     {
@@ -38,7 +43,7 @@ internal static class UserReliabilityQueryHelper
         public int RollingAcceptedCancellations { get; set; }
         public int RollingLateCancellations { get; set; }
         public int NoShowsAgainst { get; set; }
-        public List<double> ResponseMinutes { get; } = new();
+        public List<ResponseLatencyRow> ResponseSamples { get; } = new();
 
         public UserReliabilityMetrics ToMetrics()
         {
@@ -53,15 +58,22 @@ internal static class UserReliabilityQueryHelper
                 RollingAcceptedCancellations,
                 RollingLateCancellations,
                 completionRate,
-                ComputeMedianMinutes(ResponseMinutes));
+                ComputeMedianMinutes(ResponseSamples));
         }
 
-        private static int? ComputeMedianMinutes(List<double> values)
+        private static int? ComputeMedianMinutes(List<ResponseLatencyRow> samples)
         {
-            if (values.Count == 0)
+            if (samples.Count == 0)
             {
                 return null;
             }
+
+            var values = samples
+                .OrderByDescending(s => s.RespondedAt)
+                .ThenByDescending(s => s.TransportId)
+                .Take(MaxResponseLatencySamplesPerUser)
+                .Select(s => Math.Max(0.0, (s.RespondedAt - s.CreatedAt).TotalMinutes))
+                .ToList();
 
             values.Sort();
             var mid = values.Count / 2;
@@ -72,6 +84,194 @@ internal static class UserReliabilityQueryHelper
             return (int)Math.Round(median, MidpointRounding.AwayFromZero);
         }
     }
+
+    internal static IQueryable<UserCountRow> BuildDriverCompletedCountsQuery(
+        AppDbContext dbContext,
+        IReadOnlyCollection<Guid> userIds,
+        DateTime utcNow) =>
+        dbContext.Transports
+            .AsNoTracking()
+            .Where(t => !t.IsDeleted
+                        && t.TransportNeed != null
+                        && t.TransportOffer != null
+                        && userIds.Contains(t.TransportOffer.UserId)
+                        && (t.Status == ETransportStatus.Completed || t.Status == ETransportStatus.Accepted)
+                        && (t.Status == ETransportStatus.Completed
+                            || (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= utcNow))
+            .GroupBy(t => t.TransportOffer!.UserId)
+            .Select(g => new UserCountRow(g.Key, g.Count()));
+
+    internal static IQueryable<PassengerCompletedCountRow> BuildPassengerCompletedCountsQuery(
+        AppDbContext dbContext,
+        IReadOnlyCollection<Guid> userIds,
+        DateTime utcNow) =>
+        dbContext.Transports
+            .AsNoTracking()
+            .Where(t => !t.IsDeleted
+                        && t.TransportNeed != null
+                        && t.TransportOffer != null
+                        && userIds.Contains(t.TransportNeed.UserId)
+                        && (t.Status == ETransportStatus.Completed || t.Status == ETransportStatus.Accepted)
+                        && (t.Status == ETransportStatus.Completed
+                            || (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= utcNow))
+            .GroupBy(t => t.TransportNeed!.UserId)
+            .Select(g => new PassengerCompletedCountRow(
+                g.Key,
+                g.Count(),
+                g.Sum(t => t.TransportNeed!.UserId != t.TransportOffer!.UserId ? 1 : 0)));
+
+    internal static IQueryable<CancellationCountRow> BuildCancellationCountsQuery(
+        AppDbContext dbContext,
+        IReadOnlyCollection<Guid> userIds,
+        DateTime rollingCutoff) =>
+        dbContext.Transports
+            .AsNoTracking()
+            .Where(t => !t.IsDeleted
+                        && t.TransportNeed != null
+                        && t.TransportOffer != null
+                        && t.Status == ETransportStatus.Cancelled
+                        && t.CancelledByUserId != null
+                        && userIds.Contains(t.CancelledByUserId.Value)
+                        && (t.WasAccepted || t.IsLateCancellation))
+            .GroupBy(t => t.CancelledByUserId!.Value)
+            .Select(g => new CancellationCountRow(
+                g.Key,
+                g.Count(),
+                g.Sum(t => t.CancelledAt != null && t.CancelledAt >= rollingCutoff ? 1 : 0),
+                g.Sum(t => t.CancelledAt != null && t.CancelledAt >= rollingCutoff && t.IsLateCancellation ? 1 : 0)));
+
+    internal static IQueryable<UserCountRow> BuildPassengerNoShowCountsQuery(
+        AppDbContext dbContext,
+        IReadOnlyCollection<Guid> userIds) =>
+        dbContext.Transports
+            .AsNoTracking()
+            .Where(t => !t.IsDeleted
+                        && t.TransportNeed != null
+                        && t.TransportOffer != null
+                        && t.Status == ETransportStatus.NoShow
+                        && t.NoShowReportedByUserId != null
+                        && userIds.Contains(t.TransportNeed.UserId)
+                        && t.NoShowReportedByUserId.Value != t.TransportNeed.UserId
+                        && !dbContext.Reports.Any(r =>
+                            r.TransportId == t.Id
+                            && !r.IsDeleted
+                            && r.Category == EReportCategory.NoShow
+                            && r.Status == EReportStatus.Open
+                            && r.DisputedAt != null))
+            .GroupBy(t => t.TransportNeed!.UserId)
+            .Select(g => new UserCountRow(g.Key, g.Count()));
+
+    internal static IQueryable<UserCountRow> BuildDriverNoShowCountsQuery(
+        AppDbContext dbContext,
+        IReadOnlyCollection<Guid> userIds) =>
+        dbContext.Transports
+            .AsNoTracking()
+            .Where(t => !t.IsDeleted
+                        && t.TransportNeed != null
+                        && t.TransportOffer != null
+                        && t.Status == ETransportStatus.NoShow
+                        && t.NoShowReportedByUserId != null
+                        && userIds.Contains(t.TransportOffer.UserId)
+                        && t.TransportOffer.UserId != t.TransportNeed.UserId
+                        && t.NoShowReportedByUserId.Value != t.TransportOffer.UserId
+                        && !dbContext.Reports.Any(r =>
+                            r.TransportId == t.Id
+                            && !r.IsDeleted
+                            && r.Category == EReportCategory.NoShow
+                            && r.Status == EReportStatus.Open
+                            && r.DisputedAt != null))
+            .GroupBy(t => t.TransportOffer!.UserId)
+            .Select(g => new UserCountRow(g.Key, g.Count()));
+
+    internal static IQueryable<ResponseLatencyRow> BuildOfferOwnerResponseLatenciesForSingleUserQuery(
+        AppDbContext dbContext,
+        Guid userId) =>
+        dbContext.Transports
+            .AsNoTracking()
+            .Where(t => !t.IsDeleted
+                        && t.TransportNeed != null
+                        && t.TransportOffer != null
+                        && t.RespondedAt != null
+                        && t.UserId != t.TransportOffer.UserId
+                        && t.TransportOffer.UserId == userId)
+            .OrderByDescending(t => t.RespondedAt)
+            .ThenByDescending(t => t.Id)
+            .Take(MaxResponseLatencySamplesPerUser)
+            .Select(t => new ResponseLatencyRow(
+                userId,
+                t.CreatedAt,
+                t.RespondedAt!.Value,
+                t.Id));
+
+    internal static IQueryable<ResponseLatencyRow> BuildNeedOwnerResponseLatenciesForSingleUserQuery(
+        AppDbContext dbContext,
+        Guid userId) =>
+        dbContext.Transports
+            .AsNoTracking()
+            .Where(t => !t.IsDeleted
+                        && t.TransportNeed != null
+                        && t.TransportOffer != null
+                        && t.RespondedAt != null
+                        && t.UserId == t.TransportOffer.UserId
+                        && t.TransportNeed.UserId != t.UserId
+                        && t.TransportNeed.UserId == userId)
+            .OrderByDescending(t => t.RespondedAt)
+            .ThenByDescending(t => t.Id)
+            .Take(MaxResponseLatencySamplesPerUser)
+            .Select(t => new ResponseLatencyRow(
+                userId,
+                t.CreatedAt,
+                t.RespondedAt!.Value,
+                t.Id));
+
+    internal static IQueryable<List<ResponseLatencyRow>> BuildOfferOwnerResponseLatenciesQuery(
+        AppDbContext dbContext,
+        IReadOnlyCollection<Guid> userIds) =>
+        dbContext.Users
+            .AsNoTracking()
+            .Where(u => userIds.Contains(u.Id))
+            .Select(u => dbContext.Transports
+                .AsNoTracking()
+                .Where(t => !t.IsDeleted
+                            && t.TransportNeed != null
+                            && t.TransportOffer != null
+                            && t.RespondedAt != null
+                            && t.UserId != t.TransportOffer.UserId
+                            && t.TransportOffer.UserId == u.Id)
+                .OrderByDescending(t => t.RespondedAt)
+                .ThenByDescending(t => t.Id)
+                .Take(MaxResponseLatencySamplesPerUser)
+                .Select(t => new ResponseLatencyRow(
+                    u.Id,
+                    t.CreatedAt,
+                    t.RespondedAt!.Value,
+                    t.Id))
+                .ToList());
+
+    internal static IQueryable<List<ResponseLatencyRow>> BuildNeedOwnerResponseLatenciesQuery(
+        AppDbContext dbContext,
+        IReadOnlyCollection<Guid> userIds) =>
+        dbContext.Users
+            .AsNoTracking()
+            .Where(u => userIds.Contains(u.Id))
+            .Select(u => dbContext.Transports
+                .AsNoTracking()
+                .Where(t => !t.IsDeleted
+                            && t.TransportNeed != null
+                            && t.TransportOffer != null
+                            && t.RespondedAt != null
+                            && t.UserId == t.TransportOffer.UserId
+                            && t.TransportNeed.UserId != t.UserId
+                            && t.TransportNeed.UserId == u.Id)
+                .OrderByDescending(t => t.RespondedAt)
+                .ThenByDescending(t => t.Id)
+                .Take(MaxResponseLatencySamplesPerUser)
+                .Select(t => new ResponseLatencyRow(
+                    u.Id,
+                    t.CreatedAt,
+                    t.RespondedAt!.Value,
+                    t.Id))
+                .ToList());
 
     public static async Task<IReadOnlyDictionary<Guid, UserReliabilityMetrics>> GetMetricsForUsersAsync(
         AppDbContext dbContext,
@@ -89,121 +289,105 @@ internal static class UserReliabilityQueryHelper
             return new Dictionary<Guid, UserReliabilityMetrics>();
         }
 
-        var targetSet = distinctIds.ToHashSet();
         var rollingCutoff = utcNow.AddDays(-RollingCancellationDays);
-
-        var rows = await dbContext.Transports
-            .AsNoTracking()
-            .Where(t => !t.IsDeleted
-                        && t.TransportNeed != null
-                        && t.TransportOffer != null
-                        && (distinctIds.Contains(t.TransportNeed.UserId)
-                            || distinctIds.Contains(t.TransportOffer.UserId)
-                            || (t.CancelledByUserId != null && distinctIds.Contains(t.CancelledByUserId.Value)))
-                        && (t.Status == ETransportStatus.Completed
-                            || t.Status == ETransportStatus.Accepted
-                            || t.Status == ETransportStatus.NoShow
-                            || (t.Status == ETransportStatus.Cancelled
-                                && t.CancelledByUserId != null
-                                && (t.WasAccepted || t.IsLateCancellation))
-                            || t.RespondedAt != null))
-            .Select(t => new ReliabilityTransportRow(
-                t.UserId,
-                t.TransportNeed!.UserId,
-                t.TransportOffer!.UserId,
-                t.Status,
-                t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt,
-                t.CreatedAt,
-                t.RespondedAt,
-                t.WasAccepted,
-                t.CancelledByUserId,
-                t.CancelledAt,
-                t.IsLateCancellation,
-                t.NoShowReportedByUserId,
-                t.Status == ETransportStatus.NoShow
-                    && t.Reports != null
-                    && t.Reports.Any(r =>
-                        !r.IsDeleted
-                        && r.Category == EReportCategory.NoShow
-                        && r.Status == EReportStatus.Open
-                        && r.DisputedAt != null)))
-            .ToListAsync(cancellationToken);
-
         var accumulators = distinctIds.ToDictionary(id => id, _ => new UserAccumulator());
 
-        foreach (var row in rows)
+        var driverCompleted = await BuildDriverCompletedCountsQuery(dbContext, distinctIds, utcNow)
+            .ToListAsync(cancellationToken);
+        foreach (var row in driverCompleted)
         {
-            var isCompleted = row.Status == ETransportStatus.Completed
-                || (row.Status == ETransportStatus.Accepted && row.StartAt <= utcNow);
-
-            if (isCompleted)
+            if (accumulators.TryGetValue(row.UserId, out var acc))
             {
-                if (targetSet.Contains(row.OfferUserId))
-                {
-                    var driverAcc = accumulators[row.OfferUserId];
-                    driverAcc.DriverCompletedCount++;
-                    driverAcc.TotalCompletedCount++;
-                }
+                acc.DriverCompletedCount += row.Count;
+                acc.TotalCompletedCount += row.Count;
+            }
+        }
 
-                if (targetSet.Contains(row.NeedUserId))
-                {
-                    var passengerAcc = accumulators[row.NeedUserId];
-                    passengerAcc.PassengerCompletedCount++;
-                    if (row.NeedUserId != row.OfferUserId)
-                    {
-                        passengerAcc.TotalCompletedCount++;
-                    }
-                }
+        var passengerCompleted = await BuildPassengerCompletedCountsQuery(dbContext, distinctIds, utcNow)
+            .ToListAsync(cancellationToken);
+        foreach (var row in passengerCompleted)
+        {
+            if (accumulators.TryGetValue(row.UserId, out var acc))
+            {
+                acc.PassengerCompletedCount += row.TotalCount;
+                acc.TotalCompletedCount += row.NonSelfMatchCount;
+            }
+        }
+
+        var cancellations = await BuildCancellationCountsQuery(dbContext, distinctIds, rollingCutoff)
+            .ToListAsync(cancellationToken);
+        foreach (var row in cancellations)
+        {
+            if (accumulators.TryGetValue(row.UserId, out var acc))
+            {
+                acc.AllTimeAcceptedCancellations += row.AllTimeAccepted;
+                acc.RollingAcceptedCancellations += row.RollingAccepted;
+                acc.RollingLateCancellations += row.RollingLate;
+            }
+        }
+
+        var passengerNoShows = await BuildPassengerNoShowCountsQuery(dbContext, distinctIds)
+            .ToListAsync(cancellationToken);
+        foreach (var row in passengerNoShows)
+        {
+            if (accumulators.TryGetValue(row.UserId, out var acc))
+            {
+                acc.NoShowsAgainst += row.Count;
+            }
+        }
+
+        var driverNoShows = await BuildDriverNoShowCountsQuery(dbContext, distinctIds)
+            .ToListAsync(cancellationToken);
+        foreach (var row in driverNoShows)
+        {
+            if (accumulators.TryGetValue(row.UserId, out var acc))
+            {
+                acc.NoShowsAgainst += row.Count;
+            }
+        }
+
+        if (distinctIds.Count == 1)
+        {
+            var singleUserId = distinctIds[0];
+            var offerOwnerResponses = await BuildOfferOwnerResponseLatenciesForSingleUserQuery(dbContext, singleUserId)
+                .ToListAsync(cancellationToken);
+            AddResponseSamples(accumulators, offerOwnerResponses);
+
+            var needOwnerResponses = await BuildNeedOwnerResponseLatenciesForSingleUserQuery(dbContext, singleUserId)
+                .ToListAsync(cancellationToken);
+            AddResponseSamples(accumulators, needOwnerResponses);
+        }
+        else
+        {
+            var offerOwnerBatches = await BuildOfferOwnerResponseLatenciesQuery(dbContext, distinctIds)
+                .ToListAsync(cancellationToken);
+            foreach (var batch in offerOwnerBatches)
+            {
+                AddResponseSamples(accumulators, batch);
             }
 
-            if (row.Status == ETransportStatus.Cancelled
-                && row.CancelledByUserId.HasValue
-                && targetSet.Contains(row.CancelledByUserId.Value)
-                && (row.WasAccepted || row.IsLateCancellation))
+            var needOwnerBatches = await BuildNeedOwnerResponseLatenciesQuery(dbContext, distinctIds)
+                .ToListAsync(cancellationToken);
+            foreach (var batch in needOwnerBatches)
             {
-                var cancelAcc = accumulators[row.CancelledByUserId.Value];
-                cancelAcc.AllTimeAcceptedCancellations++;
-
-                if (row.CancelledAt.HasValue && row.CancelledAt.Value >= rollingCutoff)
-                {
-                    cancelAcc.RollingAcceptedCancellations++;
-                    if (row.IsLateCancellation)
-                    {
-                        cancelAcc.RollingLateCancellations++;
-                    }
-                }
-            }
-
-            if (row.Status == ETransportStatus.NoShow && row.NoShowReportedByUserId.HasValue && !row.IsDisputedNoShow)
-            {
-                if (targetSet.Contains(row.NeedUserId) && row.NoShowReportedByUserId.Value != row.NeedUserId)
-                {
-                    accumulators[row.NeedUserId].NoShowsAgainst++;
-                }
-
-                if (row.OfferUserId != row.NeedUserId
-                    && targetSet.Contains(row.OfferUserId)
-                    && row.NoShowReportedByUserId.Value != row.OfferUserId)
-                {
-                    accumulators[row.OfferUserId].NoShowsAgainst++;
-                }
-            }
-
-            if (row.RespondedAt.HasValue)
-            {
-                var deciderUserId = row.SubmitterUserId == row.OfferUserId
-                    ? row.NeedUserId
-                    : row.OfferUserId;
-
-                if (deciderUserId != row.SubmitterUserId && targetSet.Contains(deciderUserId))
-                {
-                    var latencyMinutes = Math.Max(0.0, (row.RespondedAt.Value - row.CreatedAt).TotalMinutes);
-                    accumulators[deciderUserId].ResponseMinutes.Add(latencyMinutes);
-                }
+                AddResponseSamples(accumulators, batch);
             }
         }
 
         return accumulators.ToDictionary(kvp => kvp.Key, kvp => kvp.Value.ToMetrics());
+    }
+
+    private static void AddResponseSamples(
+        Dictionary<Guid, UserAccumulator> accumulators,
+        IReadOnlyCollection<ResponseLatencyRow> rows)
+    {
+        foreach (var row in rows)
+        {
+            if (accumulators.TryGetValue(row.DeciderUserId, out var acc))
+            {
+                acc.ResponseSamples.Add(row);
+            }
+        }
     }
 
     public static async Task PopulateAdListReliabilityAsync<TAd>(
