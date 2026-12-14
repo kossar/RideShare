@@ -1,4 +1,4 @@
-import { ListItem, Grid, Typography, Divider } from "@mui/material";
+import { Box, Divider, Grid, ListItem, Typography } from "@mui/material";
 
 const SummaryLine = (props: {
   itemName: string;
@@ -7,24 +7,35 @@ const SummaryLine = (props: {
 }) => {
   return (
     <>
-      <ListItem>
-        <Grid container my={1}>
-          <Grid item xs={3}>
-            <Typography variant="body1" component={"p"}>
-              {props.itemName}
-            </Typography>
-          </Grid>
-          <Grid item xs={9}>
-            <Typography variant="subtitle2" component={"p"}>
-              {props.mainText}
-            </Typography>
-            {props.subText && props.subText.length > 0 && (
-              <Typography variant="subtitle2" component={"p"}>
-                {props.subText}
+      <ListItem sx={{ display: "block", py: 1 }}>
+        <Box sx={{ width: "100%" }}>
+          <Grid container rowSpacing={0.5} columnSpacing={2}>
+            <Grid item xs={12} sm={4} sx={{ minWidth: 0 }}>
+              <Typography
+                variant="body1"
+                component="p"
+                color="text.secondary"
+                sx={{ overflowWrap: "break-word" }}
+              >
+                {props.itemName}
               </Typography>
-            )}
+            </Grid>
+            <Grid item xs={12} sm={8} sx={{ minWidth: 0 }}>
+              <Typography variant="subtitle2" component="p" sx={{ overflowWrap: "break-word" }}>
+                {props.mainText}
+              </Typography>
+              {props.subText && props.subText.length > 0 && (
+                <Typography
+                  variant="subtitle2"
+                  component="p"
+                  sx={{ overflowWrap: "break-word", mt: 0.25 }}
+                >
+                  {props.subText}
+                </Typography>
+              )}
+            </Grid>
           </Grid>
-        </Grid>
+        </Box>
       </ListItem>
       <Divider component="li" />
     </>

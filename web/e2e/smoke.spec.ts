@@ -637,4 +637,282 @@ test.describe("RideShare browser click-through smoke suite", () => {
       expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);
     });
   }
+
+  for (const viewportWidth of [360, 480, 1280]) {
+    test(`Offer and Need wizards render AddStepper and SummaryLine without overlap or clipping at ${viewportWidth}px in ET and EN`, async ({
+      page,
+    }) => {
+      const { pageErrors, consoleErrors } = attachErrorTrackers(page);
+      await mockExternalAssets(page);
+
+      const mockToken = createMockJwt({
+        sub: "user-me-1",
+        exp: Math.floor(Date.now() / 1000) + 3600,
+      });
+
+      await page.addInitScript((token) => {
+        window.localStorage.setItem(
+          "rideshare_auth",
+          JSON.stringify({ token, firstname: "Mari", lastname: "Mets" })
+        );
+      }, mockToken);
+
+      await page.route("**/api/v1/**", async (route) => {
+        const url = route.request().url();
+        if (url.includes("/Locations")) {
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              items: [
+                {
+                  id: "loc-1",
+                  country: "Estonia",
+                  city: "Tallinn",
+                  address: "Viru väljak 1",
+                  latitude: 59.437,
+                  longitude: 24.7536,
+                },
+                {
+                  id: "loc-2",
+                  country: "Estonia",
+                  city: "Tartu",
+                  address: "Raekoja plats 1",
+                  latitude: 58.378,
+                  longitude: 26.729,
+                },
+              ],
+              page: 1,
+              pageSize: 50,
+              totalCount: 2,
+              totalPages: 1,
+              hasMore: false,
+            }),
+          });
+          return;
+        }
+        if (url.includes("/Vehicles")) {
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              items: [
+                {
+                  id: "veh-1",
+                  make: "Skoda",
+                  model: "Octavia",
+                  color: "Blue",
+                  defaultSeatCount: 3,
+                  number: "123ABC",
+                },
+              ],
+              page: 1,
+              pageSize: 50,
+              totalCount: 1,
+              totalPages: 1,
+              hasMore: false,
+            }),
+          });
+          return;
+        }
+        if (
+          url.includes("/Notifications") ||
+          url.includes("/TransportOffers") ||
+          url.includes("/TransportNeeds") ||
+          url.includes("/Transports/conversations")
+        ) {
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              items: [],
+              unreadCount: 0,
+              totalUnreadCount: 0,
+              page: 1,
+              pageSize: 30,
+              totalCount: 0,
+              totalPages: 0,
+              hasMore: false,
+            }),
+          });
+          return;
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([]),
+        });
+      });
+
+      const assertStepperAndSummaryLayout = async (expectedSteps: number, isNarrow: boolean) => {
+        const layoutReport = await page.evaluate(
+          ({ stepCount, narrow }) => {
+            const docOverflow = document.documentElement.scrollWidth > window.innerWidth;
+            const card = document.querySelector(".MuiCard-root");
+            const cardRect = card?.getBoundingClientRect();
+            const cardOverflow = card ? card.scrollWidth > card.clientWidth + 1 : true;
+
+            const labels = Array.from(document.querySelectorAll(".MuiStepLabel-label"));
+            const stepBoxes = labels.map((el) => {
+              const stepEl = el.closest(".MuiStep-root");
+              const rect = el.getBoundingClientRect();
+              const stepRect = stepEl?.getBoundingClientRect();
+              return {
+                text: el.textContent ?? "",
+                rect: {
+                  left: rect.left,
+                  right: rect.right,
+                  top: rect.top,
+                  bottom: rect.bottom,
+                  width: rect.width,
+                  height: rect.height,
+                },
+                scrollWidth: el.scrollWidth,
+                clientWidth: el.clientWidth,
+                clippedByCard:
+                  !cardRect || rect.left < cardRect.left - 1 || rect.right > cardRect.right + 1,
+                overflowsStep:
+                  !stepRect || rect.left < stepRect.left - 1 || rect.right > stepRect.right + 1,
+              };
+            });
+
+            const stepOverlaps: Array<{ a: string; b: string }> = [];
+            for (let i = 0; i < stepBoxes.length; i++) {
+              for (let j = i + 1; j < stepBoxes.length; j++) {
+                const a = stepBoxes[i].rect;
+                const b = stepBoxes[j].rect;
+                const overlapX = a.left < b.right - 1 && a.right > b.left + 1;
+                const overlapY = a.top < b.bottom - 1 && a.bottom > b.top + 1;
+                if (overlapX && overlapY) {
+                  stepOverlaps.push({ a: stepBoxes[i].text, b: stepBoxes[j].text });
+                }
+              }
+            }
+
+            const summaryRows = Array.from(document.querySelectorAll(".MuiList-root > li"))
+              .map((li) => {
+                const items = li.querySelectorAll(".MuiGrid-item");
+                if (items.length !== 2) return null;
+                const labelEl = items[0].querySelector("p");
+                const valueEl = items[1].querySelector("p");
+                if (!labelEl || !valueEl) return null;
+                const liRect = li.getBoundingClientRect();
+                const lRect = labelEl.getBoundingClientRect();
+                const vRect = valueEl.getBoundingClientRect();
+                const overlapX = lRect.left < vRect.right - 1 && lRect.right > vRect.left + 1;
+                const overlapY = lRect.top < vRect.bottom - 1 && lRect.bottom > vRect.top + 1;
+                return {
+                  label: labelEl.textContent ?? "",
+                  value: valueEl.textContent ?? "",
+                  overlaps: overlapX && overlapY,
+                  stacked: lRect.bottom <= vRect.top + 1,
+                  sideBySide: lRect.right <= vRect.left + 1,
+                  overflowsListItem:
+                    lRect.right > liRect.right + 1 || vRect.right > liRect.right + 1,
+                };
+              })
+              .filter((row): row is NonNullable<typeof row> => row !== null);
+
+            return {
+              docOverflow,
+              cardOverflow,
+              stepCountActual: labels.length,
+              expectedStepCount: stepCount,
+              stepBoxes,
+              stepOverlaps,
+              summaryRows,
+              narrow,
+            };
+          },
+          { stepCount: expectedSteps, narrow: viewportWidth < 600 }
+        );
+
+        expect(layoutReport.docOverflow, JSON.stringify(layoutReport)).toBe(false);
+        expect(layoutReport.cardOverflow, JSON.stringify(layoutReport)).toBe(false);
+        expect(layoutReport.stepCountActual).toBe(expectedSteps);
+        expect(layoutReport.stepOverlaps).toEqual([]);
+        for (const step of layoutReport.stepBoxes) {
+          expect(step.rect.width, JSON.stringify(step)).toBeGreaterThan(0);
+          expect(step.rect.height, JSON.stringify(step)).toBeGreaterThan(0);
+          expect(step.clippedByCard, JSON.stringify(step)).toBe(false);
+          expect(step.overflowsStep, JSON.stringify(step)).toBe(false);
+          expect(step.scrollWidth, JSON.stringify(step)).toBeLessThanOrEqual(step.clientWidth + 1);
+        }
+        expect(layoutReport.summaryRows.length).toBeGreaterThan(0);
+        for (const row of layoutReport.summaryRows) {
+          expect(row.overlaps, JSON.stringify(row)).toBe(false);
+          expect(row.overflowsListItem, JSON.stringify(row)).toBe(false);
+          if (isNarrow) {
+            expect(row.stacked, JSON.stringify(row)).toBe(true);
+          } else {
+            expect(row.sideBySide, JSON.stringify(row)).toBe(true);
+          }
+        }
+      };
+
+      const walkOfferWizardToReview = async (locale: "et" | "en") => {
+        const nextLabel = locale === "et" ? "Järgmine" : "Next";
+        const tomorrowLabel = locale === "et" ? "Homme hommikul" : "Tomorrow morning";
+
+        await page.goto("/transportoffers/create");
+        await page.locator("#city").fill("Tallinn");
+        await page.locator("#address").fill("Viru väljak 1");
+        await page.getByRole("button", { name: nextLabel }).click();
+
+        await page.locator("#city").fill("Tartu");
+        await page.locator("#address").fill("Raekoja plats 1");
+        await page.getByRole("button", { name: nextLabel }).click();
+
+        await page.locator("#car-number").fill("123ABC");
+        await page.getByRole("button", { name: nextLabel }).click();
+
+        await page.locator("#seat-count").fill("3");
+        await page.getByRole("button", { name: tomorrowLabel }).click();
+        await page.getByRole("button", { name: nextLabel }).click();
+
+        const instantBookLabel = locale === "et" ? "Kiirbroneerimine:" : "Instant Booking:";
+        await expect(page.getByText(instantBookLabel)).toBeVisible();
+      };
+
+      const walkNeedWizardToReview = async (locale: "et" | "en") => {
+        const nextLabel = locale === "et" ? "Järgmine" : "Next";
+        const tomorrowLabel = locale === "et" ? "Homme hommikul" : "Tomorrow morning";
+
+        await page.goto("/transportneeds/create");
+        await page.locator("#city").fill("Tallinn");
+        await page.locator("#address").fill("Viru väljak 1");
+        await page.getByRole("button", { name: nextLabel }).click();
+
+        await page.locator("#city").fill("Tartu");
+        await page.locator("#address").fill("Raekoja plats 1");
+        await page.getByRole("button", { name: nextLabel }).click();
+
+        await page.locator("#person-count").fill("2");
+        await page.getByRole("button", { name: tomorrowLabel }).click();
+        await page.getByRole("button", { name: nextLabel }).click();
+
+        const passengersLabel = locale === "et" ? "Inimeste arv" : "Passengers";
+        await expect(page.getByText(passengersLabel)).toBeVisible();
+      };
+
+      await page.setViewportSize({ width: viewportWidth, height: 844 });
+      const isNarrow = viewportWidth < 600;
+
+      // Estonian locale
+      await walkOfferWizardToReview("et");
+      await assertStepperAndSummaryLayout(5, isNarrow);
+      await walkNeedWizardToReview("et");
+      await assertStepperAndSummaryLayout(4, isNarrow);
+
+      // Switch to English locale and verify both wizards again
+      await page.getByRole("button", { name: "Lülitu inglise keelele" }).click();
+      await walkOfferWizardToReview("en");
+      await assertStepperAndSummaryLayout(5, isNarrow);
+      await walkNeedWizardToReview("en");
+      await assertStepperAndSummaryLayout(4, isNarrow);
+
+      expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
+      expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);
+    });
+  }
 });
