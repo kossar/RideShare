@@ -429,6 +429,8 @@ public interface ITransportRepository
         DateTime minStartAtUtc,
         DateTime maxStartAtUtc,
         int batchSize,
+        DateTime? afterStartAtUtc = null,
+        Guid? afterTransportId = null,
         CancellationToken cancellationToken = default);
 
     Transport Add(Transport transport);

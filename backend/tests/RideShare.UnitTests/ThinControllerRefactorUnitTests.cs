@@ -246,7 +246,7 @@ public class ThinControllerRefactorUnitTests
             throw new NotImplementedException();
         }
 
-        public Task<IReadOnlyList<DueDepartureReminderCandidate>> GetAcceptedRidesForDepartureRemindersAsync(DateTime minStartAtUtc, DateTime maxStartAtUtc, int batchSize, CancellationToken cancellationToken = default)
+        public Task<IReadOnlyList<DueDepartureReminderCandidate>> GetAcceptedRidesForDepartureRemindersAsync(DateTime minStartAtUtc, DateTime maxStartAtUtc, int batchSize, DateTime? afterStartAtUtc = null, Guid? afterTransportId = null, CancellationToken cancellationToken = default)
         {
             throw new NotImplementedException();
         }

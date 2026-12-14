@@ -2624,15 +2624,50 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         DateTime minStartAtUtc,
         DateTime maxStartAtUtc,
         int batchSize,
+        DateTime? afterStartAtUtc = null,
+        Guid? afterTransportId = null,
         CancellationToken cancellationToken = default)
     {
-        var nowOffset = new DateTimeOffset(DateTime.SpecifyKind(minStartAtUtc, DateTimeKind.Utc));
-        return await ReadOnlyQueryable
+        if (batchSize <= 0)
+        {
+            return Array.Empty<DueDepartureReminderCandidate>();
+        }
+
+        if (afterTransportId.HasValue && !afterStartAtUtc.HasValue)
+        {
+            throw new ArgumentException("afterStartAtUtc is required when afterTransportId is specified.", nameof(afterStartAtUtc));
+        }
+
+        var minUtc = DateTime.SpecifyKind(minStartAtUtc, DateTimeKind.Utc);
+        var maxUtc = DateTime.SpecifyKind(maxStartAtUtc, DateTimeKind.Utc);
+        var nowOffset = new DateTimeOffset(minUtc);
+
+        var query = ReadOnlyQueryable
             .Where(t => t.Status == ETransportStatus.Accepted
                         && t.TransportNeed != null && !t.TransportNeed.IsDeleted
                         && t.TransportOffer != null && !t.TransportOffer.IsDeleted
-                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > minStartAtUtc
-                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= maxStartAtUtc)
+                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > minUtc
+                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= maxUtc);
+
+        if (afterStartAtUtc.HasValue)
+        {
+            var cursorStartAtUtc = DateTime.SpecifyKind(afterStartAtUtc.Value, DateTimeKind.Utc);
+            if (afterTransportId.HasValue)
+            {
+                var cursorTransportId = afterTransportId.Value;
+                query = query.Where(t =>
+                    (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) > cursorStartAtUtc
+                    || ((t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) == cursorStartAtUtc
+                        && t.Id.CompareTo(cursorTransportId) > 0));
+            }
+            else
+            {
+                query = query.Where(t =>
+                    (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) > cursorStartAtUtc);
+            }
+        }
+
+        return await query
             .OrderBy(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
             .ThenBy(t => t.Id)
             .Take(batchSize)
