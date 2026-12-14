@@ -5,19 +5,19 @@ using Swashbuckle.AspNetCore.SwaggerGen;
 namespace RideShare.API.Configuration;
 
 /// <summary>
-/// Documents the optional <c>Idempotency-Key</c> header parameter and <c>409 Conflict</c> response
-/// on endpoints decorated with <see cref="IdempotentAttribute"/>.
+/// Documents the optional <c>Idempotency-Key</c> header parameter on endpoints decorated with
+/// <see cref="IdempotentAttribute"/> or <see cref="ValidateIdempotencyKeyAttribute"/>, and documents
+/// the <c>409 Conflict</c> response on <see cref="IdempotentAttribute"/> endpoints.
 /// </summary>
 public sealed class IdempotencyHeaderOperationFilter : IOperationFilter
 {
     /// <inheritdoc />
     public void Apply(OpenApiOperation operation, OperationFilterContext context)
     {
-        var hasIdempotent = (context.MethodInfo?
-            .GetCustomAttributes(typeof(IdempotentAttribute), inherit: true)
-            .Length ?? 0) > 0;
+        var hasIdempotent = HasAttribute<IdempotentAttribute>(context);
+        var hasValidateIdempotencyKey = HasAttribute<ValidateIdempotencyKeyAttribute>(context);
 
-        if (!hasIdempotent)
+        if (!hasIdempotent && !hasValidateIdempotencyKey)
         {
             return;
         }
@@ -43,6 +43,11 @@ public sealed class IdempotencyHeaderOperationFilter : IOperationFilter
             });
         }
 
+        if (!hasIdempotent)
+        {
+            return;
+        }
+
         operation.Responses ??= new OpenApiResponses();
         if (!operation.Responses.ContainsKey("409"))
         {
@@ -60,4 +65,8 @@ public sealed class IdempotencyHeaderOperationFilter : IOperationFilter
             };
         }
     }
+
+    private static bool HasAttribute<TAttribute>(OperationFilterContext context) where TAttribute : Attribute =>
+        (context.ApiDescription?.ActionDescriptor?.EndpointMetadata?.OfType<TAttribute>().Any() ?? false)
+        || (context.MethodInfo?.GetCustomAttributes(typeof(TAttribute), inherit: true).Length ?? 0) > 0;
 }

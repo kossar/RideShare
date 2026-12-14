@@ -339,10 +339,25 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
             var hasOptionalIdempotencyHeader = parameters.EnumerateArray().Any(p =>
                 p.GetProperty("name").GetString() == "Idempotency-Key"
                 && p.GetProperty("in").GetString() == "header"
-                && (!p.TryGetProperty("required", out var req) || !req.GetBoolean()));
+                && (!p.TryGetProperty("required", out var req) || !req.GetBoolean())
+                && p.GetProperty("schema").GetProperty("type").GetString() == "string"
+                && p.GetProperty("schema").GetProperty("maxLength").GetInt32() == 128);
             hasOptionalIdempotencyHeader.Should().BeTrue($"{method.ToUpperInvariant()} {path} should declare optional Idempotency-Key header");
             op.GetProperty("responses").TryGetProperty("409", out _).Should().BeTrue($"{method.ToUpperInvariant()} {path} should document 409 Conflict");
         }
+
+        // Refresh endpoint validates Idempotency-Key for grace-window retries without IdempotencyFilter 409 semantics
+        var refreshOp = paths.GetProperty("/api/v1/Account/Refresh").GetProperty("post");
+        refreshOp.GetProperty("operationId").GetString().Should().Be("Account_Refresh");
+        refreshOp.TryGetProperty("parameters", out var refreshParams).Should().BeTrue("POST /api/v1/Account/Refresh should declare parameters");
+        var refreshIdempotencyHeader = refreshParams.EnumerateArray().Should().ContainSingle(p =>
+            p.GetProperty("name").GetString() == "Idempotency-Key"
+            && p.GetProperty("in").GetString() == "header").Subject;
+        (!refreshIdempotencyHeader.TryGetProperty("required", out var refreshReq) || !refreshReq.GetBoolean())
+            .Should().BeTrue("Idempotency-Key on POST /api/v1/Account/Refresh must be optional");
+        refreshIdempotencyHeader.GetProperty("schema").GetProperty("type").GetString().Should().Be("string");
+        refreshIdempotencyHeader.GetProperty("schema").GetProperty("maxLength").GetInt32().Should().Be(128);
+        refreshOp.GetProperty("responses").TryGetProperty("409", out _).Should().BeFalse("POST /api/v1/Account/Refresh does not return 409 Conflict");
 
         // Every RideShare.Application schema with non-nullable properties must emit OpenAPI required arrays
         foreach (var schemaProp in schemas.EnumerateObject())

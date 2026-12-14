@@ -127,7 +127,33 @@ public class SwaggerSchemaAndSecurityTests
         repo.Schemas[schemaId].Properties.Keys.Should().Contain(["transportId", "transportNeedId", "transportOfferId", "status", "occurredAtUtc"]);
     }
 
-    private static OpenApiOperation ApplyFilter(BearerSecurityOperationFilter filter, Type controllerType, string methodName)
+    [Fact]
+    public void IdempotencyHeaderOperationFilter_DocumentsHeaderForIdempotentAndValidateOnlyActions()
+    {
+        var filter = new IdempotencyHeaderOperationFilter();
+
+        var idempotentOp = ApplyFilter(filter, typeof(IdempotencySampleController), nameof(IdempotencySampleController.FullIdempotent));
+        var fullParam = idempotentOp.Parameters.Should().ContainSingle(p => p.Name == IdempotencyHeaders.Key).Subject;
+        fullParam.In.Should().Be(ParameterLocation.Header);
+        fullParam.Required.Should().BeFalse();
+        fullParam.Schema.Type.Should().Be("string");
+        fullParam.Schema.MaxLength.Should().Be(IdempotencyHeaders.MaxKeyLength);
+        idempotentOp.Responses.Should().ContainKey("409");
+
+        var validateOnlyOp = ApplyFilter(filter, typeof(IdempotencySampleController), nameof(IdempotencySampleController.ValidateOnly));
+        var validateParam = validateOnlyOp.Parameters.Should().ContainSingle(p => p.Name == IdempotencyHeaders.Key).Subject;
+        validateParam.In.Should().Be(ParameterLocation.Header);
+        validateParam.Required.Should().BeFalse();
+        validateParam.Schema.Type.Should().Be("string");
+        validateParam.Schema.MaxLength.Should().Be(IdempotencyHeaders.MaxKeyLength);
+        validateOnlyOp.Responses.Should().NotContainKey("409");
+
+        var plainOp = ApplyFilter(filter, typeof(IdempotencySampleController), nameof(IdempotencySampleController.PlainAction));
+        plainOp.Parameters.Should().BeEmpty();
+        plainOp.Responses.Should().NotContainKey("409");
+    }
+
+    private static OpenApiOperation ApplyFilter(IOperationFilter filter, Type controllerType, string methodName)
     {
         var methodInfo = controllerType.GetMethod(methodName, BindingFlags.Public | BindingFlags.Static)!;
         var metadata = new List<object>();
@@ -173,5 +199,16 @@ public class SwaggerSchemaAndSecurityTests
         public static void ProtectedAction() { }
 
         public static void AnonymousAction() { }
+    }
+
+    private sealed class IdempotencySampleController
+    {
+        [Idempotent]
+        public static void FullIdempotent() { }
+
+        [ValidateIdempotencyKey]
+        public static void ValidateOnly() { }
+
+        public static void PlainAction() { }
     }
 }
