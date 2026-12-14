@@ -42,11 +42,56 @@ public class SavedAlertService : ISavedAlertService
             normalizedPageSize,
             cancellationToken);
 
+        if (snapshots.Items.Count == 0)
+        {
+            return new PagedResult<SavedAlertModel>
+            {
+                Items = [],
+                Page = snapshots.Page,
+                PageSize = snapshots.PageSize,
+                TotalCount = snapshots.TotalCount
+            };
+        }
+
+        var offerAlertIds = new List<Guid>(snapshots.Items.Count);
+        var needAlertIds = new List<Guid>(snapshots.Items.Count);
+        foreach (var snapshot in snapshots.Items)
+        {
+            var adType = ParseAdType(snapshot.Model.AdType);
+            if (adType is EAlertAdType.Offer or EAlertAdType.Any)
+            {
+                offerAlertIds.Add(snapshot.Model.Id);
+            }
+
+            if (adType is EAlertAdType.Need or EAlertAdType.Any)
+            {
+                needAlertIds.Add(snapshot.Model.Id);
+            }
+        }
+
+        var offerCounts = offerAlertIds.Count > 0
+            ? await _unitOfWork.TransportOffers.CountActiveAdsByAlertIdsAsync(userId, offerAlertIds, cancellationToken)
+            : null;
+        var needCounts = needAlertIds.Count > 0
+            ? await _unitOfWork.TransportNeeds.CountActiveAdsByAlertIdsAsync(userId, needAlertIds, cancellationToken)
+            : null;
+
         var items = new List<SavedAlertModel>(snapshots.Items.Count);
         foreach (var snapshot in snapshots.Items)
         {
             var model = snapshot.Model;
-            model.MatchingActiveCount = await CountMatchingAdsAsync(model, snapshot.IsToDateWholeDay, userId, cancellationToken);
+            var count = 0;
+            if (offerCounts != null && offerCounts.TryGetValue(model.Id, out var offerCount))
+            {
+                count += offerCount;
+            }
+
+            if (needCounts != null && needCounts.TryGetValue(model.Id, out var needCount))
+            {
+                count += needCount;
+            }
+
+            model.MatchingActiveCount = count;
             items.Add(model);
         }
 

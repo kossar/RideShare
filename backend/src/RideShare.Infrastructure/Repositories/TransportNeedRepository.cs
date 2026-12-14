@@ -140,14 +140,67 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
             .CountAsync(cancellationToken);
     }
 
-    internal IQueryable<TransportNeed> BuildActiveAdsOrderedQuery(
-        Guid? filterUserId,
-        AdFilterParams? filter,
+    public async Task<IReadOnlyDictionary<Guid, int>> CountActiveAdsByAlertIdsAsync(
+        Guid viewerUserId,
+        IReadOnlyCollection<Guid> alertIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (viewerUserId == Guid.Empty || alertIds.Count == 0)
+        {
+            return new Dictionary<Guid, int>();
+        }
+
+        var distinctAlertIds = alertIds.Distinct().ToArray();
+        var nowOffset = _timeProvider.GetUtcNow();
+        var now = nowOffset.UtcDateTime;
+        var isNpgsql = DbContext.Database.IsNpgsql();
+
+        var activeNeeds = BuildBaseActiveAdsQuery(now, nowOffset, viewerUserId, excludeUserId: viewerUserId);
+        var preparedAlerts = TransportAdQueryHelper.BuildPreparedAlertsQuery(
+            DbContext,
+            viewerUserId,
+            distinctAlertIds,
+            isNpgsql);
+
+        var pairs =
+            from a in preparedAlerts
+            from tn in activeNeeds
+            where (a.FromDate == null || tn.StartAt >= a.FromDate.Value)
+                  && (a.ToDateBound == null
+                      || (a.IsToDateExclusive
+                          ? tn.StartAt < a.ToDateBound.Value
+                          : tn.StartAt <= a.ToDateBound.Value))
+                  && (a.MaxPrice == null || tn.Price <= a.MaxPrice.Value)
+                  && (a.MinSeats == null || tn.PersonCount >= a.MinSeats.Value)
+                  && (a.LuggageSize == null || (tn.LuggageSize != null && tn.LuggageSize == a.LuggageSize.Value))
+                  && (a.PetsAllowed == null || (tn.PetsAllowed != null && tn.PetsAllowed == a.PetsAllowed.Value))
+                  && (a.SmokingAllowed == null || (tn.SmokingAllowed != null && tn.SmokingAllowed == a.SmokingAllowed.Value))
+                  && (a.FlexiblePickup == null || (tn.FlexiblePickup != null && tn.FlexiblePickup == a.FlexiblePickup.Value))
+            select new { Alert = a, Need = tn };
+
+        pairs = isNpgsql
+            ? pairs.Where(x =>
+                (x.Alert.OriginPattern == null
+                    || (x.Need.StartLocation != null && EF.Functions.ILike(x.Need.StartLocation.City, x.Alert.OriginPattern, @"\")))
+                && (x.Alert.DestPattern == null
+                    || (x.Need.DestinationLocation != null && EF.Functions.ILike(x.Need.DestinationLocation.City, x.Alert.DestPattern, @"\"))))
+            : pairs.Where(x =>
+                (x.Alert.OriginPattern == null
+                    || (x.Need.StartLocation != null && x.Need.StartLocation.City.Contains(x.Alert.OriginPattern, StringComparison.OrdinalIgnoreCase)))
+                && (x.Alert.DestPattern == null
+                    || (x.Need.DestinationLocation != null && x.Need.DestinationLocation.City.Contains(x.Alert.DestPattern, StringComparison.OrdinalIgnoreCase))));
+
+        return await pairs
+            .GroupBy(x => x.Alert.Id)
+            .Select(g => new { AlertId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.AlertId, x => x.Count, cancellationToken);
+    }
+
+    private IQueryable<TransportNeed> BuildBaseActiveAdsQuery(
         DateTime now,
         DateTimeOffset nowOffset,
-        Guid? viewerUserId = null,
-        Guid? excludeUserId = null,
-        int? maxPersonCount = null)
+        Guid? viewerUserId,
+        Guid? excludeUserId)
     {
         var query = ReadOnlyQueryable
             .Where(tn => tn.StartAt > now
@@ -165,14 +218,28 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                     || (b.BlockerId == tn.UserId && b.BlockedUserId == viewerId))));
         }
 
-        if (filterUserId.HasValue && filterUserId.Value != Guid.Empty)
-        {
-            query = query.Where(tn => tn.UserId == filterUserId.Value);
-        }
-
         if (excludeUserId.HasValue && excludeUserId.Value != Guid.Empty)
         {
             query = query.Where(tn => tn.UserId != excludeUserId.Value);
+        }
+
+        return query;
+    }
+
+    internal IQueryable<TransportNeed> BuildActiveAdsOrderedQuery(
+        Guid? filterUserId,
+        AdFilterParams? filter,
+        DateTime now,
+        DateTimeOffset nowOffset,
+        Guid? viewerUserId = null,
+        Guid? excludeUserId = null,
+        int? maxPersonCount = null)
+    {
+        var query = BuildBaseActiveAdsQuery(now, nowOffset, viewerUserId, excludeUserId);
+
+        if (filterUserId.HasValue && filterUserId.Value != Guid.Empty)
+        {
+            query = query.Where(tn => tn.UserId == filterUserId.Value);
         }
 
         if (maxPersonCount.HasValue)

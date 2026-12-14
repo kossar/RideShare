@@ -329,6 +329,101 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             .CountAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyDictionary<Guid, int>> CountActiveAdsByAlertIdsAsync(
+        Guid viewerUserId,
+        IReadOnlyCollection<Guid> alertIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (viewerUserId == Guid.Empty || alertIds.Count == 0)
+        {
+            return new Dictionary<Guid, int>();
+        }
+
+        var distinctAlertIds = alertIds.Distinct().ToArray();
+        var nowOffset = _timeProvider.GetUtcNow();
+        var now = nowOffset.UtcDateTime;
+        var isNpgsql = DbContext.Database.IsNpgsql();
+
+        var activeOffers = BuildBaseActiveAdsQuery(now, nowOffset, viewerUserId, excludeUserId: viewerUserId);
+        var preparedAlerts = TransportAdQueryHelper.BuildPreparedAlertsQuery(
+            DbContext,
+            viewerUserId,
+            distinctAlertIds,
+            isNpgsql);
+
+        var pairs =
+            from a in preparedAlerts
+            from to in activeOffers
+            where to.AvailableSeatCount - (to.Transports != null
+                      ? to.Transports
+                          .Where(t => !t.IsDeleted
+                                      && t.Status == ETransportStatus.Accepted
+                                      && t.TransportNeed != null
+                                      && !t.TransportNeed.IsDeleted)
+                          .Sum(t => t.TransportNeed!.PersonCount)
+                      : 0) >= (a.MinSeats ?? 1)
+                  && (a.FromDate == null || to.StartAt >= a.FromDate.Value)
+                  && (a.ToDateBound == null
+                      || (a.IsToDateExclusive
+                          ? to.StartAt < a.ToDateBound.Value
+                          : to.StartAt <= a.ToDateBound.Value))
+                  && (a.MaxPrice == null || to.Price <= a.MaxPrice.Value)
+                  && (a.LuggageSize == null || (to.LuggageSize != null && to.LuggageSize >= a.LuggageSize.Value))
+                  && (a.PetsAllowed == null || (to.PetsAllowed != null && to.PetsAllowed == a.PetsAllowed.Value))
+                  && (a.SmokingAllowed == null || (to.SmokingAllowed != null && to.SmokingAllowed == a.SmokingAllowed.Value))
+                  && (a.FlexiblePickup == null || (to.FlexiblePickup != null && to.FlexiblePickup == a.FlexiblePickup.Value))
+            select new { Alert = a, Offer = to };
+
+        pairs = isNpgsql
+            ? pairs.Where(x =>
+                (x.Alert.OriginPattern == null && x.Alert.DestPattern == null)
+                || (x.Alert.OriginPattern != null
+                    && x.Alert.DestPattern == null
+                    && ((x.Offer.StartLocation != null && EF.Functions.ILike(x.Offer.StartLocation.City, x.Alert.OriginPattern, @"\"))
+                        || (x.Offer.StopLocations != null && x.Offer.StopLocations.Any(s => !s.IsDeleted && EF.Functions.ILike(s.City, x.Alert.OriginPattern, @"\")))))
+                || (x.Alert.OriginPattern == null
+                    && x.Alert.DestPattern != null
+                    && ((x.Offer.DestinationLocation != null && EF.Functions.ILike(x.Offer.DestinationLocation.City, x.Alert.DestPattern, @"\"))
+                        || (x.Offer.StopLocations != null && x.Offer.StopLocations.Any(s => !s.IsDeleted && EF.Functions.ILike(s.City, x.Alert.DestPattern, @"\")))))
+                || (x.Alert.OriginPattern != null
+                    && x.Alert.DestPattern != null
+                    && ((x.Offer.StartLocation != null
+                            && EF.Functions.ILike(x.Offer.StartLocation.City, x.Alert.OriginPattern, @"\")
+                            && ((x.Offer.DestinationLocation != null && EF.Functions.ILike(x.Offer.DestinationLocation.City, x.Alert.DestPattern, @"\"))
+                                || (x.Offer.StopLocations != null && x.Offer.StopLocations.Any(s => !s.IsDeleted && EF.Functions.ILike(s.City, x.Alert.DestPattern, @"\")))))
+                        || (x.Offer.StopLocations != null && x.Offer.StopLocations.Any(so =>
+                            !so.IsDeleted
+                            && EF.Functions.ILike(so.City, x.Alert.OriginPattern, @"\")
+                            && ((x.Offer.DestinationLocation != null && EF.Functions.ILike(x.Offer.DestinationLocation.City, x.Alert.DestPattern, @"\"))
+                                || x.Offer.StopLocations.Any(sd => !sd.IsDeleted && sd.OrderIndex > so.OrderIndex && EF.Functions.ILike(sd.City, x.Alert.DestPattern, @"\"))))))))
+            : pairs.Where(x =>
+                (x.Alert.OriginPattern == null && x.Alert.DestPattern == null)
+                || (x.Alert.OriginPattern != null
+                    && x.Alert.DestPattern == null
+                    && ((x.Offer.StartLocation != null && x.Offer.StartLocation.City.Contains(x.Alert.OriginPattern, StringComparison.OrdinalIgnoreCase))
+                        || (x.Offer.StopLocations != null && x.Offer.StopLocations.Any(s => !s.IsDeleted && s.City.Contains(x.Alert.OriginPattern, StringComparison.OrdinalIgnoreCase)))))
+                || (x.Alert.OriginPattern == null
+                    && x.Alert.DestPattern != null
+                    && ((x.Offer.DestinationLocation != null && x.Offer.DestinationLocation.City.Contains(x.Alert.DestPattern, StringComparison.OrdinalIgnoreCase))
+                        || (x.Offer.StopLocations != null && x.Offer.StopLocations.Any(s => !s.IsDeleted && s.City.Contains(x.Alert.DestPattern, StringComparison.OrdinalIgnoreCase)))))
+                || (x.Alert.OriginPattern != null
+                    && x.Alert.DestPattern != null
+                    && ((x.Offer.StartLocation != null
+                            && x.Offer.StartLocation.City.Contains(x.Alert.OriginPattern, StringComparison.OrdinalIgnoreCase)
+                            && ((x.Offer.DestinationLocation != null && x.Offer.DestinationLocation.City.Contains(x.Alert.DestPattern, StringComparison.OrdinalIgnoreCase))
+                                || (x.Offer.StopLocations != null && x.Offer.StopLocations.Any(s => !s.IsDeleted && s.City.Contains(x.Alert.DestPattern, StringComparison.OrdinalIgnoreCase)))))
+                        || (x.Offer.StopLocations != null && x.Offer.StopLocations.Any(so =>
+                            !so.IsDeleted
+                            && so.City.Contains(x.Alert.OriginPattern, StringComparison.OrdinalIgnoreCase)
+                            && ((x.Offer.DestinationLocation != null && x.Offer.DestinationLocation.City.Contains(x.Alert.DestPattern, StringComparison.OrdinalIgnoreCase))
+                                || x.Offer.StopLocations.Any(sd => !sd.IsDeleted && sd.OrderIndex > so.OrderIndex && sd.City.Contains(x.Alert.DestPattern, StringComparison.OrdinalIgnoreCase))))))));
+
+        return await pairs
+            .GroupBy(x => x.Alert.Id)
+            .Select(g => new { AlertId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.AlertId, x => x.Count, cancellationToken);
+    }
+
     internal IQueryable<TransportOffer> BuildActiveAdsOrderedQuery(
         Guid? filterUserId,
         AdFilterParams? filter,
@@ -395,9 +490,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         return ApplyActiveAdsOrdering(query, filter);
     }
 
-    private IQueryable<TransportOffer> ApplyNonSeatActiveFilters(
-        Guid? filterUserId,
-        AdFilterParams? filter,
+    private IQueryable<TransportOffer> BuildBaseActiveAdsQuery(
         DateTime now,
         DateTimeOffset nowOffset,
         Guid? viewerUserId,
@@ -419,14 +512,27 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                     || (b.BlockerId == to.UserId && b.BlockedUserId == viewerId))));
         }
 
-        if (filterUserId.HasValue && filterUserId.Value != Guid.Empty)
-        {
-            query = query.Where(to => to.UserId == filterUserId.Value);
-        }
-
         if (excludeUserId.HasValue && excludeUserId.Value != Guid.Empty)
         {
             query = query.Where(to => to.UserId != excludeUserId.Value);
+        }
+
+        return query;
+    }
+
+    private IQueryable<TransportOffer> ApplyNonSeatActiveFilters(
+        Guid? filterUserId,
+        AdFilterParams? filter,
+        DateTime now,
+        DateTimeOffset nowOffset,
+        Guid? viewerUserId,
+        Guid? excludeUserId)
+    {
+        var query = BuildBaseActiveAdsQuery(now, nowOffset, viewerUserId, excludeUserId);
+
+        if (filterUserId.HasValue && filterUserId.Value != Guid.Empty)
+        {
+            query = query.Where(to => to.UserId == filterUserId.Value);
         }
 
         if (filter != null)

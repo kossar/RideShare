@@ -36,6 +36,22 @@ internal sealed class CorridorCandidate
     public List<BookedSegmentInfo>? AcceptedSegments { get; set; }
 }
 
+internal sealed class PreparedAlertCriteria
+{
+    public Guid Id { get; set; }
+    public DateTime? FromDate { get; set; }
+    public DateTime? ToDateBound { get; set; }
+    public bool IsToDateExclusive { get; set; }
+    public decimal? MaxPrice { get; set; }
+    public int? MinSeats { get; set; }
+    public ELuggageSize? LuggageSize { get; set; }
+    public bool? PetsAllowed { get; set; }
+    public bool? SmokingAllowed { get; set; }
+    public bool? FlexiblePickup { get; set; }
+    public string? OriginPattern { get; set; }
+    public string? DestPattern { get; set; }
+}
+
 internal static class TransportAdQueryHelper
 {
     public const int MaxCorridorCandidates = 1000;
@@ -45,6 +61,69 @@ internal static class TransportAdQueryHelper
 
     public static (DateTime EndBoundary, bool IsExclusive) GetToDateBound(DateTimeOffset toDate, bool isDateOnly = false) =>
         ApiDateInput.GetToDateBound(toDate, isDateOnly);
+
+    public static IQueryable<PreparedAlertCriteria> BuildPreparedAlertsQuery(
+        AppDbContext dbContext,
+        Guid viewerUserId,
+        Guid[] distinctAlertIds,
+        bool isNpgsql)
+    {
+        var maxDateFloor = DateTime.SpecifyKind(DateTime.MaxValue.Date, DateTimeKind.Utc);
+        var maxUtc = DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc);
+
+        var query = dbContext.SavedAlerts
+            .AsNoTracking()
+            .Where(a => !a.IsDeleted
+                        && a.UserId == viewerUserId
+                        && distinctAlertIds.Contains(a.Id));
+
+        if (isNpgsql)
+        {
+            return query.Select(a => new PreparedAlertCriteria
+            {
+                Id = a.Id,
+                FromDate = a.FromDate,
+                ToDateBound = a.ToDate == null
+                    ? null
+                    : a.IsToDateWholeDay
+                        ? (a.ToDate.Value >= maxDateFloor ? maxUtc : a.ToDate.Value.AddDays(1))
+                        : a.ToDate.Value,
+                IsToDateExclusive = a.ToDate != null && a.IsToDateWholeDay && a.ToDate.Value < maxDateFloor,
+                MaxPrice = a.MaxPrice,
+                MinSeats = a.MinSeats,
+                LuggageSize = a.LuggageSize,
+                PetsAllowed = a.PetsAllowed,
+                SmokingAllowed = a.SmokingAllowed,
+                FlexiblePickup = a.FlexiblePickup,
+                OriginPattern = a.OriginCity == null || a.OriginCity.Trim() == ""
+                    ? null
+                    : "%" + a.OriginCity.Trim().Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_") + "%",
+                DestPattern = a.DestinationCity == null || a.DestinationCity.Trim() == ""
+                    ? null
+                    : "%" + a.DestinationCity.Trim().Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_") + "%"
+            });
+        }
+
+        return query.Select(a => new PreparedAlertCriteria
+        {
+            Id = a.Id,
+            FromDate = a.FromDate,
+            ToDateBound = a.ToDate == null
+                ? null
+                : a.IsToDateWholeDay
+                    ? (a.ToDate.Value >= maxDateFloor ? maxUtc : a.ToDate.Value.AddDays(1))
+                    : a.ToDate.Value,
+            IsToDateExclusive = a.ToDate != null && a.IsToDateWholeDay && a.ToDate.Value < maxDateFloor,
+            MaxPrice = a.MaxPrice,
+            MinSeats = a.MinSeats,
+            LuggageSize = a.LuggageSize,
+            PetsAllowed = a.PetsAllowed,
+            SmokingAllowed = a.SmokingAllowed,
+            FlexiblePickup = a.FlexiblePickup,
+            OriginPattern = string.IsNullOrWhiteSpace(a.OriginCity) ? null : a.OriginCity.Trim(),
+            DestPattern = string.IsNullOrWhiteSpace(a.DestinationCity) ? null : a.DestinationCity.Trim()
+        });
+    }
 
     public static (double MinLat, double MaxLat, double MinLon, double MaxLon) GetSearchBoundingBox(AdFilterParams filter)
     {
