@@ -18,6 +18,7 @@ export interface RouteSearchFieldsProps {
   destDisplayLabel?: string;
   originMdCols?: number;
   destMdCols?: number;
+  destinationError?: boolean;
   onOriginTextChange: (text: string) => void;
   onDestinationTextChange: (text: string) => void;
   onSelectOriginSuggestion: (suggestion: GeocodeSuggestionModel) => void;
@@ -41,6 +42,7 @@ const RouteSearchFields = ({
   destDisplayLabel,
   originMdCols = 3.5,
   destMdCols = 3.5,
+  destinationError = false,
   onOriginTextChange,
   onDestinationTextChange,
   onSelectOriginSuggestion,
@@ -138,6 +140,7 @@ const RouteSearchFields = ({
           label={t("ads.filter.destinationCity")}
           placeholder={t("ads.filter.corridorAutocompletePlaceholder")}
           value={destValue}
+          error={destinationError}
           onInputTextChange={onDestinationTextChange}
           onSelectSuggestion={onSelectDestinationSuggestion}
           onClear={onClearDestination}

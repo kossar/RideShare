@@ -323,3 +323,75 @@ export function reverseStopLocations(stops: StopLocationDraft[]): StopLocationDr
     priceFromStart: null,
   }));
 }
+
+const COORDINATE_MATCH_EPSILON = 1e-6;
+
+/**
+ * Checks whether two optional coordinate pairs represent the same geographic point.
+ */
+export function areCoordinatesIdentical(
+  lat1?: number | null,
+  lng1?: number | null,
+  lat2?: number | null,
+  lng2?: number | null
+): boolean {
+  if (
+    typeof lat1 !== "number" ||
+    typeof lng1 !== "number" ||
+    typeof lat2 !== "number" ||
+    typeof lng2 !== "number" ||
+    !Number.isFinite(lat1) ||
+    !Number.isFinite(lng1) ||
+    !Number.isFinite(lat2) ||
+    !Number.isFinite(lng2)
+  ) {
+    return false;
+  }
+
+  return (
+    Math.abs(lat1 - lat2) < COORDINATE_MATCH_EPSILON &&
+    Math.abs(lng1 - lng2) < COORDINATE_MATCH_EPSILON
+  );
+}
+
+/**
+ * Checks whether wizard start and destination locations represent the same place
+ * by saved location ID, coordinates, or normalized country/city/address.
+ */
+export function areWizardLocationsIdentical(
+  start: LocationDraft,
+  destination: LocationDraft,
+  startLocationId?: string | null,
+  destinationLocationId?: string | null,
+  defaultCountry = "Estonia"
+): boolean {
+  const normalizedStartId = startLocationId?.trim();
+  const normalizedDestId = destinationLocationId?.trim();
+  if (normalizedStartId && normalizedDestId && normalizedStartId === normalizedDestId) {
+    return true;
+  }
+
+  if (
+    areCoordinatesIdentical(
+      start.latitude,
+      start.longitude,
+      destination.latitude,
+      destination.longitude
+    )
+  ) {
+    return true;
+  }
+
+  const startCountry = (start.country?.trim() || defaultCountry).toLowerCase();
+  const destCountry = (destination.country?.trim() || defaultCountry).toLowerCase();
+  const startCity = start.city.trim().toLowerCase();
+  const destCity = destination.city.trim().toLowerCase();
+  const startAddress = start.address.trim().toLowerCase();
+  const destAddress = destination.address.trim().toLowerCase();
+
+  if (!startCity || !destCity || !startAddress || !destAddress) {
+    return false;
+  }
+
+  return startCountry === destCountry && startCity === destCity && startAddress === destAddress;
+}

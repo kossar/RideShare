@@ -109,6 +109,21 @@ public class TransportNeedService : ITransportNeedService
             {
                 return (
                     Dto: (TransportNeedModel?)null,
+                    Error: ServiceResult.NotFound<TransportNeedModel>("Referenced location was not found."),
+                    MatchOccurrences: (List<AlertMatchOccurrence>?)null);
+            }
+
+            if (AdReferenceHelper.AreResolvedLocationsIdentical(
+                    locationCheck.StartLocation,
+                    model.StartLocationId.HasValue ? null : model.StartLocation,
+                    locationCheck.DestinationLocation,
+                    model.DestinationLocationId.HasValue ? null : model.DestinationLocation))
+            {
+                return (
+                    Dto: (TransportNeedModel?)null,
+                    Error: ServiceResult.BadRequest<TransportNeedModel>(
+                        "Start location and destination location cannot be identical.",
+                        ApiErrorCode.ValidationFailed),
                     MatchOccurrences: (List<AlertMatchOccurrence>?)null);
             }
 
@@ -164,8 +179,13 @@ public class TransportNeedService : ITransportNeedService
                 ? createdEntities.Select(e => new AlertMatchOccurrence(e.Id, e.StartAt)).ToList()
                 : null;
 
-            return (Dto: (TransportNeedModel?)dto, MatchOccurrences: matchOccurrences);
+            return (Dto: (TransportNeedModel?)dto, Error: (ServiceResult<TransportNeedModel>?)null, MatchOccurrences: matchOccurrences);
         }, cancellationToken);
+
+        if (created.Error != null)
+        {
+            return created.Error;
+        }
 
         if (created.Dto == null)
         {
@@ -270,6 +290,16 @@ public class TransportNeedService : ITransportNeedService
             if (!destResult.Found)
             {
                 return UpdateFailure(ServiceResult.NotFound("Referenced destination location was not found."));
+            }
+
+            var effectiveStart = startResult.Location ?? existing.StartLocation;
+            var effectiveDest = destResult.Location ?? existing.DestinationLocation;
+            if (EntityComparisonHelper.AreLocationsIdentical(effectiveStart, effectiveDest))
+            {
+                return UpdateFailure(
+                    ServiceResult.BadRequest(
+                        "Start location and destination location cannot be identical.",
+                        ApiErrorCode.ValidationFailed));
             }
 
             var changedFields = new List<string>(5);

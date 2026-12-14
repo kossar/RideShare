@@ -1,8 +1,14 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, vi } from "vitest";
+import { AppContextProvider } from "../context/AppContext";
+import TransportNeedCreateEdit from "../containers/transport-needs/TransportNeedCreateEdit";
+import TransportOfferCreateEdit from "../containers/transport-offers/TransportOfferCreateEdit";
 import { CreateInitialObjects } from "../helpers/CreateInitialObjects";
+import { setAppLanguage } from "../i18n";
+import { BaseService } from "../services/BaseService";
 import type { TransportNeedDraft, TransportOfferDraft } from "../types/adWizardTypes";
 import {
   locationValidation,
@@ -354,5 +360,122 @@ describe("Wizard Step 3 validation display & AddStepper double-submit guard", ()
     await user.type(priceInput, "0");
     expect(priceInput.value).toBe("0");
     expect(onDraftChange).toHaveBeenLastCalledWith(expect.objectContaining({ price: 0 }));
+  });
+});
+
+describe("Wizard identical start and destination validation", () => {
+  afterEach(async () => {
+    cleanup();
+    vi.restoreAllMocks();
+    await setAppLanguage("et");
+  });
+
+  it("blocks advancing past destination step in TransportOfferCreateEdit with localized et and en messages", async () => {
+    vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+    });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-1", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <TransportOfferCreateEdit />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await user.type(await screen.findByLabelText(/^Linn/i), "Tallinn");
+    await user.type(screen.getByLabelText(/^Aadress/i), "Viru 1");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    // Step 2: Enter matching destination (with different case/whitespace)
+    await user.type(await screen.findByLabelText(/^Linn/i), " tallinn ");
+    await user.type(screen.getByLabelText(/^Aadress/i), " viru 1 ");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    expect(await screen.findByText("Sihtkoht peab erinema alguskohast")).toBeInTheDocument();
+    // Still on destination step (vehicle field not rendered)
+    expect(screen.queryByLabelText(/Reg number/i)).not.toBeInTheDocument();
+
+    // Verify English localization as well
+    await act(async () => {
+      await setAppLanguage("en");
+    });
+    expect(
+      await screen.findByText("Destination location must be different from the start location")
+    ).toBeInTheDocument();
+
+    // Changing address clears the error and allows advancing
+    const addressInput = screen.getByLabelText(/^Address/i);
+    await user.clear(addressInput);
+    await user.type(addressInput, "Narva mnt 5");
+    expect(
+      screen.queryByText("Destination location must be different from the start location")
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Next/i }));
+    expect(await screen.findByLabelText(/License plate/i)).toBeInTheDocument();
+  });
+
+  it("blocks advancing past destination step in TransportNeedCreateEdit when saved location IDs match", async () => {
+    vi.spyOn(BaseService, "getPaged").mockImplementation(async (endpoint) => {
+      if (endpoint.startsWith("Locations")) {
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: [
+              { id: "loc-1", country: "Eesti", city: "Tallinn", address: "Viru 1" },
+              { id: "loc-2", country: "Eesti", city: "Tartu", address: "Raekoja 1" },
+            ],
+            page: 1,
+            pageSize: 50,
+            totalCount: 2,
+            totalPages: 1,
+          },
+        };
+      }
+      return {
+        ok: true,
+        statusCode: 200,
+        data: { items: [], page: 1, pageSize: 20, totalCount: 0, totalPages: 0 },
+      };
+    });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-1", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <TransportNeedCreateEdit />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByDisplayValue("Tallinn");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    // Step 2: Pick the exact same saved location chip as start ("Tallinn, Viru 1")
+    await user.click(await screen.findByRole("button", { name: "Tallinn, Viru 1" }));
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    expect(await screen.findByText("Sihtkoht peab erinema alguskohast")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Inimeste arv/i)).not.toBeInTheDocument();
+
+    // Pick Tartu instead and advance
+    await user.click(screen.getByRole("button", { name: "Tartu, Raekoja 1" }));
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+    expect(await screen.findByLabelText(/Inimeste arv/i)).toBeInTheDocument();
   });
 });

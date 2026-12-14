@@ -124,4 +124,154 @@ public static class EntityComparisonHelper
 
     private static string? NormalizeOptional(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    public static bool AreCoordinatesIdentical(
+        double? lat1,
+        double? lng1,
+        double? lat2,
+        double? lng2)
+    {
+        if (!lat1.HasValue || !lng1.HasValue || !lat2.HasValue || !lng2.HasValue)
+        {
+            return false;
+        }
+
+        if (!double.IsFinite(lat1.Value) || !double.IsFinite(lng1.Value)
+            || !double.IsFinite(lat2.Value) || !double.IsFinite(lng2.Value))
+        {
+            return false;
+        }
+
+        return Math.Abs(lat1.Value - lat2.Value) < 1e-6
+               && Math.Abs(lng1.Value - lng2.Value) < 1e-6;
+    }
+
+    public static bool AreLocationsIdentical(CreateUpdateLocationModel? a, CreateUpdateLocationModel? b)
+    {
+        if (a == null || b == null)
+        {
+            return false;
+        }
+
+        // Inline CreateUpdateLocationModel.Id is ignored by mapping (anti-UUID-oracle hardening),
+        // so only saved Location entity IDs and outer *LocationId fields are compared by ID.
+        return AreLocationsIdentical(
+            Guid.Empty,
+            a.Country,
+            a.City,
+            a.Address,
+            a.Latitude,
+            a.Longitude,
+            Guid.Empty,
+            b.Country,
+            b.City,
+            b.Address,
+            b.Latitude,
+            b.Longitude);
+    }
+
+    public static bool AreLocationsIdentical(Location? a, CreateUpdateLocationModel? b)
+    {
+        if (a == null || b == null)
+        {
+            return false;
+        }
+
+        return AreLocationsIdentical(
+            a.Id,
+            a.Country,
+            a.City,
+            a.Address,
+            a.Latitude,
+            a.Longitude,
+            Guid.Empty,
+            b.Country,
+            b.City,
+            b.Address,
+            b.Latitude,
+            b.Longitude);
+    }
+
+    public static bool AreLocationsIdentical(Location? a, Location? b)
+    {
+        if (a == null || b == null)
+        {
+            return false;
+        }
+
+        return AreLocationsIdentical(
+            a.Id,
+            a.Country,
+            a.City,
+            a.Address,
+            a.Latitude,
+            a.Longitude,
+            b.Id,
+            b.Country,
+            b.City,
+            b.Address,
+            b.Latitude,
+            b.Longitude);
+    }
+
+    public static bool HaveDistinctRequestLocations(
+        Guid? startLocationId,
+        Guid? destinationLocationId,
+        CreateUpdateLocationModel? startLocation,
+        CreateUpdateLocationModel? destinationLocation)
+    {
+        if (startLocationId.HasValue && destinationLocationId.HasValue)
+        {
+            if (startLocationId.Value == destinationLocationId.Value)
+            {
+                return false;
+            }
+
+            // Distinct saved IDs take precedence over stale inline DTOs; resolved entities are checked in the service layer.
+            return true;
+        }
+
+        if (startLocation != null && destinationLocation != null)
+        {
+            return !AreLocationsIdentical(startLocation, destinationLocation);
+        }
+
+        return true;
+    }
+
+    private static bool AreLocationsIdentical(
+        Guid idA,
+        string? countryA,
+        string? cityA,
+        string? addressA,
+        double? latA,
+        double? lngA,
+        Guid idB,
+        string? countryB,
+        string? cityB,
+        string? addressB,
+        double? latB,
+        double? lngB)
+    {
+        if (idA != Guid.Empty && idB != Guid.Empty && idA == idB)
+        {
+            return true;
+        }
+
+        if (AreCoordinatesIdentical(latA, lngA, latB, lngB))
+        {
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(countryA) || string.IsNullOrWhiteSpace(countryB)
+            || string.IsNullOrWhiteSpace(cityA) || string.IsNullOrWhiteSpace(cityB)
+            || string.IsNullOrWhiteSpace(addressA) || string.IsNullOrWhiteSpace(addressB))
+        {
+            return false;
+        }
+
+        return string.Equals(countryA.Trim(), countryB.Trim(), StringComparison.OrdinalIgnoreCase)
+               && string.Equals(cityA.Trim(), cityB.Trim(), StringComparison.OrdinalIgnoreCase)
+               && string.Equals(addressA.Trim(), addressB.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
 }

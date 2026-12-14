@@ -34,6 +34,7 @@ import {
 import {
   applyRouteSuggestion,
   applyRouteTextChange,
+  hasIdenticalRouteEndpoints,
   resolveRouteCoordLabel,
   RouteCoordLabelEntry,
   swapRouteEndpoints,
@@ -289,6 +290,7 @@ const AdFilterBar = ({
     resolveCoordLabel(filters.destLat, filters.destLng, filters.destinationCity)
   );
   const [savingAlert, setSavingAlert] = useState(false);
+  const [routeError, setRouteError] = useState(false);
   const [alertFeedback, setAlertFeedback] = useState<{
     severity: "success" | "warning" | "error";
     message: string;
@@ -296,6 +298,7 @@ const AdFilterBar = ({
 
   useEffect(() => {
     setDraft(filters);
+    setRouteError(false);
     setCorridorOriginLabel(
       resolveCoordLabel(filters.originLat, filters.originLng, filters.originCity)
     );
@@ -304,15 +307,25 @@ const AdFilterBar = ({
     );
   }, [filters]);
 
+  const applyDraft = (next: AdFilterState) => {
+    if (hasIdenticalRouteEndpoints(next)) {
+      setRouteError(true);
+      return;
+    }
+    setRouteError(false);
+    onApply(next);
+  };
+
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
-    onApply({ ...draft, page: 1 });
+    applyDraft({ ...draft, page: 1 });
   };
 
   const handleReset = () => {
     setDraft({ ...EMPTY_AD_FILTERS, sortBy: filters.sortBy });
     setCorridorOriginLabel("");
     setCorridorDestLabel("");
+    setRouteError(false);
     setAlertFeedback(null);
     onReset();
   };
@@ -370,6 +383,7 @@ const AdFilterBar = ({
   const handleTogglePreset = (side: "origin" | "dest", cityName: string) => {
     const toggled = toggleRouteCityPreset(draft, side, cityName, labelByCoordsRef.current);
     setDraft(toggled.next);
+    setRouteError(false);
     if (side === "origin") {
       setCorridorOriginLabel(toggled.label);
     } else {
@@ -381,6 +395,7 @@ const AdFilterBar = ({
     const applied = applyRouteSuggestion(draft, side, suggestion, labelByCoordsRef.current);
     if (!applied) return;
     setDraft(applied.next);
+    setRouteError(false);
     if (side === "origin") {
       setCorridorOriginLabel(applied.label);
     } else {
@@ -390,6 +405,7 @@ const AdFilterBar = ({
 
   const handleRouteTextChange = (side: "origin" | "dest", text: string) => {
     setDraft((prev) => applyRouteTextChange(prev, side, text));
+    setRouteError(false);
     if (side === "origin") {
       setCorridorOriginLabel("");
     } else {
@@ -401,6 +417,7 @@ const AdFilterBar = ({
     const nextOriginLabel = corridorDestLabel || draft.destinationCity;
     const nextDestLabel = corridorOriginLabel || draft.originCity;
     setDraft((prev) => swapRouteEndpoints(prev));
+    setRouteError(false);
     setCorridorOriginLabel(nextOriginLabel);
     setCorridorDestLabel(nextDestLabel);
   };
@@ -614,6 +631,7 @@ const AdFilterBar = ({
                 destDisplayLabel={corridorDestLabel}
                 originMdCols={3}
                 destMdCols={3}
+                destinationError={routeError}
                 onOriginTextChange={(text) => handleRouteTextChange("origin", text)}
                 onDestinationTextChange={(text) => handleRouteTextChange("dest", text)}
                 onSelectOriginSuggestion={(s) => handleRouteSuggestion("origin", s)}
@@ -686,6 +704,12 @@ const AdFilterBar = ({
                 </Stack>
               </Grid>
             </Grid>
+
+            {routeError ? (
+              <Alert severity="error" sx={{ mt: 1.5 }}>
+                {t("validation.sameOriginDestinationSearch")}
+              </Alert>
+            ) : null}
 
             {hasOriginCorridor(draft) !== hasDestCorridor(draft) ? (
               <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
@@ -889,7 +913,7 @@ const AdFilterBar = ({
                       aria-pressed={filters.instantBookOnly === "true"}
                       onClick={() => {
                         const nextValue = filters.instantBookOnly === "true" ? "" : "true";
-                        onApply({ ...draft, instantBookOnly: nextValue, page: 1 });
+                        applyDraft({ ...draft, instantBookOnly: nextValue, page: 1 });
                       }}
                     />
                     <Chip
@@ -901,7 +925,7 @@ const AdFilterBar = ({
                       aria-pressed={filters.includeFull === "true"}
                       onClick={() => {
                         const nextValue = filters.includeFull === "true" ? "" : "true";
-                        onApply({ ...draft, includeFull: nextValue, page: 1 });
+                        applyDraft({ ...draft, includeFull: nextValue, page: 1 });
                       }}
                     />
                   </>
@@ -916,7 +940,7 @@ const AdFilterBar = ({
                   aria-pressed={filters.verifiedEmailOnly === "true"}
                   onClick={() => {
                     const nextValue = filters.verifiedEmailOnly === "true" ? "" : "true";
-                    onApply({ ...draft, verifiedEmailOnly: nextValue, page: 1 });
+                    applyDraft({ ...draft, verifiedEmailOnly: nextValue, page: 1 });
                   }}
                 />
                 <Button

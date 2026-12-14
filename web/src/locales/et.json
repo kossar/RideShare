@@ -832,6 +832,8 @@
     "addressRequired": "Aadress on kohustuslik",
     "startAddressRequired": "Alguskoha aadress on kohustuslik",
     "destAddressRequired": "Sihtkoha aadress on kohustuslik",
+    "destinationMatchesStart": "Sihtkoht peab erinema alguskohast",
+    "sameOriginDestinationSearch": "Alguskoht ja sihtkoht ei tohi olla samad",
     "vehicleNumberRequired": "Registrinumber on kohustuslik",
     "vehicleColorMax": "Värv ei tohi ületada 64 tähemärki",
     "vehicleDefaultSeatsRange": "Vaikimisi kohtade arv peab olema vahemikus 1 kuni 50",

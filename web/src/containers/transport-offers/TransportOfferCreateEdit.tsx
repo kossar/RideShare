@@ -23,6 +23,7 @@ import { CTransportOffers, CVehicles } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
 import { useSnackbar } from "../../context/SnackbarContext";
 import {
+  areWizardLocationsIdentical,
   resolveReturnLocationIds,
   reverseStopLocations,
   toCreateLocationPayload,
@@ -155,6 +156,28 @@ const TransportOfferCreateEdit = () => {
     onSwapLocations: handleSwapLocations,
   });
 
+  const clearDestinationSameAsStartError = useCallback((): void => {
+    setDestinationLocationErrors((prev) => {
+      if (!prev.sameAsStartError) return prev;
+      return {
+        ...prev,
+        sameAsStartError: false,
+        sameAsStartErrorText: undefined,
+        anyError: Boolean(
+          prev.countryError || prev.cityError || prev.addressError || prev.coordinatesError
+        ),
+      };
+    });
+  }, []);
+
+  const handleEditDestinationLocation = useCallback(
+    (location: LocationDraft): void => {
+      clearDestinationSameAsStartError();
+      editDestinationLocation(location);
+    },
+    [clearDestinationSameAsStartError, editDestinationLocation]
+  );
+
   useEffect(() => {
     const token = appState.auth.token;
     if (!token) return;
@@ -273,6 +296,22 @@ const TransportOfferCreateEdit = () => {
           const destinationLocationValidationResult = locationValidation(
             transportOffer.destinationLocation
           );
+          if (
+            !destinationLocationValidationResult.anyError &&
+            areWizardLocationsIdentical(
+              transportOffer.startLocation,
+              transportOffer.destinationLocation,
+              selectedStartLocationId,
+              selectedDestLocationId,
+              t("common.defaultCountry")
+            )
+          ) {
+            destinationLocationValidationResult.sameAsStartError = true;
+            destinationLocationValidationResult.sameAsStartErrorText = t(
+              "validation.destinationMatchesStart"
+            );
+            destinationLocationValidationResult.anyError = true;
+          }
           setDestinationLocationErrors(destinationLocationValidationResult);
           if (!destinationLocationValidationResult.anyError) {
             setActiveStep(step);
@@ -335,10 +374,11 @@ const TransportOfferCreateEdit = () => {
           <LocationCreateEdit
             location={transportOffer.destinationLocation}
             locationErrors={destinationLocationErrors}
-            setLocation={editDestinationLocation}
+            setLocation={handleEditDestinationLocation}
             savedLocations={savedLocations}
             selectedLocationId={selectedDestLocationId}
             onSelectSavedLocation={(locationId) => {
+              clearDestinationSameAsStartError();
               setSaveDestLocationToProfile(false);
               selectSavedDestLocation(locationId);
             }}
@@ -414,6 +454,18 @@ const TransportOfferCreateEdit = () => {
   const addItem = async () => {
     setSubmitError(null);
     setEmailVerificationRequired(false);
+    if (
+      areWizardLocationsIdentical(
+        transportOffer.startLocation,
+        transportOffer.destinationLocation,
+        selectedStartLocationId,
+        selectedDestLocationId,
+        t("common.defaultCountry")
+      )
+    ) {
+      setSubmitError(t("validation.destinationMatchesStart"));
+      return;
+    }
     if (!transportOffer.startAt) {
       setSubmitError(t("validation.startAtRequired"));
       return;

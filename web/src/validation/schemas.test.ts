@@ -106,6 +106,15 @@ describe("Zod validation schemas", () => {
     expect(
       createEditAdSchema(false).safeParse({ ...basePayload, vehicleNumber: "123ABC" }).success
     ).toBe(true);
+
+    expect(
+      createEditAdSchema(true).safeParse({
+        ...basePayload,
+        destCountry: " estonia ",
+        destCity: " TALLINN ",
+        destAddress: " viru 1 ",
+      }).success
+    ).toBe(false);
   });
 
   it("validates offer and request matching form schemas", () => {

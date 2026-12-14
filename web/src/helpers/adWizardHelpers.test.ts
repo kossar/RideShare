@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LocationModel, TransportAdListModel } from "../api/types";
 import {
+  areWizardLocationsIdentical,
   deduplicateSavedLocations,
   getDeparturePresetDate,
   pickDefaultSavedLocations,
@@ -194,5 +195,58 @@ describe("adWizardHelpers", () => {
       startLocationId: "nested-dest",
       destinationLocationId: "nested-start",
     });
+  });
+
+  it("detects identical wizard start and destination locations by ID, normalized address, or coordinates", () => {
+    const start = {
+      country: "",
+      province: "",
+      city: "Tallinn",
+      address: "Viru 1",
+      description: "",
+      latitude: null,
+      longitude: null,
+    };
+
+    expect(
+      areWizardLocationsIdentical(
+        start,
+        { ...start, country: "Eesti", city: " tallinn ", address: " VIRU 1 " },
+        null,
+        null,
+        "Eesti"
+      )
+    ).toBe(true);
+
+    expect(
+      areWizardLocationsIdentical(
+        start,
+        { ...start, city: "Tartu", address: "Raekoja 1" },
+        "loc-1",
+        "loc-1",
+        "Eesti"
+      )
+    ).toBe(true);
+
+    expect(
+      areWizardLocationsIdentical(
+        { ...start, latitude: 59.437, longitude: 24.7536 },
+        { ...start, address: "Viru keskus", latitude: 59.437, longitude: 24.7536 },
+        null,
+        null,
+        "Eesti"
+      )
+    ).toBe(true);
+
+    // Same city, different address and coordinates -> valid intra-city trip
+    expect(
+      areWizardLocationsIdentical(
+        { ...start, latitude: 59.437, longitude: 24.7536 },
+        { ...start, address: "Ülemiste tee 1", latitude: 59.4219, longitude: 24.7939 },
+        null,
+        null,
+        "Eesti"
+      )
+    ).toBe(false);
   });
 });

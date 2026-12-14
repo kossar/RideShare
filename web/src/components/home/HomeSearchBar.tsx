@@ -1,5 +1,6 @@
 import SearchIcon from "@mui/icons-material/Search";
 import {
+  Alert,
   Box,
   Button,
   Card,
@@ -17,6 +18,7 @@ import type { GeocodeSuggestionModel } from "../../api/types";
 import {
   applyRouteSuggestion,
   applyRouteTextChange,
+  hasIdenticalRouteEndpoints,
   RouteCoordLabelEntry,
   RouteEndpointFields,
   swapRouteEndpoints,
@@ -41,12 +43,14 @@ const HomeSearchBar = () => {
   const [originLabel, setOriginLabel] = useState("");
   const [destLabel, setDestLabel] = useState("");
   const [searchDate, setSearchDate] = useState("");
+  const [routeError, setRouteError] = useState(false);
   const labelByCoordsRef = useRef<Map<string, RouteCoordLabelEntry>>(new Map());
 
   const handleSelectSuggestion = (side: "origin" | "dest", suggestion: GeocodeSuggestionModel) => {
     const applied = applyRouteSuggestion(route, side, suggestion, labelByCoordsRef.current);
     if (!applied) return;
     setRoute(applied.next);
+    setRouteError(false);
     if (side === "origin") {
       setOriginLabel(applied.label);
     } else {
@@ -57,6 +61,7 @@ const HomeSearchBar = () => {
   const handleTogglePreset = (side: "origin" | "dest", cityName: string) => {
     const toggled = toggleRouteCityPreset(route, side, cityName, labelByCoordsRef.current);
     setRoute(toggled.next);
+    setRouteError(false);
     if (side === "origin") {
       setOriginLabel(toggled.label);
     } else {
@@ -66,6 +71,7 @@ const HomeSearchBar = () => {
 
   const handleTextChange = (side: "origin" | "dest", text: string) => {
     setRoute((prev) => applyRouteTextChange(prev, side, text));
+    setRouteError(false);
     if (side === "origin") {
       setOriginLabel("");
     } else {
@@ -77,12 +83,18 @@ const HomeSearchBar = () => {
     const nextOriginLabel = destLabel || route.destinationCity;
     const nextDestLabel = originLabel || route.originCity;
     setRoute((prev) => swapRouteEndpoints(prev));
+    setRouteError(false);
     setOriginLabel(nextOriginLabel);
     setDestLabel(nextDestLabel);
   };
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
+    if (hasIdenticalRouteEndpoints(route)) {
+      setRouteError(true);
+      return;
+    }
+    setRouteError(false);
     const params = new URLSearchParams();
     if (route.originCity.trim()) params.set("originCity", route.originCity.trim());
     if (route.destinationCity.trim()) params.set("destinationCity", route.destinationCity.trim());
@@ -163,6 +175,7 @@ const HomeSearchBar = () => {
               destDisplayLabel={destLabel}
               originMdCols={3.5}
               destMdCols={3.5}
+              destinationError={routeError}
               onOriginTextChange={(text) => handleTextChange("origin", text)}
               onDestinationTextChange={(text) => handleTextChange("dest", text)}
               onSelectOriginSuggestion={(s) => handleSelectSuggestion("origin", s)}
@@ -196,6 +209,11 @@ const HomeSearchBar = () => {
               </Button>
             </Grid>
           </Grid>
+          {routeError ? (
+            <Alert severity="error" sx={{ mt: 1.5 }}>
+              {t("validation.sameOriginDestinationSearch")}
+            </Alert>
+          ) : null}
         </Box>
       </CardContent>
     </Card>
