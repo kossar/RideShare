@@ -19,6 +19,24 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
             .AnyAsync(r => r.ReviewerId == reviewerId && r.TransportId == transportId, cancellationToken);
     }
 
+    public async Task<(bool HasActiveReview, bool HasModeratedReview)> GetSubmissionBlockStateAsync(
+        Guid reviewerId,
+        Guid transportId,
+        CancellationToken cancellationToken = default)
+    {
+        var flags = await DbSet
+            .AsNoTracking()
+            .Where(r => r.ReviewerId == reviewerId
+                        && r.TransportId == transportId
+                        && (!r.IsDeleted || r.IsModerated))
+            .Select(r => new { r.IsDeleted, r.IsModerated })
+            .ToListAsync(cancellationToken);
+
+        return (
+            HasActiveReview: flags.Any(f => !f.IsDeleted),
+            HasModeratedReview: flags.Any(f => f.IsModerated));
+    }
+
     public Task<Review?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         return Queryable.FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
@@ -93,8 +111,9 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
         Guid transportId,
         CancellationToken cancellationToken = default)
     {
-        var reviewerIds = await ReadOnlyQueryable
-            .Where(r => r.TransportId == transportId)
+        var reviewerIds = await DbSet
+            .AsNoTracking()
+            .Where(r => r.TransportId == transportId && (!r.IsDeleted || r.IsModerated))
             .Select(r => r.ReviewerId)
             .Distinct()
             .ToListAsync(cancellationToken);

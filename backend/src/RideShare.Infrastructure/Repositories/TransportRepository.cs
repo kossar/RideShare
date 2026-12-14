@@ -841,7 +841,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             return query
                 .Where(t => (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) <= now
                             && (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) >= reviewCutoff
-                            && (t.Reviews == null || !t.Reviews.Any(r => !r.IsDeleted && r.ReviewerId == userId)))
+                            && (t.Reviews == null || !t.Reviews.Any(r => (!r.IsDeleted || r.IsModerated) && r.ReviewerId == userId)))
                 .OrderByDescending(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
                 .ThenBy(t => t.Id);
         }
@@ -1055,7 +1055,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         && (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)
                         && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) <= utcNow
                         && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) >= reviewCutoff
-                        && (t.Reviews == null || !t.Reviews.Any(r => !r.IsDeleted && r.ReviewerId == userId)),
+                        && (t.Reviews == null || !t.Reviews.Any(r => (!r.IsDeleted || r.IsModerated) && r.ReviewerId == userId)),
             CanComplete = t.Status == ETransportStatus.Accepted
                           && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) <= utcNow,
             CanReportNoShow = t.Status == ETransportStatus.Accepted
@@ -2066,7 +2066,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                     || t.TransportNeed.UserId == viewerUserId
                     || t.TransportOffer.UserId == viewerUserId
                 )
-                && (t.Reviews == null || !t.Reviews.Any(r => !r.IsDeleted && r.ReviewerId == viewerUserId)),
+                && (t.Reviews == null || !t.Reviews.Any(r => (!r.IsDeleted || r.IsModerated) && r.ReviewerId == viewerUserId)),
             UnreadMessageCount = t.ChatMessages != null
                 ? t.ChatMessages.Count(m => !m.IsDeleted && m.SenderId != viewerUserId && m.ReadAt == null)
                 : 0,

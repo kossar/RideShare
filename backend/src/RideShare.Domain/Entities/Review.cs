@@ -15,6 +15,9 @@ public class Review : DomainEntity
     public string? Comment { get; set; }
     public bool IsPublished { get; private set; }
     public DateTime? PublishedAt { get; private set; }
+    public bool IsModerated { get; private set; }
+    public DateTime? ModeratedAt { get; private set; }
+    public Guid? ModeratedByUserId { get; private set; }
 
     public void Publish(DateTime publishedAtUtc)
     {
@@ -25,5 +28,21 @@ public class Review : DomainEntity
 
         IsPublished = true;
         PublishedAt = publishedAtUtc;
+    }
+
+    public void ModerateRemoval(DateTime utcNow, Guid? moderatedByUserId = null)
+    {
+        var normalizedUtc = DateTime.SpecifyKind(utcNow, DateTimeKind.Utc);
+        if (!IsModerated)
+        {
+            IsModerated = true;
+            ModeratedAt = normalizedUtc;
+            if (moderatedByUserId.HasValue && moderatedByUserId.Value != Guid.Empty)
+            {
+                ModeratedByUserId = moderatedByUserId.Value;
+            }
+        }
+
+        SoftDelete(normalizedUtc);
     }
 }

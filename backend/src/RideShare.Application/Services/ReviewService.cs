@@ -88,10 +88,23 @@ public class ReviewService : IReviewService
         {
             await _unitOfWork.Transports.LockForReviewSubmissionAsync(access.Id, ct);
 
-            if (await _unitOfWork.Reviews.ExistsAsync(reviewerUserId, access.Id, ct))
+            var (hasActiveReview, hasModeratedReview) = await _unitOfWork.Reviews.GetSubmissionBlockStateAsync(
+                reviewerUserId,
+                access.Id,
+                ct);
+            if (hasActiveReview)
             {
                 return (
                     Failure: ServiceResult.Conflict<ReviewModel>("You have already reviewed this ride."),
+                    ReviewId: Guid.Empty,
+                    CounterpartHadReviewed: false);
+            }
+
+            if (hasModeratedReview)
+            {
+                return (
+                    Failure: ServiceResult.Conflict<ReviewModel>(
+                        "Your review for this ride was removed by moderation and cannot be resubmitted."),
                     ReviewId: Guid.Empty,
                     CounterpartHadReviewed: false);
             }

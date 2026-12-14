@@ -452,11 +452,11 @@ public class ModerationService : IModerationService
             return ServiceResult.NotFound("Review not found.");
         }
 
-        _unitOfWork.Reviews.Remove(review);
+        review.ModerateRemoval(_timeProvider.GetUtcNow().UtcDateTime, actingAdminUserId);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         if (actingAdminUserId.HasValue)
         {
-            _logger.LogInformation("Admin {AdminId} soft-deleted review {ReviewId}", actingAdminUserId.Value, reviewId);
+            _logger.LogInformation("Admin {AdminId} moderated and deleted review {ReviewId}", actingAdminUserId.Value, reviewId);
         }
 
         return ServiceResult.Ok();

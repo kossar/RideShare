@@ -7,6 +7,11 @@ namespace RideShare.Application.Interfaces;
 public interface IReviewRepository
 {
     Task<bool> ExistsAsync(Guid reviewerId, Guid transportId, CancellationToken cancellationToken = default);
+    async Task<(bool HasActiveReview, bool HasModeratedReview)> GetSubmissionBlockStateAsync(
+        Guid reviewerId,
+        Guid transportId,
+        CancellationToken cancellationToken = default) =>
+        (await ExistsAsync(reviewerId, transportId, cancellationToken), false);
     Task<Review?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         Task.FromResult<Review?>(null);
     Task<Review?> GetCounterpartReviewForTransportAsync(
