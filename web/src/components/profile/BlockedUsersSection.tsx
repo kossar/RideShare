@@ -11,8 +11,6 @@ import {
   DialogContentText,
   DialogTitle,
   List,
-  ListItem,
-  ListItemIcon,
   ListItemText,
   Pagination,
   Skeleton,
@@ -28,6 +26,7 @@ import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { AccountService } from "../../services/AccountService";
 import Errors from "../Errors";
+import ResponsiveActionListItem from "./ResponsiveActionListItem";
 
 const PAGE_SIZE = 20;
 
@@ -164,10 +163,10 @@ const BlockedUsersSection = () => {
                 ? ToTextHelper.dateToText(block.createdAt, lang)
                 : "";
               return (
-                <ListItem
+                <ResponsiveActionListItem
                   key={block.id ?? block.blockedUserId}
-                  divider
-                  secondaryAction={
+                  icon={<BlockIcon color="error" />}
+                  action={
                     <Button
                       size="small"
                       variant="outlined"
@@ -179,10 +178,8 @@ const BlockedUsersSection = () => {
                     </Button>
                   }
                 >
-                  <ListItemIcon sx={{ minWidth: 40 }}>
-                    <BlockIcon color="error" />
-                  </ListItemIcon>
                   <ListItemText
+                    sx={{ my: 0 }}
                     primary={
                       <Typography variant="body1" fontWeight={600}>
                         {name}
@@ -192,7 +189,7 @@ const BlockedUsersSection = () => {
                       blockedDate ? t("profile.blocks.blockedOn", { date: blockedDate }) : undefined
                     }
                   />
-                </ListItem>
+                </ResponsiveActionListItem>
               );
             })}
           </List>

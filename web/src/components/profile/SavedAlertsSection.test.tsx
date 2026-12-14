@@ -282,6 +282,7 @@ describe("Saved Route Alerts management in Profile", () => {
       );
     });
     const matchesDialog = await screen.findByRole("dialog");
+    expect(matchesDialog.querySelector(".MuiListItemSecondaryAction-root")).toBeNull();
     expect(within(matchesDialog).getByText("Tallinn → Tartu")).toBeInTheDocument();
     expect(within(matchesDialog).getByRole("link", { name: /^Vaata$/i })).toHaveAttribute(
       "href",
