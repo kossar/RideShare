@@ -266,6 +266,110 @@ public class DepartureReminderAndCalendarTests
         boundedCount.Should().Be(200);
     }
 
+    [Fact]
+    public async Task SendDueRemindersAsync_CompletesClaimedReminderWithNoneTokenAndStopsBeforeNextClaim_WhenCancelledAfterClaim()
+    {
+        var transportId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+
+        var uow = new StubUnitOfWork();
+        uow.TransportRepo.Candidates.Add(
+            CreateCandidate(transportId, FixedNow.AddMinutes(45), passengerId, driverId));
+
+        using var cts = new CancellationTokenSource();
+        uow.ReminderLogRepo.OnClaimRecorded = _ => cts.Cancel();
+
+        var notifier = new RecordingNotificationService();
+        var service = new DepartureReminderService(uow, notifier, NullLogger<DepartureReminderService>.Instance);
+
+        var act = () => service.SendDueRemindersAsync(batchSize: 10, utcNow: FixedNow, cancellationToken: cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+
+        // The already-claimed passenger reminder completed with CancellationToken.None,
+        // and the subsequent driver claim was skipped before TryRecordSentAsync.
+        notifier.ObservedCancellationTokens.Should().Equal([CancellationToken.None]);
+        notifier.DispatchedRecipients.Should().Equal([(transportId, passengerId)]);
+        uow.ReminderLogRepo.RecordedLogs.Should().ContainSingle(l =>
+            l.TransportId == transportId && l.UserId == passengerId);
+
+        // A follow-up sweep sends only the remaining driver reminder without duplicating passenger.
+        uow.ReminderLogRepo.OnClaimRecorded = null;
+        var followUpDispatched = await service.SendDueRemindersAsync(batchSize: 10, utcNow: FixedNow);
+        followUpDispatched.Should().Be(1);
+        notifier.DispatchedRecipients.Should().Equal([
+            (transportId, passengerId),
+            (transportId, driverId)
+        ]);
+    }
+
+    [Fact]
+    public async Task SendDueRemindersAsync_ReleasesClaim_WhenCancelledDuringNotifyManyTemplatedAsyncWithoutSending()
+    {
+        var transportId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+
+        var uow = new StubUnitOfWork();
+        uow.TransportRepo.Candidates.Add(
+            CreateCandidate(transportId, FixedNow.AddMinutes(45), passengerId, driverId));
+
+        using var cts = new CancellationTokenSource();
+        var notifier = new RecordingNotificationService
+        {
+            OnNotifyManyTemplated = (_, _, _) =>
+            {
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            }
+        };
+        var service = new DepartureReminderService(uow, notifier, NullLogger<DepartureReminderService>.Instance);
+
+        var act = () => service.SendDueRemindersAsync(batchSize: 10, utcNow: FixedNow, cancellationToken: cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+
+        uow.ClearChangeTrackerCalls.Should().Be(1);
+        uow.ReminderLogRepo.DeletedLogIds.Should().HaveCount(1);
+        uow.ReminderLogRepo.RecordedLogs.Should().BeEmpty();
+        notifier.DispatchedRecipients.Should().BeEmpty();
+
+        // Next sweep must not be suppressed by an orphaned DepartureReminderLog row.
+        notifier.OnNotifyManyTemplated = null;
+        var retryDispatched = await service.SendDueRemindersAsync(batchSize: 10, utcNow: FixedNow);
+        retryDispatched.Should().Be(2);
+        notifier.DispatchedRecipients.Should().Equal([
+            (transportId, passengerId),
+            (transportId, driverId)
+        ]);
+    }
+
+    [Fact]
+    public async Task SendDueRemindersAsync_DoesNotRecordClaim_WhenTokenCancelledBeforeTryRecordSentAsync()
+    {
+        var transportId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+
+        var uow = new StubUnitOfWork();
+        uow.TransportRepo.Candidates.Add(
+            CreateCandidate(transportId, FixedNow.AddMinutes(45), passengerId, driverId));
+
+        using var cts = new CancellationTokenSource();
+        uow.TransportRepo.OnAfterQuery = () => cts.Cancel();
+
+        var notifier = new RecordingNotificationService();
+        var service = new DepartureReminderService(uow, notifier, NullLogger<DepartureReminderService>.Instance);
+
+        var act = () => service.SendDueRemindersAsync(batchSize: 10, utcNow: FixedNow, cancellationToken: cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        uow.ReminderLogRepo.TryRecordAttempts.Should().Be(0);
+        uow.ReminderLogRepo.RecordedLogs.Should().BeEmpty();
+        notifier.DispatchedRecipients.Should().BeEmpty();
+    }
+
     private static DueDepartureReminderCandidate CreateCandidate(
         Guid transportId,
         DateTime startAtUtc,
@@ -294,6 +398,9 @@ public class DepartureReminderAndCalendarTests
     private sealed class RecordingNotificationService : INotificationService
     {
         public List<Guid> DispatchedTransportIds { get; } = [];
+        public List<(Guid TransportId, Guid UserId)> DispatchedRecipients { get; } = [];
+        public List<CancellationToken> ObservedCancellationTokens { get; } = [];
+        public Func<ENotificationType, IReadOnlyList<NotificationRecipientPayload>, CancellationToken, Task>? OnNotifyManyTemplated { get; set; }
 
         public Task<NotificationsResponse> GetForUserAsync(Guid userId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, bool unreadOnly = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult<NotificationModel>> MarkAsReadAsync(Guid notificationId, Guid actingUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -304,15 +411,31 @@ public class DepartureReminderAndCalendarTests
 
         public Task NotifyManyAsync(ENotificationType type, IReadOnlyList<NotificationRecipientPayload> recipients, CancellationToken cancellationToken = default)
         {
+            ObservedCancellationTokens.Add(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+
             foreach (var r in recipients)
             {
                 if (r.RelatedTransportId.HasValue)
                 {
                     DispatchedTransportIds.Add(r.RelatedTransportId.Value);
+                    DispatchedRecipients.Add((r.RelatedTransportId.Value, r.RecipientUserId));
                 }
             }
 
             return Task.CompletedTask;
+        }
+
+        public async Task NotifyManyTemplatedAsync(ENotificationType type, IReadOnlyList<NotificationRecipientPayload> recipients, CancellationToken cancellationToken = default)
+        {
+            if (OnNotifyManyTemplated != null)
+            {
+                ObservedCancellationTokens.Add(cancellationToken);
+                await OnNotifyManyTemplated(type, recipients, cancellationToken);
+                return;
+            }
+
+            await NotifyManyAsync(type, recipients, cancellationToken);
         }
     }
 
@@ -320,6 +443,7 @@ public class DepartureReminderAndCalendarTests
     {
         public StubTransportRepository TransportRepo { get; } = new();
         public StubDepartureReminderLogRepository ReminderLogRepo { get; } = new();
+        public int ClearChangeTrackerCalls { get; private set; }
 
         public bool IgnoreCursor
         {
@@ -347,7 +471,7 @@ public class DepartureReminderAndCalendarTests
         public IUserRepository Users => throw new NotSupportedException();
         public Schedule AddSchedule(Schedule schedule) => throw new NotSupportedException();
         public void Detach(object entity) { }
-        public void ClearChangeTracker() { }
+        public void ClearChangeTracker() => ClearChangeTrackerCalls++;
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
         public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) => action(cancellationToken);
         public Task<ServiceResult> ExecuteInTransactionAsync(Func<CancellationToken, Task<ServiceResult>> action, CancellationToken cancellationToken = default) => action(cancellationToken);
@@ -356,11 +480,17 @@ public class DepartureReminderAndCalendarTests
 
     private sealed class StubDepartureReminderLogRepository : IDepartureReminderLogRepository
     {
-        private readonly HashSet<(Guid TransportId, Guid UserId, int LeadMinutes, DateTime ScheduledDepartureAtUtc)> _sent = [];
+        private readonly Dictionary<Guid, (Guid TransportId, Guid UserId, int LeadMinutes, DateTime ScheduledDepartureAtUtc)> _logsById = [];
+        public List<Guid> DeletedLogIds { get; } = [];
+        public int TryRecordAttempts { get; private set; }
+        public Action<DepartureReminderLog>? OnClaimRecorded { get; set; }
+
+        public IReadOnlyCollection<(Guid TransportId, Guid UserId, int LeadMinutes, DateTime ScheduledDepartureAtUtc)> RecordedLogs =>
+            _logsById.Values;
 
         public void SeedSent(Guid transportId, Guid userId, int leadMinutes, DateTime scheduledDepartureAtUtc)
         {
-            _sent.Add((transportId, userId, leadMinutes, DateTime.SpecifyKind(scheduledDepartureAtUtc, DateTimeKind.Utc)));
+            _logsById[Guid.NewGuid()] = (transportId, userId, leadMinutes, DateTime.SpecifyKind(scheduledDepartureAtUtc, DateTimeKind.Utc));
         }
 
         public Task<HashSet<(Guid TransportId, Guid UserId, int LeadMinutes, DateTime ScheduledDepartureAtUtc)>> GetSentKeysAsync(
@@ -368,16 +498,31 @@ public class DepartureReminderAndCalendarTests
             CancellationToken cancellationToken = default)
         {
             var idSet = transportIds.ToHashSet();
-            return Task.FromResult(_sent.Where(k => idSet.Contains(k.TransportId)).ToHashSet());
+            return Task.FromResult(_logsById.Values.Where(k => idSet.Contains(k.TransportId)).ToHashSet());
         }
 
         public Task<bool> TryRecordSentAsync(DepartureReminderLog log, CancellationToken cancellationToken = default)
         {
+            TryRecordAttempts++;
+            cancellationToken.ThrowIfCancellationRequested();
+
             var key = (log.TransportId, log.UserId, log.LeadMinutes, DateTime.SpecifyKind(log.ScheduledDepartureAtUtc, DateTimeKind.Utc));
-            return Task.FromResult(_sent.Add(key));
+            if (_logsById.Values.Contains(key))
+            {
+                return Task.FromResult(false);
+            }
+
+            _logsById[log.Id] = key;
+            OnClaimRecorded?.Invoke(log);
+            return Task.FromResult(true);
         }
 
-        public Task DeleteByIdAsync(Guid logId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task DeleteByIdAsync(Guid logId, CancellationToken cancellationToken = default)
+        {
+            DeletedLogIds.Add(logId);
+            _logsById.Remove(logId);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class StubTransportRepository : ITransportRepository
@@ -385,6 +530,7 @@ public class DepartureReminderAndCalendarTests
         public List<DueDepartureReminderCandidate> Candidates { get; } = [];
         public List<(DateTime? AfterStartAtUtc, Guid? AfterTransportId)> QueryCursors { get; } = [];
         public bool IgnoreCursor { get; set; }
+        public Action? OnAfterQuery { get; set; }
 
         public Task<IReadOnlyList<DueDepartureReminderCandidate>> GetAcceptedRidesForDepartureRemindersAsync(
             DateTime minStartAtUtc,
@@ -413,6 +559,7 @@ public class DepartureReminderAndCalendarTests
                 .Take(batchSize)
                 .ToList();
 
+            OnAfterQuery?.Invoke();
             return Task.FromResult(result);
         }
 
