@@ -43,6 +43,6 @@ public class TransportMatchModel
     public int UnreadMessageCount { get; set; }
     public bool InstantBookFallback { get; set; }
 
-    [OpenApiStringEnum("EmailNotVerified", "MinRatingNotMet", "EmailNotVerifiedAndMinRatingNotMet")]
+    [OpenApiStringEnum("EmailNotVerified", "MinRatingNotMet", "EmailNotVerifiedAndMinRatingNotMet", "PriceBelowListedFare")]
     public string? InstantBookFallbackReason { get; set; }
 }
