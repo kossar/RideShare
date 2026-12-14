@@ -335,6 +335,103 @@ public class ConcurrencyLockingUnitTests
         notifications.Recipients.Should().BeEquivalentTo([(passengerId, ENotificationType.MatchAccepted), (driverId, ENotificationType.MatchAccepted)]);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(29.99)]
+    public async Task RequestForOfferAsync_InstantBook_WhenPriceBelowExpectedFare_FallsBackToSubmittedWithoutAutoAccepting(
+        decimal underpricedTotal)
+    {
+        var driverId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var offer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = driverId,
+            IsAd = true,
+            AvailableSeatCount = 3,
+            Price = 15m,
+            StartAt = DateTime.UtcNow.AddDays(2),
+            InstantBookEnabled = true,
+            InstantBookVerifiedOnly = true,
+            InstantBookMinRating = 4.5m
+        };
+
+        var uow = new LockingTestUnitOfWork
+        {
+            OfferRepo = { Offer = offer },
+            UserRepo = { EmailConfirmed = true },
+            ReviewRepo = { AverageRating = 4.9, ReviewCount = 5 }
+        };
+        var notifications = new RecordingNotificationService();
+
+        var service = new TransportService(uow, notifications);
+        var result = await service.RequestForOfferAsync(
+            offer.Id,
+            new RequestForOfferRequest { PersonCount = 2, Price = underpricedTotal },
+            passengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        result.Data!.Status.Should().Be("Submitted");
+        result.Data.InstantBookFallback.Should().BeTrue();
+        result.Data.InstantBookFallbackReason.Should().Be("PriceBelowListedFare");
+        uow.TransportRepo.AddedTransport!.Status.Should().Be(ETransportStatus.Submitted);
+        uow.TransportRepo.AddedTransport.TransportNeed!.Price.Should().Be(underpricedTotal);
+        notifications.Recipients.Should().BeEquivalentTo([(driverId, ENotificationType.RequestReceived)]);
+    }
+
+    [Theory]
+    [InlineData(null, 15d, 2, 30d)]
+    [InlineData(30d, 15d, 2, 30d)]
+    [InlineData(35d, 15d, 2, 35d)]
+    [InlineData(0d, 0d, 1, 0d)]
+    public async Task RequestForOfferAsync_InstantBook_WhenPriceOmittedOrMeetsExpectedFare_AutoAccepts(
+        double? requestedPriceDouble,
+        double offerPriceDouble,
+        int personCount,
+        double expectedStoredPriceDouble)
+    {
+        var driverId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var offer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = driverId,
+            IsAd = true,
+            AvailableSeatCount = 3,
+            Price = (decimal)offerPriceDouble,
+            StartAt = DateTime.UtcNow.AddDays(2),
+            InstantBookEnabled = true,
+            InstantBookVerifiedOnly = true,
+            InstantBookMinRating = 4.5m
+        };
+
+        var uow = new LockingTestUnitOfWork
+        {
+            OfferRepo = { Offer = offer },
+            UserRepo = { EmailConfirmed = true },
+            ReviewRepo = { AverageRating = 4.9, ReviewCount = 5 }
+        };
+        var notifications = new RecordingNotificationService();
+
+        var service = new TransportService(uow, notifications);
+        var result = await service.RequestForOfferAsync(
+            offer.Id,
+            new RequestForOfferRequest
+            {
+                PersonCount = personCount,
+                Price = requestedPriceDouble.HasValue ? (decimal)requestedPriceDouble.Value : null
+            },
+            passengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        result.Data!.Status.Should().Be("Accepted");
+        result.Data.InstantBookFallback.Should().BeFalse();
+        result.Data.InstantBookFallbackReason.Should().BeNull();
+        uow.TransportRepo.AddedTransport!.Status.Should().Be(ETransportStatus.Accepted);
+        uow.TransportRepo.AddedTransport.TransportNeed!.Price.Should().Be((decimal)expectedStoredPriceDouble);
+        notifications.Recipients.Should().BeEquivalentTo([(passengerId, ENotificationType.MatchAccepted), (driverId, ENotificationType.MatchAccepted)]);
+    }
+
     [Fact]
     public async Task RequestForOfferAsync_WhenPriceOmitted_DefaultsToPersonCountTimesOfferPrice_AndPreservesCustomPrice()
     {

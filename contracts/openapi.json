@@ -11847,7 +11847,8 @@
             "enum": [
               "EmailNotVerified",
               "MinRatingNotMet",
-              "EmailNotVerifiedAndMinRatingNotMet"
+              "EmailNotVerifiedAndMinRatingNotMet",
+              "PriceBelowListedFare"
             ],
             "type": "string",
             "nullable": true

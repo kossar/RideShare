@@ -455,4 +455,169 @@ public class InstantBookingIntegrationTests : IClassFixture<RideShareWebApplicat
             .SumAsync(t => t.TransportNeed!.PersonCount);
         acceptedSeats.Should().Be(1);
     }
+
+    [Fact]
+    public async Task InstantBook_UnderpricedOrZeroPriceRequest_DoesNotAutoAcceptOrUnlockDriverContactPii()
+    {
+        var (factory, emailRecorder, pushRecorder, realtimeRecorder) = CreateFactoryWithRecorders();
+        using var _f = factory;
+
+        var (driverClient, driverId, driverEmail) = await CreateRegisteredClientAsync(factory, "Jaan", "Driver", emailConfirmed: true);
+        var (zeroPriceClient, zeroPriceId, _) = await CreateRegisteredClientAsync(factory, "Zero", "Rider", emailConfirmed: true);
+        var (discountedClient, discountedId, _) = await CreateRegisteredClientAsync(factory, "Disc", "Rider", emailConfirmed: true);
+        var (fullPriceClient, fullPriceId, _) = await CreateRegisteredClientAsync(factory, "Full", "Rider", emailConfirmed: true);
+        using var _dc = driverClient;
+        using var _zc = zeroPriceClient;
+        using var _dsc = discountedClient;
+        using var _fc = fullPriceClient;
+
+        // Give all three passengers 5-star reviews so account guardrails pass
+        await SeedCompletedReviewForUserAsync(factory, driverId, zeroPriceId, rating: 5);
+        await SeedCompletedReviewForUserAsync(factory, driverId, discountedId, rating: 5);
+        await SeedCompletedReviewForUserAsync(factory, driverId, fullPriceId, rating: 5);
+
+        var offer = await (await driverClient.PostAsJsonAsync(
+            "api/v1/TransportOffers",
+            BuildOfferRequest(seats: 3, instantBookEnabled: true, instantBookVerifiedOnly: true, instantBookMinRating: 4.0m)))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        // 1. Explicit 0 price on a 15 EUR Instant Book offer must NOT auto-accept or unlock driver PII
+        var zeroResp = await zeroPriceClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer!.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 0m, Description = "Free ride please" });
+        zeroResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var zeroMatch = await zeroResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+        zeroMatch!.Status.Should().Be("Submitted");
+        zeroMatch.ContactUnlocked.Should().BeFalse();
+        zeroMatch.InstantBookFallback.Should().BeTrue();
+        zeroMatch.InstantBookFallbackReason.Should().Be("PriceBelowListedFare");
+        zeroMatch.Price.Should().Be(0m);
+
+        var offerForZero = await zeroPriceClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        offerForZero!.RemainingSeatCount.Should().Be(3);
+        offerForZero.ContactUnlocked.Should().BeFalse();
+        offerForZero.Poster!.ContactUnlocked.Should().BeFalse();
+        offerForZero.Poster.Email.Should().BeNull();
+        offerForZero.Poster.PhoneNumber.Should().BeNull();
+        offerForZero.StartLocation!.Address.Should().BeNull();
+        offerForZero.Vehicle!.Number.Should().BeNull();
+
+        // 2. Discounted price for 2 seats (25 EUR < 15 * 2 = 30 EUR) must NOT auto-accept or unlock driver PII
+        var discountedResp = await discountedClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 2, Price = 25m, Description = "Discount?" });
+        discountedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var discountedMatch = await discountedResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+        discountedMatch!.Status.Should().Be("Submitted");
+        discountedMatch.ContactUnlocked.Should().BeFalse();
+        discountedMatch.InstantBookFallback.Should().BeTrue();
+        discountedMatch.InstantBookFallbackReason.Should().Be("PriceBelowListedFare");
+
+        var offerForDiscounted = await discountedClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        offerForDiscounted!.RemainingSeatCount.Should().Be(3);
+        offerForDiscounted.ContactUnlocked.Should().BeFalse();
+        offerForDiscounted.Poster!.Email.Should().BeNull();
+        offerForDiscounted.Poster.PhoneNumber.Should().BeNull();
+
+        // Driver received RequestReceived (not MatchAccepted) and no MatchAccepted email/push was sent for underpriced attempts
+        var driverNotifs = await driverClient.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications");
+        driverNotifs!.Items.Should().Contain(n => n.Type == "RequestReceived" && n.RelatedTransportId == zeroMatch.Id);
+        driverNotifs.Items.Should().Contain(n => n.Type == "RequestReceived" && n.RelatedTransportId == discountedMatch.Id);
+        driverNotifs.Items.Should().NotContain(n => n.Type == "MatchAccepted");
+        emailRecorder.Sent.Should().Contain(e => e.ToEmail == driverEmail && e.Subject.Contains("New seat request received"));
+        emailRecorder.Sent.Should().NotContain(e =>
+            e.Subject.Contains("Instant booking confirmed") || e.Subject.Contains("Ride match accepted"));
+        pushRecorder.Sent.Should().BeEmpty();
+        realtimeRecorder.MatchEvents.Should().Contain(e => e.Event.TransportId == zeroMatch.Id && e.Event.Status == "Submitted");
+        realtimeRecorder.MatchEvents.Should().Contain(e => e.Event.TransportId == discountedMatch.Id && e.Event.Status == "Submitted");
+
+        // 3. Standard Instant Book auto-acceptance still works when explicit Price >= segmentUnitPrice * PersonCount
+        var fullResp = await fullPriceClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 2, Price = 30m });
+        fullResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var fullMatch = await fullResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+        fullMatch!.Status.Should().Be("Accepted");
+        fullMatch.ContactUnlocked.Should().BeTrue();
+        fullMatch.InstantBookFallback.Should().BeFalse();
+        fullMatch.InstantBookFallbackReason.Should().BeNull();
+
+        var offerForFull = await fullPriceClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        offerForFull!.RemainingSeatCount.Should().Be(1);
+        offerForFull.ContactUnlocked.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task InstantBook_MultiStopSegmentUnderpricedRequest_FallsBackWhileExactSegmentOrOmittedPriceAutoAccepts()
+    {
+        var (factory, _, _, _) = CreateFactoryWithRecorders();
+        using var _f = factory;
+
+        var (driverClient, _, _) = await CreateRegisteredClientAsync(factory, "Driver", "Stops", emailConfirmed: true);
+        var (underpricedClient, _, _) = await CreateRegisteredClientAsync(factory, "Under", "Stops", emailConfirmed: true);
+        var (exactClient, _, _) = await CreateRegisteredClientAsync(factory, "Exact", "Stops", emailConfirmed: true);
+        var (omittedClient, _, _) = await CreateRegisteredClientAsync(factory, "Omit", "Stops", emailConfirmed: true);
+        using var _dc = driverClient;
+        using var _uc = underpricedClient;
+        using var _ec = exactClient;
+        using var _oc = omittedClient;
+
+        var offerReq = BuildOfferRequest(seats: 3, instantBookEnabled: true);
+        offerReq.Price = 16m;
+        offerReq.StopLocations =
+        [
+            new StopLocationModel
+            {
+                OrderIndex = 0,
+                City = "Paide",
+                Address = "Keskväljak 12",
+                Latitude = 58.8856,
+                Longitude = 25.5572,
+                EstimatedOffsetMinutes = 50,
+                PriceFromStart = 6m
+            }
+        ];
+
+        var offer = await (await driverClient.PostAsJsonAsync("api/v1/TransportOffers", offerReq))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        var paideId = offer!.StopLocations![0].Id!.Value;
+
+        // Tallinn -> Paide segment unit price is 6 EUR; 2 seats requires 12 EUR. Offering 11 EUR must NOT auto-accept.
+        var underResp = await underpricedClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 2, Price = 11m, DropoffStopId = paideId });
+        underResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var underMatch = await underResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+        underMatch!.Status.Should().Be("Submitted");
+        underMatch.ContactUnlocked.Should().BeFalse();
+        underMatch.InstantBookFallback.Should().BeTrue();
+        underMatch.InstantBookFallbackReason.Should().Be("PriceBelowListedFare");
+
+        // Offering exact segment fare (12 EUR for 2 seats) auto-accepts
+        var exactResp = await exactClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 2, Price = 12m, DropoffStopId = paideId });
+        exactResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var exactMatch = await exactResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+        exactMatch!.Status.Should().Be("Accepted");
+        exactMatch.ContactUnlocked.Should().BeTrue();
+        exactMatch.InstantBookFallback.Should().BeFalse();
+
+        // Omitting price on Paide -> Tartu (segment unit price 10 EUR) auto-accepts with default fare
+        var omitResp = await omittedClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = null, PickupStopId = paideId });
+        omitResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var omitMatch = await omitResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+        omitMatch!.Status.Should().Be("Accepted");
+        omitMatch.Price.Should().Be(10m);
+        omitMatch.ContactUnlocked.Should().BeTrue();
+        omitMatch.InstantBookFallback.Should().BeFalse();
+    }
 }

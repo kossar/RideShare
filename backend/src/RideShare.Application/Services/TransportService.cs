@@ -356,16 +356,6 @@ public class TransportService : ITransportService
                         CommitInfo: (SubmissionCommitInfo?)null);
                 }
 
-                var status = ETransportStatus.Submitted;
-                var instantBookFallback = false;
-                string? instantBookFallbackReason = null;
-
-                if (offer.InstantBookEnabled)
-                {
-                    (status, instantBookFallback, instantBookFallbackReason) =
-                        await EvaluateInstantBookEligibilityAsync(offer, passengerUserId, ct);
-                }
-
                 var startEndpoint = routeData?.StartLocation ?? new RouteEndpointInfo(string.Empty, null, null, null);
                 var destEndpoint = routeData?.DestinationLocation ?? new RouteEndpointInfo(string.Empty, null, null, null);
                 var segmentUnitPrice = MultiStopRouteHelper.ComputeSegmentPrice(
@@ -375,7 +365,18 @@ public class TransportService : ITransportService
                     destEndpoint,
                     boardIndex,
                     alightIndex);
+                var expectedFare = segmentUnitPrice * request.PersonCount;
                 var estimatedPickupAt = MultiStopRouteHelper.ComputeEstimatedPickupAt(offer.StartAt, stops, boardIndex);
+
+                var status = ETransportStatus.Submitted;
+                var instantBookFallback = false;
+                string? instantBookFallbackReason = null;
+
+                if (offer.InstantBookEnabled)
+                {
+                    (status, instantBookFallback, instantBookFallbackReason) =
+                        await EvaluateInstantBookEligibilityAsync(offer, passengerUserId, request.Price, expectedFare, ct);
+                }
 
                 var counterNeed = new TransportNeed
                 {
@@ -383,7 +384,7 @@ public class TransportService : ITransportService
                     StartLocationId = offer.StartLocationId,
                     DestinationLocationId = offer.DestinationLocationId,
                     PersonCount = request.PersonCount,
-                    Price = request.Price ?? (segmentUnitPrice * request.PersonCount),
+                    Price = request.Price ?? expectedFare,
                     IsAd = false,
                     Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
                     StartAt = offer.StartAt
@@ -653,8 +654,12 @@ public class TransportService : ITransportService
     private async Task<(ETransportStatus Status, bool Fallback, string? FallbackReason)> EvaluateInstantBookEligibilityAsync(
         TransportOffer offer,
         Guid passengerUserId,
+        decimal? requestedPrice,
+        decimal expectedFare,
         CancellationToken cancellationToken)
     {
+        var priceOk = !requestedPrice.HasValue || requestedPrice.Value >= expectedFare;
+
         var emailVerifiedOk = true;
         if (offer.InstantBookVerifiedOnly)
         {
@@ -671,20 +676,25 @@ public class TransportService : ITransportService
                 && (decimal)averageRating.Value >= offer.InstantBookMinRating.Value;
         }
 
-        if (emailVerifiedOk && minRatingOk)
+        if (emailVerifiedOk && minRatingOk && priceOk)
         {
             return (ETransportStatus.Accepted, false, null);
         }
 
-        var reason = (!emailVerifiedOk, !minRatingOk) switch
+        if (!emailVerifiedOk || !minRatingOk)
         {
-            (true, true) => "EmailNotVerifiedAndMinRatingNotMet",
-            (true, false) => "EmailNotVerified",
-            (false, true) => "MinRatingNotMet",
-            _ => null
-        };
+            var reason = (!emailVerifiedOk, !minRatingOk) switch
+            {
+                (true, true) => "EmailNotVerifiedAndMinRatingNotMet",
+                (true, false) => "EmailNotVerified",
+                (false, true) => "MinRatingNotMet",
+                _ => null
+            };
 
-        return (ETransportStatus.Submitted, true, reason);
+            return (ETransportStatus.Submitted, true, reason);
+        }
+
+        return (ETransportStatus.Submitted, true, "PriceBelowListedFare");
     }
 
     private async Task<ServiceResult<TransportMatchModel>> CompleteSubmissionAsync(
