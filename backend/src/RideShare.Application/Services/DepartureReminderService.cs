@@ -15,6 +15,7 @@ public class DepartureReminderService : IDepartureReminderService
 {
     private const int DefaultBatchSize = 100;
     private const int MaxBatchSize = 500;
+    private const int MaxBatchesPerSweep = 100;
 
     private readonly IUnitOfWork _unitOfWork;
     private readonly INotificationService _notificationService;
@@ -44,70 +45,112 @@ public class DepartureReminderService : IDepartureReminderService
         var effectiveBatchSize = batchSize <= 0 ? DefaultBatchSize : Math.Min(batchSize, MaxBatchSize);
         var maxStartAtUtc = nowUtc.AddMinutes(DepartureReminderSchedule.MaxLeadMinutes);
 
-        var candidates = await _unitOfWork.Transports.GetAcceptedRidesForDepartureRemindersAsync(
-            nowUtc,
-            maxStartAtUtc,
-            effectiveBatchSize,
-            cancellationToken);
-
-        if (candidates.Count == 0)
-        {
-            return 0;
-        }
-
-        var sentKeys = await _unitOfWork.DepartureReminderLogs.GetSentKeysAsync(
-            candidates.Select(c => c.TransportId).Distinct().ToArray(),
-            cancellationToken);
-
+        DateTime? afterStartAtUtc = null;
+        Guid? afterTransportId = null;
+        var seenTransportIds = new HashSet<Guid>();
         var sentCount = 0;
 
-        foreach (var ride in candidates)
+        for (var batchIndex = 0; batchIndex < MaxBatchesPerSweep; batchIndex++)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var scheduledUtc = DateTime.SpecifyKind(ride.StartAtUtc, DateTimeKind.Utc);
-            var linkUrl = ride.IsNeedAd
-                ? $"/transportneeds/{ride.TargetAdId}"
-                : $"/transportoffers/{ride.TargetAdId}";
+            var candidates = await _unitOfWork.Transports.GetAcceptedRidesForDepartureRemindersAsync(
+                nowUtc,
+                maxStartAtUtc,
+                effectiveBatchSize,
+                afterStartAtUtc,
+                afterTransportId,
+                cancellationToken);
 
-            if (ride.PassengerIsActive && ride.PassengerUserId != ride.DriverUserId)
+            if (candidates.Count == 0)
             {
-                sentCount += await ProcessParticipantAsync(
-                    ride,
-                    ride.PassengerUserId,
-                    ride.PassengerEmail,
-                    ride.PassengerFullName,
-                    ride.PassengerPreferredLocale,
-                    ride.PassengerDepartureReminderMinutes,
-                    ride.DriverFullName,
-                    "passenger",
-                    linkUrl,
-                    scheduledUtc,
-                    nowUtc,
-                    sentKeys,
-                    cancellationToken);
+                break;
             }
 
-            if (ride.DriverIsActive)
+            var sentKeys = await _unitOfWork.DepartureReminderLogs.GetSentKeysAsync(
+                candidates.Select(c => c.TransportId).Distinct().ToArray(),
+                cancellationToken);
+
+            foreach (var ride in candidates)
             {
-                sentCount += await ProcessParticipantAsync(
-                    ride,
-                    ride.DriverUserId,
-                    ride.DriverEmail,
-                    ride.DriverFullName,
-                    ride.DriverPreferredLocale,
-                    ride.DriverDepartureReminderMinutes,
-                    ride.PassengerFullName,
-                    "driver",
-                    linkUrl,
-                    scheduledUtc,
-                    nowUtc,
-                    sentKeys,
-                    cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+
+                if (!seenTransportIds.Add(ride.TransportId))
+                {
+                    continue;
+                }
+
+                sentCount += await ProcessRideAsync(ride, nowUtc, sentKeys, cancellationToken);
             }
+
+            if (candidates.Count < effectiveBatchSize)
+            {
+                break;
+            }
+
+            var lastCandidate = candidates[^1];
+            var nextStartAtUtc = DateTime.SpecifyKind(lastCandidate.StartAtUtc, DateTimeKind.Utc);
+            if (afterStartAtUtc == nextStartAtUtc && afterTransportId == lastCandidate.TransportId)
+            {
+                break;
+            }
+
+            afterStartAtUtc = nextStartAtUtc;
+            afterTransportId = lastCandidate.TransportId;
         }
 
         return sentCount;
+    }
+
+    private async Task<int> ProcessRideAsync(
+        DueDepartureReminderCandidate ride,
+        DateTime nowUtc,
+        HashSet<(Guid TransportId, Guid UserId, int LeadMinutes, DateTime ScheduledDepartureAtUtc)> sentKeys,
+        CancellationToken cancellationToken)
+    {
+        var dispatched = 0;
+        var scheduledUtc = DateTime.SpecifyKind(ride.StartAtUtc, DateTimeKind.Utc);
+        var linkUrl = ride.IsNeedAd
+            ? $"/transportneeds/{ride.TargetAdId}"
+            : $"/transportoffers/{ride.TargetAdId}";
+
+        if (ride.PassengerIsActive && ride.PassengerUserId != ride.DriverUserId)
+        {
+            dispatched += await ProcessParticipantAsync(
+                ride,
+                ride.PassengerUserId,
+                ride.PassengerEmail,
+                ride.PassengerFullName,
+                ride.PassengerPreferredLocale,
+                ride.PassengerDepartureReminderMinutes,
+                ride.DriverFullName,
+                "passenger",
+                linkUrl,
+                scheduledUtc,
+                nowUtc,
+                sentKeys,
+                cancellationToken);
+        }
+
+        if (ride.DriverIsActive)
+        {
+            dispatched += await ProcessParticipantAsync(
+                ride,
+                ride.DriverUserId,
+                ride.DriverEmail,
+                ride.DriverFullName,
+                ride.DriverPreferredLocale,
+                ride.DriverDepartureReminderMinutes,
+                ride.PassengerFullName,
+                "driver",
+                linkUrl,
+                scheduledUtc,
+                nowUtc,
+                sentKeys,
+                cancellationToken);
+        }
+
+        return dispatched;
     }
 
     private async Task<int> ProcessParticipantAsync(

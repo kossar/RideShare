@@ -265,6 +265,49 @@ public class DepartureRemindersCalendarShareTests : IClassFixture<RideShareWebAp
     }
 
     [Fact]
+    public async Task DepartureReminders_CursorPagination_EvaluatesRidesPastFirstBatch_AcrossSameStartAtBoundary()
+    {
+        var (factory, _, _) = CreateFactoryWithRecorders();
+        using var _f = factory;
+        using var driver = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passenger = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var driverAuth = await RegisterAsync(factory, driver, $"rem-page-drv-{Guid.NewGuid():N}@rideshare.ee", "Marten", "Mägi", "+372 5112 0001");
+        var passengerAuth = await RegisterAsync(factory, passenger, $"rem-page-pas-{Guid.NewGuid():N}@rideshare.ee", "Liis", "Lepp", "+372 5112 0002");
+
+        driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverAuth.Token);
+        passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerAuth.Token);
+
+        var sharedStartAt = DateTime.UtcNow.AddHours(23).AddMinutes(50);
+
+        // First ride is within the 7-day lookahead window but not due yet (3h away for default [1440, 60])
+        await CreateAcceptedRideAsync(driver, passenger, DateTime.UtcNow.AddHours(3));
+        // Rides 2 & 3 share the exact same StartAt across the batchSize=2 boundary
+        var (_, match2Id) = await CreateAcceptedRideAsync(driver, passenger, sharedStartAt);
+        var (_, match3Id) = await CreateAcceptedRideAsync(driver, passenger, sharedStartAt);
+        // Rides 4 & 5 sit in subsequent batches beyond batchSize=2
+        var (_, match4Id) = await CreateAcceptedRideAsync(driver, passenger, DateTime.UtcNow.AddHours(23).AddMinutes(54));
+        var (_, match5Id) = await CreateAcceptedRideAsync(driver, passenger, DateTime.UtcNow.AddHours(23).AddMinutes(56));
+
+        using var scope = factory.Services.CreateScope();
+        var reminderService = scope.ServiceProvider.GetRequiredService<IDepartureReminderService>();
+
+        var dispatched = await reminderService.SendDueRemindersAsync(batchSize: 2);
+        dispatched.Should().Be(8);
+
+        var secondSweep = await reminderService.SendDueRemindersAsync(batchSize: 2);
+        secondSweep.Should().Be(0);
+
+        var passengerNotifs = await (await passenger.GetAsync("api/v1/Notifications?page=1&pageSize=20"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        var passengerReminders = passengerNotifs!.Items
+            .Where(n => n.Type == nameof(ENotificationType.DepartureReminder))
+            .ToList();
+        passengerReminders.Should().HaveCount(4);
+        passengerReminders.Select(n => n.RelatedTransportId).Should().BeEquivalentTo([match2Id, match3Id, match4Id, match5Id]);
+    }
+
+    [Fact]
     public async Task CalendarIcsEndpoint_EnforcesAcceptedParticipantAccess_AndReturnsValidRfc5545File()
     {
         var (factory, _, _) = CreateFactoryWithRecorders();

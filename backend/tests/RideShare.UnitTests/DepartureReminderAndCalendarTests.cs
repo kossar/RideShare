@@ -1,9 +1,17 @@
 using System.Globalization;
 using System.Text;
 using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using RideShare.Application.Common;
+using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Notification;
+using RideShare.Application.DTOs.Transport;
+using RideShare.Application.Interfaces;
+using RideShare.Application.Services;
 using RideShare.Application.Validators;
+using RideShare.Domain.Entities;
+using RideShare.Domain.Enums;
 using Xunit;
 
 namespace RideShare.UnitTests;
@@ -174,5 +182,287 @@ public class DepartureReminderAndCalendarTests
         {
             Encoding.UTF8.GetByteCount(line).Should().BeLessThanOrEqualTo(75);
         }
+    }
+
+    [Fact]
+    public async Task SendDueRemindersAsync_PaginatesWithKeysetCursorBeyondFirstBatch()
+    {
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var sharedStartAt = FixedNow.AddHours(23).AddMinutes(50);
+        var idA = new Guid("00000000-0000-0000-0000-000000000001");
+        var idB = new Guid("00000000-0000-0000-0000-000000000002");
+        var idC = new Guid("00000000-0000-0000-0000-000000000003");
+        var idD = new Guid("00000000-0000-0000-0000-000000000004");
+        var idE = new Guid("00000000-0000-0000-0000-000000000005");
+        var idF = new Guid("00000000-0000-0000-0000-000000000006");
+
+        var uow = new StubUnitOfWork();
+        // Batch 1 (batchSize=2): idA (already notified) + idB (due, shares timestamp with idC across boundary)
+        uow.TransportRepo.Candidates.AddRange([
+            CreateCandidate(idA, FixedNow.AddMinutes(45), passengerId, driverId),
+            CreateCandidate(idB, sharedStartAt, passengerId, driverId),
+            CreateCandidate(idC, sharedStartAt, passengerId, driverId),
+            CreateCandidate(idD, FixedNow.AddHours(23).AddMinutes(55), passengerId, driverId),
+            CreateCandidate(idE, FixedNow.AddHours(23).AddMinutes(58), passengerId, driverId),
+            CreateCandidate(idF, FixedNow.AddHours(5), passengerId, driverId)
+        ]);
+        uow.ReminderLogRepo.SeedSent(idA, passengerId, 60, FixedNow.AddMinutes(45));
+        uow.ReminderLogRepo.SeedSent(idA, driverId, 60, FixedNow.AddMinutes(45));
+
+        var notifier = new RecordingNotificationService();
+        var service = new DepartureReminderService(uow, notifier, NullLogger<DepartureReminderService>.Instance);
+
+        var dispatched = await service.SendDueRemindersAsync(batchSize: 2, utcNow: FixedNow);
+
+        // idB, idC, idD, idE each notify both passenger and driver => 8 notifications
+        dispatched.Should().Be(8);
+        uow.TransportRepo.QueryCursors.Should().Equal(
+            (null, null),
+            (FixedNow.AddHours(5), idF),
+            (sharedStartAt, idC),
+            (FixedNow.AddHours(23).AddMinutes(58), idE));
+
+        notifier.DispatchedTransportIds.Should().BeEquivalentTo([idB, idB, idC, idC, idD, idD, idE, idE]);
+
+        var secondSweep = await service.SendDueRemindersAsync(batchSize: 2, utcNow: FixedNow);
+        secondSweep.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task SendDueRemindersAsync_GuardsAgainstStalledCursorAndEnforcesMaxBatchesPerSweep()
+    {
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+
+        // Case 1: Repository stub ignores cursor and keeps returning the exact same batch
+        var stalledUow = new StubUnitOfWork { IgnoreCursor = true };
+        stalledUow.TransportRepo.Candidates.AddRange([
+            CreateCandidate(Guid.NewGuid(), FixedNow.AddMinutes(45), passengerId, driverId),
+            CreateCandidate(Guid.NewGuid(), FixedNow.AddMinutes(50), passengerId, driverId)
+        ]);
+        var stalledNotifier = new RecordingNotificationService();
+        var stalledService = new DepartureReminderService(stalledUow, stalledNotifier, NullLogger<DepartureReminderService>.Instance);
+
+        var stalledCount = await stalledService.SendDueRemindersAsync(batchSize: 2, utcNow: FixedNow);
+
+        stalledCount.Should().Be(4);
+        stalledUow.TransportRepo.QueryCursors.Should().HaveCount(2);
+
+        // Case 2: More than MaxBatchesPerSweep (100) batches exist when batchSize=1
+        var boundedUow = new StubUnitOfWork();
+        for (var i = 1; i <= 105; i++)
+        {
+            boundedUow.TransportRepo.Candidates.Add(
+                CreateCandidate(Guid.NewGuid(), FixedNow.AddHours(23).AddSeconds(i), passengerId, driverId));
+        }
+
+        var boundedNotifier = new RecordingNotificationService();
+        var boundedService = new DepartureReminderService(boundedUow, boundedNotifier, NullLogger<DepartureReminderService>.Instance);
+
+        var boundedCount = await boundedService.SendDueRemindersAsync(batchSize: 1, utcNow: FixedNow);
+
+        boundedUow.TransportRepo.QueryCursors.Should().HaveCount(100);
+        boundedCount.Should().Be(200);
+    }
+
+    private static DueDepartureReminderCandidate CreateCandidate(
+        Guid transportId,
+        DateTime startAtUtc,
+        Guid passengerId,
+        Guid driverId) =>
+        new(
+            transportId,
+            Guid.NewGuid(),
+            IsNeedAd: false,
+            startAtUtc,
+            "Tallinn",
+            "Tartu",
+            passengerId,
+            "passenger@rideshare.ee",
+            "Liis Lepp",
+            "en-GB",
+            null,
+            PassengerIsActive: true,
+            driverId,
+            "driver@rideshare.ee",
+            "Marten Mägi",
+            "en-GB",
+            null,
+            DriverIsActive: true);
+
+    private sealed class RecordingNotificationService : INotificationService
+    {
+        public List<Guid> DispatchedTransportIds { get; } = [];
+
+        public Task<NotificationsResponse> GetForUserAsync(Guid userId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, bool unreadOnly = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ServiceResult<NotificationModel>> MarkAsReadAsync(Guid notificationId, Guid actingUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<MarkAllReadResponse> MarkAllAsReadAsync(Guid actingUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<NotificationPreferencesResponse> GetPreferencesAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<NotificationPreferencesResponse> UpdatePreferencesAsync(Guid userId, UpdateNotificationPreferencesRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task NotifyAsync(Guid recipientUserId, ENotificationType type, string title, string body, string? linkUrl = null, Guid? relatedTransportId = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task NotifyManyAsync(ENotificationType type, IReadOnlyList<NotificationRecipientPayload> recipients, CancellationToken cancellationToken = default)
+        {
+            foreach (var r in recipients)
+            {
+                if (r.RelatedTransportId.HasValue)
+                {
+                    DispatchedTransportIds.Add(r.RelatedTransportId.Value);
+                }
+            }
+
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class StubUnitOfWork : IUnitOfWork
+    {
+        public StubTransportRepository TransportRepo { get; } = new();
+        public StubDepartureReminderLogRepository ReminderLogRepo { get; } = new();
+
+        public bool IgnoreCursor
+        {
+            get => TransportRepo.IgnoreCursor;
+            set => TransportRepo.IgnoreCursor = value;
+        }
+
+        public ILocationRepository Locations => throw new NotSupportedException();
+        public IVehicleRepository Vehicles => throw new NotSupportedException();
+        public ITransportNeedRepository TransportNeeds => throw new NotSupportedException();
+        public ITransportOfferRepository TransportOffers => throw new NotSupportedException();
+        public ITransportRepository Transports => TransportRepo;
+        public IChatMessageRepository ChatMessages => throw new NotSupportedException();
+        public INotificationRepository Notifications => throw new NotSupportedException();
+        public INotificationPreferenceRepository NotificationPreferences => throw new NotSupportedException();
+        public IDepartureReminderLogRepository DepartureReminderLogs => ReminderLogRepo;
+        public ITripShareRepository TripShares => throw new NotSupportedException();
+        public IUserDeviceRepository UserDevices => throw new NotSupportedException();
+        public IReviewRepository Reviews => throw new NotSupportedException();
+        public IReportRepository Reports => throw new NotSupportedException();
+        public IFaqRepository Faqs => throw new NotSupportedException();
+        public ISavedAlertRepository SavedAlerts => throw new NotSupportedException();
+        public IUserBlockRepository UserBlocks => throw new NotSupportedException();
+        public IRefreshTokenRepository RefreshTokens => throw new NotSupportedException();
+        public IUserRepository Users => throw new NotSupportedException();
+        public Schedule AddSchedule(Schedule schedule) => throw new NotSupportedException();
+        public void Detach(object entity) { }
+        public void ClearChangeTracker() { }
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) => action(cancellationToken);
+        public Task<ServiceResult> ExecuteInTransactionAsync(Func<CancellationToken, Task<ServiceResult>> action, CancellationToken cancellationToken = default) => action(cancellationToken);
+        public Task<ServiceResult<T>> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<ServiceResult<T>>> action, CancellationToken cancellationToken = default) where T : notnull => action(cancellationToken);
+    }
+
+    private sealed class StubDepartureReminderLogRepository : IDepartureReminderLogRepository
+    {
+        private readonly HashSet<(Guid TransportId, Guid UserId, int LeadMinutes, DateTime ScheduledDepartureAtUtc)> _sent = [];
+
+        public void SeedSent(Guid transportId, Guid userId, int leadMinutes, DateTime scheduledDepartureAtUtc)
+        {
+            _sent.Add((transportId, userId, leadMinutes, DateTime.SpecifyKind(scheduledDepartureAtUtc, DateTimeKind.Utc)));
+        }
+
+        public Task<HashSet<(Guid TransportId, Guid UserId, int LeadMinutes, DateTime ScheduledDepartureAtUtc)>> GetSentKeysAsync(
+            IReadOnlyCollection<Guid> transportIds,
+            CancellationToken cancellationToken = default)
+        {
+            var idSet = transportIds.ToHashSet();
+            return Task.FromResult(_sent.Where(k => idSet.Contains(k.TransportId)).ToHashSet());
+        }
+
+        public Task<bool> TryRecordSentAsync(DepartureReminderLog log, CancellationToken cancellationToken = default)
+        {
+            var key = (log.TransportId, log.UserId, log.LeadMinutes, DateTime.SpecifyKind(log.ScheduledDepartureAtUtc, DateTimeKind.Utc));
+            return Task.FromResult(_sent.Add(key));
+        }
+
+        public Task DeleteByIdAsync(Guid logId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    private sealed class StubTransportRepository : ITransportRepository
+    {
+        public List<DueDepartureReminderCandidate> Candidates { get; } = [];
+        public List<(DateTime? AfterStartAtUtc, Guid? AfterTransportId)> QueryCursors { get; } = [];
+        public bool IgnoreCursor { get; set; }
+
+        public Task<IReadOnlyList<DueDepartureReminderCandidate>> GetAcceptedRidesForDepartureRemindersAsync(
+            DateTime minStartAtUtc,
+            DateTime maxStartAtUtc,
+            int batchSize,
+            DateTime? afterStartAtUtc = null,
+            Guid? afterTransportId = null,
+            CancellationToken cancellationToken = default)
+        {
+            QueryCursors.Add((afterStartAtUtc, afterTransportId));
+
+            IEnumerable<DueDepartureReminderCandidate> query = Candidates
+                .Where(c => c.StartAtUtc > minStartAtUtc && c.StartAtUtc <= maxStartAtUtc);
+
+            if (!IgnoreCursor && afterStartAtUtc.HasValue)
+            {
+                query = afterTransportId.HasValue
+                    ? query.Where(c => c.StartAtUtc > afterStartAtUtc.Value
+                                       || (c.StartAtUtc == afterStartAtUtc.Value && c.TransportId.CompareTo(afterTransportId.Value) > 0))
+                    : query.Where(c => c.StartAtUtc > afterStartAtUtc.Value);
+            }
+
+            IReadOnlyList<DueDepartureReminderCandidate> result = query
+                .OrderBy(c => c.StartAtUtc)
+                .ThenBy(c => c.TransportId)
+                .Take(batchSize)
+                .ToList();
+
+            return Task.FromResult(result);
+        }
+
+        public Task<PagedResult<TransportMatchModel>> GetMatchesForNeedAsync(Guid needId, Guid? onlySubmitterUserId, Guid viewerUserId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, ETransportStatus? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<TransportMatchModel>> GetMatchesForOfferAsync(Guid offerId, Guid? onlySubmitterUserId, Guid viewerUserId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, ETransportStatus? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportMatchModel?> GetMatchDtoByIdAsync(Guid id, Guid viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Transport?> GetByIdForDecisionAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task LockParentListingForDecisionAsync(Transport transport, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TryTransitionDecisionStatusAsync(Transport transport, ETransportStatus expectedStatus, ETransportStatus newStatus, string? cancellationReason = null, DateTime? respondedAtUtc = null, Guid? cancelledByUserId = null, DateTime? cancelledAtUtc = null, bool? isLateCancellation = null, bool? wasAccepted = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportChatAccessInfo?> GetChatAccessInfoAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportReviewAccessInfo?> GetReviewAccessInfoAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> HasActiveSubmissionForOfferAsync(Guid offerId, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int?> GetAcceptedOfferSeatCountForNeedAsync(Guid needId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> GetAcceptedSeatCountForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(Guid userId, int page, int pageSize, bool includePast = false, ScheduleTimeframeFilter? timeframe = null, ScheduleStatusFilter? status = null, bool needsReview = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> GetCompletedRidesCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<DueRideCompletionInfo>> GetDueForCompletionAsync(DateTime cutoffUtc, int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TryMarkAsCompletedAsync(Guid transportId, DateTime completedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TryMarkAsCompletedAsync(Guid transportId, DateTime completedAtUtc, DateTime? reviewRemindersClaimedUntilUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<DueRideCompletionInfo?> GetDueCompletionInfoByIdAsync(Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<DueRideCompletionInfo>> GetPendingReviewRemindersAsync(int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<DueRideCompletionInfo>> GetPendingReviewRemindersAsync(DateTime utcNow, int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TryClaimReviewRemindersAsync(Guid transportId, DateTime utcNow, DateTime leaseUntilUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task ReleaseReviewRemindersClaimAsync(Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task MarkReviewRemindersProcessedAsync(Guid transportId, DateTime processedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<OverdueSubmittedMatchInfo>> GetOverdueSubmittedAsync(DateTime utcNow, int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TryMarkAsExpiredAsync(Guid transportId, DateTime expiredAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TryReportNoShowAsync(Transport transport, ETransportStatus expectedStatus, Guid reportedByUserId, DateTime reportedAtUtc, string? reason, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ConversationsResponse> GetConversationsPagedAsync(Guid userId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<OfferBroadcastInfo?> GetOfferBroadcastInfoAsync(Guid offerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<OfferAcceptedMatchBroadcastTarget>> GetAcceptedMatchesForOfferBroadcastAsync(Guid offerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> GetNoShowCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<UserReliabilityMetrics> GetReliabilityMetricsForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> GetActiveUpcomingMatchCountForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForOffersAsync(IReadOnlyCollection<Guid> offerIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForNeedAsync(Guid needId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForNeedsAsync(IReadOnlyCollection<Guid> needIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetUpcomingActiveMatchInfosForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> HasHistoricalOrPastAcceptedMatchForOfferAsync(Guid offerId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> HasHistoricalOrPastAcceptedMatchForNeedAsync(Guid needId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetCancellableMatchInfosForOfferAsync(Guid offerId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetCancellableMatchInfosForNeedAsync(Guid needId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlySet<Guid>> CancelMatchesAsync(IReadOnlyCollection<Guid> transportIds, IReadOnlyCollection<ETransportStatus> allowedStatuses, string cancellationReason, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetSubmittedMatchInfosBetweenUsersAsync(Guid userAId, Guid userBId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> HasUpcomingAcceptedMatchBetweenUsersAsync(Guid userAId, Guid userBId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportCalendarExportInfo?> GetCalendarExportInfoAsync(Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportShareAccessInfo?> GetShareAccessInfoAsync(Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Transport Add(Transport transport) => throw new NotSupportedException();
     }
 }
