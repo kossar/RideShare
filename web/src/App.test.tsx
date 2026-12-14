@@ -1,9 +1,10 @@
 import React from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, vi } from "vitest";
 import App from "./App";
-import { clearAuthState, loadAuthState, saveAuthState } from "./helpers/authStorage";
+import { clearAuthState, EMPTY_AUTH, loadAuthState, saveAuthState } from "./helpers/authStorage";
 import { AccountService } from "./services/AccountService";
 import { BaseService } from "./services/BaseService";
 
@@ -149,4 +150,178 @@ test("token refresh handler distinguishes transient network/5xx errors from term
     refreshToken: "rotated-rt",
   });
   expect(refreshSpy).toHaveBeenCalledTimes(5);
+});
+
+test("discards in-flight token refresh response when auth state is cleared before refresh resolves", async () => {
+  const user = userEvent.setup();
+  saveAuthState(
+    {
+      token: "expired-jwt",
+      refreshToken: "valid-rt",
+      firstname: "Mari",
+      lastname: "Tamm",
+    },
+    true
+  );
+
+  let resolveRefresh!: (value: Awaited<ReturnType<typeof AccountService.refreshToken>>) => void;
+  vi.spyOn(AccountService, "refreshToken").mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        resolveRefresh = resolve;
+      })
+  );
+  vi.spyOn(AccountService, "logout").mockResolvedValue({ ok: true, statusCode: 204 });
+
+  render(
+    <MemoryRouter>
+      <App />
+    </MemoryRouter>
+  );
+
+  expect(await screen.findByRole("main")).toBeInTheDocument();
+  const refreshHandlerCalls = mockedSetTokenRefreshHandler.mock.calls;
+  const refreshHandler = refreshHandlerCalls[refreshHandlerCalls.length - 1]?.[0];
+  expect(refreshHandler).toBeDefined();
+
+  const refreshPromise = refreshHandler!();
+  await waitFor(() => expect(AccountService.refreshToken).toHaveBeenCalledWith("valid-rt"));
+
+  // User logs out while AccountService.refreshToken is still pending
+  await user.click(screen.getByRole("button", { name: /Kasutaja menüü/i }));
+  await user.click(screen.getByRole("menuitem", { name: /Logi välja/i }));
+  expect(loadAuthState()).toEqual(EMPTY_AUTH);
+
+  // In-flight refresh resolves with a new token; it must be discarded
+  await act(async () => {
+    resolveRefresh({
+      ok: true,
+      statusCode: 200,
+      data: {
+        token: "resurrected-jwt",
+        refreshToken: "resurrected-rt",
+        expiresAt: "2026-12-13T12:00:00Z",
+        userId: "user-1",
+        firstName: "Mari",
+        lastName: "Tamm",
+        roles: [],
+      },
+    });
+    await expect(refreshPromise).resolves.toEqual({ status: "aborted" });
+  });
+
+  expect(loadAuthState()).toEqual(EMPTY_AUTH);
+  expect(screen.queryByRole("button", { name: /Kasutaja menüü/i })).not.toBeInTheDocument();
+  expect(screen.getAllByRole("link", { name: /Logi sisse/i }).length).toBeGreaterThan(0);
+});
+
+test("discards in-flight token refresh result when session is replaced by a new login before refresh resolves", async () => {
+  const user = userEvent.setup();
+  saveAuthState(
+    {
+      token: "user1-expired-jwt",
+      refreshToken: "user1-rt",
+      firstname: "Mari",
+      lastname: "Tamm",
+    },
+    true
+  );
+
+  let resolveRefresh!: (value: Awaited<ReturnType<typeof AccountService.refreshToken>>) => void;
+  vi.spyOn(AccountService, "refreshToken").mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        resolveRefresh = resolve;
+      })
+  );
+  vi.spyOn(AccountService, "logout").mockResolvedValue({ ok: true, statusCode: 204 });
+  vi.spyOn(AccountService, "login").mockResolvedValue({
+    token: "user2-jwt",
+    refreshToken: "user2-rt",
+    firstname: "Jüri",
+    lastname: "Kask",
+  });
+
+  render(
+    <MemoryRouter>
+      <App />
+    </MemoryRouter>
+  );
+
+  expect(await screen.findByRole("main")).toBeInTheDocument();
+  const refreshHandlerCalls = mockedSetTokenRefreshHandler.mock.calls;
+  const refreshHandler = refreshHandlerCalls[refreshHandlerCalls.length - 1]?.[0];
+  expect(refreshHandler).toBeDefined();
+
+  // First refresh resolves with 200 OK after User 2 logged in
+  const refreshPromise = refreshHandler!();
+  await waitFor(() => expect(AccountService.refreshToken).toHaveBeenCalledWith("user1-rt"));
+
+  await user.click(screen.getByRole("button", { name: /Kasutaja menüü/i }));
+  await user.click(screen.getByRole("menuitem", { name: /Logi välja/i }));
+  await user.click(screen.getAllByRole("link", { name: /Logi sisse/i })[0]);
+  await user.type(await screen.findByLabelText(/E-mail/i), "juri@rideshare.ee");
+  await user.type(screen.getByLabelText(/Parool/i), "Password1!");
+  await user.click(screen.getByRole("button", { name: /Logi sisse/i }));
+
+  await waitFor(() =>
+    expect(loadAuthState()).toMatchObject({
+      token: "user2-jwt",
+      refreshToken: "user2-rt",
+      firstname: "Jüri",
+      lastname: "Kask",
+    })
+  );
+
+  await act(async () => {
+    resolveRefresh({
+      ok: true,
+      statusCode: 200,
+      data: {
+        token: "user1-fresh-jwt",
+        refreshToken: "user1-rotated-rt",
+        expiresAt: "2026-12-13T12:00:00Z",
+        userId: "user-1",
+        firstName: "Mari",
+        lastName: "Tamm",
+        roles: [],
+      },
+    });
+    await expect(refreshPromise).resolves.toEqual({ status: "aborted" });
+  });
+
+  expect(loadAuthState()).toMatchObject({
+    token: "user2-jwt",
+    refreshToken: "user2-rt",
+    firstname: "Jüri",
+    lastname: "Kask",
+  });
+
+  // Also test terminal 401 from an old refresh does not trigger rejection for the replacement session
+  let resolveSecondRefresh!: (
+    value: Awaited<ReturnType<typeof AccountService.refreshToken>>
+  ) => void;
+  vi.mocked(AccountService.refreshToken).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveSecondRefresh = resolve;
+      })
+  );
+
+  const secondRefreshPromise = refreshHandler!();
+  await waitFor(() => expect(AccountService.refreshToken).toHaveBeenLastCalledWith("user2-rt"));
+
+  await user.click(screen.getByRole("button", { name: /Kasutaja menüü/i }));
+  await user.click(screen.getByRole("menuitem", { name: /Logi välja/i }));
+
+  await act(async () => {
+    resolveSecondRefresh({
+      ok: false,
+      statusCode: 401,
+      messages: ["Invalid refresh token"],
+    });
+    await expect(secondRefreshPromise).resolves.toEqual({ status: "aborted" });
+  });
+
+  expect(loadAuthState()).toEqual(EMPTY_AUTH);
 });

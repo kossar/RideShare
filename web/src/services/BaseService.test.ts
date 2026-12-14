@@ -685,4 +685,55 @@ describe("BaseService error handling", () => {
       }
     }
   );
+
+  it("does not retry or call onUnauthorized when token refresh handler returns aborted", async () => {
+    const axiosInstance = (
+      BaseService as unknown as { axios: { defaults: { adapter?: AxiosAdapter } } }
+    ).axios;
+    const originalAdapter = axiosInstance.defaults.adapter;
+
+    saveAuthState(
+      {
+        token: "new-user-jwt",
+        refreshToken: "new-user-rt",
+        firstname: "Jüri",
+        lastname: "Kask",
+      },
+      true
+    );
+
+    const unauthorizedHandler = vi.fn(() => {
+      clearAuthState();
+    });
+    const refreshHandler = vi.fn().mockResolvedValue({ status: "aborted" });
+    BaseService.setUnauthorizedHandler(unauthorizedHandler);
+    BaseService.setTokenRefreshHandler(refreshHandler);
+
+    let requestCount = 0;
+    axiosInstance.defaults.adapter = async (config) => {
+      requestCount += 1;
+      throw new AxiosError("Unauthorized", "ERR_BAD_REQUEST", config, undefined, {
+        status: 401,
+        statusText: "Unauthorized",
+        headers: new AxiosHeaders(),
+        config,
+        data: {},
+      });
+    };
+
+    try {
+      const res = await BaseService.getResource("Account/Profile", "stale-user-jwt");
+      expect(res.ok).toBe(false);
+      expect(res.statusCode).toBe(401);
+      expect(requestCount).toBe(1);
+      expect(refreshHandler).toHaveBeenCalledTimes(1);
+      expect(unauthorizedHandler).not.toHaveBeenCalled();
+      expect(loadAuthState()).toMatchObject({
+        token: "new-user-jwt",
+        refreshToken: "new-user-rt",
+      });
+    } finally {
+      axiosInstance.defaults.adapter = originalAdapter;
+    }
+  });
 });

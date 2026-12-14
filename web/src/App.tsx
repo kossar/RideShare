@@ -68,10 +68,14 @@ function App() {
     });
     BaseService.setTokenRefreshHandler(async () => {
       const currentAuth = authRef.current;
-      if (!currentAuth.refreshToken) {
+      if (!currentAuth.token || !currentAuth.refreshToken) {
         return { status: "rejected" };
       }
       const result = await AccountService.refreshToken(currentAuth.refreshToken);
+      const latestAuth = authRef.current;
+      if (!latestAuth.token || latestAuth.refreshToken !== currentAuth.refreshToken) {
+        return { status: "aborted" };
+      }
       if (result.ok && result.data?.token) {
         const nextAuth: IAuth = {
           token: result.data.token,

@@ -22,9 +22,13 @@ export function isEmailVerificationRequiredError(
  * - `refreshed`: a new access token was issued and should be used to retry the failed request.
  * - `transient_error`: connectivity or server/rate-limit failure; preserve existing auth/refresh token.
  * - `rejected`: terminal auth failure (e.g. invalid/revoked refresh token); clear local auth state.
+ * - `aborted`: session was cleared or replaced while refresh was in flight; discard without clearing current auth state.
  */
 export type TokenRefreshResult =
-  { status: "refreshed"; token: string } | { status: "transient_error" } | { status: "rejected" };
+  | { status: "refreshed"; token: string }
+  | { status: "transient_error" }
+  | { status: "rejected" }
+  | { status: "aborted" };
 
 export type TokenRefreshHandler = () => Promise<TokenRefreshResult | string | null>;
 
