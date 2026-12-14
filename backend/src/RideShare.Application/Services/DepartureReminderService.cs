@@ -184,6 +184,8 @@ public class DepartureReminderService : IDepartureReminderService
                 continue;
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
+
             var log = new DepartureReminderLog
             {
                 Id = Guid.NewGuid(),
@@ -201,6 +203,7 @@ public class DepartureReminderService : IDepartureReminderService
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
+                _unitOfWork.ClearChangeTracker();
                 throw;
             }
             catch (Exception ex)
@@ -240,13 +243,15 @@ public class DepartureReminderService : IDepartureReminderService
                             template,
                             preferredLocale)
                     ],
-                    cancellationToken);
+                    CancellationToken.None);
 
                 sentKeys.Add(key);
                 dispatched++;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
+                _unitOfWork.ClearChangeTracker();
+                await TryReleaseClaimSafelyAsync(log.Id);
                 throw;
             }
             catch (Exception ex)
