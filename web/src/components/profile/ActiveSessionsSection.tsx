@@ -12,8 +12,6 @@ import {
   DialogContentText,
   DialogTitle,
   List,
-  ListItem,
-  ListItemIcon,
   ListItemText,
   Pagination,
   Skeleton,
@@ -28,6 +26,7 @@ import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { AccountService } from "../../services/AccountService";
 import Errors from "../Errors";
+import ResponsiveActionListItem from "./ResponsiveActionListItem";
 
 const PAGE_SIZE = 20;
 
@@ -218,10 +217,10 @@ const ActiveSessionsSection = () => {
                 ? ToTextHelper.dateToText(session.expiresAt, lang)
                 : "";
               return (
-                <ListItem
+                <ResponsiveActionListItem
                   key={session.id ?? `${deviceName}-${session.createdAt}`}
-                  divider
-                  secondaryAction={
+                  icon={<DevicesIcon color={session.isCurrent ? "primary" : "action"} />}
+                  action={
                     !session.isCurrent ? (
                       <Button
                         size="small"
@@ -235,10 +234,8 @@ const ActiveSessionsSection = () => {
                     ) : null
                   }
                 >
-                  <ListItemIcon sx={{ minWidth: 40 }}>
-                    <DevicesIcon color={session.isCurrent ? "primary" : "action"} />
-                  </ListItemIcon>
                   <ListItemText
+                    sx={{ my: 0 }}
                     primary={
                       <Stack
                         direction="row"
@@ -271,7 +268,7 @@ const ActiveSessionsSection = () => {
                         .join(" · ") || undefined
                     }
                   />
-                </ListItem>
+                </ResponsiveActionListItem>
               );
             })}
           </List>

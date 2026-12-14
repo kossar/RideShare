@@ -14,8 +14,6 @@ import {
   DialogTitle,
   IconButton,
   List,
-  ListItem,
-  ListItemIcon,
   ListItemText,
   Skeleton,
   Stack,
@@ -34,6 +32,7 @@ import { getUserIdFromToken } from "../../helpers/authStorage";
 import { BaseService } from "../../services/BaseService";
 import { createVehicleSchema, type VehicleFormValues } from "../../validation/schemas";
 import Errors from "../Errors";
+import ResponsiveActionListItem from "./ResponsiveActionListItem";
 
 const SavedVehiclesSection = () => {
   const { t, i18n } = useTranslation();
@@ -272,14 +271,13 @@ const SavedVehiclesSection = () => {
                 : null,
             ].filter(Boolean);
             return (
-              <ListItem
+              <ResponsiveActionListItem
                 key={vehicle.id}
-                divider
-                secondaryAction={
+                icon={<DirectionsCarIcon color="action" />}
+                action={
                   <Stack direction="row" spacing={0.5}>
                     <Tooltip title={t("common.edit")}>
                       <IconButton
-                        edge="end"
                         aria-label={`${t("common.edit")} ${label}`}
                         onClick={() => openEditDialog(vehicle)}
                       >
@@ -288,7 +286,6 @@ const SavedVehiclesSection = () => {
                     </Tooltip>
                     <Tooltip title={t("common.delete")}>
                       <IconButton
-                        edge="end"
                         color="error"
                         aria-label={`${t("common.delete")} ${label}`}
                         onClick={() => setDeleteTarget(vehicle)}
@@ -299,11 +296,12 @@ const SavedVehiclesSection = () => {
                   </Stack>
                 }
               >
-                <ListItemIcon sx={{ minWidth: 40 }}>
-                  <DirectionsCarIcon color="action" />
-                </ListItemIcon>
-                <ListItemText primary={label} secondary={secondaryParts.join(" • ")} />
-              </ListItem>
+                <ListItemText
+                  sx={{ my: 0 }}
+                  primary={label}
+                  secondary={secondaryParts.join(" • ")}
+                />
+              </ResponsiveActionListItem>
             );
           })}
         </List>

@@ -14,8 +14,6 @@ import {
   DialogTitle,
   IconButton,
   List,
-  ListItem,
-  ListItemIcon,
   ListItemText,
   Skeleton,
   Stack,
@@ -39,6 +37,7 @@ import { BaseService } from "../../services/BaseService";
 import { createLocationSchema, type LocationFormValues } from "../../validation/schemas";
 import Errors from "../Errors";
 import LocationAutocomplete from "../LocationAutocomplete";
+import ResponsiveActionListItem from "./ResponsiveActionListItem";
 
 const SavedLocationsSection = () => {
   const { t, i18n } = useTranslation();
@@ -294,14 +293,13 @@ const SavedLocationsSection = () => {
               .filter(Boolean)
               .join(" · ");
             return (
-              <ListItem
+              <ResponsiveActionListItem
                 key={loc.id}
-                divider
-                secondaryAction={
+                icon={<LocationOnIcon color="action" />}
+                action={
                   <Stack direction="row" spacing={0.5}>
                     <Tooltip title={t("common.edit")}>
                       <IconButton
-                        edge="end"
                         aria-label={`${t("common.edit")} ${primary}`}
                         onClick={() => openEditDialog(loc)}
                       >
@@ -310,7 +308,6 @@ const SavedLocationsSection = () => {
                     </Tooltip>
                     <Tooltip title={t("common.delete")}>
                       <IconButton
-                        edge="end"
                         color="error"
                         aria-label={`${t("common.delete")} ${primary}`}
                         onClick={() => setDeleteTarget(loc)}
@@ -321,11 +318,8 @@ const SavedLocationsSection = () => {
                   </Stack>
                 }
               >
-                <ListItemIcon sx={{ minWidth: 40 }}>
-                  <LocationOnIcon color="action" />
-                </ListItemIcon>
-                <ListItemText primary={primary} secondary={secondary || undefined} />
-              </ListItem>
+                <ListItemText sx={{ my: 0 }} primary={primary} secondary={secondary || undefined} />
+              </ResponsiveActionListItem>
             );
           })}
         </List>

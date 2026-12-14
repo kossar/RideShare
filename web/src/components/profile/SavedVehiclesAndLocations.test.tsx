@@ -81,7 +81,7 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
       statusCode: 204,
     });
 
-    render(
+    const { container } = render(
       <MemoryRouter initialEntries={["/account/profile?tab=vehicles"]}>
         <AppContextProvider
           value={{
@@ -95,6 +95,7 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
     );
 
     expect(await screen.findByText("Skoda Octavia")).toBeInTheDocument();
+    expect(container.querySelector(".MuiListItemSecondaryAction-root")).toBeNull();
     expect(screen.getByText("123ABC")).toBeInTheDocument();
 
     // Add a new vehicle: empty license plate shows Zod validation error first
@@ -205,7 +206,7 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
       statusCode: 204,
     });
 
-    render(
+    const { container } = render(
       <MemoryRouter initialEntries={["/account/profile?tab=locations"]}>
         <AppContextProvider
           value={{
@@ -219,6 +220,7 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
     );
 
     expect(await screen.findByText("Tallinn, Viru 1")).toBeInTheDocument();
+    expect(container.querySelector(".MuiListItemSecondaryAction-root")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: /Lisa aadress/i }));
     const dialog = await screen.findByRole("dialog");

@@ -45,6 +45,7 @@ import { AlertService } from "../../services/AlertService";
 import { createSavedAlertSchema, type SavedAlertFormValues } from "../../validation/schemas";
 import RidePreferenceChips, { hasRidePreferences } from "../ads/RidePreferenceChips";
 import Errors from "../Errors";
+import ResponsiveActionListItem from "./ResponsiveActionListItem";
 
 function formatAlertRoute(
   alert: SavedAlertModel,
@@ -780,10 +781,10 @@ const SavedAlertsSection = () => {
                   ? (item.personSeatCount ?? 1)
                   : (item.remainingSeatCount ?? item.personSeatCount ?? 1);
                 return (
-                  <ListItem
+                  <ResponsiveActionListItem
                     key={item.id}
-                    divider
-                    secondaryAction={
+                    sx={{ px: { xs: 0, sm: 1 } }}
+                    action={
                       <Button
                         size="small"
                         variant="outlined"
@@ -796,6 +797,7 @@ const SavedAlertsSection = () => {
                     }
                   >
                     <ListItemText
+                      sx={{ my: 0 }}
                       primary={
                         <Stack
                           direction="row"
@@ -820,7 +822,7 @@ const SavedAlertsSection = () => {
                       }
                       secondary={`${item.startAt ? ToTextHelper.dateToText(item.startAt, lang) : ""} · ${item.price ?? 0} € · ${seatsCount} ${t("common.seat", { count: seatsCount })}`}
                     />
-                  </ListItem>
+                  </ResponsiveActionListItem>
                 );
               })}
             </List>

@@ -1342,4 +1342,206 @@ test.describe("Authenticated RideShare user journeys", () => {
       `Console errors: ${unexpectedConsoleErrors.join("\n")}`
     ).toEqual([]);
   });
+
+  test("profile list rows do not overlap action buttons or overflow on 320px mobile viewport", async ({
+    page,
+  }) => {
+    const expectDisjointBoxes = async (
+      first: ReturnType<Page["locator"]>,
+      second: ReturnType<Page["locator"]>,
+      label: string
+    ) => {
+      await expect(first, `${label}: first element missing`).toBeVisible();
+      await expect(second, `${label}: second element missing`).toBeVisible();
+      const boxA = await first.boundingBox();
+      const boxB = await second.boundingBox();
+      expect(boxA, `${label}: missing first bounding box`).not.toBeNull();
+      expect(boxB, `${label}: missing second bounding box`).not.toBeNull();
+      const separatedHorizontally =
+        boxA!.x + boxA!.width <= boxB!.x + 1 || boxB!.x + boxB!.width <= boxA!.x + 1;
+      const separatedVertically =
+        boxA!.y + boxA!.height <= boxB!.y + 1 || boxB!.y + boxB!.height <= boxA!.y + 1;
+      expect(
+        separatedHorizontally || separatedVertically,
+        `${label}: elements overlap (${JSON.stringify(boxA)} vs ${JSON.stringify(boxB)})`
+      ).toBe(true);
+    };
+
+    const { pageErrors, consoleErrors } = attachErrorTrackers(page);
+    const state = await setupAuthenticatedMockApi(page);
+    state.vehicles.push({
+      id: "veh-mobile-1",
+      make: "Škoda",
+      model: "Octavia Combi Style Plus",
+      number: "999EST",
+    });
+    state.locations.push({
+      id: "loc-mobile-1",
+      country: "Eesti",
+      province: "Harju maakond",
+      city: "Tallinn",
+      address: "A. H. Tammsaare tee 135a",
+      description: "Kaubanduskeskuse peasissepääsu juures",
+    });
+
+    await page.route("**/api/v1/Account/Sessions**", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          items: [
+            {
+              id: "sess-1",
+              deviceName: "Chrome Mobile on Samsung Galaxy S24 Ultra",
+              createdAt: "2026-12-08T01:00:00Z",
+              expiresAt: "2027-03-08T01:00:00Z",
+              isCurrent: false,
+            },
+          ],
+          page: 1,
+          pageSize: 20,
+          totalCount: 1,
+          totalPages: 1,
+        }),
+      });
+    });
+
+    await page.route("**/api/v1/Account/Blocks**", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          items: [
+            {
+              id: "blk-1",
+              blockedUserId: "user-blocked-1",
+              firstName: "Kristjan-Johannes",
+              lastName: "Õunapuu-Võhma",
+              createdAt: "2026-12-07T10:00:00Z",
+              hasUpcomingAcceptedRide: false,
+            },
+          ],
+          page: 1,
+          pageSize: 20,
+          totalCount: 1,
+          totalPages: 1,
+        }),
+      });
+    });
+
+    await page.route("**/api/v1/Alerts/*/matches**", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          items: [
+            {
+              id: "offer-match-mobile-1",
+              startLocationCity: "Kuressaare",
+              destinationLocationCity: "Kohtla-Järve",
+              personSeatCount: 3,
+              remainingSeatCount: 2,
+              price: 18,
+              isTransportNeed: false,
+              startAt: "2027-05-10T10:00:00Z",
+              createdAt: "2026-12-09T00:00:00Z",
+              userCanView: true,
+            },
+          ],
+          page: 1,
+          pageSize: 20,
+          totalCount: 1,
+          totalPages: 1,
+        }),
+      });
+    });
+
+    await page.route("**/api/v1/Alerts?**", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          items: [
+            {
+              id: "alert-mobile-1",
+              adType: "Offer",
+              originCity: "Kuressaare",
+              destinationCity: "Kohtla-Järve",
+              matchingActiveCount: 1,
+              isActive: true,
+              createdAt: "2026-12-08T00:00:00Z",
+            },
+          ],
+          page: 1,
+          pageSize: 50,
+          totalCount: 1,
+          totalPages: 1,
+        }),
+      });
+    });
+
+    await seedAuthInBrowser(page);
+    await page.setViewportSize({ width: 320, height: 740 });
+
+    // 1. ActiveSessionsSection on account tab
+    await page.goto("/account/profile");
+    const sessionTitle = page.getByText("Chrome Mobile on Samsung Galaxy S24 Ultra");
+    const revokeBtn = page.getByRole("button", { name: /^Tühista seanss$/i });
+    await expectDisjointBoxes(sessionTitle, revokeBtn, "ActiveSessions row");
+    await expectFitsViewportWidth(revokeBtn, page, "ActiveSessions revoke CTA");
+    await expectNoHorizontalOverflow(page, "Profile account tab (320px)");
+
+    // 2. SavedVehiclesSection
+    await page.goto("/account/profile?tab=vehicles");
+    const vehicleTitle = page.getByText("Škoda Octavia Combi Style Plus");
+    const editVehicleBtn = page.getByRole("button", { name: /Muuda Škoda Octavia Combi Style Plus/i });
+    const deleteVehicleBtn = page.getByRole("button", {
+      name: /Kustuta Škoda Octavia Combi Style Plus/i,
+    });
+    await expectDisjointBoxes(vehicleTitle, editVehicleBtn, "SavedVehicles edit icon");
+    await expectDisjointBoxes(vehicleTitle, deleteVehicleBtn, "SavedVehicles delete icon");
+    await expectDisjointBoxes(editVehicleBtn, deleteVehicleBtn, "SavedVehicles icon pair");
+    await expectFitsViewportWidth(deleteVehicleBtn, page, "SavedVehicles delete CTA");
+    await expectNoHorizontalOverflow(page, "Profile vehicles tab (320px)");
+
+    // 3. SavedLocationsSection
+    await page.goto("/account/profile?tab=locations");
+    const locationTitle = page.getByText("Tallinn, A. H. Tammsaare tee 135a");
+    const editLocationBtn = page.getByRole("button", {
+      name: /Muuda Tallinn, A\. H\. Tammsaare tee 135a/i,
+    });
+    const deleteLocationBtn = page.getByRole("button", {
+      name: /Kustuta Tallinn, A\. H\. Tammsaare tee 135a/i,
+    });
+    await expectDisjointBoxes(locationTitle, editLocationBtn, "SavedLocations edit icon");
+    await expectDisjointBoxes(locationTitle, deleteLocationBtn, "SavedLocations delete icon");
+    await expectDisjointBoxes(editLocationBtn, deleteLocationBtn, "SavedLocations icon pair");
+    await expectFitsViewportWidth(deleteLocationBtn, page, "SavedLocations delete CTA");
+    await expectNoHorizontalOverflow(page, "Profile locations tab (320px)");
+
+    // 4. BlockedUsersSection
+    await page.goto("/account/profile?tab=blocks");
+    const blockedTitle = page.getByText("Kristjan-Johannes Õunapuu-Võhma");
+    const unblockBtn = page.getByRole("button", { name: /Eemalda blokeering/i });
+    await expectDisjointBoxes(blockedTitle, unblockBtn, "BlockedUsers row");
+    await expectFitsViewportWidth(unblockBtn, page, "BlockedUsers unblock CTA");
+    await expectNoHorizontalOverflow(page, "Profile blocks tab (320px)");
+
+    // 5. SavedAlertsSection matches dialog
+    await page.goto("/account/profile?tab=alerts");
+    await page.getByRole("button", { name: /Vaata sobivaid vasteid \(1\)/i }).click();
+    const matchesDialog = page.getByRole("dialog");
+    const matchRoute = matchesDialog
+      .getByRole("listitem")
+      .getByText("Kuressaare → Kohtla-Järve", { exact: true });
+    const matchDetails = matchesDialog.getByRole("listitem").getByText(/18 € · 2 kohta/i);
+    const viewMatchLink = matchesDialog.getByRole("link", { name: /^Vaata$/i });
+    await expectDisjointBoxes(matchRoute, viewMatchLink, "SavedAlerts matches dialog route");
+    await expectDisjointBoxes(matchDetails, viewMatchLink, "SavedAlerts matches dialog details");
+    await expectFitsViewportWidth(viewMatchLink, page, "SavedAlerts matches view CTA");
+    await expectNoHorizontalOverflow(page, "Profile alerts matches dialog (320px)");
+
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
+    expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);
+  });
 });
