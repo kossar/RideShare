@@ -57,10 +57,18 @@ const EmailVerificationRequiredBanner = ({ jwt, sx }: EmailVerificationRequiredB
       <Stack spacing={1}>
         <Alert
           severity="warning"
-          action={
-            token ? (
+          sx={{
+            "& .MuiAlert-message": {
+              width: "100%",
+            },
+          }}
+        >
+          <Stack spacing={1} alignItems="flex-start">
+            <Box>{t("auth.emailVerificationRequiredBanner")}</Box>
+            {token ? (
               <Button
                 color="inherit"
+                variant="outlined"
                 size="small"
                 disabled={resending}
                 startIcon={resending ? <CircularProgress size={14} color="inherit" /> : null}
@@ -68,10 +76,8 @@ const EmailVerificationRequiredBanner = ({ jwt, sx }: EmailVerificationRequiredB
               >
                 {t("profile.resendVerificationButton")}
               </Button>
-            ) : undefined
-          }
-        >
-          {t("auth.emailVerificationRequiredBanner")}
+            ) : null}
+          </Stack>
         </Alert>
         {resent ? <Alert severity="success">{t("profile.resendVerificationSuccess")}</Alert> : null}
         {resendError ? <Alert severity="error">{resendError}</Alert> : null}

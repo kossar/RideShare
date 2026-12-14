@@ -114,6 +114,8 @@ export default function AddStepper(props: AddStepperProps) {
 
           {props.stepItem}
 
+          {props.feedback}
+
           <Box sx={{ display: "flex", flexDirection: "row", pt: 2 }}>
             <Button
               color="inherit"

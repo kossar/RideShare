@@ -923,4 +923,120 @@ describe("Faster ad posting wizard UX", () => {
     expect(screen.getByRole("button", { name: /Saada kinnituskiri uuesti/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Lõpeta ja salvesta/i })).toBeInTheDocument();
   });
+
+  it("scrolls and focuses inline submit feedback near Finish & save when email verification or submitError triggers in Offer and Need wizards", async () => {
+    mockWizardDataEndpoints();
+    const scrollSpy = vi.fn();
+    Element.prototype.scrollIntoView = scrollSpy;
+
+    const postSpy = vi
+      .spyOn(BaseService, "post")
+      .mockResolvedValueOnce({
+        ok: false,
+        statusCode: 403,
+        errorCode: "email_verification_required",
+        messages: ["Verify your email first."],
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        statusCode: 500,
+        messages: ["Server error while saving offer"],
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        statusCode: 403,
+        errorCode: "email_verification_required",
+        messages: ["Verify your email first."],
+      });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-unverified", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <TransportOfferCreateEdit />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByDisplayValue("Tallinn");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+    await screen.findByDisplayValue("Tartu");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+    await screen.findByDisplayValue("123ABC");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    const seatsInput = await screen.findByLabelText(/Vabu kohti/i);
+    await user.clear(seatsInput);
+    await user.type(seatsInput, "3");
+    await user.click(screen.getByRole("button", { name: /Homme hommikul/i }));
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    const finishButton = await screen.findByRole("button", { name: /Lõpeta ja salvesta/i });
+    await user.click(finishButton);
+
+    const offerFeedback = await screen.findByTestId("wizard-submit-feedback");
+    expect(offerFeedback).toBeInTheDocument();
+    expect(
+      offerFeedback.compareDocumentPosition(finishButton) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    await waitFor(() => {
+      expect(scrollSpy).toHaveBeenCalledWith({ behavior: "smooth", block: "nearest" });
+      expect(document.activeElement).toBe(offerFeedback);
+    });
+
+    // Trigger submitError on retry -> scrolls & focuses again
+    scrollSpy.mockClear();
+    await user.click(finishButton);
+    expect(await screen.findByText("Server error while saving offer")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(scrollSpy).toHaveBeenCalledWith({ behavior: "smooth", block: "nearest" });
+      expect(document.activeElement).toBe(screen.getByTestId("wizard-submit-feedback"));
+    });
+
+    // Verify TransportNeedCreateEdit as well
+    cleanup();
+    scrollSpy.mockClear();
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-unverified", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <TransportNeedCreateEdit />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByDisplayValue("Tallinn");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+    await screen.findByDisplayValue("Tartu");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    const personInput = await screen.findByLabelText(/Inimeste arv/i);
+    await user.clear(personInput);
+    await user.type(personInput, "2");
+    await user.click(screen.getByRole("button", { name: /Homme hommikul/i }));
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    const needFinishButton = await screen.findByRole("button", { name: /Lõpeta ja salvesta/i });
+    await user.click(needFinishButton);
+
+    const needFeedback = await screen.findByTestId("wizard-submit-feedback");
+    expect(
+      needFeedback.compareDocumentPosition(needFinishButton) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledTimes(3);
+      expect(scrollSpy).toHaveBeenCalledWith({ behavior: "smooth", block: "nearest" });
+      expect(document.activeElement).toBe(needFeedback);
+    });
+  });
 });

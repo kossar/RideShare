@@ -1832,6 +1832,9 @@ describe("RideMatchingSection", () => {
       data: { messages: ["Verification email sent."] },
     });
 
+    const scrollSpy = vi.fn();
+    Element.prototype.scrollIntoView = scrollSpy;
+
     render(
       <MemoryRouter>
         <RideMatchingSection
@@ -1853,6 +1856,9 @@ describe("RideMatchingSection", () => {
     expect(
       await screen.findByText(/Palun kinnita enne sõitude lisamist või broneerimist oma e-posti/i)
     ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(scrollSpy).toHaveBeenCalledWith({ behavior: "smooth", block: "nearest" });
+    });
     // Form remains open with entered values intact
     expect(screen.getByLabelText(/Lisainfo/i)).toHaveValue("Võtan ühe seljakoti kaasa");
 
