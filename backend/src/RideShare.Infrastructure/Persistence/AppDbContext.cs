@@ -350,10 +350,11 @@ public class AppDbContext : IdentityDbContext<
 
         builder.Entity<Review>().Property(r => r.Comment).HasMaxLength(500);
         builder.Entity<Review>().Property(r => r.IsPublished).HasDefaultValue(false);
+        builder.Entity<Review>().Property(r => r.IsModerated).HasDefaultValue(false);
         builder.Entity<Review>()
             .HasIndex(r => new { r.ReviewerId, r.TransportId })
             .IsUnique()
-            .HasFilter("\"IsDeleted\" = false");
+            .HasFilter("\"IsDeleted\" = false OR \"IsModerated\" = true");
         builder.Entity<Review>().HasIndex(r => new { r.RevieweeId, r.IsDeleted, r.IsPublished, r.CreatedAt });
         builder.Entity<Review>().HasIndex(
             r => new { r.IsDeleted, r.IsPublished, r.TransportId },

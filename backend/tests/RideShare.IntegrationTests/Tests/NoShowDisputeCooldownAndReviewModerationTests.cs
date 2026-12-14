@@ -492,4 +492,102 @@ public class NoShowDisputeCooldownAndReviewModerationTests : IClassFixture<RideS
         ratingSummary.AverageRating.Should().BeNull();
         ratingSummary.RecentReviews.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task AdminDeleteReview_RecordsModeration_SetsCanReviewFalse_AndRejectsResubmissionWithConflict()
+    {
+        using var driver = CreateClient();
+        using var passenger = CreateClient();
+        using var admin = CreateClient();
+
+        await RegisterWithIdAsync(driver, $"modrev-drv-{Guid.NewGuid():N}@rideshare.ee", "Marek", "Mets");
+        await RegisterWithIdAsync(passenger, $"modrev-pax-{Guid.NewGuid():N}@rideshare.ee", "Signe", "Saar");
+        await PromoteAdminAndLoginAsync(admin, $"modrev-adm-{Guid.NewGuid():N}@rideshare.ee");
+
+        var adminProfile = await (await admin.GetAsync("api/v1/Account/Profile"))
+            .Content.ReadFromJsonAsync<UserProfile>();
+
+        var offer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", BuildOfferPayload(DateTime.UtcNow.AddHours(2))))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        var match = await (await passenger.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer!.Id}",
+            new RequestForOfferRequest { PersonCount = 1 }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await driver.PostAsync($"api/v1/Transports/{match!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await BackdateOfferAsync(offer.Id, DateTime.UtcNow.AddDays(-2));
+
+        // Passenger posts an abusive review within the 14-day window
+        var createResp = await passenger.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
+        {
+            TransportId = match.Id,
+            Rating = 1,
+            Comment = "Abusive retaliatory review"
+        });
+        createResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var createdReview = await createResp.Content.ReadFromJsonAsync<ReviewModel>();
+
+        // Admin deletes the review
+        (await admin.DeleteAsync($"api/v1/Admin/reviews/{createdReview!.Id}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // Database records moderation metadata alongside soft deletion
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var moderatedEntity = await db.Reviews.AsNoTracking().SingleAsync(r => r.Id == createdReview.Id);
+            moderatedEntity.IsDeleted.Should().BeTrue();
+            moderatedEntity.IsModerated.Should().BeTrue();
+            moderatedEntity.ModeratedAt.Should().NotBeNull();
+            moderatedEntity.ModeratedByUserId.Should().Be(adminProfile!.Id);
+        }
+
+        // All CanReview projections for the moderated reviewer return CanReview = false
+        var matchDetail = await (await passenger.GetAsync($"api/v1/Transports/{match.Id}"))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        matchDetail!.CanReview.Should().BeFalse();
+
+        var passengerForOffer = await (await passenger.GetAsync($"api/v1/Transports/for-offer/{offer.Id}"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportMatchModel>>();
+        passengerForOffer!.Items.Should().ContainSingle(m => m.Id == match.Id && !m.CanReview);
+
+        var driverForOffer = await (await driver.GetAsync($"api/v1/Transports/for-offer/{offer.Id}"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportMatchModel>>();
+        driverForOffer!.Items.Should().ContainSingle(m => m.Id == match.Id && m.CanReview);
+
+        var passengerSchedule = await (await passenger.GetAsync("api/v1/Transports/schedule?includePast=true"))
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        passengerSchedule!.Items.Should().ContainSingle(s => s.Id == match.Id && !s.CanReview);
+
+        var passengerSchedulePaged = await (await passenger.GetAsync("api/v1/Transports/schedule/paged?timeframe=past&includePast=true"))
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        passengerSchedulePaged!.Items.Should().ContainSingle(s => s.Id == match.Id && !s.CanReview);
+
+        var passengerNeedsReview = await (await passenger.GetAsync("api/v1/Transports/schedule/paged?timeframe=past&needsReview=true"))
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        passengerNeedsReview!.Items.Should().NotContain(s => s.Id == match.Id);
+
+        // Counterpart (driver) still sees the ride in needsReview=true and can submit their review
+        var driverNeedsReview = await (await driver.GetAsync("api/v1/Transports/schedule/paged?timeframe=past&needsReview=true"))
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        driverNeedsReview!.Items.Should().ContainSingle(s => s.Id == match.Id && s.CanReview);
+
+        // Moderated reviewer cannot re-submit a review for the same ride (409 Conflict)
+        var resubmitResp = await passenger.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
+        {
+            TransportId = match.Id,
+            Rating = 1,
+            Comment = "Attempted re-submission"
+        });
+        resubmitResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var resubmitProblem = await resubmitResp.Content.ReadFromJsonAsync<ProblemDetails>();
+        resubmitProblem.Should().NotBeNull();
+        resubmitProblem!.Title.Should().Be("Your review for this ride was removed by moderation and cannot be resubmitted.");
+
+        // Driver can still submit their review normally
+        (await driver.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
+        {
+            TransportId = match.Id,
+            Rating = 5,
+            Comment = "Smooth trip"
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+    }
 }

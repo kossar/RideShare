@@ -240,6 +240,80 @@ public class ReviewServiceTests
         uow.ClearChangeTrackerCalls.Should().Be(1);
     }
 
+    [Fact]
+    public async Task CreateAsync_WhenPriorReviewWasModerated_ReturnsConflict()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
+        var transportId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var adminId = Guid.NewGuid();
+        var access = new TransportReviewAccessInfo(
+            transportId,
+            ETransportStatus.Completed,
+            passengerId,
+            driverId,
+            fixedNow.UtcDateTime.AddHours(-3));
+
+        var moderatedReview = new Review
+        {
+            Id = Guid.NewGuid(),
+            TransportId = transportId,
+            ReviewerId = passengerId,
+            RevieweeId = driverId,
+            Rating = 1,
+            Comment = "Abusive review"
+        };
+        moderatedReview.ModerateRemoval(fixedNow.UtcDateTime.AddHours(-1), adminId);
+
+        var uow = new StubUnitOfWork(access, throwUniqueOnSave: false);
+        uow.ReviewRepo.PersistedReviews.Add(moderatedReview);
+        var service = new ReviewService(uow, new FixedTimeProvider(fixedNow));
+
+        var result = await service.CreateAsync(
+            new CreateReviewRequest { TransportId = transportId, Rating = 1, Comment = "Retaliatory retry" },
+            passengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        result.ErrorMessage.Should().Be("Your review for this ride was removed by moderation and cannot be resubmitted.");
+        uow.ReviewRepo.AddedReviews.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ModerationService_DeleteReviewAsync_RecordsModerationMetadataAndSoftDeletes()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 12, 15, 30, 0, TimeSpan.Zero);
+        var adminId = Guid.NewGuid();
+        var review = new Review
+        {
+            Id = Guid.NewGuid(),
+            TransportId = Guid.NewGuid(),
+            ReviewerId = Guid.NewGuid(),
+            RevieweeId = Guid.NewGuid(),
+            Rating = 1,
+            Comment = "Abusive"
+        };
+
+        var uow = new StubUnitOfWork(
+            new TransportReviewAccessInfo(review.TransportId, ETransportStatus.Completed, review.ReviewerId, review.RevieweeId, fixedNow.UtcDateTime.AddDays(-1)),
+            throwUniqueOnSave: false);
+        uow.ReviewRepo.PersistedReviews.Add(review);
+
+        var moderationService = new ModerationService(
+            uow,
+            new NoOpMatchLifecycleService(),
+            timeProvider: new FixedTimeProvider(fixedNow));
+
+        var result = await moderationService.DeleteReviewAsync(review.Id, adminId);
+
+        result.IsSuccess.Should().BeTrue();
+        review.IsDeleted.Should().BeTrue();
+        review.DeletedAt.Should().Be(fixedNow.UtcDateTime);
+        review.IsModerated.Should().BeTrue();
+        review.ModeratedAt.Should().Be(fixedNow.UtcDateTime);
+        review.ModeratedByUserId.Should().Be(adminId);
+    }
+
     private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => utcNow;
@@ -358,6 +432,17 @@ public class ReviewServiceTests
 
         public Task<bool> ExistsAsync(Guid reviewerId, Guid transportId, CancellationToken cancellationToken = default) =>
             Task.FromResult(PersistedReviews.Any(r => !r.IsDeleted && r.ReviewerId == reviewerId && r.TransportId == transportId));
+
+        public Task<(bool HasActiveReview, bool HasModeratedReview)> GetSubmissionBlockStateAsync(
+            Guid reviewerId,
+            Guid transportId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult((
+                HasActiveReview: PersistedReviews.Any(r => !r.IsDeleted && r.ReviewerId == reviewerId && r.TransportId == transportId),
+                HasModeratedReview: PersistedReviews.Any(r => r.IsModerated && r.ReviewerId == reviewerId && r.TransportId == transportId)));
+
+        public Task<Review?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult(PersistedReviews.FirstOrDefault(r => !r.IsDeleted && r.Id == id));
 
         public Task<Review?> GetCounterpartReviewForTransportAsync(Guid transportId, Guid actingReviewerId, CancellationToken cancellationToken = default) =>
             Task.FromResult(PersistedReviews.FirstOrDefault(r => !r.IsDeleted && r.TransportId == transportId && r.ReviewerId != actingReviewerId));
@@ -478,5 +563,13 @@ public class ReviewServiceTests
         {
             throw new NotImplementedException();
         }
+    }
+
+    private sealed class NoOpMatchLifecycleService : IMatchLifecycleService
+    {
+        public Task<MatchCascadeResult> CancelMatchesForDeletedAdAsync(IReadOnlyCollection<ActiveMatchCascadeInfo> activeMatches, Guid ownerUserId, string cancellationReason, string notificationBodyReason, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<MatchCascadeResult> CancelActiveMatchesAndFutureAdsForUserAsync(Guid userId, DateTime utcNow, string cancellationReason, string notificationBodyReason, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task DispatchCancellationNotificationsAsync(MatchCascadeResult cascade, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task NotifyMaterialRideUpdateAsync(IReadOnlyCollection<ActiveMatchCascadeInfo> activeMatches, Guid ownerUserId, string linkUrl, string routeLabel, string changedFieldsSummary, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 }
