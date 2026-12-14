@@ -8,7 +8,7 @@ import type {
   TransportNeedModel,
 } from "../../api/types";
 import LocationCreateEdit from "../../components/LocationCreateEdit";
-import EmailVerificationRequiredBanner from "../../components/EmailVerificationRequiredBanner";
+import WizardSubmitFeedback from "../../components/ads/WizardSubmitFeedback";
 import OppositeSideSuggestionsCard from "../../components/ads/OppositeSideSuggestionsCard";
 import RecurrenceDatePicker from "../../components/ads/RecurrenceDatePicker";
 import ReturnTripSection from "../../components/ads/ReturnTripSection";
@@ -78,6 +78,17 @@ const TransportNeedCreateEdit = () => {
   const [saveDestLocationToProfile, setSaveDestLocationToProfile] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [emailVerificationRequired, setEmailVerificationRequired] = useState(false);
+  const [feedbackTriggerCount, setFeedbackTriggerCount] = useState(0);
+
+  const showSubmitError = (message: string) => {
+    setSubmitError(message);
+    setFeedbackTriggerCount((c) => c + 1);
+  };
+
+  const showEmailVerificationRequired = () => {
+    setEmailVerificationRequired(true);
+    setFeedbackTriggerCount((c) => c + 1);
+  };
   const [postCreateState, setPostCreateState] = useState<{
     adId: string;
     originCity?: string | null;
@@ -162,6 +173,7 @@ const TransportNeedCreateEdit = () => {
   }, []);
 
   const setStep = (step: number) => {
+    setSubmitError(null);
     if (step > activeStep) {
       switch (step - 1) {
         case 0: {
@@ -313,22 +325,22 @@ const TransportNeedCreateEdit = () => {
         t("common.defaultCountry")
       )
     ) {
-      setSubmitError(t("validation.destinationMatchesStart"));
+      showSubmitError(t("validation.destinationMatchesStart"));
       return;
     }
     if (!transportNeed.startAt) {
-      setSubmitError(t("validation.startAtRequired"));
+      showSubmitError(t("validation.startAtRequired"));
       return;
     }
     if (typeof transportNeed.personCount !== "number" || transportNeed.personCount < 1) {
-      setSubmitError(t("validation.personCountRequired"));
+      showSubmitError(t("validation.personCountRequired"));
       return;
     }
     const returnCheck = validateReturnTrip(returnTripEnabled, returnStartAt, transportNeed.startAt);
     if (!returnCheck.valid) {
       const msg = returnCheck.errorKey ? t(returnCheck.errorKey) : t("wizard.saveFailed");
       setReturnStartAtError(msg);
-      setSubmitError(msg);
+      showSubmitError(msg);
       return;
     }
 
@@ -369,9 +381,9 @@ const TransportNeedCreateEdit = () => {
       );
       if (!transportNeedResult.ok || !transportNeedResult.data) {
         if (isEmailVerificationRequiredError(transportNeedResult)) {
-          setEmailVerificationRequired(true);
+          showEmailVerificationRequired();
         } else {
-          setSubmitError(transportNeedResult.messages?.join(" ") ?? t("wizard.saveFailed"));
+          showSubmitError(transportNeedResult.messages?.join(" ") ?? t("wizard.saveFailed"));
         }
         return;
       }
@@ -423,9 +435,9 @@ const TransportNeedCreateEdit = () => {
       if (!returnResult.ok || !returnResult.data) {
         setOutboundCreated(createdOutbound);
         if (isEmailVerificationRequiredError(returnResult)) {
-          setEmailVerificationRequired(true);
+          showEmailVerificationRequired();
         } else {
-          setSubmitError(
+          showSubmitError(
             t("wizard.returnTrip.partialFailure", {
               error: returnResult.messages?.join(" ") ?? t("wizard.saveFailed"),
             })
@@ -498,20 +510,20 @@ const TransportNeedCreateEdit = () => {
                   onSwap={swapLocations}
                 />
               ) : null}
-              {emailVerificationRequired ? (
-                <EmailVerificationRequiredBanner jwt={appState.auth.token} sx={{ mb: 2 }} />
-              ) : null}
-              {submitError ? (
-                <Alert severity="error" sx={{ mb: 2 }}>
-                  {submitError}
-                </Alert>
-              ) : null}
               <AddStepper
                 steps={steps}
                 stepItem={renderStepItem()}
                 activeStep={activeStep}
                 setActiveStep={setStep}
                 submit={addItem}
+                feedback={
+                  <WizardSubmitFeedback
+                    jwt={appState.auth.token}
+                    emailVerificationRequired={emailVerificationRequired}
+                    submitError={submitError}
+                    triggerCount={feedbackTriggerCount}
+                  />
+                }
               />
             </>
           )}

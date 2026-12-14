@@ -22,6 +22,7 @@ import type {
 } from "../../api/types";
 import { CVehicles } from "../../configuration";
 import { getUserIdFromToken } from "../../helpers/authStorage";
+import { useScrollOnError } from "../../hooks/useScrollOnError";
 import { BaseService, isEmailVerificationRequiredError } from "../../services/BaseService";
 import { RealtimeService } from "../../services/RealtimeService";
 import { TransportService } from "../../services/TransportService";
@@ -127,6 +128,19 @@ const RideMatchingSection = ({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionErrors, setActionErrors] = useState<string[]>([]);
   const [emailVerificationRequired, setEmailVerificationRequired] = useState(false);
+  const [feedbackTriggerCount, setFeedbackTriggerCount] = useState(0);
+  const hasErrorFeedback = emailVerificationRequired || actionErrors.length > 0;
+  const errorFeedbackRef = useScrollOnError(hasErrorFeedback, feedbackTriggerCount, true);
+
+  const reportActionErrors = (messages: string[]) => {
+    setActionErrors(messages);
+    setFeedbackTriggerCount((c) => c + 1);
+  };
+
+  const reportEmailVerificationRequired = () => {
+    setEmailVerificationRequired(true);
+    setFeedbackTriggerCount((c) => c + 1);
+  };
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
   const [showSubmitForm, setShowSubmitForm] = useState(false);
@@ -610,9 +624,9 @@ const RideMatchingSection = ({
       setActionMessage(t("matching.offerSubmitted"));
       await loadMatches();
     } else if (isEmailVerificationRequiredError(res)) {
-      setEmailVerificationRequired(true);
+      reportEmailVerificationRequired();
     } else {
-      setActionErrors(res.messages ?? [t("matching.offerSubmitFailed")]);
+      reportActionErrors(res.messages ?? [t("matching.offerSubmitFailed")]);
     }
   };
 
@@ -664,9 +678,9 @@ const RideMatchingSection = ({
       await loadMatches();
       onMatchesChanged?.();
     } else if (isEmailVerificationRequiredError(res)) {
-      setEmailVerificationRequired(true);
+      reportEmailVerificationRequired();
     } else {
-      setActionErrors(res.messages ?? [t("matching.requestSubmitFailed")]);
+      reportActionErrors(res.messages ?? [t("matching.requestSubmitFailed")]);
     }
   };
 
@@ -692,7 +706,7 @@ const RideMatchingSection = ({
       await loadMatches();
       onMatchesChanged?.();
     } else {
-      setActionErrors(res.messages ?? [t("matching.requestUpdateFailed")]);
+      reportActionErrors(res.messages ?? [t("matching.requestUpdateFailed")]);
     }
   };
 
@@ -715,7 +729,7 @@ const RideMatchingSection = ({
       await loadMatches();
       onMatchesChanged?.();
     } else {
-      setActionErrors(res.messages ?? [t("matching.actionFailed")]);
+      reportActionErrors(res.messages ?? [t("matching.actionFailed")]);
     }
   };
 
@@ -736,7 +750,7 @@ const RideMatchingSection = ({
       await loadMatches();
       onMatchesChanged?.();
     } else {
-      setActionErrors(res.messages ?? [t("matching.cancelFailed")]);
+      reportActionErrors(res.messages ?? [t("matching.cancelFailed")]);
     }
   };
 
@@ -754,7 +768,7 @@ const RideMatchingSection = ({
       await loadMatches();
       onMatchesChanged?.();
     } else {
-      setActionErrors(res.messages ?? [t("matching.completeFailed")]);
+      reportActionErrors(res.messages ?? [t("matching.completeFailed")]);
     }
   };
 
@@ -779,7 +793,7 @@ const RideMatchingSection = ({
       setMatches((prev) => prev.map((m) => (m.id === matchId ? res.data! : m)));
       setActionMessage(t("matching.checkIn.updateSuccess"));
     } else {
-      setActionErrors(res.messages ?? [t("matching.checkIn.updateFailed")]);
+      reportActionErrors(res.messages ?? [t("matching.checkIn.updateFailed")]);
     }
   };
 
@@ -800,7 +814,7 @@ const RideMatchingSection = ({
       await loadMatches();
       onMatchesChanged?.();
     } else {
-      setActionErrors(res.messages ?? [t("matching.noShowFailed")]);
+      reportActionErrors(res.messages ?? [t("matching.noShowFailed")]);
     }
   };
 
@@ -819,7 +833,7 @@ const RideMatchingSection = ({
       await loadMatches();
       onMatchesChanged?.();
     } else {
-      setActionErrors(res.messages ?? [t("matching.disputeNoShowFailed")]);
+      reportActionErrors(res.messages ?? [t("matching.disputeNoShowFailed")]);
     }
   };
 
@@ -877,10 +891,21 @@ const RideMatchingSection = ({
         </Alert>
       ) : null}
 
-      {emailVerificationRequired ? (
-        <EmailVerificationRequiredBanner jwt={jwt} sx={{ mb: 2 }} />
+      {hasErrorFeedback ? (
+        <Box
+          ref={errorFeedbackRef}
+          tabIndex={-1}
+          sx={{
+            scrollMarginTop: { xs: "76px", md: "84px" },
+            outline: "none",
+          }}
+        >
+          {emailVerificationRequired ? (
+            <EmailVerificationRequiredBanner jwt={jwt} sx={{ mb: 2 }} />
+          ) : null}
+          {actionErrors.length > 0 ? <Errors messages={actionErrors} /> : null}
+        </Box>
       ) : null}
-      {actionErrors.length > 0 ? <Errors messages={actionErrors} /> : null}
 
       {loading ? (
         <Stack spacing={1.5}>

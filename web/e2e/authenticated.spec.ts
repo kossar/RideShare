@@ -360,7 +360,10 @@ async function setupAuthenticatedMockApi(page: Page) {
 
     if (path === "/Transports/Latest" && method === "GET") {
       const active = state.needs.filter((n) => new Date(n.startAt).getTime() > Date.now());
-      return json(200, active.map((n) => toListModel(n, true)));
+      return json(
+        200,
+        active.map((n) => toListModel(n, true))
+      );
     }
 
     if (path === "/Transports/schedule" && method === "GET") {
@@ -415,8 +418,8 @@ async function setupAuthenticatedMockApi(page: Page) {
       const body = request.postDataJSON() as Record<string, unknown>;
       const findLocation = (id: unknown) =>
         typeof id === "string"
-          ? state.locations.find((l) => l.id === id) ??
-            state.createdLocations.find((l) => l.id === id)
+          ? (state.locations.find((l) => l.id === id) ??
+            state.createdLocations.find((l) => l.id === id))
           : undefined;
       const startLoc = findLocation(body.startLocationId) ?? (body.startLocation as MockLocation);
       const destLoc =
@@ -476,8 +479,8 @@ async function setupAuthenticatedMockApi(page: Page) {
       const body = request.postDataJSON() as Record<string, unknown>;
       const findLocation = (id: unknown) =>
         typeof id === "string"
-          ? state.locations.find((l) => l.id === id) ??
-            state.createdLocations.find((l) => l.id === id)
+          ? (state.locations.find((l) => l.id === id) ??
+            state.createdLocations.find((l) => l.id === id))
           : undefined;
       const startLoc = findLocation(body.startLocationId) ?? (body.startLocation as MockLocation);
       const destLoc =
@@ -938,8 +941,16 @@ test.describe("Authenticated RideShare user journeys", () => {
 
     await expect(page).toHaveURL(/\/transportoffers$/);
     expect(state.offers).toHaveLength(2);
-    expect(state.offers.some((o) => o.startLocation.city === "Tartu" && o.destinationLocation.city === "Tallinn")).toBe(true);
-    expect(state.offers.some((o) => o.startLocation.city === "Tallinn" && o.destinationLocation.city === "Tartu")).toBe(true);
+    expect(
+      state.offers.some(
+        (o) => o.startLocation.city === "Tartu" && o.destinationLocation.city === "Tallinn"
+      )
+    ).toBe(true);
+    expect(
+      state.offers.some(
+        (o) => o.startLocation.city === "Tallinn" && o.destinationLocation.city === "Tartu"
+      )
+    ).toBe(true);
 
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
     expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);
@@ -964,5 +975,155 @@ test.describe("Authenticated RideShare user journeys", () => {
 
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
     expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);
+  });
+
+  test("email verification warning and stacked resend CTA stay visible in mobile viewport after wizard submit", async ({
+    page,
+  }) => {
+    const { pageErrors, consoleErrors } = attachErrorTrackers(page);
+    const state = await setupAuthenticatedMockApi(page);
+    state.locations.push(
+      {
+        id: "saved-loc-1",
+        country: "Eesti",
+        city: "Tallinn",
+        address: "Viru väljak 4",
+        latitude: 59.437,
+        longitude: 24.7536,
+      },
+      {
+        id: "saved-loc-2",
+        country: "Eesti",
+        city: "Tartu",
+        address: "Raekoja plats 1",
+        latitude: 58.378,
+        longitude: 26.729,
+      }
+    );
+    state.vehicles.push({
+      id: "saved-veh-1",
+      make: "Volvo",
+      model: "V60",
+      number: "123ABC",
+    });
+
+    await page.route("**/api/v1/TransportOffers", async (route) => {
+      if (route.request().method().toUpperCase() === "POST") {
+        await route.fulfill({
+          status: 403,
+          contentType: "application/json",
+          body: JSON.stringify({
+            code: "email_verification_required",
+            messages: ["Verify your email first."],
+          }),
+        });
+        return;
+      }
+      await route.fallback();
+    });
+
+    await page.route("**/api/v1/TransportNeeds", async (route) => {
+      if (route.request().method().toUpperCase() === "POST") {
+        await route.fulfill({
+          status: 403,
+          contentType: "application/json",
+          body: JSON.stringify({
+            code: "email_verification_required",
+            messages: ["Verify your email first."],
+          }),
+        });
+        return;
+      }
+      await route.fallback();
+    });
+
+    await seedAuthInBrowser(page);
+
+    // 1. Offer wizard on 375x667 mobile viewport
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.goto("/transportoffers/create");
+
+    await expect(page.locator("#city")).toHaveValue("Tallinn");
+    await page.getByRole("button", { name: "Järgmine" }).click();
+    await expect(page.locator("#city")).toHaveValue("Tartu");
+    await page.getByRole("button", { name: "Järgmine" }).click();
+    await expect(page.locator("#car-number")).toHaveValue("123ABC");
+    await page.getByRole("button", { name: "Järgmine" }).click();
+
+    await page.locator("#seat-count").fill("3");
+    await page.locator("#price").fill("12");
+    await page.getByRole("button", { name: "Homme hommikul" }).click();
+    await page.getByRole("button", { name: "Järgmine" }).click();
+
+    const finishOfferBtn = page.getByRole("button", { name: "Lõpeta ja salvesta" });
+    await finishOfferBtn.scrollIntoViewIfNeeded();
+    await finishOfferBtn.click();
+
+    const offerBannerText = page.getByText(
+      /Palun kinnita enne sõitude lisamist või broneerimist oma e-posti/i
+    );
+    const offerResendBtn = page.getByRole("button", { name: "Saada kinnituskiri uuesti" });
+    await expect(offerBannerText).toBeVisible();
+    await expect(offerResendBtn).toBeVisible();
+
+    const offerTextBox = await offerBannerText.boundingBox();
+    const offerBtnBox = await offerResendBtn.boundingBox();
+    expect(offerTextBox).not.toBeNull();
+    expect(offerBtnBox).not.toBeNull();
+    // Both warning text and resend button are within the 375x667 viewport (below sticky 60px header)
+    expect(offerTextBox!.y).toBeGreaterThanOrEqual(60);
+    expect(offerBtnBox!.y + offerBtnBox!.height).toBeLessThanOrEqual(667);
+    // Resend button stacks cleanly below the warning text without cramped multi-line wrapping
+    expect(offerBtnBox!.y).toBeGreaterThanOrEqual(offerTextBox!.y + offerTextBox!.height - 1);
+    expect(offerBtnBox!.height).toBeLessThanOrEqual(44);
+    const offerOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+    );
+    expect(offerOverflow).toBe(false);
+
+    // 2. Need wizard on 360x740 narrow mobile viewport
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.goto("/transportneeds/create");
+
+    await expect(page.locator("#city")).toHaveValue("Tallinn");
+    await page.getByRole("button", { name: "Järgmine" }).click();
+    await expect(page.locator("#city")).toHaveValue("Tartu");
+    await page.getByRole("button", { name: "Järgmine" }).click();
+
+    await page.locator("#person-count").fill("1");
+    await page.locator("#price").fill("10");
+    await page.getByRole("button", { name: "Homme hommikul" }).click();
+    await page.getByRole("button", { name: "Järgmine" }).click();
+
+    const finishNeedBtn = page.getByRole("button", { name: "Lõpeta ja salvesta" });
+    await finishNeedBtn.scrollIntoViewIfNeeded();
+    await finishNeedBtn.click();
+
+    const needBannerText = page.getByText(
+      /Palun kinnita enne sõitude lisamist või broneerimist oma e-posti/i
+    );
+    const needResendBtn = page.getByRole("button", { name: "Saada kinnituskiri uuesti" });
+    await expect(needBannerText).toBeVisible();
+    await expect(needResendBtn).toBeVisible();
+
+    const needTextBox = await needBannerText.boundingBox();
+    const needBtnBox = await needResendBtn.boundingBox();
+    expect(needTextBox).not.toBeNull();
+    expect(needBtnBox).not.toBeNull();
+    expect(needTextBox!.y).toBeGreaterThanOrEqual(60);
+    expect(needBtnBox!.y + needBtnBox!.height).toBeLessThanOrEqual(740);
+    expect(needBtnBox!.y).toBeGreaterThanOrEqual(needTextBox!.y + needTextBox!.height - 1);
+    expect(needBtnBox!.height).toBeLessThanOrEqual(44);
+    const needOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+    );
+    expect(needOverflow).toBe(false);
+
+    const unexpectedConsoleErrors = consoleErrors.filter((msg) => !msg.includes("403 (Forbidden)"));
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
+    expect(
+      unexpectedConsoleErrors,
+      `Console errors: ${unexpectedConsoleErrors.join("\n")}`
+    ).toEqual([]);
   });
 });
