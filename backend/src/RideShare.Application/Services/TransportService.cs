@@ -1354,6 +1354,11 @@ public class TransportService : ITransportService
                 var report = await _unitOfWork.Reports.GetLatestNoShowReportByTransportIdAsync(transport.Id, ct);
                 if (report != null)
                 {
+                    await _unitOfWork.Reports.LockForUpdateAsync(report, ct);
+                }
+
+                if (report != null && !report.IsDeleted)
+                {
                     if (report.Status != EReportStatus.Open)
                     {
                         return (

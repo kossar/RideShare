@@ -15,6 +15,7 @@ public interface IReportRepository
         CancellationToken cancellationToken = default);
 
     Task<Report?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
+    Task LockForUpdateAsync(Report report, CancellationToken cancellationToken = default);
     Task<Report?> GetLatestNoShowReportByTransportIdAsync(Guid transportId, CancellationToken cancellationToken = default) =>
         Task.FromResult<Report?>(null);
     Task<ReportModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default);

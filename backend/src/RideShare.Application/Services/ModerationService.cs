@@ -236,6 +236,29 @@ public class ModerationService : IModerationService
                     PostCommit: (ResolveReportPostCommitInfo?)null);
             }
 
+            Transport? transport = null;
+            if (report.Category == EReportCategory.NoShow && report.TransportId.HasValue)
+            {
+                transport = await _unitOfWork.Transports.GetByIdForDecisionAsync(report.TransportId.Value, ct);
+                if (transport != null)
+                {
+                    // Acquire TransportNeed/TransportOffer -> Transports locks before Reports to match DisputeNoShowAsync lock order.
+                    await _unitOfWork.Transports.LockParentListingForDecisionAsync(transport, ct);
+                    if (transport.IsDeleted)
+                    {
+                        transport = null;
+                    }
+                }
+            }
+
+            await _unitOfWork.Reports.LockForUpdateAsync(report, ct);
+            if (report.IsDeleted)
+            {
+                return (
+                    Failure: ServiceResult.NotFound<ReportModel>("Report not found."),
+                    PostCommit: (ResolveReportPostCommitInfo?)null);
+            }
+
             if (report.Status != EReportStatus.Open)
             {
                 return (
@@ -266,7 +289,6 @@ public class ModerationService : IModerationService
 
             if (report.Category == EReportCategory.NoShow && report.TransportId.HasValue)
             {
-                var transport = await _unitOfWork.Transports.GetByIdForDecisionAsync(report.TransportId.Value, ct);
                 Guid? accusedUserId = transport != null
                     && transport.NoShowReportedByUserId.HasValue
                     && transport.TransportNeed != null
@@ -320,7 +342,9 @@ public class ModerationService : IModerationService
                 {
                     await _unitOfWork.SaveChangesAsync(ct);
 
-                    if (accusedUserId.HasValue && (transport == null || transport.Status == ETransportStatus.NoShow))
+                    if (wasDisputed
+                        && accusedUserId.HasValue
+                        && (transport == null || transport.Status == ETransportStatus.NoShow))
                     {
                         var confirmedCount = await _unitOfWork.Transports.GetConfirmedNoShowCountInWindowAsync(
                             accusedUserId.Value,
@@ -329,10 +353,10 @@ public class ModerationService : IModerationService
                         if (confirmedCount >= NoShowPolicyHelper.CooldownThreshold)
                         {
                             var existingCooldown = await _unitOfWork.Users.GetNoShowCooldownUntilAsync(accusedUserId.Value, ct);
-                            if (wasDisputed || !NoShowPolicyHelper.IsCooldownActive(existingCooldown, utcNow))
+                            var cooldownUntil = utcNow + NoShowPolicyHelper.CooldownDuration;
+                            await _unitOfWork.Users.SetNoShowCooldownUntilAsync(accusedUserId.Value, cooldownUntil, ct);
+                            if (!NoShowPolicyHelper.IsCooldownActive(existingCooldown, utcNow))
                             {
-                                var cooldownUntil = utcNow + NoShowPolicyHelper.CooldownDuration;
-                                await _unitOfWork.Users.SetNoShowCooldownUntilAsync(accusedUserId.Value, cooldownUntil, ct);
                                 cooldownUserId = accusedUserId.Value;
                                 relatedTransportId = report.TransportId.Value;
                                 cooldownTemplate = new NotificationTemplate(

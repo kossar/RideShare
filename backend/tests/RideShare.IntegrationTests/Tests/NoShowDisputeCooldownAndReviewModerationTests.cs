@@ -590,4 +590,180 @@ public class NoShowDisputeCooldownAndReviewModerationTests : IClassFixture<RideS
             Comment = "Smooth trip"
         })).StatusCode.Should().Be(HttpStatusCode.Created);
     }
+
+    [Fact]
+    public async Task ResolveReportAsync_ReResolvingClosedNoShowReport_ReturnsConflictWithoutMutatingOrNotifying()
+    {
+        using var driver = CreateClient();
+        using var passenger = CreateClient();
+        using var admin = CreateClient();
+
+        var (_, driverId) = await RegisterWithIdAsync(driver, $"reres-drv-{Guid.NewGuid():N}@rideshare.ee", "Kaur", "Kallas");
+        await RegisterWithIdAsync(passenger, $"reres-pax-{Guid.NewGuid():N}@rideshare.ee", "Piret", "Põder");
+        await PromoteAdminAndLoginAsync(admin, $"reres-adm-{Guid.NewGuid():N}@rideshare.ee");
+
+        // Case 1: Dismissed -> Resolved / Dismissed returns 409 Conflict and preserves Completed status & single NoShowDismissed notification
+        var offer1 = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", BuildOfferPayload(DateTime.UtcNow.AddHours(2))))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        var match1 = await (await passenger.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer1!.Id}",
+            new RequestForOfferRequest { PersonCount = 1 }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await driver.PostAsync($"api/v1/Transports/{match1!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await BackdateOfferAsync(offer1.Id, DateTime.UtcNow.AddHours(-2));
+        (await passenger.PostAsJsonAsync(
+            $"api/v1/Transports/{match1.Id}/no-show",
+            new ReportNoShowRequest { Reason = "False report" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var reports1 = await (await admin.GetAsync("api/v1/Admin/reports?status=Open&category=NoShow"))
+            .Content.ReadFromJsonAsync<PagedResult<ReportModel>>();
+        var report1 = reports1!.Items.Single(r => r.TransportId == match1.Id);
+
+        (await admin.PostAsJsonAsync(
+            $"api/v1/Admin/reports/{report1.Id}/resolve",
+            new ResolveReportRequest { Status = "Dismissed", ResolutionNote = "Dismissed first" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await admin.PostAsJsonAsync(
+            $"api/v1/Admin/reports/{report1.Id}/resolve",
+            new ResolveReportRequest { Status = "Resolved", ResolutionNote = "Flip to resolved" }))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await admin.PostAsJsonAsync(
+            $"api/v1/Admin/reports/{report1.Id}/resolve",
+            new ResolveReportRequest { Status = "Dismissed", ResolutionNote = "Duplicate dismiss" }))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // Case 2: Resolved -> Dismissed / Resolved returns 409 Conflict and preserves NoShow status & resolution metadata
+        var offer2 = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", BuildOfferPayload(DateTime.UtcNow.AddHours(2))))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        var match2 = await (await passenger.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer2!.Id}",
+            new RequestForOfferRequest { PersonCount = 1 }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await driver.PostAsync($"api/v1/Transports/{match2!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await BackdateOfferAsync(offer2.Id, DateTime.UtcNow.AddHours(-2));
+        (await passenger.PostAsJsonAsync(
+            $"api/v1/Transports/{match2.Id}/no-show",
+            new ReportNoShowRequest { Reason = "Driver absent" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var reports2 = await (await admin.GetAsync("api/v1/Admin/reports?status=Open&category=NoShow"))
+            .Content.ReadFromJsonAsync<PagedResult<ReportModel>>();
+        var report2 = reports2!.Items.Single(r => r.TransportId == match2.Id);
+
+        (await admin.PostAsJsonAsync(
+            $"api/v1/Admin/reports/{report2.Id}/resolve",
+            new ResolveReportRequest { Status = "Resolved", ResolutionNote = "Confirmed" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await admin.PostAsJsonAsync(
+            $"api/v1/Admin/reports/{report2.Id}/resolve",
+            new ResolveReportRequest { Status = "Dismissed", ResolutionNote = "Flip to dismissed" }))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await admin.PostAsJsonAsync(
+            $"api/v1/Admin/reports/{report2.Id}/resolve",
+            new ResolveReportRequest { Status = "Resolved", ResolutionNote = "Duplicate resolve" }))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var r1After = await db.Reports.AsNoTracking().SingleAsync(r => r.Id == report1.Id);
+        r1After.Status.Should().Be(EReportStatus.Dismissed);
+        r1After.ResolutionNote.Should().Be("Dismissed first");
+
+        var t1After = await db.Transports.AsNoTracking().SingleAsync(t => t.Id == match1.Id);
+        t1After.Status.Should().Be(ETransportStatus.Completed);
+
+        var r2After = await db.Reports.AsNoTracking().SingleAsync(r => r.Id == report2.Id);
+        r2After.Status.Should().Be(EReportStatus.Resolved);
+        r2After.ResolutionNote.Should().Be("Confirmed");
+
+        var t2After = await db.Transports.AsNoTracking().SingleAsync(t => t.Id == match2.Id);
+        t2After.Status.Should().Be(ETransportStatus.NoShow);
+
+        var match1Notifs = await db.Notifications.AsNoTracking()
+            .Where(n => n.UserId == driverId && n.RelatedTransportId == match1.Id)
+            .ToListAsync();
+        match1Notifs.Should().HaveCount(3); // 1 seat request + 1 no-show reported + 1 no-show dismissed
+        match1Notifs.Count(n => n.TemplateKey == "notification.noShowDismissed").Should().Be(1);
+
+        var match2Notifs = await db.Notifications.AsNoTracking()
+            .Where(n => n.UserId == driverId && n.RelatedTransportId == match2.Id)
+            .ToListAsync();
+        match2Notifs.Should().HaveCount(2); // 1 seat request + 1 no-show reported (no duplicate cooldown/dismissed)
+    }
+
+    [Fact]
+    public async Task ResolveReportAsync_UndisputedNoShowAfterInitialCooldownExpired_DoesNotReimposeCooldown()
+    {
+        using var offender = CreateClient();
+        using var victim1 = CreateClient();
+        using var victim2 = CreateClient();
+        using var admin = CreateClient();
+
+        var (_, offenderId) = await RegisterWithIdAsync(offender, $"expcool-off-{Guid.NewGuid():N}@rideshare.ee", "Tarmo", "Täht");
+        await RegisterWithIdAsync(victim1, $"expcool-v1-{Guid.NewGuid():N}@rideshare.ee", "Elen", "Eelmäe");
+        await RegisterWithIdAsync(victim2, $"expcool-v2-{Guid.NewGuid():N}@rideshare.ee", "Rait", "Raud");
+        await PromoteAdminAndLoginAsync(admin, $"expcool-adm-{Guid.NewGuid():N}@rideshare.ee");
+
+        // 1st no-show
+        var offer1 = await (await offender.PostAsJsonAsync("api/v1/TransportOffers", BuildOfferPayload(DateTime.UtcNow.AddHours(2))))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        var match1 = await (await victim1.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer1!.Id}",
+            new RequestForOfferRequest { PersonCount = 1 }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await offender.PostAsync($"api/v1/Transports/{match1!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await BackdateOfferAsync(offer1.Id, DateTime.UtcNow.AddHours(-3));
+        (await victim1.PostAsJsonAsync($"api/v1/Transports/{match1.Id}/no-show", new ReportNoShowRequest { Reason = "No show 1" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 2nd undisputed no-show -> triggers initial 7-day cooldown
+        var offer2 = await (await offender.PostAsJsonAsync("api/v1/TransportOffers", BuildOfferPayload(DateTime.UtcNow.AddHours(2))))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        var match2 = await (await victim2.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer2!.Id}",
+            new RequestForOfferRequest { PersonCount = 1 }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await offender.PostAsync($"api/v1/Transports/{match2!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await BackdateOfferAsync(offer2.Id, DateTime.UtcNow.AddHours(-2));
+        (await victim2.PostAsJsonAsync($"api/v1/Transports/{match2.Id}/no-show", new ReportNoShowRequest { Reason = "No show 2" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Simulate 8 days passing so the initial 7-day cooldown has expired
+        var expiredCooldown = DateTime.UtcNow.AddDays(-1);
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var user = await db.Users.SingleAsync(u => u.Id == offenderId);
+            user.NoShowCooldownUntilUtc = expiredCooldown;
+            await db.SaveChangesAsync();
+        }
+
+        var reports = await (await admin.GetAsync("api/v1/Admin/reports?status=Open&category=NoShow"))
+            .Content.ReadFromJsonAsync<PagedResult<ReportModel>>();
+        var secondReport = reports!.Items.Single(r => r.TransportId == match2.Id && !r.IsDisputed);
+
+        var resolveResp = await admin.PostAsJsonAsync(
+            $"api/v1/Admin/reports/{secondReport.Id}/resolve",
+            new ResolveReportRequest { Status = "Resolved", ResolutionNote = "Resolved after cooldown expired" });
+        resolveResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using (var verifyScope = _factory.Services.CreateScope())
+        {
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var userAfter = await verifyDb.Users.AsNoTracking().SingleAsync(u => u.Id == offenderId);
+            userAfter.NoShowCooldownUntilUtc.Should().NotBeNull();
+            userAfter.NoShowCooldownUntilUtc!.Value.Should().BeCloseTo(expiredCooldown, TimeSpan.FromSeconds(5));
+        }
+
+        // Offender is not re-restricted and did not receive a duplicate cooldown warning
+        (await offender.PostAsJsonAsync("api/v1/TransportOffers", BuildOfferPayload(DateTime.UtcNow.AddDays(3))))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var notifications = await (await offender.GetAsync("api/v1/Notifications"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        notifications!.Items.Count(n => n.TemplateKey == "notification.noShowCooldownWarning").Should().Be(1);
+    }
 }

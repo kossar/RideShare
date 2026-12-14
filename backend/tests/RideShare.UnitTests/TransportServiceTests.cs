@@ -1401,6 +1401,7 @@ public class TransportServiceTests
         public List<Report> Added { get; } = [];
         public Task<PagedResult<RideShare.Application.DTOs.Moderation.ReportModel>> GetAllAsync(EReportStatus? status, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, EReportCategory? category = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Report?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task LockForUpdateAsync(Report report, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task<Report?> GetLatestNoShowReportByTransportIdAsync(Guid transportId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Added.LastOrDefault(r => !r.IsDeleted && r.TransportId == transportId && r.Category == EReportCategory.NoShow));
         public Task<RideShare.Application.DTOs.Moderation.ReportModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
