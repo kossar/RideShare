@@ -101,6 +101,20 @@ public class ReportRepository : IReportRepository
             .FirstOrDefaultAsync(r => !r.IsDeleted && r.Id == id, cancellationToken);
     }
 
+    public async Task LockForUpdateAsync(Report report, CancellationToken cancellationToken = default)
+    {
+        if (!_dbContext.Database.IsNpgsql())
+        {
+            return;
+        }
+
+        await _dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM \"Reports\" WHERE \"Id\" = {report.Id} FOR UPDATE",
+            cancellationToken);
+
+        await _dbContext.Entry(report).ReloadAsync(cancellationToken);
+    }
+
     public Task<Report?> GetLatestNoShowReportByTransportIdAsync(Guid transportId, CancellationToken cancellationToken = default)
     {
         return _dbContext.Reports
