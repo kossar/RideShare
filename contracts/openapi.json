@@ -334,6 +334,17 @@
         ],
         "summary": "Rotates a refresh token and issues a new short-lived JWT access token and refresh token.",
         "operationId": "Account_Refresh",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests.",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
