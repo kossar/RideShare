@@ -2864,4 +2864,319 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             report3After.DisputedAt.Should().BeNull();
         }
     }
+
+    [Fact]
+    public async Task CreateOrGetShareLinkAsync_ConcurrentDuplicateRequests_ReturnSingleActiveToken()
+    {
+        var driverEmail = $"conc_shr_drv_{Guid.NewGuid():N}@test.com";
+        var passengerEmail = $"conc_shr_pas_{Guid.NewGuid():N}@test.com";
+        var driver = await CreateAuthenticatedClientAsync(driverEmail);
+        var passenger = await CreateAuthenticatedClientAsync(passengerEmail);
+        var passengerId = await GetUserIdByEmailAsync(passengerEmail);
+
+        var offer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 2" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111SHR" },
+            AvailableSeatCount = 2,
+            Price = 14m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var match = await (await passenger.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer!.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            Price = 14m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await driver.PostAsync($"api/v1/Transports/{match!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        HttpResponseMessage[] responses;
+        if (IsPostgres())
+        {
+            responses = await Task.WhenAll(
+                Enumerable.Range(0, 5)
+                    .Select(_ => passenger.PostAsync($"api/v1/Transports/{match.Id}/share-link", null)));
+        }
+        else
+        {
+            var r1 = await passenger.PostAsync($"api/v1/Transports/{match.Id}/share-link", null);
+            var r2 = await passenger.PostAsync($"api/v1/Transports/{match.Id}/share-link", null);
+            responses = [r1, r2];
+        }
+
+        responses.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.OK);
+        var links = await Task.WhenAll(responses.Select(r => r.Content.ReadFromJsonAsync<TripShareLinkModel>()));
+        links.Select(l => l!.Token).Distinct().Should().HaveCount(1);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var activeShares = await db.TripShares
+                .AsNoTracking()
+                .Where(s => s.TransportId == match.Id && s.CreatedByUserId == passengerId && !s.IsDeleted && s.RevokedAtUtc == null)
+                .ToListAsync();
+            activeShares.Should().ContainSingle();
+
+            if (IsPostgres())
+            {
+                // Partial unique index IX_TripShares_Transport_User_Active enforces at most one active share per (TransportId, CreatedByUserId).
+                db.TripShares.Add(new TripShare
+                {
+                    Id = Guid.NewGuid(),
+                    TransportId = match.Id,
+                    CreatedByUserId = passengerId,
+                    Token = $"dup-index-probe-{Guid.NewGuid():N}",
+                    ExpiresAtUtc = DateTime.UtcNow.AddDays(4)
+                });
+                var insertDuplicate = () => db.SaveChangesAsync();
+                await insertDuplicate.Should().ThrowAsync<DbUpdateException>();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task CreateOrGetShareLinkAsync_ConcurrentWithCancelAndComplete_PreventsActive24HourShareOnTerminalRide()
+    {
+        var driverEmail = $"conc_shrt_drv_{Guid.NewGuid():N}@test.com";
+        var passengerEmail = $"conc_shrt_pas_{Guid.NewGuid():N}@test.com";
+        var driver = await CreateAuthenticatedClientAsync(driverEmail);
+        var passenger = await CreateAuthenticatedClientAsync(passengerEmail);
+        var passengerId = await GetUserIdByEmailAsync(passengerEmail);
+
+        async Task<(Guid OfferId, Guid MatchId)> CreateAcceptedRideAsync(string tag)
+        {
+            var offer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+            {
+                StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = $"Viru {tag}" },
+                DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = $"Riia {tag}" },
+                Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = $"2{tag}" },
+                AvailableSeatCount = 2,
+                Price = 15m,
+                IsAd = true,
+                StartAt = DateTime.UtcNow.AddDays(3)
+            })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+            var match = await (await passenger.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer!.Id}", new RequestForOfferRequest
+            {
+                PersonCount = 1,
+                Price = 15m
+            })).Content.ReadFromJsonAsync<TransportMatchModel>();
+            (await driver.PostAsync($"api/v1/Transports/{match!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+            return (offer.Id, match.Id);
+        }
+
+        if (IsPostgres())
+        {
+            // Sub-case A: Cancel holds Transport FOR UPDATE -> CreateOrGetShareLinkAsync blocks, re-reads Cancelled status, returns 409 Conflict
+            var (_, cancelLockMatchId) = await CreateAcceptedRideAsync("01S");
+            using (var scope1 = _factory.Services.CreateScope())
+            using (var scope2 = _factory.Services.CreateScope())
+            {
+                var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+                var shareService2 = scope2.ServiceProvider.GetRequiredService<ITripShareService>();
+
+                await using var tx1 = await db1.Database.BeginTransactionAsync();
+                await db1.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"Transports\" WHERE \"Id\" = {cancelLockMatchId} FOR UPDATE");
+
+                var shareTask = Task.Run(() => shareService2.CreateOrGetShareLinkAsync(cancelLockMatchId, passengerId));
+                await WaitForPostgresLockWaiterAsync(db1, shareTask);
+
+                var t1 = await db1.Transports.SingleAsync(t => t.Id == cancelLockMatchId);
+                t1.Cancel("Cancelled concurrently", passengerId, DateTime.UtcNow, isLateCancellation: false);
+                await db1.SaveChangesAsync();
+                await tx1.CommitAsync();
+
+                var shareResult = await shareTask;
+                shareResult.Outcome.Should().Be(ServiceOutcome.Conflict);
+            }
+
+            using (var verifyScope = _factory.Services.CreateScope())
+            {
+                var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+                (await verifyDb.TripShares.CountAsync(s => s.TransportId == cancelLockMatchId)).Should().Be(0);
+            }
+
+            // Sub-case B: Complete holds Transport FOR UPDATE -> CreateOrGetShareLinkAsync blocks, re-reads Completed status, returns 409 Conflict
+            var (completeLockOfferId, completeLockMatchId) = await CreateAcceptedRideAsync("02S");
+            using (var prepScope = _factory.Services.CreateScope())
+            {
+                var prepDb = prepScope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var offerEntity = await prepDb.TransportOffer.SingleAsync(o => o.Id == completeLockOfferId);
+                offerEntity.StartAt = DateTime.UtcNow.AddHours(-2);
+                await prepDb.SaveChangesAsync();
+            }
+
+            using (var scope1 = _factory.Services.CreateScope())
+            using (var scope2 = _factory.Services.CreateScope())
+            {
+                var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+                var shareService2 = scope2.ServiceProvider.GetRequiredService<ITripShareService>();
+
+                await using var tx1 = await db1.Database.BeginTransactionAsync();
+                await db1.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"Transports\" WHERE \"Id\" = {completeLockMatchId} FOR UPDATE");
+
+                var shareTask = Task.Run(() => shareService2.CreateOrGetShareLinkAsync(completeLockMatchId, passengerId));
+                await WaitForPostgresLockWaiterAsync(db1, shareTask);
+
+                var t1 = await db1.Transports.SingleAsync(t => t.Id == completeLockMatchId);
+                t1.Complete();
+                await db1.SaveChangesAsync();
+                await tx1.CommitAsync();
+
+                var shareResult = await shareTask;
+                shareResult.Outcome.Should().Be(ServiceOutcome.Conflict);
+            }
+
+            using (var verifyScope = _factory.Services.CreateScope())
+            {
+                var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+                (await verifyDb.TripShares.CountAsync(s => s.TransportId == completeLockMatchId)).Should().Be(0);
+            }
+
+            // Sub-case C: HTTP race between POST /share-link and POST /cancel never leaves a 24h share on a Cancelled ride
+            var (_, httpCancelMatchId) = await CreateAcceptedRideAsync("03S");
+            var cancelRaceResponses = await Task.WhenAll(
+                passenger.PostAsync($"api/v1/Transports/{httpCancelMatchId}/share-link", null),
+                passenger.PostAsJsonAsync($"api/v1/Transports/{httpCancelMatchId}/cancel", new CancelTransportRequest { Reason = "Concurrent cancel" }));
+            var shareVsCancelResp = cancelRaceResponses[0];
+            var cancelResp = cancelRaceResponses[1];
+
+            cancelResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            shareVsCancelResp.StatusCode.Should().BeOneOf(HttpStatusCode.OK, HttpStatusCode.Conflict);
+
+            using (var verifyScope = _factory.Services.CreateScope())
+            {
+                var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var shares = await verifyDb.TripShares.AsNoTracking().Where(s => s.TransportId == httpCancelMatchId).ToListAsync();
+                if (shareVsCancelResp.StatusCode == HttpStatusCode.Conflict)
+                {
+                    shares.Should().BeEmpty();
+                }
+                else
+                {
+                    shares.Should().ContainSingle();
+                    shares[0].ExpiresAtUtc.Should().BeOnOrBefore(DateTime.UtcNow.Add(TripShareService.PostTerminalGracePeriod).AddMinutes(1));
+                }
+            }
+
+            // Sub-case D: HTTP race between POST /share-link and POST /complete never leaves a 24h share on a Completed ride
+            var (httpCompleteOfferId, httpCompleteMatchId) = await CreateAcceptedRideAsync("04S");
+            using (var prepScope = _factory.Services.CreateScope())
+            {
+                var prepDb = prepScope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var offerEntity = await prepDb.TransportOffer.SingleAsync(o => o.Id == httpCompleteOfferId);
+                offerEntity.StartAt = DateTime.UtcNow.AddHours(-2);
+                await prepDb.SaveChangesAsync();
+            }
+
+            var completeRaceResponses = await Task.WhenAll(
+                passenger.PostAsync($"api/v1/Transports/{httpCompleteMatchId}/share-link", null),
+                driver.PostAsync($"api/v1/Transports/{httpCompleteMatchId}/complete", null));
+            var shareVsCompleteResp = completeRaceResponses[0];
+            var completeResp = completeRaceResponses[1];
+
+            completeResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            shareVsCompleteResp.StatusCode.Should().BeOneOf(HttpStatusCode.OK, HttpStatusCode.Conflict);
+
+            using (var verifyScope = _factory.Services.CreateScope())
+            {
+                var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var shares = await verifyDb.TripShares.AsNoTracking().Where(s => s.TransportId == httpCompleteMatchId).ToListAsync();
+                if (shareVsCompleteResp.StatusCode == HttpStatusCode.Conflict)
+                {
+                    shares.Should().BeEmpty();
+                }
+                else
+                {
+                    shares.Should().ContainSingle();
+                    shares[0].ExpiresAtUtc.Should().BeOnOrBefore(DateTime.UtcNow.Add(TripShareService.PostTerminalGracePeriod).AddMinutes(1));
+                }
+            }
+        }
+        else
+        {
+            var (_, cancelMatchId) = await CreateAcceptedRideAsync("01M");
+            (await passenger.PostAsJsonAsync($"api/v1/Transports/{cancelMatchId}/cancel", new CancelTransportRequest { Reason = "Cancelled" }))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+            (await passenger.PostAsync($"api/v1/Transports/{cancelMatchId}/share-link", null))
+                .StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+            var (completeOfferId, completeMatchId) = await CreateAcceptedRideAsync("02M");
+            using (var prepScope = _factory.Services.CreateScope())
+            {
+                var prepDb = prepScope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var offerEntity = await prepDb.TransportOffer.SingleAsync(o => o.Id == completeOfferId);
+                offerEntity.StartAt = DateTime.UtcNow.AddHours(-2);
+                await prepDb.SaveChangesAsync();
+            }
+            (await driver.PostAsync($"api/v1/Transports/{completeMatchId}/complete", null))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+            (await passenger.PostAsync($"api/v1/Transports/{completeMatchId}/share-link", null))
+                .StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+            using var verifyScope = _factory.Services.CreateScope();
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await verifyDb.TripShares.CountAsync(s => s.TransportId == cancelMatchId || s.TransportId == completeMatchId)).Should().Be(0);
+        }
+    }
+
+    [Fact]
+    public async Task CreateOrGetShareLinkAsync_WhenPreviouslyExpiredShareExists_RevokesExpiredAndCreatesNewActiveShare()
+    {
+        var driver = await CreateAuthenticatedClientAsync($"exp_shr_drv_{Guid.NewGuid():N}@test.com");
+        var passengerEmail = $"exp_shr_pas_{Guid.NewGuid():N}@test.com";
+        var passenger = await CreateAuthenticatedClientAsync(passengerEmail);
+        var passengerId = await GetUserIdByEmailAsync(passengerEmail);
+
+        var offer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 2" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = "333EXP" },
+            AvailableSeatCount = 2,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var match = await (await passenger.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer!.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            Price = 15m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await driver.PostAsync($"api/v1/Transports/{match!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var firstResp = await passenger.PostAsync($"api/v1/Transports/{match.Id}/share-link", null);
+        firstResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var firstLink = await firstResp.Content.ReadFromJsonAsync<TripShareLinkModel>();
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var existing = await db.TripShares.SingleAsync(s => s.Token == firstLink!.Token);
+            existing.ExpiresAtUtc = DateTime.UtcNow.AddMinutes(-5);
+            await db.SaveChangesAsync();
+        }
+
+        var secondResp = await passenger.PostAsync($"api/v1/Transports/{match.Id}/share-link", null);
+        secondResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var secondLink = await secondResp.Content.ReadFromJsonAsync<TripShareLinkModel>();
+        secondLink!.Token.Should().NotBe(firstLink!.Token);
+
+        using (var verifyScope = _factory.Services.CreateScope())
+        {
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var shares = await verifyDb.TripShares
+                .AsNoTracking()
+                .Where(s => s.TransportId == match.Id && s.CreatedByUserId == passengerId)
+                .ToListAsync();
+            shares.Should().HaveCount(2);
+            shares.Single(s => s.Token == firstLink.Token).RevokedAtUtc.Should().NotBeNull();
+            shares.Single(s => s.Token == secondLink.Token).RevokedAtUtc.Should().BeNull();
+        }
+    }
 }

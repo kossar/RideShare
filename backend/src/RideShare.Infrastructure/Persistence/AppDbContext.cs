@@ -522,8 +522,10 @@ public class AppDbContext : IdentityDbContext<
 
         builder.Entity<TripShare>()
             .HasIndex(
-                s => new { s.TransportId, s.CreatedByUserId, s.IsDeleted, s.RevokedAtUtc, s.ExpiresAtUtc },
-                "IX_TripShares_Transport_User_Active");
+                s => new { s.TransportId, s.CreatedByUserId },
+                "IX_TripShares_Transport_User_Active")
+            .IsUnique()
+            .HasFilter("\"IsDeleted\" = false AND \"RevokedAtUtc\" IS NULL");
 
         builder.Entity<TripShare>()
             .HasIndex(

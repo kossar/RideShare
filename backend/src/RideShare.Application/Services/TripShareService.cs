@@ -86,7 +86,88 @@ public class TripShareService : ITripShareService
         Guid actingUserId,
         CancellationToken cancellationToken = default)
     {
-        var access = await _unitOfWork.Transports.GetShareAccessInfoAsync(transportId, cancellationToken);
+        var preCheck = await _unitOfWork.Transports.GetShareAccessInfoAsync(transportId, cancellationToken);
+        var preValidation = ValidateShareCreationAccess(preCheck, actingUserId);
+        if (preValidation != null)
+        {
+            return preValidation;
+        }
+
+        var normalizedBaseUrl = _frontendUrlProvider.BaseUrl;
+
+        try
+        {
+            return await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+            {
+                await _unitOfWork.Transports.LockForShareLinkAsync(transportId, ct);
+
+                var access = await _unitOfWork.Transports.GetShareAccessInfoAsync(transportId, ct);
+                var validation = ValidateShareCreationAccess(access, actingUserId);
+                if (validation != null)
+                {
+                    return validation;
+                }
+
+                var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+                var existing = await _unitOfWork.TripShares.GetActiveByTransportAndUserAsync(
+                    transportId,
+                    actingUserId,
+                    utcNow,
+                    ct);
+                if (existing != null)
+                {
+                    return ServiceResult.Ok(ToModel(existing, normalizedBaseUrl));
+                }
+
+                await _unitOfWork.TripShares.RevokeExpiredForTransportAndUserAsync(
+                    transportId,
+                    actingUserId,
+                    utcNow,
+                    ct);
+
+                var startAtUtc = DateTime.SpecifyKind(access!.StartAtUtc, DateTimeKind.Utc);
+                var candidateExpiry = startAtUtc.Add(AcceptedPostDepartureBuffer);
+                var minExpiry = utcNow.Add(AcceptedPostDepartureBuffer);
+                var expiresAtUtc = candidateExpiry > minExpiry ? candidateExpiry : minExpiry;
+
+                var share = new TripShare
+                {
+                    Id = Guid.NewGuid(),
+                    TransportId = transportId,
+                    CreatedByUserId = actingUserId,
+                    Token = GenerateToken(),
+                    ExpiresAtUtc = expiresAtUtc
+                };
+
+                _unitOfWork.TripShares.Add(share);
+                await _unitOfWork.SaveChangesAsync(ct);
+
+                return ServiceResult.Ok(ToModel(share, normalizedBaseUrl));
+            }, cancellationToken);
+        }
+        catch (UniqueConstraintViolationException)
+        {
+            _unitOfWork.ClearChangeTracker();
+
+            var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+            var committed = await _unitOfWork.TripShares.GetActiveByTransportAndUserAsync(
+                transportId,
+                actingUserId,
+                utcNow,
+                cancellationToken);
+            if (committed != null)
+            {
+                return ServiceResult.Ok(ToModel(committed, normalizedBaseUrl));
+            }
+
+            throw;
+        }
+    }
+
+    private static ServiceResult<TripShareLinkModel>? ValidateShareCreationAccess(
+        TransportShareAccessInfo? access,
+        Guid actingUserId)
+    {
         if (access == null)
         {
             return ServiceResult.NotFound<TripShareLinkModel>("Transport match not found.");
@@ -102,37 +183,7 @@ public class TripShareService : ITripShareService
             return ServiceResult.Conflict<TripShareLinkModel>("Trip safety links can only be created for accepted rides.");
         }
 
-        var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
-        var existing = await _unitOfWork.TripShares.GetActiveByTransportAndUserAsync(
-            transportId,
-            actingUserId,
-            utcNow,
-            cancellationToken);
-
-        var normalizedBaseUrl = _frontendUrlProvider.BaseUrl;
-        if (existing != null)
-        {
-            return ServiceResult.Ok(ToModel(existing, normalizedBaseUrl));
-        }
-
-        var startAtUtc = DateTime.SpecifyKind(access.StartAtUtc, DateTimeKind.Utc);
-        var candidateExpiry = startAtUtc.Add(AcceptedPostDepartureBuffer);
-        var minExpiry = utcNow.Add(AcceptedPostDepartureBuffer);
-        var expiresAtUtc = candidateExpiry > minExpiry ? candidateExpiry : minExpiry;
-
-        var share = new TripShare
-        {
-            Id = Guid.NewGuid(),
-            TransportId = transportId,
-            CreatedByUserId = actingUserId,
-            Token = GenerateToken(),
-            ExpiresAtUtc = expiresAtUtc
-        };
-
-        _unitOfWork.TripShares.Add(share);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-
-        return ServiceResult.Ok(ToModel(share, normalizedBaseUrl));
+        return null;
     }
 
     public async Task<ServiceResult> RevokeShareLinkAsync(

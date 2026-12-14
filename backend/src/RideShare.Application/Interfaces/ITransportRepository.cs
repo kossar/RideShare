@@ -185,6 +185,8 @@ public interface ITransportRepository
     Task<TransportReviewAccessInfo?> GetReviewAccessInfoAsync(Guid id, CancellationToken cancellationToken = default);
     Task LockForReviewSubmissionAsync(Guid transportId, CancellationToken cancellationToken = default) =>
         Task.CompletedTask;
+    Task LockForShareLinkAsync(Guid transportId, CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
     Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default);
     Task<bool> HasActiveSubmissionForOfferAsync(Guid offerId, Guid userId, CancellationToken cancellationToken = default);
     Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default);

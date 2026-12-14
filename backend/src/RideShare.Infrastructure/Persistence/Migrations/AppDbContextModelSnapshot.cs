@@ -1149,7 +1149,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.HasIndex(new[] { "Token" }, "IX_TripShares_Token")
                         .IsUnique();
 
-                    b.HasIndex(new[] { "TransportId", "CreatedByUserId", "IsDeleted", "RevokedAtUtc", "ExpiresAtUtc" }, "IX_TripShares_Transport_User_Active");
+                    b.HasIndex(new[] { "TransportId", "CreatedByUserId" }, "IX_TripShares_Transport_User_Active")
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = false AND \"RevokedAtUtc\" IS NULL");
 
                     b.HasIndex(new[] { "CreatedByUserId", "IsDeleted", "RevokedAtUtc" }, "IX_TripShares_User_Active");
 
