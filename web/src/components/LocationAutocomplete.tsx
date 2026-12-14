@@ -19,6 +19,8 @@ export interface LocationAutocompleteProps {
   placeholder?: string;
   noOptionsText?: string;
   debounceMs?: number;
+  error?: boolean;
+  helperText?: string;
   sx?: SxProps<Theme>;
 }
 
@@ -33,6 +35,8 @@ const LocationAutocomplete = ({
   placeholder,
   noOptionsText,
   debounceMs = 350,
+  error = false,
+  helperText,
   sx,
 }: LocationAutocompleteProps) => {
   const { t } = useTranslation();
@@ -159,6 +163,8 @@ const LocationAutocomplete = ({
           size="small"
           label={label ?? t("wizard.locationAutocompleteLabel")}
           placeholder={placeholder ?? t("wizard.locationAutocompletePlaceholder")}
+          error={error}
+          helperText={helperText}
           InputProps={{
             ...params.InputProps,
             endAdornment: (

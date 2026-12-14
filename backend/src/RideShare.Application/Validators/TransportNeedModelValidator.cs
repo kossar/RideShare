@@ -25,6 +25,14 @@ public abstract class TransportNeedRequestValidatorBase<T> : AbstractValidator<T
             .SetValidator(new CreateUpdateLocationModelValidator())
             .When(x => x.DestinationLocation != null);
 
+        RuleFor(x => x)
+            .Must(x => EntityComparisonHelper.HaveDistinctRequestLocations(
+                x.StartLocationId,
+                x.DestinationLocationId,
+                x.StartLocation,
+                x.DestinationLocation))
+            .WithMessage("Start location and destination location cannot be identical.");
+
         RuleFor(x => x.PersonCount)
             .GreaterThan(0)
             .LessThanOrEqualTo(50);

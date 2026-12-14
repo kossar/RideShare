@@ -544,4 +544,170 @@ public class ValidatorTests
             DefaultSeatCount = 0
         }).IsValid.Should().BeFalse();
     }
+
+    [Fact]
+    public void TransportOfferAndNeedValidators_RejectIdenticalStartAndDestinationLocations()
+    {
+        var offerValidator = new CreateUpdateTransportOfferModelValidator();
+        var updateOfferValidator = new UpdateTransportOfferRequestValidator();
+        var needValidator = new CreateUpdateTransportNeedModelValidator();
+        var updateNeedValidator = new UpdateTransportNeedRequestValidator();
+        var sharedId = Guid.NewGuid();
+
+        // 1. Identical saved location IDs
+        var sameIdOffer = new CreateUpdateTransportOfferModel
+        {
+            StartLocationId = sharedId,
+            DestinationLocationId = sharedId,
+            VehicleId = Guid.NewGuid(),
+            AvailableSeatCount = 3,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(1)
+        };
+        offerValidator.Validate(sameIdOffer).IsValid.Should().BeFalse();
+
+        var sameIdNeed = new CreateUpdateTransportNeedModel
+        {
+            StartLocationId = sharedId,
+            DestinationLocationId = sharedId,
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(1)
+        };
+        needValidator.Validate(sameIdNeed).IsValid.Should().BeFalse();
+
+        // 2. Identical normalized Country/City/Address (case & whitespace insensitive)
+        var sameAddressOffer = new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = " estonia ", City = " TALLINN ", Address = " viru 1 " },
+            Vehicle = new CreateUpdateVehicleModel { Number = "123ABC" },
+            AvailableSeatCount = 2,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(1)
+        };
+        offerValidator.Validate(sameAddressOffer).IsValid.Should().BeFalse();
+
+        var sameAddressUpdateOffer = new UpdateTransportOfferRequest
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "estonia", City = "tallinn", Address = "viru 1" },
+            Vehicle = new CreateUpdateVehicleModel { Number = "123ABC" },
+            AvailableSeatCount = 2,
+            Price = 12m,
+            StartAt = DateTime.UtcNow.AddDays(1)
+        };
+        updateOfferValidator.Validate(sameAddressUpdateOffer).IsValid.Should().BeFalse();
+
+        var sameAddressNeed = new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "estonia", City = " tartu ", Address = " raekoja 1 " },
+            PersonCount = 1,
+            Price = 8m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(1)
+        };
+        needValidator.Validate(sameAddressNeed).IsValid.Should().BeFalse();
+
+        var sameAddressUpdateNeed = new UpdateTransportNeedRequest
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "estonia", City = "tartu", Address = "raekoja 1" },
+            PersonCount = 1,
+            Price = 8m,
+            StartAt = DateTime.UtcNow.AddDays(1)
+        };
+        updateNeedValidator.Validate(sameAddressUpdateNeed).IsValid.Should().BeFalse();
+
+        // 3. Identical coordinates even if street text differs
+        var sameCoordsOffer = new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Viru väljak 1",
+                Latitude = 59.4370,
+                Longitude = 24.7536
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Viru keskus",
+                Latitude = 59.4370,
+                Longitude = 24.7536
+            },
+            Vehicle = new CreateUpdateVehicleModel { Number = "123ABC" },
+            AvailableSeatCount = 2,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(1)
+        };
+        offerValidator.Validate(sameCoordsOffer).IsValid.Should().BeFalse();
+
+        // 4. Intra-city ride with different addresses and different/null coordinates remains valid
+        var intraCityValid = new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Viru väljak 1",
+                Latitude = 59.4370,
+                Longitude = 24.7536
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Ülemiste tee 1",
+                Latitude = 59.4219,
+                Longitude = 24.7939
+            },
+            Vehicle = new CreateUpdateVehicleModel { Number = "123ABC" },
+            AvailableSeatCount = 2,
+            Price = 5m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(1)
+        };
+        offerValidator.Validate(intraCityValid).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void AdFilterParamsValidator_RejectsIdenticalOriginAndDestination()
+    {
+        var validator = new AdFilterParamsValidator();
+
+        validator.Validate(new AdFilterParams
+        {
+            OriginCity = "Tallinn",
+            DestinationCity = " tallinn "
+        }).IsValid.Should().BeFalse();
+
+        validator.Validate(new AdFilterParams
+        {
+            OriginLat = 59.4370,
+            OriginLng = 24.7536,
+            DestLat = 59.4370,
+            DestLng = 24.7536
+        }).IsValid.Should().BeFalse();
+
+        // Single-sided city or coordinates remain valid
+        validator.Validate(new AdFilterParams { OriginCity = "Tallinn" }).IsValid.Should().BeTrue();
+        validator.Validate(new AdFilterParams { DestinationCity = "Tallinn" }).IsValid.Should().BeTrue();
+        validator.Validate(new AdFilterParams
+        {
+            OriginCity = "Tallinn",
+            DestinationCity = "Tartu",
+            OriginLat = 59.4370,
+            OriginLng = 24.7536,
+            DestLat = 58.3780,
+            DestLng = 26.7290
+        }).IsValid.Should().BeTrue();
+    }
 }

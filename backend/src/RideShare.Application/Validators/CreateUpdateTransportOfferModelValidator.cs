@@ -27,6 +27,14 @@ public abstract class TransportOfferRequestValidatorBase<T> : AbstractValidator<
             .SetValidator(new CreateUpdateLocationModelValidator())
             .When(x => x.DestinationLocation != null);
 
+        RuleFor(x => x)
+            .Must(x => EntityComparisonHelper.HaveDistinctRequestLocations(
+                x.StartLocationId,
+                x.DestinationLocationId,
+                x.StartLocation,
+                x.DestinationLocation))
+            .WithMessage("Start location and destination location cannot be identical.");
+
         RuleFor(x => x.StopLocations)
             .Must(stops => stops!.Count <= MaxStopLocations)
             .WithMessage($"At most {MaxStopLocations} intermediate stop locations are allowed.")

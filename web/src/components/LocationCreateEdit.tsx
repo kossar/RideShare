@@ -1,5 +1,6 @@
 import LocationOnRoundedIcon from "@mui/icons-material/LocationOnRounded";
 import {
+  Alert,
   Box,
   Checkbox,
   Chip,
@@ -123,6 +124,11 @@ const LocationCreateEdit = (props: ILocationCreateEditProps) => {
       <Typography variant="caption" component="p">
         {t("common.requiredFieldsNote")}
       </Typography>
+      {props.locationErrors.sameAsStartError ? (
+        <Alert severity="error" sx={{ my: 1.5 }}>
+          {t("validation.destinationMatchesStart")}
+        </Alert>
+      ) : null}
       {props.locationErrors.coordinatesError && props.locationErrors.coordinatesErrorText ? (
         <Typography variant="caption" color="error" component="p" sx={{ mt: 0.5 }}>
           {props.locationErrors.coordinatesErrorText}

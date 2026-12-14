@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.TransportNeed;
+using RideShare.Application.DTOs.TransportOffer;
+using RideShare.Application.DTOs.Vehicle;
 using RideShare.IntegrationTests.Factories;
 using RideShare.IntegrationTests.Helpers;
 using Xunit;
@@ -196,5 +198,157 @@ public class ValidationIntegrationTests : IClassFixture<RideShareWebApplicationF
         var offerProblem = await offerResp.GetResultAsync<ValidationProblemDetails>();
         Assert.True(offerProblem.Errors.ContainsKey("StartLocation.Address"));
         Assert.True(offerProblem.Errors.ContainsKey("Vehicle.Number"));
+    }
+
+    [Fact]
+    public async Task RideCreateUpdateAndSearchEndpoints_WithIdenticalLocations_ReturnValidationProblemDetails400()
+    {
+        using var factory = _factory.WithWebHostBuilder(b =>
+            b.UseSetting("test_database_name", Guid.NewGuid().ToString()));
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var loginResp = await client.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = "test@user2.ee",
+            Password = "Test123"
+        });
+        loginResp.EnsureSuccessStatusCode();
+        var jwt = await loginResp.GetResultAsync<JwtResponse>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt.Token);
+
+        // Create saved location & vehicle for ID-based and mixed tests
+        var savedLocResp = await client.PostAsJsonAsync("api/v1/Locations", new CreateUpdateLocationModel
+        {
+            Country = "Estonia",
+            City = "Tallinn",
+            Address = "Viru 1",
+            Latitude = 59.4370,
+            Longitude = 24.7536
+        });
+        savedLocResp.EnsureSuccessStatusCode();
+        var savedLoc = await savedLocResp.GetResultAsync<LocationModel>();
+
+        var savedDestLocResp = await client.PostAsJsonAsync("api/v1/Locations", new CreateUpdateLocationModel
+        {
+            Country = "Estonia",
+            City = "Tartu",
+            Address = "Raekoja 1",
+            Latitude = 58.3780,
+            Longitude = 26.7290
+        });
+        savedDestLocResp.EnsureSuccessStatusCode();
+        var savedDestLoc = await savedDestLocResp.GetResultAsync<LocationModel>();
+
+        var savedVehResp = await client.PostAsJsonAsync("api/v1/Vehicles", new CreateUpdateVehicleModel
+        {
+            Make = "Skoda",
+            Model = "Octavia",
+            Number = "322VAL"
+        });
+        savedVehResp.EnsureSuccessStatusCode();
+        var savedVeh = await savedVehResp.GetResultAsync<VehicleModel>();
+
+        // 1. POST TransportOffer with identical inline locations
+        var identicalInlineOfferResp = await client.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "estonia", City = " tallinn ", Address = "viru 1" },
+            VehicleId = savedVeh.Id,
+            AvailableSeatCount = 2,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(2)
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, identicalInlineOfferResp.StatusCode);
+        Assert.Equal("application/problem+json", identicalInlineOfferResp.Content.Headers.ContentType?.MediaType);
+        var offerProblem = await identicalInlineOfferResp.GetResultAsync<ValidationProblemDetails>();
+        Assert.Equal(400, offerProblem.Status);
+
+        // 2. POST TransportNeed with identical StartLocationId == DestinationLocationId
+        var identicalIdNeedResp = await client.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocationId = savedLoc.Id,
+            DestinationLocationId = savedLoc.Id,
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(2)
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, identicalIdNeedResp.StatusCode);
+        Assert.Equal("application/problem+json", identicalIdNeedResp.Content.Headers.ContentType?.MediaType);
+
+        // 3. POST TransportOffer with StartLocationId matching inline DestinationLocation
+        var mixedIdenticalOfferResp = await client.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocationId = savedLoc.Id,
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            VehicleId = savedVeh.Id,
+            AvailableSeatCount = 2,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(2)
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, mixedIdenticalOfferResp.StatusCode);
+        Assert.Equal("application/problem+json", mixedIdenticalOfferResp.Content.Headers.ContentType?.MediaType);
+
+        // 4. Create valid offer and need, then reject PUT updating destination to match start
+        var validOfferResp = await client.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocationId = savedLoc.Id,
+            DestinationLocationId = savedDestLoc.Id,
+            VehicleId = savedVeh.Id,
+            AvailableSeatCount = 2,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(2)
+        });
+        validOfferResp.EnsureSuccessStatusCode();
+        var createdOffer = await validOfferResp.GetResultAsync<TransportOfferModel>();
+
+        var badOfferPutResp = await client.PutAsJsonAsync($"api/v1/TransportOffers/{createdOffer.Id}", new UpdateTransportOfferRequest
+        {
+            Id = createdOffer.Id,
+            StartLocationId = savedLoc.Id,
+            DestinationLocationId = savedLoc.Id,
+            VehicleId = savedVeh.Id,
+            AvailableSeatCount = 2,
+            Price = 10m,
+            StartAt = createdOffer.StartAt
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, badOfferPutResp.StatusCode);
+        Assert.Equal("application/problem+json", badOfferPutResp.Content.Headers.ContentType?.MediaType);
+
+        var validNeedResp = await client.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocationId = savedLoc.Id,
+            DestinationLocationId = savedDestLoc.Id,
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(2)
+        });
+        validNeedResp.EnsureSuccessStatusCode();
+        var createdNeed = await validNeedResp.GetResultAsync<TransportNeedModel>();
+
+        var badNeedPutResp = await client.PutAsJsonAsync($"api/v1/TransportNeeds/{createdNeed.Id}", new UpdateTransportNeedRequest
+        {
+            Id = createdNeed.Id,
+            StartLocationId = savedLoc.Id,
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            PersonCount = 1,
+            Price = 10m,
+            StartAt = createdNeed.StartAt
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, badNeedPutResp.StatusCode);
+        Assert.Equal("application/problem+json", badNeedPutResp.Content.Headers.ContentType?.MediaType);
+
+        // 5. GET search endpoints with identical origin & destination city or coordinates
+        var badCitySearchResp = await client.GetAsync("api/v1/TransportOffers?originCity=Tallinn&destinationCity=tallinn");
+        Assert.Equal(HttpStatusCode.BadRequest, badCitySearchResp.StatusCode);
+        Assert.Equal("application/problem+json", badCitySearchResp.Content.Headers.ContentType?.MediaType);
+
+        var badCoordsSearchResp = await client.GetAsync("api/v1/TransportNeeds?originLat=59.437&originLng=24.7536&destLat=59.437&destLng=24.7536");
+        Assert.Equal(HttpStatusCode.BadRequest, badCoordsSearchResp.StatusCode);
+        Assert.Equal("application/problem+json", badCoordsSearchResp.Content.Headers.ContentType?.MediaType);
     }
 }

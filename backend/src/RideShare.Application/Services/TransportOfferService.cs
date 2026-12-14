@@ -109,6 +109,21 @@ public class TransportOfferService : ITransportOfferService
             {
                 return (
                     Dto: (TransportOfferModel?)null,
+                    Error: ServiceResult.NotFound<TransportOfferModel>("Referenced location or vehicle was not found."),
+                    MatchOccurrences: (List<AlertMatchOccurrence>?)null);
+            }
+
+            if (AdReferenceHelper.AreResolvedLocationsIdentical(
+                    locationCheck.StartLocation,
+                    model.StartLocationId.HasValue ? null : model.StartLocation,
+                    locationCheck.DestinationLocation,
+                    model.DestinationLocationId.HasValue ? null : model.DestinationLocation))
+            {
+                return (
+                    Dto: (TransportOfferModel?)null,
+                    Error: ServiceResult.BadRequest<TransportOfferModel>(
+                        "Start location and destination location cannot be identical.",
+                        ApiErrorCode.ValidationFailed),
                     MatchOccurrences: (List<AlertMatchOccurrence>?)null);
             }
 
@@ -123,6 +138,7 @@ public class TransportOfferService : ITransportOfferService
                 {
                     return (
                         Dto: (TransportOfferModel?)null,
+                        Error: ServiceResult.NotFound<TransportOfferModel>("Referenced location or vehicle was not found."),
                         MatchOccurrences: (List<AlertMatchOccurrence>?)null);
                 }
             }
@@ -188,8 +204,13 @@ public class TransportOfferService : ITransportOfferService
                 ? createdEntities.Select(e => new AlertMatchOccurrence(e.Id, e.StartAt)).ToList()
                 : null;
 
-            return (Dto: (TransportOfferModel?)dto, MatchOccurrences: matchOccurrences);
+            return (Dto: (TransportOfferModel?)dto, Error: (ServiceResult<TransportOfferModel>?)null, MatchOccurrences: matchOccurrences);
         }, cancellationToken);
+
+        if (created.Error != null)
+        {
+            return created.Error;
+        }
 
         if (created.Dto == null)
         {
@@ -331,6 +352,16 @@ public class TransportOfferService : ITransportOfferService
             if (!destResult.Found)
             {
                 return UpdateFailure(ServiceResult.NotFound("Referenced destination location was not found."));
+            }
+
+            var effectiveStart = startResult.Location ?? existing.StartLocation;
+            var effectiveDest = destResult.Location ?? existing.DestinationLocation;
+            if (EntityComparisonHelper.AreLocationsIdentical(effectiveStart, effectiveDest))
+            {
+                return UpdateFailure(
+                    ServiceResult.BadRequest(
+                        "Start location and destination location cannot be identical.",
+                        ApiErrorCode.ValidationFailed));
             }
 
             var vehicleResult = await AdReferenceHelper.ResolveUpdatedVehicleAsync(

@@ -832,6 +832,8 @@
     "addressRequired": "Address is required",
     "startAddressRequired": "Origin address is required",
     "destAddressRequired": "Destination address is required",
+    "destinationMatchesStart": "Destination location must be different from the start location",
+    "sameOriginDestinationSearch": "Origin and destination cannot be the same",
     "vehicleNumberRequired": "License plate is required",
     "vehicleColorMax": "Color cannot exceed 64 characters",
     "vehicleDefaultSeatsRange": "Default seats must be between 1 and 50",

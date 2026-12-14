@@ -20,6 +20,7 @@ import { CTransportNeeds } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
 import { useSnackbar } from "../../context/SnackbarContext";
 import {
+  areWizardLocationsIdentical,
   resolveReturnLocationIds,
   toCreateLocationPayload,
   validateReturnTrip,
@@ -134,6 +135,28 @@ const TransportNeedCreateEdit = () => {
     onSwapLocations: handleSwapLocations,
   });
 
+  const clearDestinationSameAsStartError = useCallback((): void => {
+    setDestinationLocationErrors((prev) => {
+      if (!prev.sameAsStartError) return prev;
+      return {
+        ...prev,
+        sameAsStartError: false,
+        sameAsStartErrorText: undefined,
+        anyError: Boolean(
+          prev.countryError || prev.cityError || prev.addressError || prev.coordinatesError
+        ),
+      };
+    });
+  }, []);
+
+  const handleEditDestinationLocation = useCallback(
+    (location: LocationDraft): void => {
+      clearDestinationSameAsStartError();
+      editDestinationLocation(location);
+    },
+    [clearDestinationSameAsStartError, editDestinationLocation]
+  );
+
   const editTransportNeed = useCallback((newTransportNeed: TransportNeedDraft): void => {
     setTransportNeed(newTransportNeed);
   }, []);
@@ -154,6 +177,22 @@ const TransportNeedCreateEdit = () => {
           const destinationLocationValidationResult = locationValidation(
             transportNeed.destinationLocation
           );
+          if (
+            !destinationLocationValidationResult.anyError &&
+            areWizardLocationsIdentical(
+              transportNeed.startLocation,
+              transportNeed.destinationLocation,
+              selectedStartLocationId,
+              selectedDestLocationId,
+              t("common.defaultCountry")
+            )
+          ) {
+            destinationLocationValidationResult.sameAsStartError = true;
+            destinationLocationValidationResult.sameAsStartErrorText = t(
+              "validation.destinationMatchesStart"
+            );
+            destinationLocationValidationResult.anyError = true;
+          }
           setDestinationLocationErrors(destinationLocationValidationResult);
           if (!destinationLocationValidationResult.anyError) {
             setActiveStep(step);
@@ -206,10 +245,11 @@ const TransportNeedCreateEdit = () => {
           <LocationCreateEdit
             location={transportNeed.destinationLocation}
             locationErrors={destinationLocationErrors}
-            setLocation={editDestinationLocation}
+            setLocation={handleEditDestinationLocation}
             savedLocations={savedLocations}
             selectedLocationId={selectedDestLocationId}
             onSelectSavedLocation={(locationId) => {
+              clearDestinationSameAsStartError();
               setSaveDestLocationToProfile(false);
               selectSavedDestLocation(locationId);
             }}
@@ -264,6 +304,18 @@ const TransportNeedCreateEdit = () => {
   const addItem = async () => {
     setSubmitError(null);
     setEmailVerificationRequired(false);
+    if (
+      areWizardLocationsIdentical(
+        transportNeed.startLocation,
+        transportNeed.destinationLocation,
+        selectedStartLocationId,
+        selectedDestLocationId,
+        t("common.defaultCountry")
+      )
+    ) {
+      setSubmitError(t("validation.destinationMatchesStart"));
+      return;
+    }
     if (!transportNeed.startAt) {
       setSubmitError(t("validation.startAtRequired"));
       return;

@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import { z } from "zod";
 import type { ReportCategory } from "../api/types";
+import { areWizardLocationsIdentical } from "../helpers/adWizardHelpers";
 import { ValidationInitializer } from "../helpers/ValidationInitializer";
 import i18n from "../i18n";
 import type {
@@ -321,51 +322,82 @@ export function validateStopLocations(
 }
 
 export function createEditAdSchema(isNeed: boolean, t: TFunction = defaultT) {
-  return z.object({
-    startLocationId: z.string().optional(),
-    startCountry: z.string().trim().min(1, t("validation.startCountryRequired")).max(128),
-    startProvince: z.string().trim().max(128).optional(),
-    startCity: z.string().trim().min(1, t("validation.startCityRequired")).max(128),
-    startAddress: z.string().trim().min(1, t("validation.startAddressRequired")).max(256),
-    startDescription: z.string().trim().max(512).optional(),
-    startLatitude: z.number().min(-90).max(90).nullable().optional(),
-    startLongitude: z.number().min(-180).max(180).nullable().optional(),
-    destLocationId: z.string().optional(),
-    destCountry: z.string().trim().min(1, t("validation.destCountryRequired")).max(128),
-    destProvince: z.string().trim().max(128).optional(),
-    destCity: z.string().trim().min(1, t("validation.destCityRequired")).max(128),
-    destAddress: z.string().trim().min(1, t("validation.destAddressRequired")).max(256),
-    destDescription: z.string().trim().max(512).optional(),
-    destLatitude: z.number().min(-90).max(90).nullable().optional(),
-    destLongitude: z.number().min(-180).max(180).nullable().optional(),
-    count: z
-      .number({ message: t("validation.countNumber") })
-      .int()
-      .min(1, t("validation.countMin"))
-      .max(50),
-    price: z
-      .number({ message: t("validation.priceNumber") })
-      .min(0, t("validation.priceNonNegative")),
-    startAt: z.string().min(1, t("validation.startAtRequired")),
-    description: z.string().trim().max(512).optional(),
-    luggageSize: z.enum(["None", "Small", "Medium", "Large"]).nullable().optional(),
-    petsAllowed: z.boolean().nullable().optional(),
-    smokingAllowed: z.boolean().nullable().optional(),
-    flexiblePickup: z.boolean().nullable().optional(),
-    stopLocations: isNeed
-      ? z.undefined().optional()
-      : z.array(createStopLocationItemSchema(t)).max(10).optional(),
-    vehicleId: z.string().optional(),
-    vehicleMake: z.string().trim().max(128).optional(),
-    vehicleModel: z.string().trim().max(128).optional(),
-    vehicleColor: z.string().trim().max(64).optional(),
-    vehicleNumber: isNeed
-      ? z.string().trim().max(32).optional()
-      : z.string().trim().min(1, t("validation.vehicleNumberRequired")).max(32),
-    instantBookEnabled: z.boolean().optional(),
-    instantBookVerifiedOnly: z.boolean().optional(),
-    instantBookMinRating: z.number().min(1).max(5).nullable().optional(),
-  });
+  return z
+    .object({
+      startLocationId: z.string().optional(),
+      startCountry: z.string().trim().min(1, t("validation.startCountryRequired")).max(128),
+      startProvince: z.string().trim().max(128).optional(),
+      startCity: z.string().trim().min(1, t("validation.startCityRequired")).max(128),
+      startAddress: z.string().trim().min(1, t("validation.startAddressRequired")).max(256),
+      startDescription: z.string().trim().max(512).optional(),
+      startLatitude: z.number().min(-90).max(90).nullable().optional(),
+      startLongitude: z.number().min(-180).max(180).nullable().optional(),
+      destLocationId: z.string().optional(),
+      destCountry: z.string().trim().min(1, t("validation.destCountryRequired")).max(128),
+      destProvince: z.string().trim().max(128).optional(),
+      destCity: z.string().trim().min(1, t("validation.destCityRequired")).max(128),
+      destAddress: z.string().trim().min(1, t("validation.destAddressRequired")).max(256),
+      destDescription: z.string().trim().max(512).optional(),
+      destLatitude: z.number().min(-90).max(90).nullable().optional(),
+      destLongitude: z.number().min(-180).max(180).nullable().optional(),
+      count: z
+        .number({ message: t("validation.countNumber") })
+        .int()
+        .min(1, t("validation.countMin"))
+        .max(50),
+      price: z
+        .number({ message: t("validation.priceNumber") })
+        .min(0, t("validation.priceNonNegative")),
+      startAt: z.string().min(1, t("validation.startAtRequired")),
+      description: z.string().trim().max(512).optional(),
+      luggageSize: z.enum(["None", "Small", "Medium", "Large"]).nullable().optional(),
+      petsAllowed: z.boolean().nullable().optional(),
+      smokingAllowed: z.boolean().nullable().optional(),
+      flexiblePickup: z.boolean().nullable().optional(),
+      stopLocations: isNeed
+        ? z.undefined().optional()
+        : z.array(createStopLocationItemSchema(t)).max(10).optional(),
+      vehicleId: z.string().optional(),
+      vehicleMake: z.string().trim().max(128).optional(),
+      vehicleModel: z.string().trim().max(128).optional(),
+      vehicleColor: z.string().trim().max(64).optional(),
+      vehicleNumber: isNeed
+        ? z.string().trim().max(32).optional()
+        : z.string().trim().min(1, t("validation.vehicleNumberRequired")).max(32),
+      instantBookEnabled: z.boolean().optional(),
+      instantBookVerifiedOnly: z.boolean().optional(),
+      instantBookMinRating: z.number().min(1).max(5).nullable().optional(),
+    })
+    .refine(
+      (data) =>
+        !areWizardLocationsIdentical(
+          {
+            country: data.startCountry,
+            province: data.startProvince,
+            city: data.startCity,
+            address: data.startAddress,
+            description: data.startDescription,
+            latitude: data.startLatitude ?? null,
+            longitude: data.startLongitude ?? null,
+          },
+          {
+            country: data.destCountry,
+            province: data.destProvince,
+            city: data.destCity,
+            address: data.destAddress,
+            description: data.destDescription,
+            latitude: data.destLatitude ?? null,
+            longitude: data.destLongitude ?? null,
+          },
+          data.startLocationId,
+          data.destLocationId,
+          t("common.defaultCountry")
+        ),
+      {
+        message: t("validation.destinationMatchesStart"),
+        path: ["destAddress"],
+      }
+    );
 }
 
 export type EditAdFormValues = z.infer<ReturnType<typeof createEditAdSchema>>;

@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { vi } from "vitest";
 import { CTransportOffers } from "../../configuration";
 import { AppContextProvider } from "../../context/AppContext";
 import TransportOffersIndex from "../../containers/transport-offers/TransportOffersIndex";
+import { setAppLanguage } from "../../i18n";
 import { AlertService } from "../../services/AlertService";
 import { BaseService } from "../../services/BaseService";
 import AdFilterBar, {
@@ -14,8 +15,10 @@ import AdFilterBar, {
 } from "./AdFilterBar";
 
 describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
-  afterEach(() => {
+  afterEach(async () => {
+    cleanup();
     vi.restoreAllMocks();
+    await setAppLanguage("et");
   });
 
   it("parses and builds query strings accurately", () => {
@@ -721,5 +724,57 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText("Page404")).not.toBeInTheDocument();
     expect(createAlertSpy).not.toHaveBeenCalled();
+  });
+
+  it("prevents submitting identical origin and destination cities or coordinates with localized feedback", async () => {
+    const user = userEvent.setup();
+    const onApply = vi.fn();
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: null, firstname: "", lastname: "" },
+            setState: vi.fn(),
+          }}
+        >
+          <AdFilterBar
+            adType="Offer"
+            filters={EMPTY_AD_FILTERS}
+            totalCount={0}
+            loading={false}
+            onApply={onApply}
+            onReset={vi.fn()}
+            onSortChange={vi.fn()}
+          />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const originInput = screen.getByLabelText("Alguskoht");
+    const destInput = screen.getByLabelText("Sihtkoht");
+    await user.type(originInput, "Tallinn");
+    await user.type(destInput, " tallinn ");
+    await user.click(screen.getByRole("button", { name: /^Otsi$/i }));
+
+    expect(onApply).not.toHaveBeenCalled();
+    expect(await screen.findByText("Alguskoht ja sihtkoht ei tohi olla samad")).toBeInTheDocument();
+
+    await act(async () => {
+      await setAppLanguage("en");
+    });
+    expect(
+      await screen.findByText("Origin and destination cannot be the same")
+    ).toBeInTheDocument();
+
+    // Selecting distinct destination clears error and submits
+    const destPresetGroup = screen.getByRole("group", {
+      name: /Destination — Quick cities/i,
+    });
+    await user.click(within(destPresetGroup).getByRole("button", { name: "Tartu" }));
+    expect(screen.queryByText("Origin and destination cannot be the same")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Search$/i }));
+    expect(onApply).toHaveBeenCalledTimes(1);
   });
 });

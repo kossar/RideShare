@@ -183,4 +183,28 @@ public static class AdReferenceHelper
 
         return (true, false, null);
     }
+
+    public static bool AreResolvedLocationsIdentical(
+        Location? resolvedStart,
+        CreateUpdateLocationModel? inlineStart,
+        Location? resolvedDest,
+        CreateUpdateLocationModel? inlineDest)
+    {
+        if (resolvedStart != null && resolvedDest != null)
+        {
+            return EntityComparisonHelper.AreLocationsIdentical(resolvedStart, resolvedDest);
+        }
+
+        if (resolvedStart != null && inlineDest != null)
+        {
+            return EntityComparisonHelper.AreLocationsIdentical(resolvedStart, inlineDest);
+        }
+
+        if (resolvedDest != null && inlineStart != null)
+        {
+            return EntityComparisonHelper.AreLocationsIdentical(resolvedDest, inlineStart);
+        }
+
+        return EntityComparisonHelper.AreLocationsIdentical(inlineStart, inlineDest);
+    }
 }

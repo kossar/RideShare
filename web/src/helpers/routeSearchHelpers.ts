@@ -1,4 +1,5 @@
 import type { GeocodeSuggestionModel } from "../api/types";
+import { areCoordinatesIdentical } from "./adWizardHelpers";
 import { ESTONIAN_CITIES, findCityNameByCoords } from "./estonianCities";
 
 export const QUICK_CITY_PRESETS = ESTONIAN_CITIES.slice(0, 8);
@@ -146,4 +147,40 @@ export function swapRouteEndpoints<T extends RouteEndpointFields>(prev: T): T {
     destLat: prev.originLat ?? "",
     destLng: prev.originLng ?? "",
   };
+}
+
+export function areRouteCoordinatesIdentical(
+  originLat?: string,
+  originLng?: string,
+  destLat?: string,
+  destLng?: string
+): boolean {
+  const oLatStr = originLat?.trim() ?? "";
+  const oLngStr = originLng?.trim() ?? "";
+  const dLatStr = destLat?.trim() ?? "";
+  const dLngStr = destLng?.trim() ?? "";
+  if (!oLatStr || !oLngStr || !dLatStr || !dLngStr) {
+    return false;
+  }
+
+  const oLat = Number(oLatStr);
+  const oLng = Number(oLngStr);
+  const dLat = Number(dLatStr);
+  const dLng = Number(dLngStr);
+  return areCoordinatesIdentical(oLat, oLng, dLat, dLng);
+}
+
+export function hasIdenticalRouteEndpoints(route: RouteEndpointFields): boolean {
+  const originCity = route.originCity.trim().toLowerCase();
+  const destCity = route.destinationCity.trim().toLowerCase();
+  if (originCity && destCity && originCity === destCity) {
+    return true;
+  }
+
+  return areRouteCoordinatesIdentical(
+    route.originLat,
+    route.originLng,
+    route.destLat,
+    route.destLng
+  );
 }

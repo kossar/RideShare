@@ -73,6 +73,10 @@ public class AdFilterParamsValidator : AbstractValidator<AdFilterParams>
             .Must(x => x.DestLat.HasValue == x.DestLng.HasValue)
             .WithMessage("DestLat and DestLng must both be provided together.");
 
+        RuleFor(x => x)
+            .Must(HaveDistinctSearchEndpoints)
+            .WithMessage("Origin and destination cannot be identical.");
+
         RuleFor(x => x.SortBy)
             .Must(AdFilterParams.IsValidSortBy)
             .WithMessage("SortBy must be one of: newest, startAtAsc, priceAsc, priceDesc.")
@@ -95,5 +99,30 @@ public class AdFilterParamsValidator : AbstractValidator<AdFilterParams>
         var fromUtc = fromDate.UtcDateTime;
         var (toBound, isExclusive) = ApiDateInput.GetToDateBound(toDate.Value, toDate.IsDateOnly);
         return isExclusive ? fromUtc < toBound : fromUtc <= toBound;
+    }
+
+    private static bool HaveDistinctSearchEndpoints(AdFilterParams filter)
+    {
+        if (!string.IsNullOrWhiteSpace(filter.OriginCity)
+            && !string.IsNullOrWhiteSpace(filter.DestinationCity)
+            && string.Equals(
+                filter.OriginCity.Trim(),
+                filter.DestinationCity.Trim(),
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (filter.HasFullCorridorSearch()
+            && EntityComparisonHelper.AreCoordinatesIdentical(
+                filter.OriginLat,
+                filter.OriginLng,
+                filter.DestLat,
+                filter.DestLng))
+        {
+            return false;
+        }
+
+        return true;
     }
 }
