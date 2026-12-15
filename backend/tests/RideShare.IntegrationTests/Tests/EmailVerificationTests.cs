@@ -584,6 +584,72 @@ public partial class EmailVerificationTests : IClassFixture<RideShareWebApplicat
     }
 
     [Fact]
+    public async Task UpdateProfile_ExceedingAuthRateLimit_Returns429AndStopsDispatchingVerificationEmails()
+    {
+        var (factory, recorder) = CreateFactoryWithEmailRecorder(enableRateLimiting: true, authPermitLimit: 2);
+        using var _f = factory;
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var initialEmail = $"profile-rl-0_{Guid.NewGuid():N}@rideshare.ee";
+        var regResp = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = initialEmail,
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            FirstName = "Rate",
+            LastName = "Limited"
+        });
+        regResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var jwt = (await regResp.Content.ReadFromJsonAsync<JwtResponse>())!.Token;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+
+        recorder.Sent.Count.Should().Be(1);
+
+        var cycledEmails = new[]
+        {
+            $"profile-rl-1_{Guid.NewGuid():N}@rideshare.ee",
+            $"profile-rl-2_{Guid.NewGuid():N}@rideshare.ee"
+        };
+
+        foreach (var nextEmail in cycledEmails)
+        {
+            var okResp = await client.PutAsJsonAsync("api/v1/Account/Profile", new UpdateProfileRequest
+            {
+                FirstName = "Rate",
+                LastName = "Limited",
+                Email = nextEmail
+            });
+            okResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            var updatedProfile = await okResp.Content.ReadFromJsonAsync<UserProfile>();
+            updatedProfile.Should().NotBeNull();
+            updatedProfile!.JwtResponse.Should().NotBeNull();
+            client.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue("Bearer", updatedProfile.JwtResponse!.Token);
+        }
+
+        recorder.Sent.Count.Should().Be(3);
+
+        var blockedEmail = $"profile-rl-3_{Guid.NewGuid():N}@rideshare.ee";
+        var limitedResp = await client.PutAsJsonAsync("api/v1/Account/Profile", new UpdateProfileRequest
+        {
+            FirstName = "Rate",
+            LastName = "Limited",
+            Email = blockedEmail
+        });
+
+        limitedResp.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        limitedResp.Headers.Contains("Retry-After").Should().BeTrue();
+        limitedResp.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
+
+        recorder.Sent.Count.Should().Be(3);
+        recorder.Sent.Should().NotContain(e => e.ToEmail == blockedEmail);
+
+        var currentProfile = await (await client.GetAsync("api/v1/Account/Profile"))
+            .Content.ReadFromJsonAsync<UserProfile>();
+        currentProfile!.Email.Should().Be(cycledEmails[^1]);
+    }
+
+    [Fact]
     public async Task Register_DeliversVerificationEmailThroughEmailBackgroundService()
     {
         var transport = new RecordingEmailTransport();

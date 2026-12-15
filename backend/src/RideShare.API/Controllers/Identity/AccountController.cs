@@ -195,12 +195,14 @@ public class AccountController : ControllerBase
     [HttpPut]
     [ActionName("Profile")]
     [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+    [EnableRateLimiting("auth")]
     [Produces("application/json")]
     [Consumes("application/json")]
     [ProducesResponseType(typeof(UserProfile), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<UserProfile>> UpdateProfile([FromBody] UpdateProfileRequest dto, CancellationToken cancellationToken)
     {
         var userAgent = Request.Headers.UserAgent.ToString();
