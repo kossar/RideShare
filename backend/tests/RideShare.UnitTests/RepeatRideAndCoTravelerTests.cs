@@ -1,6 +1,11 @@
+using System.Reflection;
 using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using RideShare.Application.DTOs.Ad;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.Helpers;
+using RideShare.Application.Interfaces;
+using RideShare.Application.Services;
 using RideShare.Application.Validators;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
@@ -171,5 +176,116 @@ public class RepeatRideAndCoTravelerTests
         vehSnap.Should().NotBeNull();
         vehSnap!.IsSnapshot.Should().BeTrue();
         vehSnap.Number.Should().Be("999AAA");
+    }
+
+    [Fact]
+    public async Task CloneAsync_WhenRepositoryReturnsNonAdCounterRecord_ReturnsNotFoundWithoutSaving()
+    {
+        var ownerId = Guid.NewGuid();
+        var otherId = Guid.NewGuid();
+        var now = new DateTime(2027, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        var startLoc = new Location { Id = Guid.NewGuid(), UserId = otherId, Country = "Estonia", City = "Tallinn", Address = "Secret 1" };
+        var destLoc = new Location { Id = Guid.NewGuid(), UserId = otherId, Country = "Estonia", City = "Tartu", Address = "Secret 2" };
+        var vehicle = new Vehicle { Id = Guid.NewGuid(), UserId = ownerId, Make = "Skoda", Model = "Octavia", Number = "123ABC" };
+
+        var counterNeed = new TransportNeed
+        {
+            Id = Guid.NewGuid(),
+            UserId = ownerId,
+            IsAd = false,
+            StartLocationId = startLoc.Id,
+            StartLocation = startLoc,
+            DestinationLocationId = destLoc.Id,
+            DestinationLocation = destLoc,
+            PersonCount = 1,
+            Price = 10m,
+            StartAt = now.AddDays(1)
+        };
+        var counterOffer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = ownerId,
+            IsAd = false,
+            StartLocationId = startLoc.Id,
+            StartLocation = startLoc,
+            DestinationLocationId = destLoc.Id,
+            DestinationLocation = destLoc,
+            VehicleId = vehicle.Id,
+            Vehicle = vehicle,
+            AvailableSeatCount = 2,
+            Price = 12m,
+            StartAt = now.AddDays(1)
+        };
+
+        var needRepo = CreateProxy<ITransportNeedRepository>((method, _) => method.Name switch
+        {
+            nameof(ITransportNeedRepository.GetByIdForCloneAsync) => Task.FromResult<TransportNeed?>(counterNeed),
+            _ => throw new NotSupportedException(method.Name)
+        });
+        var offerRepo = CreateProxy<ITransportOfferRepository>((method, _) => method.Name switch
+        {
+            nameof(ITransportOfferRepository.GetByIdForCloneAsync) => Task.FromResult<TransportOffer?>(counterOffer),
+            _ => throw new NotSupportedException(method.Name)
+        });
+        var userRepo = CreateProxy<IUserRepository>((method, _) => method.Name switch
+        {
+            nameof(IUserRepository.IsEmailConfirmedAsync) => Task.FromResult(true),
+            nameof(IUserRepository.GetNoShowCooldownUntilAsync) => Task.FromResult<DateTime?>(null),
+            _ => throw new NotSupportedException(method.Name)
+        });
+        var saveChangesCalled = false;
+        var uow = CreateProxy<IUnitOfWork>((method, args) =>
+        {
+            if (method.Name == $"get_{nameof(IUnitOfWork.TransportNeeds)}") return needRepo;
+            if (method.Name == $"get_{nameof(IUnitOfWork.TransportOffers)}") return offerRepo;
+            if (method.Name == $"get_{nameof(IUnitOfWork.Users)}") return userRepo;
+            if (method.Name == nameof(IUnitOfWork.SaveChangesAsync))
+            {
+                saveChangesCalled = true;
+                return Task.FromResult(0);
+            }
+
+            if (method.Name == nameof(IUnitOfWork.ExecuteInTransactionAsync))
+            {
+                var action = args![0]!;
+                var ct = (CancellationToken)args[1]!;
+                return action.GetType().GetMethod("Invoke")!.Invoke(action, [ct]);
+            }
+
+            throw new NotSupportedException(method.Name);
+        });
+        var savedAlerts = CreateProxy<ISavedAlertService>((method, _) => throw new NotSupportedException(method.Name));
+        var lifecycle = CreateProxy<IMatchLifecycleService>((method, _) => throw new NotSupportedException(method.Name));
+        var clock = new FixedTimeProvider(now);
+
+        var needService = new TransportNeedService(uow, savedAlerts, lifecycle, NullLogger<TransportNeedService>.Instance, clock);
+        var offerService = new TransportOfferService(uow, savedAlerts, lifecycle, NullLogger<TransportOfferService>.Instance, clock);
+
+        var request = new CloneTransportAdRequest { StartAt = now.AddDays(3), ReverseRoute = false, CopyStopLocations = true };
+        var needResult = await needService.CloneAsync(counterNeed.Id, request, ownerId);
+        var offerResult = await offerService.CloneAsync(counterOffer.Id, request, ownerId);
+
+        needResult.Outcome.Should().Be(ServiceOutcome.NotFound);
+        offerResult.Outcome.Should().Be(ServiceOutcome.NotFound);
+        saveChangesCalled.Should().BeFalse();
+    }
+
+    private static T CreateProxy<T>(Func<MethodInfo, object?[]?, object?> handler) where T : class
+    {
+        var proxy = DispatchProxy.Create<T, FakeProxy>();
+        ((FakeProxy)(object)proxy).Handler = handler;
+        return proxy;
+    }
+
+    private sealed class FixedTimeProvider(DateTime utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc));
+    }
+
+    public class FakeProxy : DispatchProxy
+    {
+        internal Func<MethodInfo, object?[]?, object?> Handler { get; set; } = default!;
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => Handler(targetMethod!, args);
     }
 }

@@ -229,6 +229,23 @@ public class RepeatRideAndCoTravelerIntegrationTests : IClassFixture<RideShareWe
         reversedNeed.PetsAllowed.Should().BeTrue();
         reversedNeed.LuggageSize.Should().Be("Small");
 
+        // 6.5. Forward Offer clone with CopyStopLocations = true preserves stop order, offsets, and fares
+        var forwardOfferResp = await owner.PostAsJsonAsync($"api/v1/TransportOffers/{pastOfferId}/clone", new CloneTransportAdRequest
+        {
+            StartAt = futureAt.AddHours(4),
+            ReverseRoute = false,
+            CopyStopLocations = true
+        });
+        forwardOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var forwardOffer = await forwardOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>(CaseInsensitiveJsonOptions);
+        forwardOffer!.StartLocation!.City.Should().Be("Tallinn");
+        forwardOffer.DestinationLocation!.City.Should().Be("Tartu");
+        forwardOffer.StopLocations.Should().HaveCount(2);
+        forwardOffer.StopLocations![0].City.Should().Be("Mäo");
+        forwardOffer.StopLocations[0].EstimatedOffsetMinutes.Should().Be(55);
+        forwardOffer.StopLocations[0].PriceFromStart.Should().Be(7m);
+        forwardOffer.StopLocations[1].City.Should().Be("Põltsamaa");
+
         // 7. Original past Offer and Need are untouched
         using (var verifyScope = factory.Services.CreateScope())
         {
@@ -456,5 +473,153 @@ public class RepeatRideAndCoTravelerIntegrationTests : IClassFixture<RideShareWe
 
         var matchByIdForPax = await (await passenger.GetAsync($"api/v1/Transports/{activeMatchId}")).Content.ReadFromJsonAsync<TransportMatchModel>(CaseInsensitiveJsonOptions);
         matchByIdForPax!.PriorCompletedRidesWithViewer.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task CloneCounterRecords_FromRequestForOfferAndOfferForNeed_ReturnNotFoundWithoutCopyingLocationsOrExposingAddresses()
+    {
+        using var factory = _factory.WithWebHostBuilder(b =>
+            b.UseSetting("test_database_name", Guid.NewGuid().ToString()));
+        var (driver, driverId) = await CreateUserClientAsync(factory, $"drv-clone-{Guid.NewGuid():N}@rideshare.ee", "Jaan", "Driver");
+        using var _d = driver;
+        var (passenger, passengerId) = await CreateUserClientAsync(factory, $"pax-clone-{Guid.NewGuid():N}@rideshare.ee", "Kati", "Passenger");
+        using var _p = passenger;
+
+        var futureAt = DateTime.UtcNow.AddDays(3);
+
+        // 1. Driver posts a public TransportOffer with private street addresses; passenger submits RequestForOffer
+        var createOfferResp = await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Driver Secret Pickup 42",
+                Latitude = 59.437,
+                Longitude = 24.7536
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tartu",
+                Address = "Driver Secret Dropoff 99",
+                Latitude = 58.378,
+                Longitude = 26.729
+            },
+            Vehicle = new CreateUpdateVehicleModel
+            {
+                Make = "Skoda",
+                Model = "Octavia",
+                Color = "Blue",
+                DefaultSeatCount = 4,
+                Number = "123XYZ"
+            },
+            AvailableSeatCount = 3,
+            Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = futureAt
+        });
+        createOfferResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var createdOffer = await createOfferResp.Content.ReadFromJsonAsync<TransportOfferModel>(CaseInsensitiveJsonOptions);
+
+        var requestResp = await passenger.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{createdOffer!.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1
+        });
+        requestResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var requestMatch = await requestResp.Content.ReadFromJsonAsync<TransportMatchModel>(CaseInsensitiveJsonOptions);
+        var counterNeedId = requestMatch!.TransportNeedId;
+
+        // Passenger attempts to clone their own counter-Need (IsAd = false) before acceptance -> 404 NotFound, no address leak, no Location copy
+        var cloneCounterNeedResp = await passenger.PostAsJsonAsync($"api/v1/TransportNeeds/{counterNeedId}/clone", new CloneTransportAdRequest
+        {
+            StartAt = futureAt.AddDays(1),
+            ReverseRoute = false
+        });
+        cloneCounterNeedResp.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var cloneCounterNeedBody = await cloneCounterNeedResp.Content.ReadAsStringAsync();
+        cloneCounterNeedBody.Should().NotContain("Driver Secret Pickup 42");
+        cloneCounterNeedBody.Should().NotContain("Driver Secret Dropoff 99");
+
+        // 2. Passenger posts a public TransportNeed with private street addresses; driver submits OfferForNeed
+        var createNeedResp = await passenger.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Pärnu",
+                Address = "Passenger Secret Pickup 7",
+                Latitude = 58.3859,
+                Longitude = 24.4971
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Passenger Secret Dropoff 88",
+                Latitude = 59.437,
+                Longitude = 24.7536
+            },
+            PersonCount = 1,
+            Price = 14m,
+            IsAd = true,
+            StartAt = futureAt.AddHours(2)
+        });
+        createNeedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var createdNeed = await createNeedResp.Content.ReadFromJsonAsync<TransportNeedModel>(CaseInsensitiveJsonOptions);
+
+        var offerForNeedResp = await driver.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{createdNeed!.Id}", new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel
+            {
+                Make = "Volvo",
+                Model = "V60",
+                Color = "Silver",
+                DefaultSeatCount = 4,
+                Number = "987ZYX"
+            },
+            AvailableSeatCount = 2,
+            Price = 14m
+        });
+        offerForNeedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offerMatch = await offerForNeedResp.Content.ReadFromJsonAsync<TransportMatchModel>(CaseInsensitiveJsonOptions);
+        var counterOfferId = offerMatch!.TransportOfferId;
+
+        // Driver attempts to clone their own counter-Offer (IsAd = false) before acceptance -> 404 NotFound, no address leak, no Location copy
+        var cloneCounterOfferResp = await driver.PostAsJsonAsync($"api/v1/TransportOffers/{counterOfferId}/clone", new CloneTransportAdRequest
+        {
+            StartAt = futureAt.AddDays(2),
+            ReverseRoute = false,
+            CopyStopLocations = true
+        });
+        cloneCounterOfferResp.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var cloneCounterOfferBody = await cloneCounterOfferResp.Content.ReadAsStringAsync();
+        cloneCounterOfferBody.Should().NotContain("Passenger Secret Pickup 7");
+        cloneCounterOfferBody.Should().NotContain("Passenger Secret Dropoff 88");
+
+        // 3. Verify DB state: no snapshot locations or cloned ads were created from counter-records
+        using var verifyScope = factory.Services.CreateScope();
+        var db = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var counterNeed = await db.TransportNeed.AsNoTracking().SingleAsync(n => n.Id == counterNeedId);
+        counterNeed.IsAd.Should().BeFalse();
+
+        var counterOffer = await db.TransportOffer.AsNoTracking().SingleAsync(o => o.Id == counterOfferId);
+        counterOffer.IsAd.Should().BeFalse();
+
+        (await db.TransportNeed.AsNoTracking().CountAsync(n => n.UserId == passengerId))
+            .Should().Be(2); // 1 counter-Need + 1 legitimate public Need created in step 2
+        (await db.TransportOffer.AsNoTracking().CountAsync(o => o.UserId == driverId))
+            .Should().Be(2); // 1 legitimate public Offer created in step 1 + 1 counter-Offer
+
+        (await db.Location.AsNoTracking().AnyAsync(l =>
+                l.UserId == passengerId
+                && (l.Address == "Driver Secret Pickup 42" || l.Address == "Driver Secret Dropoff 99")))
+            .Should().BeFalse();
+        (await db.Location.AsNoTracking().AnyAsync(l =>
+                l.UserId == driverId
+                && (l.Address == "Passenger Secret Pickup 7" || l.Address == "Passenger Secret Dropoff 88")))
+            .Should().BeFalse();
     }
 }

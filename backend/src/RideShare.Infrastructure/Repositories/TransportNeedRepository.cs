@@ -673,7 +673,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
         return ReadOnlyQueryable
             .Include(tn => tn.StartLocation)
             .Include(tn => tn.DestinationLocation)
-            .FirstOrDefaultAsync(tn => tn.Id == id, cancellationToken);
+            .FirstOrDefaultAsync(tn => tn.IsAd && tn.Id == id, cancellationToken);
     }
 
     public async Task LockForUpdateAsync(TransportNeed need, CancellationToken cancellationToken = default)

@@ -226,7 +226,7 @@ public class TransportNeedService : ITransportNeedService
         var cloned = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             var source = await _unitOfWork.TransportNeeds.GetByIdForCloneAsync(id, ct);
-            if (source == null)
+            if (source == null || !source.IsAd)
             {
                 return (
                     Dto: (TransportNeedModel?)null,

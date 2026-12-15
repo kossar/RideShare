@@ -284,7 +284,7 @@ public class TransportOfferService : ITransportOfferService
         var cloned = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             var source = await _unitOfWork.TransportOffers.GetByIdForCloneAsync(id, ct);
-            if (source == null)
+            if (source == null || !source.IsAd)
             {
                 return (
                     Dto: (TransportOfferModel?)null,
