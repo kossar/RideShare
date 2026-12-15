@@ -29,6 +29,7 @@ public class TransportAdListModel
     public string? ScheduleName { get; set; }
     public bool UserCanView { get; set; }
     public string? PosterFirstName { get; set; }
+    public string? PosterAvatarUrl { get; set; }
     public bool PosterEmailConfirmed { get; set; }
     public double? PosterAverageRating { get; set; }
     public int PosterReviewCount { get; set; }

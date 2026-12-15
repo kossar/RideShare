@@ -1,0 +1,26 @@
+namespace RideShare.Application.Interfaces;
+
+/// <summary>
+/// Represents a stored file's internal storage key and client-accessible public URL.
+/// </summary>
+public sealed record StoredFileResult(
+    string StorageKey,
+    string PublicUrl);
+
+/// <summary>
+/// Abstraction for storing and deleting uploaded media files across storage providers (local disk, S3/R2, Azure Blob).
+/// Implementations must always generate safe random filenames and never trust caller-supplied paths.
+/// </summary>
+public interface IFileStorageService
+{
+    Task<StoredFileResult> SaveAsync(
+        Stream content,
+        string contentType,
+        string fileExtension,
+        string? category = null,
+        CancellationToken cancellationToken = default);
+
+    Task DeleteAsync(
+        string? fileUrlOrKey,
+        CancellationToken cancellationToken = default);
+}

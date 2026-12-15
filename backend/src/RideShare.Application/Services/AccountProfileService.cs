@@ -17,6 +17,8 @@ public sealed class AccountProfileService : IAccountProfileService
     private readonly IUnitOfWork _unitOfWork;
     private readonly IEmailSender _emailSender;
     private readonly IFrontendUrlProvider _frontendUrlProvider;
+    private readonly IAvatarImageProcessor? _avatarImageProcessor;
+    private readonly IFileStorageService? _fileStorageService;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<AccountProfileService> _logger;
 
@@ -29,7 +31,9 @@ public sealed class AccountProfileService : IAccountProfileService
         IEmailSender emailSender,
         IFrontendUrlProvider frontendUrlProvider,
         TimeProvider? timeProvider = null,
-        ILogger<AccountProfileService>? logger = null)
+        ILogger<AccountProfileService>? logger = null,
+        IAvatarImageProcessor? avatarImageProcessor = null,
+        IFileStorageService? fileStorageService = null)
     {
         _identityGateway = identityGateway;
         _sessionService = sessionService;
@@ -38,6 +42,8 @@ public sealed class AccountProfileService : IAccountProfileService
         _unitOfWork = unitOfWork;
         _emailSender = emailSender;
         _frontendUrlProvider = frontendUrlProvider;
+        _avatarImageProcessor = avatarImageProcessor;
+        _fileStorageService = fileStorageService;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger ?? NullLogger<AccountProfileService>.Instance;
     }
@@ -198,6 +204,124 @@ public sealed class AccountProfileService : IAccountProfileService
         return ServiceResult.Ok(txResult.Data.Response);
     }
 
+    public async Task<ServiceResult<AvatarResponse>> UploadAvatarAsync(
+        Guid userId,
+        Stream? content,
+        long length,
+        string? contentType,
+        CancellationToken cancellationToken = default)
+    {
+        if (_avatarImageProcessor == null || _fileStorageService == null)
+        {
+            throw new InvalidOperationException("Avatar processing and file storage services must be configured.");
+        }
+
+        var appUser = await _identityGateway.FindByIdAsync(userId, cancellationToken);
+        if (appUser == null || appUser.IsDeleted)
+        {
+            return ServiceResult.NotFound<AvatarResponse>("User profile not found.");
+        }
+
+        var processedResult = await _avatarImageProcessor.ValidateAndNormalizeAsync(
+            content,
+            length,
+            contentType,
+            cancellationToken);
+        if (!processedResult.IsSuccess)
+        {
+            return processedResult.ToFailure<AvatarResponse>();
+        }
+
+        var processed = processedResult.Data;
+        await using var processedStream = new MemoryStream(processed.Content, writable: false);
+        var stored = await _fileStorageService.SaveAsync(
+            processedStream,
+            processed.ContentType,
+            processed.FileExtension,
+            category: "avatars",
+            cancellationToken);
+
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var updateResult = await _identityGateway.UpdateAvatarUrlAsync(
+            userId,
+            stored.PublicUrl,
+            now,
+            cancellationToken);
+        if (!updateResult.IsSuccess)
+        {
+            await DeleteStoredFileSafelyAsync(stored.PublicUrl);
+            return updateResult.ToFailure<AvatarResponse>();
+        }
+
+        var previousAvatarUrl = updateResult.Data.PreviousAvatarUrl;
+        if (!string.IsNullOrWhiteSpace(previousAvatarUrl)
+            && !string.Equals(previousAvatarUrl, stored.PublicUrl, StringComparison.Ordinal))
+        {
+            await DeleteStoredFileSafelyAsync(previousAvatarUrl);
+        }
+
+        _logger.LogInformation("Updated avatar for user {UserId}", userId);
+        return ServiceResult.Ok(new AvatarResponse { AvatarUrl = stored.PublicUrl });
+    }
+
+    public async Task<ServiceResult> DeleteAvatarAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        if (_fileStorageService == null)
+        {
+            throw new InvalidOperationException("File storage service must be configured.");
+        }
+
+        var appUser = await _identityGateway.FindByIdAsync(userId, cancellationToken);
+        if (appUser == null || appUser.IsDeleted)
+        {
+            return ServiceResult.NotFound("User profile not found.");
+        }
+
+        if (string.IsNullOrWhiteSpace(appUser.AvatarUrl))
+        {
+            return ServiceResult.Ok();
+        }
+
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var updateResult = await _identityGateway.UpdateAvatarUrlAsync(
+            userId,
+            avatarUrl: null,
+            now,
+            cancellationToken);
+        if (!updateResult.IsSuccess)
+        {
+            return updateResult.ToFailure();
+        }
+
+        var previousAvatarUrl = updateResult.Data.PreviousAvatarUrl ?? appUser.AvatarUrl;
+        if (!string.IsNullOrWhiteSpace(previousAvatarUrl))
+        {
+            await DeleteStoredFileSafelyAsync(previousAvatarUrl);
+        }
+
+        _logger.LogInformation("Deleted avatar for user {UserId}", userId);
+        return ServiceResult.Ok();
+    }
+
+    private async Task DeleteStoredFileSafelyAsync(string fileUrlOrKey)
+    {
+        if (_fileStorageService == null || string.IsNullOrWhiteSpace(fileUrlOrKey))
+        {
+            return;
+        }
+
+        try
+        {
+            await _fileStorageService.DeleteAsync(fileUrlOrKey, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(ex, "Best-effort deletion of avatar file {AvatarUrl} failed", fileUrlOrKey);
+        }
+    }
+
     private static UserProfile MapToUserProfile(
         AccountUserInfo user,
         IReadOnlyList<string> roles,
@@ -214,6 +338,7 @@ public sealed class AccountProfileService : IAccountProfileService
             Email = user.Email,
             PhoneNumber = user.PhoneNumber,
             PreferredLocale = user.PreferredLocale,
+            AvatarUrl = user.AvatarUrl,
             CreatedAt = user.CreatedAt,
             EmailConfirmed = user.EmailConfirmed,
             AverageRating = averageRating,

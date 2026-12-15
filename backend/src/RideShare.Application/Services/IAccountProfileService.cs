@@ -22,4 +22,15 @@ public interface IAccountProfileService
         string? userAgent = null,
         Guid? currentSessionId = null,
         CancellationToken cancellationToken = default);
+
+    Task<ServiceResult<AvatarResponse>> UploadAvatarAsync(
+        Guid userId,
+        Stream? content,
+        long length,
+        string? contentType,
+        CancellationToken cancellationToken = default);
+
+    Task<ServiceResult> DeleteAvatarAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
 }

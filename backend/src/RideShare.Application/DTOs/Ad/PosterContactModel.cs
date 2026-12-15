@@ -4,6 +4,7 @@ public class PosterContactModel
 {
     public string FirstName { get; set; } = default!;
     public string? LastName { get; set; }
+    public string? AvatarUrl { get; set; }
     public string? Email { get; set; }
     public string? PhoneNumber { get; set; }
     public bool ContactUnlocked { get; set; }

@@ -301,6 +301,38 @@ public sealed class IdentityAccountGateway : IIdentityAccountGateway
         return roles.ToArray();
     }
 
+    public async Task<ServiceResult<UpdateAvatarUrlOutcome>> UpdateAvatarUrlAsync(
+        Guid userId,
+        string? avatarUrl,
+        DateTime modifiedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (avatarUrl is { Length: > 512 })
+        {
+            return ServiceResult.BadRequest<UpdateAvatarUrlOutcome>("Avatar URL exceeds maximum length of 512 characters.");
+        }
+
+        var appUser = await _userManager.FindByIdAsync(userId.ToString());
+        if (appUser == null || appUser.IsDeleted)
+        {
+            return ServiceResult.NotFound<UpdateAvatarUrlOutcome>("User profile not found.");
+        }
+
+        var previousAvatarUrl = appUser.AvatarUrl;
+        appUser.AvatarUrl = avatarUrl;
+        appUser.ModifiedAt = modifiedAtUtc;
+
+        var updateResult = await _userManager.UpdateAsync(appUser);
+        if (!updateResult.Succeeded)
+        {
+            return ServiceResult.BadRequest<UpdateAvatarUrlOutcome>(
+                ExtractIdentityErrors(updateResult, "Failed to update avatar."));
+        }
+
+        return ServiceResult.Ok(new UpdateAvatarUrlOutcome(previousAvatarUrl));
+    }
+
     public async Task<ServiceResult> SoftDeleteAndAnonymizeAsync(
         Guid userId,
         string anonymizedEmail,
@@ -318,6 +350,7 @@ public sealed class IdentityAccountGateway : IIdentityAccountGateway
         appUser.LastName = "User";
         appUser.PhoneNumber = null;
         appUser.PreferredLocale = null;
+        appUser.AvatarUrl = null;
         appUser.PhoneNumberConfirmed = false;
         appUser.EmailConfirmed = false;
         appUser.IsDeleted = true;
@@ -364,7 +397,8 @@ public sealed class IdentityAccountGateway : IIdentityAccountGateway
             user.CreatedAt,
             user.EmailConfirmed,
             user.IsDeleted,
-            user.NoShowCooldownUntilUtc);
+            user.NoShowCooldownUntilUtc,
+            user.AvatarUrl);
 
     private static string[] ExtractIdentityErrors(IdentityResult result, string fallback)
     {

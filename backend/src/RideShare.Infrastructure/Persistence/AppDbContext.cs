@@ -75,6 +75,7 @@ public class AppDbContext : IdentityDbContext<
         builder.Entity<User>().Property(u => u.Email).HasMaxLength(128);
         builder.Entity<User>().Property(u => u.PhoneNumber).HasMaxLength(64);
         builder.Entity<User>().Property(u => u.PreferredLocale).HasMaxLength(16);
+        builder.Entity<User>().Property(u => u.AvatarUrl).HasMaxLength(512);
         builder.Entity<User>().Property(u => u.DepartureReminderMinutes).HasMaxLength(128);
         builder.Entity<Role>().Property(r => r.DisplayName).HasMaxLength(64);
 

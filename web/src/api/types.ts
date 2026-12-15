@@ -11,6 +11,7 @@ export type RefreshTokenRequest =
 export type LogoutRequest = ApiSchemas["RideShare.Application.DTOs.Identity.LogoutRequest"];
 export type SessionModel = ApiSchemas["RideShare.Application.DTOs.Identity.SessionModel"];
 export type UserProfileResponse = ApiSchemas["RideShare.Application.DTOs.Identity.UserProfile"];
+export type AvatarResponse = ApiSchemas["RideShare.Application.DTOs.Identity.AvatarResponse"];
 export type PublicUserProfileModel =
   ApiSchemas["RideShare.Application.DTOs.Identity.PublicUserProfileModel"];
 export type UpdateProfileRequest =

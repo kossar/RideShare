@@ -456,6 +456,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
             ScheduleName = tn.Schedule != null && !tn.Schedule.IsDeleted ? tn.Schedule.Name : null,
             UserCanView = canView,
             PosterFirstName = tn.User != null ? tn.User.FirstName : null,
+            PosterAvatarUrl = tn.User != null ? tn.User.AvatarUrl : null,
             PosterEmailConfirmed = tn.User != null && tn.User.EmailConfirmed,
             PosterReviewCount = tn.User != null
                 ? tn.User.ReviewsReceived!.Count(r => !r.IsDeleted && r.IsPublished)
@@ -546,6 +547,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                     {
                         FirstName = tn.User.FirstName,
                         LastName = hasViewer ? tn.User.LastName : null,
+                        AvatarUrl = tn.User.AvatarUrl,
                         Email = contactUnlocked ? tn.User.Email : null,
                         PhoneNumber = contactUnlocked ? tn.User.PhoneNumber : null,
                         ContactUnlocked = contactUnlocked,

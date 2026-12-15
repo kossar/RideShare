@@ -24,6 +24,7 @@ import { formatMatchedStopLabel } from "../../helpers/multiStopHelpers";
 import { formatVehicleTitle } from "../../helpers/adWizardHelpers";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
+import UserAvatar from "../common/UserAvatar";
 import RatingBadge from "../reviews/RatingBadge";
 import ReliabilityBadges from "../reviews/ReliabilityBadges";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
@@ -197,6 +198,14 @@ export const MatchCard = ({
           sx={{ mb: 1 }}
         >
           <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+            {match.submitter ? (
+              <UserAvatar
+                firstName={match.submitter.firstName}
+                lastName={match.submitter.lastName}
+                avatarUrl={match.submitter.avatarUrl}
+                size={32}
+              />
+            ) : null}
             <Typography variant="subtitle1" fontWeight={600}>
               {match.submitterUserId && submitterName ? (
                 <Link

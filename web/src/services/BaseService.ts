@@ -347,6 +347,32 @@ export abstract class BaseService {
     );
   }
 
+  static async postForm<TEntity>(
+    apiEndPoint: string,
+    formData: FormData,
+    jwt?: string,
+    signal?: AbortSignal
+  ): Promise<IFetchResponse<TEntity>> {
+    const config: AxiosRequestConfig = BaseService.getAxiosConfiguration(jwt, signal) ?? {};
+    config.headers = {
+      ...(config.headers as Record<string, unknown> | undefined),
+      "Content-Type": "multipart/form-data",
+    };
+    config.transformRequest = [
+      (data, headers) => {
+        if (headers && typeof headers.delete === "function") {
+          headers.delete("Content-Type");
+        }
+        return data;
+      },
+    ];
+    return this.executeRequest(
+      () => this.axios.post<TEntity>(apiEndPoint, formData, config),
+      "errors.requestFailed",
+      signal
+    );
+  }
+
   static async getAll<TEntity>(
     apiEndPoint: string,
     jwt?: string | null,

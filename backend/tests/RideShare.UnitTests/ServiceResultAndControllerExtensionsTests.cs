@@ -266,6 +266,8 @@ public class ServiceResultAndControllerExtensionsTests
         public Task<ServiceResult<UserProfile>> GetProfileAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult<UserProfile>> UpdateProfileAsync(Guid userId, UpdateProfileRequest dto, string? userAgent = null, Guid? currentSessionId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceResult<JwtResponse>> ChangePasswordAsync(Guid userId, ChangePasswordRequest dto, string? userAgent = null, Guid? currentSessionId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ServiceResult<AvatarResponse>> UploadAvatarAsync(Guid userId, Stream? content, long length, string? contentType, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ServiceResult> DeleteAvatarAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class StubAccountPrivacyService : IAccountPrivacyService

@@ -214,6 +214,52 @@ public class AccountController : ControllerBase
     }
 
     /// <summary>
+    /// Uploads or replaces the authenticated user's profile avatar image (JPEG, PNG, or WebP, max 2 MB).
+    /// </summary>
+    [HttpPost]
+    [ActionName("Avatar")]
+    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+    [EnableRateLimiting("write")]
+    [RequestSizeLimit(10 * 1024 * 1024)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 10 * 1024 * 1024)]
+    [Produces("application/json")]
+    [Consumes("multipart/form-data")]
+    [ProducesResponseType(typeof(AvatarResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<AvatarResponse>> UploadAvatar(
+        IFormFile? file,
+        CancellationToken cancellationToken)
+    {
+        await using var stream = file?.OpenReadStream();
+        var result = await _accountProfileService.UploadAvatarAsync(
+            User.GetUserId()!.Value,
+            stream,
+            file?.Length ?? 0,
+            file?.ContentType,
+            cancellationToken);
+        return this.ToActionResult(result);
+    }
+
+    /// <summary>
+    /// Removes the authenticated user's profile avatar image.
+    /// </summary>
+    [HttpDelete]
+    [ActionName("Avatar")]
+    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+    [Produces("application/json")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeleteAvatar(CancellationToken cancellationToken)
+    {
+        var result = await _accountProfileService.DeleteAvatarAsync(User.GetUserId()!.Value, cancellationToken);
+        return this.ToNoContentActionResult(result);
+    }
+
+    /// <summary>
     /// Changes the authenticated user's password and returns a refreshed JWT token.
     /// </summary>
     [HttpPost]

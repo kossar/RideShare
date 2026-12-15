@@ -4,7 +4,8 @@ public sealed record PublicUserBasicInfo(
     Guid Id,
     string FirstName,
     DateTime CreatedAt,
-    bool EmailConfirmed);
+    bool EmailConfirmed,
+    string? AvatarUrl = null);
 
 public interface IUserRepository
 {

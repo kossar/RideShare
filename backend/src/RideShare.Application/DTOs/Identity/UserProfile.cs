@@ -8,6 +8,7 @@ public class UserProfile
     public string Email { get; set; } = default!;
     public string? PhoneNumber { get; set; }
     public string? PreferredLocale { get; set; }
+    public string? AvatarUrl { get; set; }
     public DateTime CreatedAt { get; set; }
     public bool EmailConfirmed { get; set; }
     public double? AverageRating { get; set; }

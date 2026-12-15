@@ -1,5 +1,6 @@
 import { vi } from "vitest";
 import {
+  CAccountAvatar,
   CAccountBlocks,
   CAccountExportData,
   CAccountSessions,
@@ -282,5 +283,35 @@ describe("AccountService API methods", () => {
     );
     expect(deleteSpy).toHaveBeenCalledWith(CAccountSessions, "sess-1", "jwt-2");
     expect(deleteResourceSpy).toHaveBeenCalledWith(CAccountSessions, "jwt-2");
+  });
+
+  it("uploads and deletes profile avatar via BaseService", async () => {
+    const postFormSpy = vi.spyOn(BaseService, "postForm").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { avatarUrl: "/api/uploads/avatars/test.jpg" },
+    });
+    const deleteResourceSpy = vi.spyOn(BaseService, "deleteResource").mockResolvedValue({
+      ok: true,
+      statusCode: 204,
+    });
+
+    const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], "photo.jpg", {
+      type: "image/jpeg",
+    });
+    const uploadRes = await AccountService.uploadAvatar(file, "jwt-token");
+    await AccountService.deleteAvatar("jwt-token");
+
+    expect(uploadRes.ok).toBe(true);
+    expect(uploadRes.data?.avatarUrl).toBe("/api/uploads/avatars/test.jpg");
+    expect(postFormSpy).toHaveBeenCalledWith(
+      CAccountAvatar,
+      expect.any(FormData),
+      "jwt-token",
+      undefined
+    );
+    const sentForm = postFormSpy.mock.calls[0][1];
+    expect(sentForm.get("file")).toBe(file);
+    expect(deleteResourceSpy).toHaveBeenCalledWith(CAccountAvatar, "jwt-token");
   });
 });

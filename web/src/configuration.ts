@@ -15,6 +15,29 @@ export function resolveRealtimeHubUrl(apiBaseUrl = ApiBaseUrl): string {
   return `${prefix}hubs/rides`;
 }
 
+export function resolveAssetUrl(url?: string | null, apiBaseUrl = ApiBaseUrl): string | undefined {
+  const trimmed = url?.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) {
+    return undefined;
+  }
+  const normalizedBase = resolveApiBaseUrl(apiBaseUrl);
+  if (/^https?:\/\//i.test(normalizedBase)) {
+    try {
+      const origin = new URL(normalizedBase).origin;
+      return `${origin}${trimmed}`;
+    } catch {
+      return trimmed;
+    }
+  }
+  return trimmed;
+}
+
 export const ApiBaseUrl = resolveApiBaseUrl(import.meta.env.VITE_API_BASE_URL);
 export const RealtimeHubUrl = resolveRealtimeHubUrl(ApiBaseUrl);
 
@@ -26,6 +49,7 @@ export const CRefresh = "Account/Refresh";
 export const CLogout = "Account/Logout";
 export const CAccountSessions = "Account/Sessions";
 export const CProfile = "Account/Profile";
+export const CAccountAvatar = "Account/Avatar";
 export const CChangePassword = "Account/ChangePassword";
 export const CForgotPassword = "Account/ForgotPassword";
 export const CResetPassword = "Account/ResetPassword";
