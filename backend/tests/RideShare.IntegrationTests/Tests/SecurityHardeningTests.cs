@@ -95,6 +95,7 @@ public class SecurityHardeningTests : IClassFixture<RideShareWebApplicationFacto
             Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Polo", Number = "222SEC" },
             AvailableSeatCount = 3,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -321,6 +322,7 @@ public class SecurityHardeningTests : IClassFixture<RideShareWebApplicationFacto
                 },
                 AvailableSeatCount = 3,
                 Price = 20m,
+                AcceptedPaymentMethods = ["Cash"],
                 IsAd = true,
                 StartAt = DateTime.UtcNow.AddDays(4)
             });

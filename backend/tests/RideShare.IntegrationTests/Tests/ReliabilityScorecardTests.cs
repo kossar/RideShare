@@ -101,6 +101,7 @@ public class ReliabilityScorecardTests : IClassFixture<RideShareWebApplicationFa
             Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = "111AAA" },
             AvailableSeatCount = 3,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -149,6 +150,7 @@ public class ReliabilityScorecardTests : IClassFixture<RideShareWebApplicationFa
             Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "222BBB" },
             AvailableSeatCount = 2,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -209,6 +211,7 @@ public class ReliabilityScorecardTests : IClassFixture<RideShareWebApplicationFa
             Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = "111AAA" },
             AvailableSeatCount = 2,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddHours(6)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -230,6 +233,7 @@ public class ReliabilityScorecardTests : IClassFixture<RideShareWebApplicationFa
             Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "222BBB" },
             AvailableSeatCount = 2,
             Price = 11m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddHours(4)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -259,6 +263,7 @@ public class ReliabilityScorecardTests : IClassFixture<RideShareWebApplicationFa
             Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "222BBB" },
             AvailableSeatCount = 2,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddHours(8)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -337,6 +342,7 @@ public class ReliabilityScorecardTests : IClassFixture<RideShareWebApplicationFa
             Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = "111AAA" },
             AvailableSeatCount = 3,
             Price = 14m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(5)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -389,6 +395,7 @@ public class ReliabilityScorecardTests : IClassFixture<RideShareWebApplicationFa
             Vehicle = new CreateUpdateVehicleModel { Make = "Opel", Model = "Astra", Number = "333CCC" },
             AvailableSeatCount = 2,
             Price = 9m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(7)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -480,6 +487,7 @@ public class ReliabilityScorecardTests : IClassFixture<RideShareWebApplicationFa
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "111VVV" },
             AvailableSeatCount = 3,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -509,6 +517,7 @@ public class ReliabilityScorecardTests : IClassFixture<RideShareWebApplicationFa
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "111VVV" },
             AvailableSeatCount = 3,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddHours(6)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -575,6 +584,7 @@ public class ReliabilityScorecardTests : IClassFixture<RideShareWebApplicationFa
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "111VVV" },
             AvailableSeatCount = 3,
             Price = 14m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = occ1Start,
             RecurrenceDates = [occ2Start],

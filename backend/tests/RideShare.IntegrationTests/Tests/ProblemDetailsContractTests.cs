@@ -165,6 +165,7 @@ public class ProblemDetailsContractTests : IClassFixture<RideShareWebApplication
             Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = "123ABC" },
             AvailableSeatCount = 2,
             Price = 10,
+            AcceptedPaymentMethods = ["Cash"],
             StartAt = DateTime.UtcNow.AddDays(1)
         });
         var putOfferProblem = await AssertValidationProblemDetailsAsync(putOfferResp, ApiErrorCodes.RouteBodyIdMismatch);

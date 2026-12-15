@@ -49,6 +49,7 @@ const SAVED_LOCATIONS: LocationModel[] = [
 
 const RECENT_ADS: TransportAdListModel[] = [
   {
+    acceptedPaymentMethods: ["Cash"],
     id: "ad-1",
     startLocationCity: "Tallinn",
     destinationLocationCity: "Tartu",
@@ -72,6 +73,7 @@ const RECENT_ADS: TransportAdListModel[] = [
     unreadMessageCount: 0,
   },
   {
+    acceptedPaymentMethods: ["Cash"],
     id: "ad-2",
     startLocationCity: "Tartu",
     destinationLocationCity: "Tallinn",
@@ -95,6 +97,7 @@ const RECENT_ADS: TransportAdListModel[] = [
     unreadMessageCount: 0,
   },
   {
+    acceptedPaymentMethods: ["Cash"],
     id: "ad-3",
     startLocationCity: "Tallinn",
     destinationLocationCity: "Pärnu",
@@ -720,6 +723,7 @@ describe("Faster ad posting wizard UX", () => {
       data: {
         items: [
           {
+            acceptedPaymentMethods: ["Cash"],
             id: "offer-existing-1",
             startLocationCity: "Tallinn",
             destinationLocationCity: "Tartu",

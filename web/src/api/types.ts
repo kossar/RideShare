@@ -48,6 +48,7 @@ export type UpdateTransportNeedRequest =
   ApiSchemas["RideShare.Application.DTOs.TransportNeed.UpdateTransportNeedRequest"];
 export type TransportOfferModel =
   ApiSchemas["RideShare.Application.DTOs.TransportOffer.TransportOfferModel"];
+export type PaymentMethod = TransportOfferModel["acceptedPaymentMethods"][number];
 export type CreateUpdateTransportOfferModel =
   ApiSchemas["RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel"];
 export type UpdateTransportOfferRequest =

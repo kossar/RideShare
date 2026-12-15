@@ -96,6 +96,7 @@ public class NoShowDisputeCooldownAndReviewModerationTests : IClassFixture<RideS
         Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "777NSD" },
         AvailableSeatCount = 2,
         Price = 12m,
+        AcceptedPaymentMethods = ["Cash"],
         IsAd = true,
         StartAt = startAtUtc
     };

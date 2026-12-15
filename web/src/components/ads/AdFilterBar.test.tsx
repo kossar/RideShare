@@ -40,6 +40,7 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
       destLng: "",
       maxDetourKm: "",
       luggageSize: "",
+      paymentMethod: "",
       petsAllowed: "",
       smokingAllowed: "",
       flexiblePickup: "",
@@ -61,6 +62,13 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
     expect(endpoint).toContain("maxPrice=15");
     expect(endpoint).toContain("minSeats=2");
     expect(endpoint).toContain("sortBy=priceAsc");
+
+    const paymentParams = new URLSearchParams("paymentMethod=banktransfer");
+    const parsedPayment = parseAdFiltersFromSearchParams(paymentParams);
+    expect(parsedPayment.paymentMethod).toBe("BankTransfer");
+    expect(buildAdListEndpoint(CTransportOffers, parsedPayment, 10)).toContain(
+      "paymentMethod=BankTransfer"
+    );
 
     const prefParams = new URLSearchParams(
       "luggageSize=medium&petsAllowed=true&smokingAllowed=false&flexiblePickup=true"

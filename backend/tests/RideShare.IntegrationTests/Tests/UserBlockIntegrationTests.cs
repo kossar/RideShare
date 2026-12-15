@@ -182,6 +182,7 @@ public class UserBlockIntegrationTests : IClassFixture<RideShareWebApplicationFa
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "555AAA" },
             AvailableSeatCount = 3,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(5)
         });
@@ -292,6 +293,7 @@ public class UserBlockIntegrationTests : IClassFixture<RideShareWebApplicationFa
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V70", Number = "777AAA" },
             AvailableSeatCount = 2,
             Price = 14m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(4)
         });
@@ -380,6 +382,7 @@ public class UserBlockIntegrationTests : IClassFixture<RideShareWebApplicationFa
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "333CCC" },
             AvailableSeatCount = 3,
             Price = 8m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         });
@@ -413,6 +416,7 @@ public class UserBlockIntegrationTests : IClassFixture<RideShareWebApplicationFa
             Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = "888DDD" },
             AvailableSeatCount = 3,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(5)
         });
@@ -470,6 +474,7 @@ public class UserBlockIntegrationTests : IClassFixture<RideShareWebApplicationFa
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "555AAA" },
             AvailableSeatCount = 3,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(daysAhead)
         });

@@ -3886,6 +3886,17 @@
             }
           },
           {
+            "name": "PaymentMethod",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "Cash",
+                "BankTransfer"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "name": "PetsAllowed",
             "in": "query",
             "schema": {
@@ -4625,6 +4636,17 @@
                 "Small",
                 "Medium",
                 "Large"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "PaymentMethod",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "Cash",
+                "BankTransfer"
               ],
               "type": "string"
             }
@@ -8369,6 +8391,7 @@
       "RideShare.Application.DTOs.Ad.TransportAdListModel": {
         "required": [
           "acceptedCancellationCount",
+          "acceptedPaymentMethods",
           "createdAt",
           "destinationLocationCity",
           "driverCompletedRidesCount",
@@ -8472,6 +8495,16 @@
           "price": {
             "type": "number",
             "format": "double"
+          },
+          "acceptedPaymentMethods": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "Cash",
+                "BankTransfer"
+              ],
+              "type": "string"
+            }
           },
           "isTransportNeed": {
             "type": "boolean"
@@ -10000,6 +10033,7 @@
       },
       "RideShare.Application.DTOs.Identity.ExportedTransportNeedModel": {
         "required": [
+          "acceptedPaymentMethods",
           "createdAt",
           "destinationAddress",
           "destinationCity",
@@ -10035,6 +10069,20 @@
           "price": {
             "type": "number",
             "format": "double"
+          },
+          "acceptedPaymentMethods": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "Cash",
+                "BankTransfer"
+              ],
+              "type": "string"
+            }
+          },
+          "paymentInstructions": {
+            "type": "string",
+            "nullable": true
           },
           "description": {
             "type": "string",
@@ -10080,6 +10128,7 @@
       },
       "RideShare.Application.DTOs.Identity.ExportedTransportOfferModel": {
         "required": [
+          "acceptedPaymentMethods",
           "availableSeatCount",
           "createdAt",
           "destinationAddress",
@@ -10122,6 +10171,20 @@
           "price": {
             "type": "number",
             "format": "double"
+          },
+          "acceptedPaymentMethods": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "Cash",
+                "BankTransfer"
+              ],
+              "type": "string"
+            }
+          },
+          "paymentInstructions": {
+            "type": "string",
+            "nullable": true
           },
           "description": {
             "type": "string",
@@ -12054,6 +12117,7 @@
       },
       "RideShare.Application.DTOs.Transport.ScheduleItemModel": {
         "required": [
+          "acceptedPaymentMethods",
           "canCheckIn",
           "canComplete",
           "canDecide",
@@ -12169,6 +12233,20 @@
             "type": "number",
             "format": "double"
           },
+          "acceptedPaymentMethods": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "Cash",
+                "BankTransfer"
+              ],
+              "type": "string"
+            }
+          },
+          "paymentInstructions": {
+            "type": "string",
+            "nullable": true
+          },
           "seatCount": {
             "type": "integer",
             "format": "int32"
@@ -12276,6 +12354,7 @@
       },
       "RideShare.Application.DTOs.Transport.TransportMatchModel": {
         "required": [
+          "acceptedPaymentMethods",
           "availableSeatCount",
           "canCancel",
           "canCheckIn",
@@ -12348,6 +12427,20 @@
           "price": {
             "type": "number",
             "format": "double"
+          },
+          "acceptedPaymentMethods": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "Cash",
+                "BankTransfer"
+              ],
+              "type": "string"
+            }
+          },
+          "paymentInstructions": {
+            "type": "string",
+            "nullable": true
           },
           "matchedPickupStop": {
             "allOf": [
@@ -12953,6 +13046,21 @@
             "type": "number",
             "format": "double"
           },
+          "acceptedPaymentMethods": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "Cash",
+                "BankTransfer"
+              ],
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "paymentInstructions": {
+            "type": "string",
+            "nullable": true
+          },
           "isAd": {
             "type": "boolean"
           },
@@ -13063,6 +13171,7 @@
       },
       "RideShare.Application.DTOs.TransportOffer.TransportOfferModel": {
         "required": [
+          "acceptedPaymentMethods",
           "activeMatchCount",
           "availableSeatCount",
           "contactUnlocked",
@@ -13158,6 +13267,20 @@
           "price": {
             "type": "number",
             "format": "double"
+          },
+          "acceptedPaymentMethods": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "Cash",
+                "BankTransfer"
+              ],
+              "type": "string"
+            }
+          },
+          "paymentInstructions": {
+            "type": "string",
+            "nullable": true
           },
           "isAd": {
             "type": "boolean"
@@ -13325,6 +13448,21 @@
           "price": {
             "type": "number",
             "format": "double"
+          },
+          "acceptedPaymentMethods": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "Cash",
+                "BankTransfer"
+              ],
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "paymentInstructions": {
+            "type": "string",
+            "nullable": true
           },
           "description": {
             "type": "string",

@@ -113,6 +113,7 @@ public class PostCommitNotificationCancellationTests
             VehicleId = offer.VehicleId,
             AvailableSeatCount = offer.AvailableSeatCount,
             Price = offer.Price + 3m,
+            AcceptedPaymentMethods = ["Cash"],
             StartAt = offer.StartAt.AddHours(1),
             Description = "Updated offer"
         };

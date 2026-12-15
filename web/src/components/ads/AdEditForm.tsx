@@ -42,6 +42,7 @@ import { createEditAdSchema, type EditAdFormValues } from "../../validation/sche
 import LocationAutocomplete from "../LocationAutocomplete";
 import DepartureTimePresets from "./DepartureTimePresets";
 import InstantBookFields from "./InstantBookFields";
+import PaymentMethodFields from "./PaymentMethodFields";
 import RidePreferencesFields from "./RidePreferencesFields";
 import StopLocationsEditor, { type StopRowError } from "./StopLocationsEditor";
 
@@ -102,6 +103,8 @@ function buildEditDefaults(
     vehicleModel: offerData?.vehicle?.model ?? "",
     vehicleColor: offerData?.vehicle?.color ?? "",
     vehicleNumber: offerData?.vehicle?.number ?? "",
+    acceptedPaymentMethods: offerData ? [...(offerData.acceptedPaymentMethods ?? [])] : undefined,
+    paymentInstructions: offerData ? (offerData.paymentInstructions ?? "") : undefined,
     instantBookEnabled: Boolean(offerData?.instantBookEnabled),
     instantBookVerifiedOnly: Boolean(offerData?.instantBookVerifiedOnly),
     instantBookExcludeRecentNoShows: Boolean(offerData?.instantBookExcludeRecentNoShows),
@@ -216,6 +219,9 @@ const AdEditForm = ({ ad, isNeed, onSave, onCancel }: AdEditFormProps) => {
   const petsAllowed = watch("petsAllowed");
   const smokingAllowed = watch("smokingAllowed");
   const flexiblePickup = watch("flexiblePickup");
+  const priceValue = watch("price");
+  const acceptedPaymentMethods = watch("acceptedPaymentMethods") ?? [];
+  const paymentInstructions = watch("paymentInstructions") ?? "";
   const instantBookEnabled = watch("instantBookEnabled") ?? false;
   const instantBookVerifiedOnly = watch("instantBookVerifiedOnly") ?? false;
   const instantBookExcludeRecentNoShows = watch("instantBookExcludeRecentNoShows") ?? false;
@@ -725,6 +731,25 @@ const AdEditForm = ({ ad, isNeed, onSave, onCancel }: AdEditFormProps) => {
 
         {!isNeed ? (
           <>
+            <Grid item xs={12}>
+              <PaymentMethodFields
+                acceptedPaymentMethods={acceptedPaymentMethods}
+                paymentInstructions={paymentInstructions}
+                price={priceValue}
+                methodsError={errors.acceptedPaymentMethods?.message}
+                instructionsError={errors.paymentInstructions?.message}
+                onChange={(next) => {
+                  setValue("acceptedPaymentMethods", next.acceptedPaymentMethods, {
+                    shouldDirty: true,
+                    shouldValidate: true,
+                  });
+                  setValue("paymentInstructions", next.paymentInstructions, {
+                    shouldDirty: true,
+                    shouldValidate: true,
+                  });
+                }}
+              />
+            </Grid>
             <Grid item xs={12}>
               <InstantBookFields
                 value={{

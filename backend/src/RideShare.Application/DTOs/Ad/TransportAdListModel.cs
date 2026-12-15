@@ -22,6 +22,9 @@ public class TransportAdListModel
     public int PersonSeatCount { get; set; }
     public int? RemainingSeatCount { get; set; }
     public decimal Price { get; set; }
+
+    [OpenApiStringEnum(typeof(EPaymentMethod))]
+    public List<string> AcceptedPaymentMethods { get; set; } = new();
     public bool IsTransportNeed { get; set; }
     public DateTime StartAt { get; set; }
     public DateTime CreatedAt { get; set; }

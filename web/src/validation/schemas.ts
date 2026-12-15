@@ -247,22 +247,36 @@ export function createTransportNeedSchema(t: TFunction = defaultT) {
 export const transportNeedSchema = createTransportNeedSchema();
 
 export function createTransportOfferSchema(t: TFunction = defaultT) {
-  return z.object({
-    availableSeatCount: z
-      .number({ message: t("validation.seatCountRequired") })
-      .int()
-      .min(1, t("validation.availableSeatsMin"))
-      .max(50),
-    price: z.number().min(0, t("validation.priceNonNegative")),
-    startAt: z
-      .date({ message: t("validation.startAtRequired") })
-      .refine((d) => d > new Date(), t("validation.startAtFuture")),
-    description: z.string().max(512).nullable().optional(),
-    instantBookEnabled: z.boolean().optional(),
-    instantBookVerifiedOnly: z.boolean().optional(),
-    instantBookExcludeRecentNoShows: z.boolean().optional(),
-    instantBookMinRating: z.number().min(1).max(5).nullable().optional(),
-  });
+  return z
+    .object({
+      availableSeatCount: z
+        .number({ message: t("validation.seatCountRequired") })
+        .int()
+        .min(1, t("validation.availableSeatsMin"))
+        .max(50),
+      price: z.number().min(0, t("validation.priceNonNegative")),
+      acceptedPaymentMethods: z
+        .array(z.enum(["Cash", "BankTransfer"]))
+        .optional()
+        .default([]),
+      paymentInstructions: z
+        .string()
+        .max(300, t("validation.paymentInstructionsTooLong"))
+        .nullable()
+        .optional(),
+      startAt: z
+        .date({ message: t("validation.startAtRequired") })
+        .refine((d) => d > new Date(), t("validation.startAtFuture")),
+      description: z.string().max(512).nullable().optional(),
+      instantBookEnabled: z.boolean().optional(),
+      instantBookVerifiedOnly: z.boolean().optional(),
+      instantBookExcludeRecentNoShows: z.boolean().optional(),
+      instantBookMinRating: z.number().min(1).max(5).nullable().optional(),
+    })
+    .refine((data) => data.price <= 0 || data.acceptedPaymentMethods.length > 0, {
+      message: t("validation.paymentMethodRequired"),
+      path: ["acceptedPaymentMethods"],
+    });
 }
 
 export const transportOfferSchema = createTransportOfferSchema();
@@ -373,6 +387,12 @@ export function createEditAdSchema(isNeed: boolean, t: TFunction = defaultT) {
       vehicleNumber: isNeed
         ? z.string().trim().max(32).optional()
         : z.string().trim().min(1, t("validation.vehicleNumberRequired")).max(32),
+      acceptedPaymentMethods: isNeed
+        ? z.undefined().optional()
+        : z.array(z.enum(["Cash", "BankTransfer"])).optional(),
+      paymentInstructions: isNeed
+        ? z.undefined().optional()
+        : z.string().trim().max(300, t("validation.paymentInstructionsTooLong")).optional(),
       instantBookEnabled: z.boolean().optional(),
       instantBookVerifiedOnly: z.boolean().optional(),
       instantBookExcludeRecentNoShows: z.boolean().optional(),
@@ -407,7 +427,11 @@ export function createEditAdSchema(isNeed: boolean, t: TFunction = defaultT) {
         message: t("validation.destinationMatchesStart"),
         path: ["destAddress"],
       }
-    );
+    )
+    .refine((data) => isNeed || data.price <= 0 || (data.acceptedPaymentMethods?.length ?? 0) > 0, {
+      message: t("validation.paymentMethodRequired"),
+      path: ["acceptedPaymentMethods"],
+    });
 }
 
 export type EditAdFormValues = z.infer<ReturnType<typeof createEditAdSchema>>;
@@ -592,6 +616,8 @@ export const transportOfferValidation = (
   const result = createTransportOfferSchema().safeParse({
     availableSeatCount: transportOffer.availableSeatCount,
     price: transportOffer.price ?? 0,
+    acceptedPaymentMethods: transportOffer.acceptedPaymentMethods ?? [],
+    paymentInstructions: transportOffer.paymentInstructions ?? null,
     startAt: transportOffer.startAt,
     description: transportOffer.description,
   });
@@ -606,11 +632,24 @@ export const transportOfferValidation = (
     if (fields.price?.[0]) {
       state.priceErrorText = fields.price[0];
     }
+    state.acceptedPaymentMethodsError = Boolean(fields.acceptedPaymentMethods?.length);
+    if (fields.acceptedPaymentMethods?.[0]) {
+      state.acceptedPaymentMethodsErrorText = fields.acceptedPaymentMethods[0];
+    }
+    state.paymentInstructionsError = Boolean(fields.paymentInstructions?.length);
+    if (fields.paymentInstructions?.[0]) {
+      state.paymentInstructionsErrorText = fields.paymentInstructions[0];
+    }
     state.startAtError = Boolean(fields.startAt?.length);
     if (fields.startAt?.[0]) {
       state.startAtErrorText = fields.startAt[0];
     }
-    state.anyError = state.availableSeatCountError || state.priceError || state.startAtError;
+    state.anyError =
+      state.availableSeatCountError ||
+      state.priceError ||
+      Boolean(state.acceptedPaymentMethodsError) ||
+      Boolean(state.paymentInstructionsError) ||
+      state.startAtError;
   }
 
   return state;

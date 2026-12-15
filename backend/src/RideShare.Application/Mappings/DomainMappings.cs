@@ -239,6 +239,7 @@ public static class DomainMappings
         AvailableSeatCount = entity.AvailableSeatCount,
         RemainingSeatCount = entity.AvailableSeatCount,
         Price = entity.Price,
+        AcceptedPaymentMethods = PaymentMethodHelper.ToMethodNames(entity.AcceptsCash, entity.AcceptsBankTransfer),
         IsAd = entity.IsAd,
         Description = entity.Description,
         StartAt = entity.StartAt,
@@ -255,51 +256,67 @@ public static class DomainMappings
         HasBlockedCoPassenger = false
     };
 
-    public static TransportOffer ToEntity(this CreateUpdateTransportOfferModel dto, Guid userId) => new()
+    public static TransportOffer ToEntity(this CreateUpdateTransportOfferModel dto, Guid userId)
     {
-        UserId = userId,
-        StartLocationId = dto.StartLocationId ?? Guid.Empty,
-        DestinationLocationId = dto.DestinationLocationId ?? Guid.Empty,
-        VehicleId = dto.VehicleId ?? Guid.Empty,
-        StartLocation = dto.StartLocationId.HasValue ? null : dto.StartLocation?.ToEntity(userId, isSnapshot: dto.SaveStartLocationToProfile != true),
-        DestinationLocation = dto.DestinationLocationId.HasValue ? null : dto.DestinationLocation?.ToEntity(userId, isSnapshot: dto.SaveDestinationLocationToProfile != true),
-        StopLocations = BuildStopEntities(dto.StopLocations),
-        Vehicle = dto.VehicleId.HasValue ? null : dto.Vehicle?.ToEntity(userId, isSnapshot: dto.SaveVehicleToProfile != true),
-        AvailableSeatCount = dto.AvailableSeatCount,
-        Price = dto.Price,
-        IsAd = dto.IsAd,
-        Description = dto.Description,
-        StartAt = dto.StartAt,
-        LuggageSize = RidePreferenceHelper.ParseNullableLuggageSize(dto.LuggageSize),
-        PetsAllowed = dto.PetsAllowed,
-        SmokingAllowed = dto.SmokingAllowed,
-        FlexiblePickup = dto.FlexiblePickup,
-        InstantBookEnabled = dto.InstantBookEnabled,
-        InstantBookVerifiedOnly = dto.InstantBookEnabled && dto.InstantBookVerifiedOnly,
-        InstantBookExcludeRecentNoShows = dto.InstantBookEnabled && dto.InstantBookExcludeRecentNoShows,
-        InstantBookMinRating = dto.InstantBookEnabled ? dto.InstantBookMinRating : null
-    };
+        var entity = new TransportOffer
+        {
+            UserId = userId,
+            StartLocationId = dto.StartLocationId ?? Guid.Empty,
+            DestinationLocationId = dto.DestinationLocationId ?? Guid.Empty,
+            VehicleId = dto.VehicleId ?? Guid.Empty,
+            StartLocation = dto.StartLocationId.HasValue ? null : dto.StartLocation?.ToEntity(userId, isSnapshot: dto.SaveStartLocationToProfile != true),
+            DestinationLocation = dto.DestinationLocationId.HasValue ? null : dto.DestinationLocation?.ToEntity(userId, isSnapshot: dto.SaveDestinationLocationToProfile != true),
+            StopLocations = BuildStopEntities(dto.StopLocations),
+            Vehicle = dto.VehicleId.HasValue ? null : dto.Vehicle?.ToEntity(userId, isSnapshot: dto.SaveVehicleToProfile != true),
+            AvailableSeatCount = dto.AvailableSeatCount,
+            Price = dto.Price,
+            IsAd = dto.IsAd,
+            Description = dto.Description,
+            StartAt = dto.StartAt,
+            LuggageSize = RidePreferenceHelper.ParseNullableLuggageSize(dto.LuggageSize),
+            PetsAllowed = dto.PetsAllowed,
+            SmokingAllowed = dto.SmokingAllowed,
+            FlexiblePickup = dto.FlexiblePickup,
+            InstantBookEnabled = dto.InstantBookEnabled,
+            InstantBookVerifiedOnly = dto.InstantBookEnabled && dto.InstantBookVerifiedOnly,
+            InstantBookExcludeRecentNoShows = dto.InstantBookEnabled && dto.InstantBookExcludeRecentNoShows,
+            InstantBookMinRating = dto.InstantBookEnabled ? dto.InstantBookMinRating : null
+        };
+        entity.ConfigurePayment(
+            dto.Price,
+            PaymentMethodHelper.ParseMethods(dto.AcceptedPaymentMethods),
+            dto.PaymentInstructions);
+        return entity;
+    }
 
-    public static TransportOffer ToEntity(this TransportOfferModel dto, Guid userId) => new()
+    public static TransportOffer ToEntity(this TransportOfferModel dto, Guid userId)
     {
-        Id = dto.Id,
-        UserId = userId,
-        StartLocation = dto.StartLocation?.ToEntity(userId),
-        DestinationLocation = dto.DestinationLocation?.ToEntity(userId),
-        StopLocations = BuildStopEntities(dto.StopLocations),
-        Vehicle = dto.Vehicle?.ToEntity(userId),
-        AvailableSeatCount = dto.AvailableSeatCount,
-        Price = dto.Price,
-        IsAd = dto.IsAd,
-        Description = dto.Description,
-        StartAt = dto.StartAt,
-        LuggageSize = RidePreferenceHelper.ParseNullableLuggageSize(dto.LuggageSize),
-        PetsAllowed = dto.PetsAllowed,
-        SmokingAllowed = dto.SmokingAllowed,
-        FlexiblePickup = dto.FlexiblePickup,
-        InstantBookEnabled = dto.InstantBookEnabled,
-        InstantBookVerifiedOnly = dto.InstantBookEnabled && dto.InstantBookVerifiedOnly,
-        InstantBookExcludeRecentNoShows = dto.InstantBookEnabled && dto.InstantBookExcludeRecentNoShows,
-        InstantBookMinRating = dto.InstantBookEnabled ? dto.InstantBookMinRating : null
-    };
+        var entity = new TransportOffer
+        {
+            Id = dto.Id,
+            UserId = userId,
+            StartLocation = dto.StartLocation?.ToEntity(userId),
+            DestinationLocation = dto.DestinationLocation?.ToEntity(userId),
+            StopLocations = BuildStopEntities(dto.StopLocations),
+            Vehicle = dto.Vehicle?.ToEntity(userId),
+            AvailableSeatCount = dto.AvailableSeatCount,
+            Price = dto.Price,
+            IsAd = dto.IsAd,
+            Description = dto.Description,
+            StartAt = dto.StartAt,
+            LuggageSize = RidePreferenceHelper.ParseNullableLuggageSize(dto.LuggageSize),
+            PetsAllowed = dto.PetsAllowed,
+            SmokingAllowed = dto.SmokingAllowed,
+            FlexiblePickup = dto.FlexiblePickup,
+            InstantBookEnabled = dto.InstantBookEnabled,
+            InstantBookVerifiedOnly = dto.InstantBookEnabled && dto.InstantBookVerifiedOnly,
+            InstantBookExcludeRecentNoShows = dto.InstantBookEnabled && dto.InstantBookExcludeRecentNoShows,
+            InstantBookMinRating = dto.InstantBookEnabled ? dto.InstantBookMinRating : null
+        };
+        entity.ConfigurePayment(
+            dto.Price,
+            PaymentMethodHelper.ParseMethods(dto.AcceptedPaymentMethods),
+            dto.PaymentInstructions);
+        return entity;
+    }
 }

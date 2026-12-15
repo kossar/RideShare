@@ -46,6 +46,7 @@ import {
   getMatchStatusBadge,
   isMatchChatReadOnly,
 } from "../../components/ads/MatchCard";
+import PaymentMethodChips from "../../components/ads/PaymentMethodChips";
 import RideCheckInControls, {
   applyRideCheckInEvent,
   type CheckInActionStatus,
@@ -1015,6 +1016,28 @@ const MySchedule = () => {
                           {item.seatCount} {t("common.seat", { count: item.seatCount })} &bull;{" "}
                           {item.price ?? 0} €
                         </Typography>
+                        {(item.acceptedPaymentMethods?.length ?? 0) > 0 ? (
+                          <Box sx={{ mt: 0.5 }}>
+                            <PaymentMethodChips
+                              methods={item.acceptedPaymentMethods}
+                              size="small"
+                            />
+                          </Box>
+                        ) : null}
+                        {(item.status === "Accepted" ||
+                          item.status === "Completed" ||
+                          item.status === "Open") &&
+                        item.paymentInstructions ? (
+                          <Typography
+                            variant="caption"
+                            color="text.secondary"
+                            display="block"
+                            sx={{ mt: 0.5 }}
+                          >
+                            <strong>{t("ads.payment.instructionsTitle")}</strong>{" "}
+                            {item.paymentInstructions}
+                          </Typography>
+                        ) : null}
                       </TableCell>
                       <TableCell>
                         <Stack
@@ -1226,6 +1249,22 @@ const MySchedule = () => {
                       <strong>{t("schedule.colSeatsPrice")}:</strong> {item.seatCount}{" "}
                       {t("common.seat", { count: item.seatCount })} &bull; {item.price ?? 0} €
                     </Typography>
+                    {(item.acceptedPaymentMethods?.length ?? 0) > 0 ? (
+                      <Box sx={{ mt: 0.75 }}>
+                        <PaymentMethodChips methods={item.acceptedPaymentMethods} size="small" />
+                      </Box>
+                    ) : null}
+                    {(item.status === "Accepted" ||
+                      item.status === "Completed" ||
+                      item.status === "Open") &&
+                    item.paymentInstructions ? (
+                      <Alert severity="info" variant="outlined" sx={{ mt: 1 }}>
+                        <Typography variant="body2">
+                          <strong>{t("ads.payment.instructionsTitle")}</strong>{" "}
+                          {item.paymentInstructions}
+                        </Typography>
+                      </Alert>
+                    ) : null}
                     {item.status === "Cancelled" && item.cancellationReason ? (
                       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
                         <strong>{t("matching.cancellationReasonLabel")}</strong>{" "}

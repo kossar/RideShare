@@ -87,6 +87,11 @@ public class AdFilterParamsValidator : AbstractValidator<AdFilterParams>
             .WithMessage("LuggageSize must be one of: None, Small, Medium, Large.")
             .When(x => !string.IsNullOrWhiteSpace(x.LuggageSize));
 
+        RuleFor(x => x.PaymentMethod)
+            .Must(PaymentMethodHelper.IsValidPaymentMethod)
+            .WithMessage("PaymentMethod must be one of: Cash, BankTransfer.")
+            .When(x => !string.IsNullOrWhiteSpace(x.PaymentMethod));
+
         RuleFor(x => x.MinRating)
             .Must(v => double.IsFinite(v!.Value))
             .WithMessage("MinRating must be a finite number.")

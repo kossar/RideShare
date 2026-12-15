@@ -24,6 +24,7 @@ vi.mock("../../services/RealtimeService", () => ({
 }));
 
 const baseOffer: TransportOfferModel = {
+  acceptedPaymentMethods: ["Cash"],
   id: "offer-co-1",
   userId: "driver-1",
   createdAt: "2026-12-01T10:00:00Z",
@@ -271,6 +272,7 @@ describe("AdDetailView confirmed co-passengers trust strip", () => {
 
     // MatchCard: on an offer (isNeed=false), submitter is Passenger; on a need (isNeed=true), submitter is Driver
     const matchItem: TransportMatchModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "match-role-1",
       transportNeedId: "need-1",
       transportOfferId: "offer-1",

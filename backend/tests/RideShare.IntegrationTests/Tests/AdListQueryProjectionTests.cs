@@ -280,6 +280,7 @@ public class AdListQueryProjectionTests : IClassFixture<RideShareWebApplicationF
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "123ABC" },
             AvailableSeatCount = 2,
             Price = 18m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         });
@@ -383,6 +384,7 @@ public class AdListQueryProjectionTests : IClassFixture<RideShareWebApplicationF
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "123ABC" },
             AvailableSeatCount = 4,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(5)
         });
@@ -438,6 +440,7 @@ public class AdListQueryProjectionTests : IClassFixture<RideShareWebApplicationF
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "456DEF" },
             AvailableSeatCount = 3,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(6)
         });
@@ -558,6 +561,7 @@ public class AdListQueryProjectionTests : IClassFixture<RideShareWebApplicationF
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "987XYZ" },
             AvailableSeatCount = 4,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddHours(3)
         });

@@ -132,6 +132,7 @@ public class DepartureRemindersCalendarShareTests : IClassFixture<RideShareWebAp
             },
             AvailableSeatCount = 3,
             Price = 14m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = startAtUtc
         });
@@ -212,6 +213,7 @@ public class DepartureRemindersCalendarShareTests : IClassFixture<RideShareWebAp
             Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "333AAA" },
             AvailableSeatCount = 2,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddMinutes(45)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -359,6 +361,7 @@ public class DepartureRemindersCalendarShareTests : IClassFixture<RideShareWebAp
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "555ICS" },
             AvailableSeatCount = 2,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(2)
         });
@@ -575,6 +578,7 @@ public class DepartureRemindersCalendarShareTests : IClassFixture<RideShareWebAp
             },
             AvailableSeatCount = 4,
             Price = 18m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = departureUtc
         });
@@ -689,6 +693,7 @@ public class DepartureRemindersCalendarShareTests : IClassFixture<RideShareWebAp
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111TRG" },
             AvailableSeatCount = 3,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = offer1StartAt
         });
@@ -724,6 +729,7 @@ public class DepartureRemindersCalendarShareTests : IClassFixture<RideShareWebAp
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "222TRG" },
             AvailableSeatCount = 2,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddHours(4)
         })).Content.ReadFromJsonAsync<TransportOfferModel>())!;
@@ -742,6 +748,7 @@ public class DepartureRemindersCalendarShareTests : IClassFixture<RideShareWebAp
             Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "333TRG" },
             AvailableSeatCount = 2,
             Price = 14m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddHours(1).AddMinutes(30)
         })).Content.ReadFromJsonAsync<TransportOfferModel>())!;

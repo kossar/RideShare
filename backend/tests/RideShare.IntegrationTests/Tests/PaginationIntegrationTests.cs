@@ -168,6 +168,7 @@ public class PaginationIntegrationTests : IClassFixture<RideShareWebApplicationF
         {
             AvailableSeatCount = 2,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = startAt.AddHours(2),
             Vehicle = new CreateUpdateVehicleModel
@@ -390,6 +391,7 @@ public class PaginationIntegrationTests : IClassFixture<RideShareWebApplicationF
         {
             AvailableSeatCount = 5,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = startAt.AddHours(3),
             Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "111AAA" },

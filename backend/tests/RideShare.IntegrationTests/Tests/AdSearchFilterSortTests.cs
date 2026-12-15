@@ -248,6 +248,7 @@ public class AdSearchFilterSortTests : IClassFixture<RideShareWebApplicationFact
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "555FUL" },
             AvailableSeatCount = 1,
             Price = 11m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = startAt.AddHours(5),
             LuggageSize = "Large"
@@ -314,6 +315,7 @@ public class AdSearchFilterSortTests : IClassFixture<RideShareWebApplicationFact
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Fabia", Number = "123ABC" },
             AvailableSeatCount = seats,
             Price = price,
+            AcceptedPaymentMethods = price > 0 ? ["Cash"] : null,
             IsAd = true,
             StartAt = startAt,
             LuggageSize = luggageSize,

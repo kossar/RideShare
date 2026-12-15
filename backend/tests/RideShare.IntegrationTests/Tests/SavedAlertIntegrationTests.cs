@@ -265,6 +265,7 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111AAA" },
             AvailableSeatCount = 3,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = targetDay.AddHours(10)
         });
@@ -363,6 +364,7 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "XC60", Number = "777PRE" },
             AvailableSeatCount = 3,
             Price = 14m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = startAt,
             LuggageSize = "Large",
@@ -381,6 +383,7 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Fabia", Number = "888MIS" },
             AvailableSeatCount = 2,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = startAt.AddHours(2),
             LuggageSize = "Small",
@@ -451,6 +454,7 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
             Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "999PAU" },
             AvailableSeatCount = 2,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = startAt.AddHours(3),
             LuggageSize = "Large",
@@ -492,6 +496,7 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
             Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "111MED" },
             AvailableSeatCount = 2,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = startAt.AddHours(4),
             LuggageSize = "Medium",
@@ -512,6 +517,7 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
             Vehicle = new CreateUpdateVehicleModel { Make = "BMW", Model = "320", Number = "222LRG" },
             AvailableSeatCount = 2,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = startAt.AddHours(5),
             LuggageSize = "Large",
@@ -579,6 +585,7 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "101QRY" },
             AvailableSeatCount = 3,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = futureStart
         })).StatusCode.Should().Be(HttpStatusCode.Created);
@@ -855,6 +862,7 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "111PAR" },
             AvailableSeatCount = 3,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = day5.AddHours(12),
             LuggageSize = "Large",
@@ -884,6 +892,7 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Superb", Number = "222PAR" },
             AvailableSeatCount = 2,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = day6.AddHours(10),
             LuggageSize = "Medium",
@@ -900,6 +909,7 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
             Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "333PAR" },
             AvailableSeatCount = 2,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = day5.AddHours(15)
         })).Content.ReadFromJsonAsync<TransportOfferModel>())!;
@@ -918,6 +928,7 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
             Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Passat", Number = "444PAR" },
             AvailableSeatCount = 3,
             Price = 8m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = false,
             StartAt = day5.AddHours(16)
         })).StatusCode.Should().Be(HttpStatusCode.Created);
@@ -928,6 +939,7 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
             Vehicle = new CreateUpdateVehicleModel { Make = "BMW", Model = "X3", Number = "555PAR" },
             AvailableSeatCount = 3,
             Price = 8m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = day5.AddHours(17)
         })).StatusCode.Should().Be(HttpStatusCode.Created);
@@ -977,6 +989,7 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
                 Vehicle = new CreateUpdateVehicleModel { Make = "Opel", Model = "Astra", Number = "666EXC" },
                 AvailableSeatCount = 4,
                 Price = 5m,
+                AcceptedPaymentMethods = ["Cash"],
                 IsAd = true,
                 StartAt = day5.AddHours(9)
             })).StatusCode.Should().Be(HttpStatusCode.Created);
@@ -1000,6 +1013,7 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
             Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = "777EXP" },
             AvailableSeatCount = 2,
             Price = 11m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = day6.AddHours(8)
         })).StatusCode.Should().Be(HttpStatusCode.Created);
@@ -1298,6 +1312,7 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "353STP" },
             AvailableSeatCount = 3,
             Price = 20m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = departure
         });

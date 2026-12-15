@@ -4,6 +4,10 @@ export type ITransportOfferValidationProps = {
   availableSeatCountErrorText: string;
   priceError?: boolean;
   priceErrorText?: string;
+  acceptedPaymentMethodsError?: boolean;
+  acceptedPaymentMethodsErrorText?: string;
+  paymentInstructionsError?: boolean;
+  paymentInstructionsErrorText?: string;
   startAtError: boolean;
   startAtErrorText: string;
 };

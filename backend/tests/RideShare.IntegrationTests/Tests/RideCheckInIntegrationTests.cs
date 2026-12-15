@@ -185,6 +185,7 @@ public class RideCheckInIntegrationTests : IClassFixture<RideShareWebApplication
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111CHK" },
             AvailableSeatCount = 2,
             Price = 14m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = startAt
         });
@@ -383,6 +384,7 @@ public class RideCheckInIntegrationTests : IClassFixture<RideShareWebApplication
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "222CHK" },
             AvailableSeatCount = 3,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = startAt
         })).Content.ReadFromJsonAsync<TransportOfferModel>();

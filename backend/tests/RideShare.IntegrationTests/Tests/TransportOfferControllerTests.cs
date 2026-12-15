@@ -83,6 +83,7 @@ public class TransportOfferControllerTests : IClassFixture<RideShareWebApplicati
             },
             AvailableSeatCount = 3,
             Price = 15,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(1)
         });
@@ -127,6 +128,7 @@ public class TransportOfferControllerTests : IClassFixture<RideShareWebApplicati
             },
             AvailableSeatCount = 1,
             Price = 10,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             Description = null,
             StartAt = DateTime.UtcNow.AddDays(1)

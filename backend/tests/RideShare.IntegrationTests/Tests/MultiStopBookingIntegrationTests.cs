@@ -102,6 +102,7 @@ public class MultiStopBookingIntegrationTests : IClassFixture<RideShareWebApplic
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "555MLS" },
             AvailableSeatCount = 2,
             Price = 20m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = departure
         });
@@ -194,6 +195,7 @@ public class MultiStopBookingIntegrationTests : IClassFixture<RideShareWebApplic
             Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "777LEG" },
             AvailableSeatCount = 1,
             Price = 16m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             InstantBookEnabled = true,
             StartAt = departure
@@ -351,6 +353,7 @@ public class MultiStopBookingIntegrationTests : IClassFixture<RideShareWebApplic
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "321XYZ" },
             AvailableSeatCount = 1,
             Price = 16m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             InstantBookEnabled = true,
             StartAt = departure
@@ -397,6 +400,7 @@ public class MultiStopBookingIntegrationTests : IClassFixture<RideShareWebApplic
             ],
             AvailableSeatCount = 1,
             Price = 16m,
+            AcceptedPaymentMethods = ["Cash"],
             StartAt = departure,
             InstantBookEnabled = true
         });
@@ -424,6 +428,7 @@ public class MultiStopBookingIntegrationTests : IClassFixture<RideShareWebApplic
             StopLocations = [],
             AvailableSeatCount = 1,
             Price = 16m,
+            AcceptedPaymentMethods = ["Cash"],
             StartAt = departure,
             InstantBookEnabled = true
         });
@@ -464,6 +469,7 @@ public class MultiStopBookingIntegrationTests : IClassFixture<RideShareWebApplic
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Fabia", Number = "111PAG" },
             AvailableSeatCount = 1,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             InstantBookEnabled = true,
             StartAt = departure
@@ -490,6 +496,7 @@ public class MultiStopBookingIntegrationTests : IClassFixture<RideShareWebApplic
                 Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = $"20{i}PAG" },
                 AvailableSeatCount = 2,
                 Price = 12m,
+                AcceptedPaymentMethods = ["Cash"],
                 IsAd = true,
                 StartAt = departure.AddHours(i + 1)
             });
@@ -575,6 +582,7 @@ public class MultiStopBookingIntegrationTests : IClassFixture<RideShareWebApplic
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "999ORD" },
             AvailableSeatCount = 1,
             Price = 16m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             InstantBookEnabled = true,
             StartAt = departure
@@ -633,6 +641,7 @@ public class MultiStopBookingIntegrationTests : IClassFixture<RideShareWebApplic
             ],
             AvailableSeatCount = 1,
             Price = 16m,
+            AcceptedPaymentMethods = ["Cash"],
             StartAt = departure,
             InstantBookEnabled = true
         });
@@ -677,6 +686,7 @@ public class MultiStopBookingIntegrationTests : IClassFixture<RideShareWebApplic
             ],
             AvailableSeatCount = 2,
             Price = 16m,
+            AcceptedPaymentMethods = ["Cash"],
             StartAt = departure,
             InstantBookEnabled = true
         });
@@ -749,6 +759,7 @@ public class MultiStopBookingIntegrationTests : IClassFixture<RideShareWebApplic
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "101PRC" },
             AvailableSeatCount = 2,
             Price = 25m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = departure
         });
@@ -777,6 +788,7 @@ public class MultiStopBookingIntegrationTests : IClassFixture<RideShareWebApplic
             Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Yaris", Number = "202PRC" },
             AvailableSeatCount = 2,
             Price = 18m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = departure.AddHours(1)
         });
@@ -818,6 +830,7 @@ public class MultiStopBookingIntegrationTests : IClassFixture<RideShareWebApplic
             Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A3", Number = "303PRC" },
             AvailableSeatCount = 1,
             Price = 25m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             InstantBookEnabled = true,
             StartAt = departure.AddHours(2)

@@ -162,6 +162,7 @@ public class IdorAuthorizationTests : IClassFixture<RideShareWebApplicationFacto
         {
             AvailableSeatCount = 3,
             Price = 12,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(1),
             StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Start 1" },

@@ -118,6 +118,7 @@ public class AccountDataExportTests : IClassFixture<RideShareWebApplicationFacto
             VehicleId = vehicleA!.Id,
             AvailableSeatCount = 3,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             Description = "User A offer note",
             StartAt = DateTime.UtcNow.AddHours(4)
@@ -191,6 +192,7 @@ public class AccountDataExportTests : IClassFixture<RideShareWebApplicationFacto
             VehicleId = vehicleC!.Id,
             AvailableSeatCount = 2,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             Description = "User C secret offer",
             StartAt = DateTime.UtcNow.AddDays(4)

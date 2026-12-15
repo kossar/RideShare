@@ -141,6 +141,7 @@ public class CrudLifecycleTests : IClassFixture<RideShareWebApplicationFactory>
             Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "999ZZZ" },
             AvailableSeatCount = 3,
             Price = 18m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         });

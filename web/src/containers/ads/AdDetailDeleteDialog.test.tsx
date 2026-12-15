@@ -27,6 +27,7 @@ vi.mock("../../services/RealtimeService", () => ({
 }));
 
 const baseOffer: TransportOfferModel = {
+  acceptedPaymentMethods: ["Cash"],
   id: "offer-123",
   userId: "user-1",
   createdAt: "2026-12-01T10:00:00Z",
@@ -114,6 +115,7 @@ describe("AdDetail delete confirmation dialog", () => {
       personCount: 1,
       availableSeatCount: 3,
       price: 15,
+      acceptedPaymentMethods: ["Cash"] as ("Cash" | "BankTransfer")[],
       submitter: {
         firstName: "Kati",
         lastName: "Kask",
@@ -227,6 +229,7 @@ describe("AdDetail delete confirmation dialog", () => {
       data: {
         items: [
           {
+            acceptedPaymentMethods: ["Cash"],
             id: "match-early-1",
             transportNeedId: "need-1",
             transportOfferId: "offer-123",

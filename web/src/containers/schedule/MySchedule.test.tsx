@@ -64,6 +64,7 @@ vi.mock("../../services/RealtimeService", () => ({
 
 const sampleSchedule: ScheduleItemModel[] = [
   {
+    acceptedPaymentMethods: ["Cash"],
     id: "match-1",
     targetAdId: "offer-1",
     targetAdType: "Offer",
@@ -91,6 +92,7 @@ const sampleSchedule: ScheduleItemModel[] = [
     canCheckIn: false,
   },
   {
+    acceptedPaymentMethods: ["Cash"],
     id: "need-2",
     targetAdId: "need-2",
     targetAdType: "Need",
@@ -276,6 +278,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
 
   it("highlights pending reviews and opens ReviewDialog automatically from reviewTransportId deep link", async () => {
     const completedItem: ScheduleItemModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "completed-match-1",
       targetAdId: "offer-99",
       targetAdType: "Offer",
@@ -397,6 +400,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
   it("paginates through more than 50 schedule items across pages", async () => {
     const user = userEvent.setup();
     const makeItem = (index: number): ScheduleItemModel => ({
+      acceptedPaymentMethods: ["Cash"],
       id: `sched-${index}`,
       targetAdId: `ad-${index}`,
       targetAdType: "Offer",
@@ -483,6 +487,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
     const user = userEvent.setup();
     const soonStartAt = new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString();
     const acceptedSoon: ScheduleItemModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "match-soon-1",
       targetAdId: "offer-soon-1",
       targetAdType: "Offer",
@@ -537,6 +542,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       ok: true,
       statusCode: 200,
       data: {
+        acceptedPaymentMethods: ["Cash"],
         id: "match-soon-1",
         transportNeedId: "need-1",
         transportOfferId: "offer-soon-1",
@@ -597,6 +603,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
   it("renders Expired and NoShow badges and supports ride-day completion and no-show reporting", async () => {
     const user = userEvent.setup();
     const pastAcceptedItem: ScheduleItemModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "match-past-1",
       targetAdId: "offer-past-1",
       targetAdType: "Offer",
@@ -622,6 +629,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canCheckIn: false,
     };
     const expiredItem: ScheduleItemModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "match-exp-1",
       targetAdId: "offer-exp-1",
       targetAdType: "Offer",
@@ -647,6 +655,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canCheckIn: false,
     };
     const noShowItem: ScheduleItemModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "match-ns-1",
       targetAdId: "offer-ns-1",
       targetAdType: "Offer",
@@ -736,6 +745,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       ok: true,
       statusCode: 200,
       data: {
+        acceptedPaymentMethods: ["Cash"],
         id: "match-past-1",
         transportNeedId: "need-past-1",
         transportOfferId: "offer-past-1",
@@ -763,6 +773,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       ok: true,
       statusCode: 200,
       data: {
+        acceptedPaymentMethods: ["Cash"],
         id: "match-past-1",
         transportNeedId: "need-past-1",
         transportOfferId: "offer-past-1",
@@ -835,6 +846,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
   it("exposes Upcoming, Past, Cancelled/Declined, and Needs Review tabs and renders price, seatCount, and cancellationReason", async () => {
     const user = userEvent.setup();
     const cancelledItem: ScheduleItemModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "match-canc-1",
       targetAdId: "offer-canc-1",
       targetAdType: "Offer",
@@ -861,6 +873,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canCheckIn: false,
     };
     const deniedItem: ScheduleItemModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "match-den-1",
       targetAdId: "offer-den-1",
       targetAdType: "Offer",
@@ -887,6 +900,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canCheckIn: false,
     };
     const needsReviewItem: ScheduleItemModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "match-nr-1",
       targetAdId: "offer-nr-1",
       targetAdType: "Offer",
@@ -1002,6 +1016,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
   it("supports Role filter buttons, Needs Action tab with badge, ride-day details (addresses, vehicle, tel:), and inline Accept/Decline", async () => {
     const user = userEvent.setup();
     const pendingDriverItem: ScheduleItemModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "match-pending-1",
       targetAdId: "offer-pending-1",
       targetAdType: "Offer",
@@ -1081,6 +1096,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       ok: true,
       statusCode: 200,
       data: {
+        acceptedPaymentMethods: ["Cash"],
         id: "match-pending-1",
         transportNeedId: "need-p",
         transportOfferId: "offer-pending-1",
@@ -1270,6 +1286,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       destinationAddress: "Raekoja 1",
       startAt: "2026-12-01T10:00:00Z",
       price: 12,
+      acceptedPaymentMethods: ["Cash"] as ("Cash" | "BankTransfer")[],
       seatCount: 1,
       counterpartUserId: "pax-1",
       counterpartName: "Liina Lepp",
@@ -1305,6 +1322,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       ok: true,
       statusCode: 200,
       data: {
+        acceptedPaymentMethods: ["Cash"],
         id: "match-ns-disp",
         transportNeedId: "n-1",
         transportOfferId: "ad-ns-disp",
@@ -1369,6 +1387,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
   it("renders ride-day check-in chips on Accepted rides, updates live via SignalR, and enforces read-only guard on Completed/Cancelled", async () => {
     const user = userEvent.setup();
     const acceptedCheckInItem: ScheduleItemModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "match-sched-ci-1",
       targetAdId: "offer-sched-ci-1",
       targetAdType: "Offer",
@@ -1424,6 +1443,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       ok: true,
       statusCode: 200,
       data: {
+        acceptedPaymentMethods: ["Cash"],
         id: "match-sched-ci-1",
         transportNeedId: "need-ci-1",
         transportOfferId: "offer-sched-ci-1",
@@ -1517,6 +1537,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
 
   it("announces immediate double-blind reveal when second review publishes both", async () => {
     const completedItem: ScheduleItemModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "completed-match-2",
       targetAdId: "offer-100",
       targetAdType: "Offer",
@@ -1596,6 +1617,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
   it("displays localized schedule conflict error when inline accept returns 409 schedule_conflict", async () => {
     const user = userEvent.setup();
     const pendingItem: ScheduleItemModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "match-conflict-1",
       targetAdId: "offer-conflict-1",
       targetAdType: "Offer",
@@ -1662,6 +1684,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
 
   it("renders response deadline badge on Submitted schedule items using decisionCutoffAtUtc", async () => {
     const ownerPending: ScheduleItemModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "match-deadline-owner",
       targetAdId: "offer-1",
       targetAdType: "Offer",

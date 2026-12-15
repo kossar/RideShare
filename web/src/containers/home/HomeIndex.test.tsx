@@ -45,6 +45,7 @@ describe("HomeIndex responsive sidebar & request cancellation", () => {
       data: {
         items: [
           {
+            acceptedPaymentMethods: ["Cash"],
             id: "match-1",
             targetAdId: "offer-99",
             targetAdType: "Offer",
@@ -108,6 +109,7 @@ describe("HomeIndex responsive sidebar & request cancellation", () => {
       data: {
         items: [
           {
+            acceptedPaymentMethods: ["Cash"],
             id: "match-pending-1",
             targetAdId: "offer-99",
             targetAdType: "Offer",
@@ -374,6 +376,7 @@ describe("HomeIndex responsive sidebar & request cancellation", () => {
 
 describe("CardContainer remaining seats & Full badge", () => {
   const baseOfferAd: TransportAdListModel = {
+    acceptedPaymentMethods: ["Cash"],
     id: "offer-1",
     startLocationCity: "Tallinn",
     destinationLocationCity: "Tartu",

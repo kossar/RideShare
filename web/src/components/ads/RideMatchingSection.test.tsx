@@ -82,6 +82,7 @@ vi.mock("../../services/RealtimeService", () => ({
 }));
 
 const submittedMatch: TransportMatchModel = {
+  acceptedPaymentMethods: ["Cash"],
   id: "match-1",
   transportNeedId: "need-1",
   transportOfferId: "offer-1",

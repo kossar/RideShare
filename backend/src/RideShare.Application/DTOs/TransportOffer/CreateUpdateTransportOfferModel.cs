@@ -19,6 +19,10 @@ public class CreateUpdateTransportOfferModel : ITransportOfferRequest
     public bool? SaveVehicleToProfile { get; set; }
     public int AvailableSeatCount { get; set; }
     public decimal Price { get; set; }
+
+    [OpenApiStringEnum(typeof(EPaymentMethod))]
+    public List<string>? AcceptedPaymentMethods { get; set; }
+    public string? PaymentInstructions { get; set; }
     public bool IsAd { get; set; }
     public string? Description { get; set; }
     public DateTime StartAt { get; set; }

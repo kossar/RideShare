@@ -966,6 +966,12 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("AcceptsBankTransfer")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("AcceptsCash")
+                        .HasColumnType("boolean");
+
                     b.Property<int>("AvailableSeatCount")
                         .HasColumnType("integer");
 
@@ -1010,6 +1016,10 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("ModifiedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("PaymentInstructions")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
                     b.Property<bool?>("PetsAllowed")
                         .HasColumnType("boolean");
 
@@ -1048,6 +1058,8 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.HasIndex("UserId", "IsDeleted");
 
                     b.HasIndex("IsDeleted", "IsAd", "StartAt", "CreatedAt");
+
+                    b.HasIndex("IsDeleted", "IsAd", "AcceptsCash", "AcceptsBankTransfer", "StartAt");
 
                     b.HasIndex("IsDeleted", "IsAd", "InstantBookEnabled", "StartAt", "CreatedAt");
 

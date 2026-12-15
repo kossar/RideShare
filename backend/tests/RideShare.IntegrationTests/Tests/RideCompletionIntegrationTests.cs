@@ -156,6 +156,7 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111CMP" },
             AvailableSeatCount = 3,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddHours(2)
         });
@@ -207,6 +208,7 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "333CMP" },
             AvailableSeatCount = 2,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddHours(2)
         });
@@ -316,6 +318,7 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "BMW", Model = "320", Number = "999BGS" },
             AvailableSeatCount = 2,
             Price = 14m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddHours(2)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -380,6 +383,7 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111PAR" },
             AvailableSeatCount = 2,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddHours(2)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -475,6 +479,7 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "222NSH" },
             AvailableSeatCount = 2,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddHours(2)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -608,6 +613,7 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111ISO" },
             AvailableSeatCount = 2,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddHours(2)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -626,6 +632,7 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "222ISO" },
             AvailableSeatCount = 2,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddHours(3)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -726,6 +733,7 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "777RAC" },
             AvailableSeatCount = 2,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddHours(2)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -799,6 +807,7 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "888SWP" },
             AvailableSeatCount = 2,
             Price = 14m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddHours(2)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -923,6 +932,7 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111CUT" },
             AvailableSeatCount = 3,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddHours(3)
         })).Content.ReadFromJsonAsync<TransportOfferModel>())!;
@@ -940,6 +950,7 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "222CUT" },
             AvailableSeatCount = 2,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddHours(2)
         })).Content.ReadFromJsonAsync<TransportOfferModel>())!;

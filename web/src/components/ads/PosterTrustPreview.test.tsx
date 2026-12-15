@@ -8,6 +8,7 @@ import { UserService } from "../../services/UserService";
 import AdDetailView from "./AdDetailView";
 
 const sampleOffer: TransportOfferModel = {
+  acceptedPaymentMethods: ["Cash"],
   id: "offer-trust-1",
   userId: "driver-42",
   createdAt: "2026-12-01T10:00:00Z",

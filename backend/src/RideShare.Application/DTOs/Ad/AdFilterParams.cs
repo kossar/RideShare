@@ -29,6 +29,9 @@ public class AdFilterParams
 
     [OpenApiStringEnum(typeof(ELuggageSize))]
     public string? LuggageSize { get; set; }
+
+    [OpenApiStringEnum(typeof(EPaymentMethod))]
+    public string? PaymentMethod { get; set; }
     public bool? PetsAllowed { get; set; }
     public bool? SmokingAllowed { get; set; }
     public bool? FlexiblePickup { get; set; }

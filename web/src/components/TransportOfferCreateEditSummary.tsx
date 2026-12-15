@@ -4,6 +4,7 @@ import { ToTextHelper } from "../helpers/ToTextHelper";
 import { normalizeLanguage } from "../i18n";
 import type { TransportOfferDraft } from "../types/adWizardTypes";
 import { formatInstantBookGuardrailsSummary } from "./ads/InstantBookBadge";
+import PaymentMethodChips from "./ads/PaymentMethodChips";
 import RidePreferenceChips, { hasRidePreferences } from "./ads/RidePreferenceChips";
 import SummaryLine from "./SummaryLine";
 
@@ -88,6 +89,28 @@ const TransportOfferCreateEditSummary = (props: {
         itemName={`${t("ads.fields.price")}:`}
         mainText={props.transportOffer.price?.toString()}
       />
+      {(props.transportOffer.acceptedPaymentMethods?.length ?? 0) > 0 ? (
+        <ListItem>
+          <ListItemText
+            primary={`${t("ads.payment.detailTitle")}:`}
+            secondaryTypographyProps={{ component: "div" }}
+            secondary={
+              <Box sx={{ mt: 0.75 }}>
+                <PaymentMethodChips
+                  methods={props.transportOffer.acceptedPaymentMethods}
+                  size="small"
+                />
+              </Box>
+            }
+          />
+        </ListItem>
+      ) : null}
+      {props.transportOffer.paymentInstructions?.trim() ? (
+        <SummaryLine
+          itemName={`${t("ads.payment.instructionsTitle")}`}
+          mainText={props.transportOffer.paymentInstructions.trim()}
+        />
+      ) : null}
       <SummaryLine
         itemName={`${t("ads.fields.comment")}:`}
         mainText={props.transportOffer.description}
@@ -111,8 +134,9 @@ const TransportOfferCreateEditSummary = (props: {
         <ListItem>
           <ListItemText
             primary={`${t("ads.preferences.detailTitle")}:`}
+            secondaryTypographyProps={{ component: "div" }}
             secondary={
-              <Box component="span" sx={{ display: "inline-block", mt: 0.75 }}>
+              <Box sx={{ mt: 0.75 }}>
                 <RidePreferenceChips preferences={props.transportOffer} size="small" />
               </Box>
             }

@@ -810,6 +810,16 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             query = TransportAdQueryHelper.ApplyPreferenceFilters(query, filter, matchMinimumLuggage: true);
             query = TransportAdQueryHelper.ApplyTrustFilters(query, filter);
 
+            if (PaymentMethodHelper.TryParsePaymentMethod(filter.PaymentMethod, out var paymentMethod))
+            {
+                query = paymentMethod switch
+                {
+                    EPaymentMethod.Cash => query.Where(to => to.AcceptsCash),
+                    EPaymentMethod.BankTransfer => query.Where(to => to.AcceptsBankTransfer),
+                    _ => query
+                };
+            }
+
             if (filter.InstantBookOnly == true)
             {
                 query = query.Where(to => to.InstantBookEnabled);
@@ -982,6 +992,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                                 && !t.TransportNeed.IsDeleted)
                     .Sum(t => t.TransportNeed!.PersonCount)),
             Price = to.Price,
+            AcceptedPaymentMethods = PaymentMethodHelper.ToMethodNames(to.AcceptsCash, to.AcceptsBankTransfer),
             IsTransportNeed = false,
             StartAt = to.StartAt,
             CreatedAt = to.CreatedAt,
@@ -1106,6 +1117,8 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                                                && !t.TransportNeed.IsDeleted)
                     : 0,
                 Price = to.Price,
+                AcceptedPaymentMethods = PaymentMethodHelper.ToMethodNames(to.AcceptsCash, to.AcceptsBankTransfer),
+                PaymentInstructions = vehicleNumberUnlocked ? to.PaymentInstructions : null,
                 IsAd = to.IsAd,
                 Description = to.Description,
                 StartAt = to.StartAt,

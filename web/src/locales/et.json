@@ -412,7 +412,9 @@
       "departureWindowMorningChip": "Aeg: Hommik (06:00–11:59)",
       "departureWindowAfternoonChip": "Aeg: Päev (12:00–17:59)",
       "departureWindowEveningChip": "Aeg: Õhtu (18:00–23:59)",
-      "departureWindowNightChip": "Aeg: Öö (00:00–05:59)"
+      "departureWindowNightChip": "Aeg: Öö (00:00–05:59)",
+      "paymentMethodLabel": "Makseviis",
+      "paymentMethodChip": "Makseviis: {{method}}"
     },
     "suggestions": {
       "headingOffers_one": "{{count}} sobiv sõidupakkumine on juba saadaval",
@@ -599,6 +601,18 @@
       "ineligibleBoth": "Kiirbroneerimine ei kehti, kuna see sõit eeldab kinnitatud e-posti aadressi ja reisija keskmist hinnet vähemalt {{rating}}★ (esmakordsed ilma hinnanguteta reisijad vajavad juhi kinnitust). Esitamisel saadetakse tavataotlus juhi kinnitamiseks.",
       "ineligibleReliabilityGuardrail": "Kiirbroneerimine ei kehti, kuna see sõit eeldab puhast 90 päeva usaldusväärsust (ilma kinnitatud ilmumata jäämiste ja alla 2 hilise tühistamiseta). Esitamisel saadetakse tavataotlus juhi kinnitamiseks.",
       "ineligibleGeneric": "Kiirbroneerimine ei kehti sinu kontole selle sõidu puhul. Esitamisel saadetakse tavataotlus juhi kinnitamiseks."
+    },
+    "payment": {
+      "sectionTitle": "Aktsepteeritud makseviisid",
+      "detailTitle": "Maksmine",
+      "cash": "Sularaha",
+      "bankTransfer": "Pangaülekanne",
+      "instructionsLabel": "Ülekande / maksmise juhised (valikuline)",
+      "instructionsPlaceholder": "Nt IBAN, saaja nimi või makse selgitus",
+      "instructionsHelper": "Jagatakse ainult pärast broneeringu kinnitamist (kuni 300 tähemärki).",
+      "instructionsTitle": "Maksmise juhised:",
+      "instructionsMaskedNotice": "Ülekande juhised avaldatakse pärast broneeringu kinnitamist.",
+      "freeHint": "Valikuline, kui sõit on tasuta (0 €)."
     }
   },
   "matching": {
@@ -899,6 +913,8 @@
     "availableSeatsMin": "Vabade kohtade arv peab olema vähemalt 1",
     "priceNumber": "Hind peab olema number",
     "priceNonNegative": "Hind ei saa olla negatiivne",
+    "paymentMethodRequired": "Vali vähemalt üks makseviis, kui hind on suurem kui 0",
+    "paymentInstructionsTooLong": "Maksmise juhised ei tohi ületada 300 tähemärki",
     "startAtRequired": "Algusaeg on kohustuslik",
     "startAtFuture": "Algusaeg peab olema tulevikus",
     "returnStartAtRequired": "Tagasisõidu algusaeg on kohustuslik",

@@ -29,6 +29,7 @@ import RatingBadge, { RoleRatingBadge } from "../reviews/RatingBadge";
 import ReliabilityBadges from "../reviews/ReliabilityBadges";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
 import AddToCalendarMenu from "../trips/AddToCalendarMenu";
+import PaymentMethodChips from "./PaymentMethodChips";
 import RideCheckInControls, { type CheckInActionStatus } from "./RideCheckInControls";
 
 export interface MatchRouteInfo {
@@ -316,6 +317,18 @@ export const MatchCard = ({
               {formatVehicleTitle(match.vehicle) || t("common.vehicle")}
               {isContactUnlocked && match.vehicle.number ? ` (${match.vehicle.number})` : ""}
             </Typography>
+          ) : null}
+          {(match.acceptedPaymentMethods?.length ?? 0) > 0 ? (
+            <Box sx={{ pt: 0.25 }}>
+              <PaymentMethodChips methods={match.acceptedPaymentMethods} size="small" />
+            </Box>
+          ) : null}
+          {isContactUnlocked && match.paymentInstructions ? (
+            <Alert severity="info" variant="outlined" sx={{ mt: 0.5 }}>
+              <Typography variant="body2">
+                <strong>{t("ads.payment.instructionsTitle")}</strong> {match.paymentInstructions}
+              </Typography>
+            </Alert>
           ) : null}
           {match.description ? (
             <Typography variant="body2" color="text.secondary">
@@ -613,6 +626,22 @@ export const ActiveUserMatchCard = ({
               </>
             ) : null}
           </Typography>
+        ) : null}
+        {(match.acceptedPaymentMethods?.length ?? 0) > 0 ? (
+          <Box sx={{ mb: 1 }}>
+            <PaymentMethodChips methods={match.acceptedPaymentMethods} size="small" />
+          </Box>
+        ) : null}
+        {(match.contactUnlocked ||
+          match.submitter?.contactUnlocked ||
+          match.status === "Accepted" ||
+          match.status === "Completed") &&
+        match.paymentInstructions ? (
+          <Alert severity="info" variant="outlined" sx={{ mb: 1.5 }}>
+            <Typography variant="body2">
+              <strong>{t("ads.payment.instructionsTitle")}</strong> {match.paymentInstructions}
+            </Typography>
+          </Alert>
         ) : null}
         {match.description ? (
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>

@@ -157,6 +157,7 @@ public class AdHistoryAndRescheduleTests : IClassFixture<RideShareWebApplication
         {
             AvailableSeatCount = 3,
             Price = 12,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(2),
             StartLocation = MakeLocation("Tallinn", "Viru 2"),
@@ -230,6 +231,7 @@ public class AdHistoryAndRescheduleTests : IClassFixture<RideShareWebApplication
         {
             AvailableSeatCount = 3,
             Price = 15,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3),
             StartLocation = MakeLocation("Tallinn", "Viru 1"),

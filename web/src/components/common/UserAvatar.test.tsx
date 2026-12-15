@@ -23,6 +23,7 @@ describe("UserAvatar and ride avatars", () => {
 
   it("renders poster avatar image and initials fallback in CardContainer", () => {
     const baseAd: TransportAdListModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "offer-1",
       startLocationCity: "Tallinn",
       destinationLocationCity: "Tartu",
@@ -71,6 +72,7 @@ describe("UserAvatar and ride avatars", () => {
 
   it("renders poster avatar and initials fallback in AdDetailView", () => {
     const baseOffer: TransportOfferModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "offer-2",
       userId: "user-2",
       availableSeatCount: 3,

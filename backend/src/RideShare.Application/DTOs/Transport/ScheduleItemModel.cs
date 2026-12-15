@@ -1,6 +1,7 @@
 using RideShare.Application.Common;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Vehicle;
+using RideShare.Domain.Enums;
 
 namespace RideShare.Application.DTOs.Transport;
 
@@ -29,6 +30,10 @@ public class ScheduleItemModel
     public decimal? SegmentPrice { get; set; }
     public int? LegRemainingSeatCount { get; set; }
     public decimal Price { get; set; }
+
+    [OpenApiStringEnum(typeof(EPaymentMethod))]
+    public List<string> AcceptedPaymentMethods { get; set; } = new();
+    public string? PaymentInstructions { get; set; }
     public int SeatCount { get; set; }
     public Guid? CounterpartUserId { get; set; }
     public string? CounterpartName { get; set; }

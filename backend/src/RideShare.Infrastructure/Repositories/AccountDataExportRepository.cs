@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using RideShare.Application.DTOs.Identity;
+using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Infrastructure.Persistence;
 
@@ -97,6 +98,8 @@ public sealed class AccountDataExportRepository : IAccountDataExportRepository
                 VehicleId = o.VehicleId,
                 AvailableSeatCount = o.AvailableSeatCount,
                 Price = o.Price,
+                AcceptedPaymentMethods = PaymentMethodHelper.ToMethodNames(o.AcceptsCash, o.AcceptsBankTransfer),
+                PaymentInstructions = o.PaymentInstructions,
                 Description = o.Description,
                 StartAt = o.StartAt,
                 LuggageSize = o.LuggageSize != null ? o.LuggageSize.Value.ToString() : null,

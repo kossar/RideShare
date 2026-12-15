@@ -91,6 +91,7 @@ public class AdDetailAndOfferUpdateTests : IClassFixture<RideShareWebApplication
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "123ABC" },
             AvailableSeatCount = 3,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             Description = "Mugav sõit",
             LuggageSize = "Large",
@@ -231,6 +232,7 @@ public class AdDetailAndOfferUpdateTests : IClassFixture<RideShareWebApplication
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "123ABC" },
             AvailableSeatCount = 3,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             Description = "Mugav sõit",
             StartAt = DateTime.UtcNow.AddDays(3)
@@ -261,6 +263,7 @@ public class AdDetailAndOfferUpdateTests : IClassFixture<RideShareWebApplication
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "999ZZZ" },
             AvailableSeatCount = 4,
             Price = 25m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(4)
         });
@@ -306,6 +309,7 @@ public class AdDetailAndOfferUpdateTests : IClassFixture<RideShareWebApplication
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111AAA" },
             AvailableSeatCount = 3,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         });

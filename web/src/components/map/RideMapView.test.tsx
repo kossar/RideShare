@@ -15,6 +15,7 @@ import {
 import RideMapView from "./RideMapView";
 
 const ride1: TransportAdListModel = {
+  acceptedPaymentMethods: ["Cash"],
   id: "ride-1",
   startLocationCity: "Paide",
   destinationLocationCity: "Põltsamaa",
@@ -43,6 +44,7 @@ const ride1: TransportAdListModel = {
 };
 
 const ride2: TransportAdListModel = {
+  acceptedPaymentMethods: ["Cash"],
   id: "ride-2",
   startLocationCity: "Tallinn",
   destinationLocationCity: "Tartu",

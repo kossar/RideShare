@@ -358,6 +358,7 @@ public partial class NotificationPreferencesAndDevicesTests : IClassFixture<Ride
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "123ABC" },
             AvailableSeatCount = 3,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(6)
         })).StatusCode.Should().Be(HttpStatusCode.Created);

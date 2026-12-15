@@ -6,6 +6,8 @@ namespace RideShare.Domain.Entities;
 
 public class TransportOffer : DomainEntity, IRidePreferences, IUserOwned, IHasStartAt
 {
+    public const int MaxPaymentInstructionsLength = 300;
+
     public Guid UserId { get; set; }
     public User? User { get; set; }
     public Guid StartLocationId { get; set; }
@@ -18,6 +20,9 @@ public class TransportOffer : DomainEntity, IRidePreferences, IUserOwned, IHasSt
     public Vehicle? Vehicle { get; set; }
     public int AvailableSeatCount { get; set; }
     public decimal Price { get; set; }
+    public bool AcceptsCash { get; private set; }
+    public bool AcceptsBankTransfer { get; private set; }
+    public string? PaymentInstructions { get; private set; }
     public bool IsAd { get; set; }
     public string? Description { get; set; }
     public DateTime StartAt { get; set; }
@@ -32,4 +37,65 @@ public class TransportOffer : DomainEntity, IRidePreferences, IUserOwned, IHasSt
 
     public ICollection<Transport>? Transports { get; set; }
     public ICollection<TransportOfferStop>? StopLocations { get; set; }
+
+    public IReadOnlyList<EPaymentMethod> GetAcceptedPaymentMethods()
+    {
+        var methods = new List<EPaymentMethod>(2);
+        if (AcceptsCash)
+        {
+            methods.Add(EPaymentMethod.Cash);
+        }
+
+        if (AcceptsBankTransfer)
+        {
+            methods.Add(EPaymentMethod.BankTransfer);
+        }
+
+        return methods;
+    }
+
+    public void ConfigurePayment(
+        decimal price,
+        IEnumerable<EPaymentMethod>? acceptedPaymentMethods,
+        string? paymentInstructions)
+    {
+        if (price < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(price), price, "Price cannot be negative.");
+        }
+
+        var distinctMethods = acceptedPaymentMethods?.Distinct().ToList() ?? new List<EPaymentMethod>();
+        foreach (var method in distinctMethods)
+        {
+            if (!Enum.IsDefined(method))
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(acceptedPaymentMethods),
+                    method,
+                    $"Unsupported payment method '{method}'.");
+            }
+        }
+
+        if (price > 0 && distinctMethods.Count == 0)
+        {
+            throw new ArgumentException(
+                "At least one accepted payment method is required when price is greater than 0.",
+                nameof(acceptedPaymentMethods));
+        }
+
+        var trimmedInstructions = string.IsNullOrWhiteSpace(paymentInstructions)
+            ? null
+            : paymentInstructions.Trim();
+
+        if (trimmedInstructions != null && trimmedInstructions.Length > MaxPaymentInstructionsLength)
+        {
+            throw new ArgumentException(
+                $"PaymentInstructions cannot exceed {MaxPaymentInstructionsLength} characters.",
+                nameof(paymentInstructions));
+        }
+
+        AcceptsCash = distinctMethods.Contains(EPaymentMethod.Cash);
+        AcceptsBankTransfer = distinctMethods.Contains(EPaymentMethod.BankTransfer);
+        PaymentInstructions = trimmedInstructions;
+    }
 }

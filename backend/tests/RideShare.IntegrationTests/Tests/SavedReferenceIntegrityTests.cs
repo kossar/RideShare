@@ -201,6 +201,7 @@ public class SavedReferenceIntegrityTests : IClassFixture<RideShareWebApplicatio
             VehicleId = veh1.Id,
             AvailableSeatCount = 3,
             Price = 14m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(4)
         });
@@ -218,6 +219,7 @@ public class SavedReferenceIntegrityTests : IClassFixture<RideShareWebApplicatio
             Vehicle = null,
             AvailableSeatCount = 3,
             Price = 18m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = created.StartAt
         };
@@ -243,6 +245,7 @@ public class SavedReferenceIntegrityTests : IClassFixture<RideShareWebApplicatio
             VehicleId = veh2.Id,
             AvailableSeatCount = 3,
             Price = 18m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = created.StartAt
         };
@@ -257,6 +260,7 @@ public class SavedReferenceIntegrityTests : IClassFixture<RideShareWebApplicatio
             VehicleId = foreignVeh.Id,
             AvailableSeatCount = 3,
             Price = 18m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = created.StartAt
         };
@@ -271,6 +275,7 @@ public class SavedReferenceIntegrityTests : IClassFixture<RideShareWebApplicatio
             VehicleId = Guid.NewGuid(),
             AvailableSeatCount = 3,
             Price = 18m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = created.StartAt
         };
@@ -300,6 +305,7 @@ public class SavedReferenceIntegrityTests : IClassFixture<RideShareWebApplicatio
             VehicleId = vehicle.Id,
             AvailableSeatCount = 3,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(5)
         });
@@ -437,6 +443,7 @@ public class SavedReferenceIntegrityTests : IClassFixture<RideShareWebApplicatio
             VehicleId = vehicle.Id,
             AvailableSeatCount = 2,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(7)
         });
@@ -490,6 +497,7 @@ public class SavedReferenceIntegrityTests : IClassFixture<RideShareWebApplicatio
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Color = "Blue", DefaultSeatCount = 4, Number = "111SNP" },
             AvailableSeatCount = 4,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(4)
         });
@@ -518,6 +526,7 @@ public class SavedReferenceIntegrityTests : IClassFixture<RideShareWebApplicatio
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Superb", Color = "Silver", Number = "111SNP" },
             AvailableSeatCount = 4,
             Price = 16m,
+            AcceptedPaymentMethods = ["Cash"],
             StartAt = offer.StartAt
         })).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
@@ -563,6 +572,7 @@ public class SavedReferenceIntegrityTests : IClassFixture<RideShareWebApplicatio
             SaveVehicleToProfile = true,
             AvailableSeatCount = 3,
             Price = 20m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(6)
         });
@@ -614,6 +624,7 @@ public class SavedReferenceIntegrityTests : IClassFixture<RideShareWebApplicatio
             VehicleId = veh.Id,
             AvailableSeatCount = 3,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         });

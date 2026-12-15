@@ -412,7 +412,9 @@
       "departureWindowMorningChip": "Time: Morning (06:00–11:59)",
       "departureWindowAfternoonChip": "Time: Afternoon (12:00–17:59)",
       "departureWindowEveningChip": "Time: Evening (18:00–23:59)",
-      "departureWindowNightChip": "Time: Night (00:00–05:59)"
+      "departureWindowNightChip": "Time: Night (00:00–05:59)",
+      "paymentMethodLabel": "Payment method",
+      "paymentMethodChip": "Payment: {{method}}"
     },
     "suggestions": {
       "headingOffers_one": "{{count}} matching ride offer already available",
@@ -599,6 +601,18 @@
       "ineligibleBoth": "Instant Book does not apply because this ride requires a verified email address and a minimum passenger rating of {{rating}}★ (first-time riders without reviews require manual approval). Submitting sends a standard request for driver approval.",
       "ineligibleReliabilityGuardrail": "Instant Book does not apply because this ride requires a clean 90-day reliability record (no confirmed no-shows and fewer than 2 late cancellations). Submitting sends a standard request for driver approval.",
       "ineligibleGeneric": "Instant Book does not apply to your account for this ride. Submitting sends a standard request for driver approval."
+    },
+    "payment": {
+      "sectionTitle": "Accepted payment methods",
+      "detailTitle": "Payment",
+      "cash": "Cash",
+      "bankTransfer": "Bank transfer",
+      "instructionsLabel": "Transfer / payment instructions (optional)",
+      "instructionsPlaceholder": "e.g. IBAN, recipient name, or payment note",
+      "instructionsHelper": "Shared only after booking acceptance (max 300 characters).",
+      "instructionsTitle": "Payment instructions:",
+      "instructionsMaskedNotice": "Transfer instructions are revealed once your booking is accepted.",
+      "freeHint": "Optional when price is 0 €."
     }
   },
   "matching": {
@@ -899,6 +913,8 @@
     "availableSeatsMin": "Available seats must be at least 1",
     "priceNumber": "Price must be a number",
     "priceNonNegative": "Price cannot be negative",
+    "paymentMethodRequired": "Select at least one payment method when price is greater than 0",
+    "paymentInstructionsTooLong": "Payment instructions cannot exceed 300 characters",
     "startAtRequired": "Departure time is required",
     "startAtFuture": "Departure time must be in the future",
     "returnStartAtRequired": "Return departure time is required",

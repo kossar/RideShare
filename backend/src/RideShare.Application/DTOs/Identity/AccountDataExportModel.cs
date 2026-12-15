@@ -70,6 +70,10 @@ public class ExportedTransportOfferModel
     public Guid VehicleId { get; set; }
     public int AvailableSeatCount { get; set; }
     public decimal Price { get; set; }
+
+    [OpenApiStringEnum(typeof(EPaymentMethod))]
+    public IReadOnlyList<string> AcceptedPaymentMethods { get; set; } = Array.Empty<string>();
+    public string? PaymentInstructions { get; set; }
     public string? Description { get; set; }
     public DateTime StartAt { get; set; }
     [OpenApiStringEnum(typeof(ELuggageSize))]
@@ -93,6 +97,10 @@ public class ExportedTransportNeedModel
     public string DestinationAddress { get; set; } = string.Empty;
     public int PersonCount { get; set; }
     public decimal Price { get; set; }
+
+    [OpenApiStringEnum(typeof(EPaymentMethod))]
+    public IReadOnlyList<string> AcceptedPaymentMethods { get; set; } = Array.Empty<string>();
+    public string? PaymentInstructions { get; set; }
     public string? Description { get; set; }
     public DateTime StartAt { get; set; }
 

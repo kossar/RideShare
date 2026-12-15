@@ -116,6 +116,7 @@ public class ConfirmedCoPassengersTests : IClassFixture<RideShareWebApplicationF
             },
             AvailableSeatCount = 4,
             Price = 14m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         });
@@ -250,6 +251,7 @@ public class ConfirmedCoPassengersTests : IClassFixture<RideShareWebApplicationF
             Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "222BLK" },
             AvailableSeatCount = 4,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(4)
         });
@@ -324,6 +326,7 @@ public class ConfirmedCoPassengersTests : IClassFixture<RideShareWebApplicationF
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "333PST" },
             AvailableSeatCount = 3,
             Price = 11m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(1)
         });
