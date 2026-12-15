@@ -245,7 +245,15 @@ const AdEditForm = ({ ad, isNeed, onSave, onCancel }: AdEditFormProps) => {
       }))
     : [];
 
+  const prevAdRef = useRef<{ ad: TransportNeedModel | TransportOfferModel; isNeed: boolean }>({
+    ad,
+    isNeed,
+  });
   useEffect(() => {
+    if (prevAdRef.current.ad === ad && prevAdRef.current.isNeed === isNeed) {
+      return;
+    }
+    prevAdRef.current = { ad, isNeed };
     reset(buildEditDefaults(ad, isNeed));
   }, [ad, isNeed, reset]);
 
@@ -278,13 +286,14 @@ const AdEditForm = ({ ad, isNeed, onSave, onCancel }: AdEditFormProps) => {
       return;
     }
 
-    setValue(countryField, found.country ?? "", { shouldDirty: true, shouldValidate: true });
+    setValue(countryField, found.country ?? "", { shouldDirty: true });
     setValue(provinceField, found.province ?? "", { shouldDirty: true });
-    setValue(cityField, found.city ?? "", { shouldDirty: true, shouldValidate: true });
-    setValue(addressField, found.address ?? "", { shouldDirty: true, shouldValidate: true });
+    setValue(cityField, found.city ?? "", { shouldDirty: true });
+    setValue(addressField, found.address ?? "", { shouldDirty: true });
     setValue(descField, found.description ?? "", { shouldDirty: true });
     setValue(latField, found.latitude ?? null, { shouldDirty: true });
     setValue(lonField, found.longitude ?? null, { shouldDirty: true });
+    void trigger([countryField, cityField, addressField]);
   };
 
   const applyAutocompleteSuggestion = (
@@ -305,19 +314,13 @@ const AdEditForm = ({ ad, isNeed, onSave, onCancel }: AdEditFormProps) => {
     setValue(idField, "", { shouldDirty: true });
     setValue(countryField, suggestion.country || currentCountry || t("common.defaultCountry"), {
       shouldDirty: true,
-      shouldValidate: true,
     });
     setValue(provinceField, suggestion.province ?? "", { shouldDirty: true });
-    setValue(cityField, suggestion.city || currentCity, {
-      shouldDirty: true,
-      shouldValidate: true,
-    });
-    setValue(addressField, suggestion.address || currentAddress, {
-      shouldDirty: true,
-      shouldValidate: true,
-    });
+    setValue(cityField, suggestion.city || currentCity, { shouldDirty: true });
+    setValue(addressField, suggestion.address || currentAddress, { shouldDirty: true });
     setValue(latField, suggestion.latitude ?? null, { shouldDirty: true });
     setValue(lonField, suggestion.longitude ?? null, { shouldDirty: true });
+    void trigger([countryField, cityField, addressField]);
   };
 
   const handleManualAddressChange = (side: "start" | "dest", clearCoords: boolean) => {
