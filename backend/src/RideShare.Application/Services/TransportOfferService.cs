@@ -69,9 +69,27 @@ public class TransportOfferService : ITransportOfferService
     public async Task<ServiceResult<TransportOfferModel>> GetByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default)
     {
         var offer = await _unitOfWork.TransportOffers.GetDtoByIdAsync(id, viewerUserId, cancellationToken);
-        return offer == null
-            ? ServiceResult.NotFound<TransportOfferModel>("Ride offer listing not found.")
-            : ServiceResult.Ok(offer);
+        if (offer == null)
+        {
+            return ServiceResult.NotFound<TransportOfferModel>("Ride offer listing not found.");
+        }
+
+        if (viewerUserId.HasValue
+            && !offer.IsOwner
+            && offer.UserId != viewerUserId.Value
+            && offer.InstantBookEnabled)
+        {
+            var (isEligible, ineligibleReason) = await InstantBookEligibilityHelper.EvaluateViewerEligibilityAsync(
+                _unitOfWork,
+                viewerUserId.Value,
+                offer.InstantBookVerifiedOnly,
+                offer.InstantBookMinRating,
+                cancellationToken);
+            offer.InstantBookEligible = isEligible;
+            offer.InstantBookIneligibleReason = ineligibleReason;
+        }
+
+        return ServiceResult.Ok(offer);
     }
 
     public async Task<TransportOfferModel?> CreateAsync(CreateUpdateTransportOfferModel model, Guid userId, CancellationToken cancellationToken = default)

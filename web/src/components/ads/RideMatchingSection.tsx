@@ -68,6 +68,8 @@ export interface RideMatchingSectionProps {
   routeInfo?: MatchRouteInfo;
   instantBookEnabled?: boolean;
   instantBookMinRating?: number | null;
+  instantBookEligible?: boolean | null;
+  instantBookIneligibleReason?: string | null;
   startLocation?: MaskedLocationModel | null;
   destinationLocation?: MaskedLocationModel | null;
   stopLocations?: StopLocationModel[];
@@ -95,6 +97,8 @@ const RideMatchingSection = ({
   routeInfo,
   instantBookEnabled = false,
   instantBookMinRating = null,
+  instantBookEligible = null,
+  instantBookIneligibleReason = null,
   startLocation = null,
   destinationLocation = null,
   stopLocations = [],
@@ -109,6 +113,7 @@ const RideMatchingSection = ({
   const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
   const isNeed = type === "need";
+  const canUseInstantBook = instantBookEnabled && instantBookEligible !== false;
   const orderedStops = useMemo(
     () => [...stopLocations].sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0)),
     [stopLocations]
@@ -1168,6 +1173,9 @@ const RideMatchingSection = ({
                     totalSeats={defaultCount}
                     defaultPrice={defaultPrice}
                     instantBookEnabled={instantBookEnabled}
+                    instantBookEligible={instantBookEligible}
+                    instantBookIneligibleReason={instantBookIneligibleReason}
+                    instantBookMinRating={instantBookMinRating}
                     startCity={startLocation?.city}
                     destinationCity={destinationLocation?.city}
                     startLat={startLocation?.latitude}
@@ -1196,12 +1204,12 @@ const RideMatchingSection = ({
       ) : !showSubmitForm ? (
         <Button
           variant="contained"
-          color={instantBookEnabled && !isNeed ? "success" : "primary"}
+          color={canUseInstantBook && !isNeed ? "success" : "primary"}
           onClick={() => setShowSubmitForm(true)}
         >
           {isNeed
             ? t("matching.makeOffer")
-            : instantBookEnabled
+            : canUseInstantBook
               ? t("matching.instantBookButton")
               : t("matching.submitRequest")}
         </Button>
@@ -1221,6 +1229,9 @@ const RideMatchingSection = ({
           totalSeats={defaultCount}
           defaultPrice={defaultPrice}
           instantBookEnabled={instantBookEnabled}
+          instantBookEligible={instantBookEligible}
+          instantBookIneligibleReason={instantBookIneligibleReason}
+          instantBookMinRating={instantBookMinRating}
           startCity={startLocation?.city}
           destinationCity={destinationLocation?.city}
           startLat={startLocation?.latitude}

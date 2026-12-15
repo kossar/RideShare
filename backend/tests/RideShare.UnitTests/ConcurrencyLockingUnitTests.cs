@@ -432,6 +432,38 @@ public class ConcurrencyLockingUnitTests
         notifications.Recipients.Should().BeEquivalentTo([(passengerId, ENotificationType.MatchAccepted), (driverId, ENotificationType.MatchAccepted)]);
     }
 
+    [Theory]
+    [InlineData(true, 5.0, 2, true, 4.5, true, null)]
+    [InlineData(false, 5.0, 2, true, 4.5, false, InstantBookEligibilityHelper.EmailNotVerifiedReason)]
+    [InlineData(true, null, 0, false, 4.5, false, InstantBookEligibilityHelper.MinRatingNotMetReason)]
+    [InlineData(true, 3.9, 4, true, 4.0, false, InstantBookEligibilityHelper.MinRatingNotMetReason)]
+    [InlineData(false, null, 0, true, 4.0, false, InstantBookEligibilityHelper.EmailNotVerifiedAndMinRatingNotMetReason)]
+    [InlineData(false, 4.0, 1, false, null, true, null)]
+    public async Task InstantBookEligibilityHelper_EvaluatesEmailAndRatingRulesConsistently(
+        bool emailConfirmed,
+        double? averageRating,
+        int reviewCount,
+        bool verifiedOnly,
+        double? minRatingDouble,
+        bool expectedEligible,
+        string? expectedReason)
+    {
+        var uow = new LockingTestUnitOfWork
+        {
+            UserRepo = { EmailConfirmed = emailConfirmed },
+            ReviewRepo = { AverageRating = averageRating, ReviewCount = reviewCount }
+        };
+
+        var (isEligible, reason) = await InstantBookEligibilityHelper.EvaluateViewerEligibilityAsync(
+            uow,
+            Guid.NewGuid(),
+            verifiedOnly,
+            minRatingDouble.HasValue ? (decimal)minRatingDouble.Value : null);
+
+        isEligible.Should().Be(expectedEligible);
+        reason.Should().Be(expectedReason);
+    }
+
     [Fact]
     public async Task RequestForOfferAsync_WhenPriceOmitted_DefaultsToPersonCountTimesOfferPrice_AndPreservesCustomPrice()
     {

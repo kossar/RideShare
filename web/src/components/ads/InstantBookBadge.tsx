@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 export interface InstantBookBadgeProps {
   size?: ChipProps["size"];
   variant?: ChipProps["variant"];
+  color?: ChipProps["color"];
 }
 
 export function formatInstantBookGuardrailsSummary(
@@ -23,7 +24,33 @@ export function formatInstantBookGuardrailsSummary(
   return parts.join(" · ");
 }
 
-const InstantBookBadge = ({ size = "small", variant = "filled" }: InstantBookBadgeProps) => {
+export function resolveInstantBookIneligibleMessage(
+  reason: string | null | undefined,
+  minRating: number | null | undefined,
+  t: TFunction
+): string {
+  const hasMinRating = typeof minRating === "number" && Number.isFinite(minRating);
+  switch (reason) {
+    case "EmailNotVerified":
+      return t("ads.instantBook.ineligibleEmailNotVerified");
+    case "MinRatingNotMet":
+      return hasMinRating
+        ? t("ads.instantBook.ineligibleMinRatingNotMet", { rating: minRating })
+        : t("ads.instantBook.ineligibleMinRatingGeneric");
+    case "EmailNotVerifiedAndMinRatingNotMet":
+      return hasMinRating
+        ? t("ads.instantBook.ineligibleBoth", { rating: minRating })
+        : t("ads.instantBook.ineligibleGeneric");
+    default:
+      return t("ads.instantBook.ineligibleGeneric");
+  }
+}
+
+const InstantBookBadge = ({
+  size = "small",
+  variant = "filled",
+  color = "success",
+}: InstantBookBadgeProps) => {
   const { t } = useTranslation();
 
   return (
@@ -31,7 +58,7 @@ const InstantBookBadge = ({ size = "small", variant = "filled" }: InstantBookBad
       icon={<BoltRoundedIcon fontSize="small" />}
       label={t("ads.instantBook.badge")}
       size={size}
-      color="success"
+      color={color}
       variant={variant}
     />
   );

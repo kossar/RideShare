@@ -828,4 +828,80 @@ public class InstantBookingIntegrationTests : IClassFixture<RideShareWebApplicat
             .CountAsync(t => !t.IsDeleted && t.UserId == passengerId && t.Status == ETransportStatus.Accepted);
         acceptedCount.Should().Be(1);
     }
+
+    [Fact]
+    public async Task InstantBook_OfferDetail_ExposesViewerEligibilityForEligibleUnverifiedAndZeroReviewPassengers()
+    {
+        var (factory, _, _, _) = CreateFactoryWithRecorders();
+        using var _f = factory;
+
+        var (driverClient, driverId, _) = await CreateRegisteredClientAsync(factory, "Jaan", "Driver", emailConfirmed: true);
+        var (eligibleClient, eligibleUserId, _) = await CreateRegisteredClientAsync(factory, "Eli", "Gible", emailConfirmed: true);
+        var (unverifiedClient, _, _) = await CreateRegisteredClientAsync(factory, "Unver", "Viewer", emailConfirmed: false);
+        var (zeroReviewClient, _, _) = await CreateRegisteredClientAsync(factory, "First", "Rider", emailConfirmed: true);
+        using var anonClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var _dc = driverClient;
+        using var _ec = eligibleClient;
+        using var _uc = unverifiedClient;
+        using var _zc = zeroReviewClient;
+
+        await SeedCompletedReviewForUserAsync(factory, driverId, eligibleUserId, rating: 5);
+
+        var verifiedOnlyOffer = (await (await driverClient.PostAsJsonAsync(
+            "api/v1/TransportOffers",
+            BuildOfferRequest(seats: 3, instantBookEnabled: true, instantBookVerifiedOnly: true, instantBookMinRating: null)))
+            .Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        var minRatingOffer = (await (await driverClient.PostAsJsonAsync(
+            "api/v1/TransportOffers",
+            BuildOfferRequest(seats: 3, instantBookEnabled: true, instantBookVerifiedOnly: false, instantBookMinRating: 4.5m)))
+            .Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        var strictOffer = (await (await driverClient.PostAsJsonAsync(
+            "api/v1/TransportOffers",
+            BuildOfferRequest(seats: 3, instantBookEnabled: true, instantBookVerifiedOnly: true, instantBookMinRating: 4.0m)))
+            .Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        var regularOffer = (await (await driverClient.PostAsJsonAsync(
+            "api/v1/TransportOffers",
+            BuildOfferRequest(seats: 3, instantBookEnabled: false)))
+            .Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        // Eligible passenger (verified email + 5.0 rating)
+        var eligibleStrict = await eligibleClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{strictOffer.Id}");
+        eligibleStrict!.InstantBookEligible.Should().BeTrue();
+        eligibleStrict.InstantBookIneligibleReason.Should().BeNull();
+
+        // Unverified email passenger
+        var unverifiedVerifiedOnly = await unverifiedClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{verifiedOnlyOffer.Id}");
+        unverifiedVerifiedOnly!.InstantBookEligible.Should().BeFalse();
+        unverifiedVerifiedOnly.InstantBookIneligibleReason.Should().Be("EmailNotVerified");
+
+        var unverifiedStrict = await unverifiedClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{strictOffer.Id}");
+        unverifiedStrict!.InstantBookEligible.Should().BeFalse();
+        unverifiedStrict.InstantBookIneligibleReason.Should().Be("EmailNotVerifiedAndMinRatingNotMet");
+
+        // Verified 0-review first-time passenger
+        var zeroReviewMinRating = await zeroReviewClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{minRatingOffer.Id}");
+        zeroReviewMinRating!.InstantBookEligible.Should().BeFalse();
+        zeroReviewMinRating.InstantBookIneligibleReason.Should().Be("MinRatingNotMet");
+
+        var zeroReviewStrict = await zeroReviewClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{strictOffer.Id}");
+        zeroReviewStrict!.InstantBookEligible.Should().BeFalse();
+        zeroReviewStrict.InstantBookIneligibleReason.Should().Be("MinRatingNotMet");
+
+        var zeroReviewVerifiedOnly = await zeroReviewClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{verifiedOnlyOffer.Id}");
+        zeroReviewVerifiedOnly!.InstantBookEligible.Should().BeTrue();
+        zeroReviewVerifiedOnly.InstantBookIneligibleReason.Should().BeNull();
+
+        // Owner, unauthenticated viewer, and non-Instant-Book offer remain null
+        var ownerView = await driverClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{strictOffer.Id}");
+        ownerView!.InstantBookEligible.Should().BeNull();
+        ownerView.InstantBookIneligibleReason.Should().BeNull();
+
+        var anonView = await anonClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{strictOffer.Id}");
+        anonView!.InstantBookEligible.Should().BeNull();
+        anonView.InstantBookIneligibleReason.Should().BeNull();
+
+        var regularView = await eligibleClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{regularOffer.Id}");
+        regularView!.InstantBookEligible.Should().BeNull();
+        regularView.InstantBookIneligibleReason.Should().BeNull();
+    }
 }

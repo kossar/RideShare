@@ -34,7 +34,10 @@ import { normalizeLanguage } from "../../i18n";
 import RatingBadge from "../reviews/RatingBadge";
 import ReliabilityBadges from "../reviews/ReliabilityBadges";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
-import InstantBookBadge, { formatInstantBookGuardrailsSummary } from "./InstantBookBadge";
+import InstantBookBadge, {
+  formatInstantBookGuardrailsSummary,
+  resolveInstantBookIneligibleMessage,
+} from "./InstantBookBadge";
 import PosterTrustPreview from "./PosterTrustPreview";
 import RideMatchingSection from "./RideMatchingSection";
 import RidePreferenceChips, { hasRidePreferences } from "./RidePreferenceChips";
@@ -105,6 +108,9 @@ const AdDetailView = ({
   const instantBookEnabled = Boolean(offerModel?.instantBookEnabled);
   const instantBookVerifiedOnly = Boolean(offerModel?.instantBookVerifiedOnly);
   const instantBookMinRating = offerModel?.instantBookMinRating ?? null;
+  const instantBookEligible = offerModel?.instantBookEligible ?? null;
+  const instantBookIneligibleReason = offerModel?.instantBookIneligibleReason ?? null;
+  const isInstantBookIneligible = instantBookEnabled && instantBookEligible === false;
   const instantBookRules = instantBookEnabled
     ? formatInstantBookGuardrailsSummary(instantBookVerifiedOnly, instantBookMinRating, t)
     : "";
@@ -562,13 +568,24 @@ const AdDetailView = ({
         {instantBookEnabled ? (
           <Grid item xs={12}>
             <Alert
-              severity="success"
+              severity={isInstantBookIneligible ? "info" : "success"}
               variant="outlined"
               icon={<BoltRoundedIcon fontSize="small" />}
             >
               <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                <InstantBookBadge size="small" />
-                <Typography variant="body2">{t("ads.instantBook.detailDescription")}</Typography>
+                <InstantBookBadge
+                  size="small"
+                  color={isInstantBookIneligible ? "default" : "success"}
+                />
+                <Typography variant="body2">
+                  {isInstantBookIneligible
+                    ? resolveInstantBookIneligibleMessage(
+                        instantBookIneligibleReason,
+                        instantBookMinRating,
+                        t
+                      )
+                    : t("ads.instantBook.detailDescription")}
+                </Typography>
               </Stack>
               {instantBookRules ? (
                 <Typography
@@ -757,6 +774,8 @@ const AdDetailView = ({
             routeInfo={matchRouteInfo}
             instantBookEnabled={instantBookEnabled}
             instantBookMinRating={instantBookMinRating}
+            instantBookEligible={instantBookEligible}
+            instantBookIneligibleReason={instantBookIneligibleReason}
             startLocation={ad.startLocation}
             destinationLocation={ad.destinationLocation}
             stopLocations={offerStops}

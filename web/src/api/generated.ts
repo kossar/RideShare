@@ -2722,6 +2722,9 @@ export interface components {
             instantBookVerifiedOnly: boolean;
             /** Format: double */
             instantBookMinRating?: number | null;
+            instantBookEligible?: boolean | null;
+            /** @enum {string|null} */
+            instantBookIneligibleReason?: "EmailNotVerified" | "MinRatingNotMet" | "EmailNotVerifiedAndMinRatingNotMet" | null;
         };
         "RideShare.Application.DTOs.TransportOffer.UpdateTransportOfferRequest": {
             /** Format: uuid */

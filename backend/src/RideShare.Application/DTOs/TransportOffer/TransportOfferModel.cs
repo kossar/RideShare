@@ -2,6 +2,7 @@ using RideShare.Application.Common;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.Vehicle;
+using RideShare.Application.Helpers;
 using RideShare.Domain.Enums;
 
 namespace RideShare.Application.DTOs.TransportOffer;
@@ -39,4 +40,11 @@ public class TransportOfferModel
     public bool InstantBookEnabled { get; set; }
     public bool InstantBookVerifiedOnly { get; set; }
     public decimal? InstantBookMinRating { get; set; }
+    public bool? InstantBookEligible { get; set; }
+
+    [OpenApiStringEnum(
+        InstantBookEligibilityHelper.EmailNotVerifiedReason,
+        InstantBookEligibilityHelper.MinRatingNotMetReason,
+        InstantBookEligibilityHelper.EmailNotVerifiedAndMinRatingNotMetReason)]
+    public string? InstantBookIneligibleReason { get; set; }
 }

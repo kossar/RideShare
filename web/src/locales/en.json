@@ -562,7 +562,12 @@
       "guardrailNoRequirements": "Open to all passengers",
       "detailDescription": "Your seat is confirmed immediately without waiting for driver approval.",
       "detailGuardrails": "Driver requirements for instant confirmation: {{rules}}",
-      "minRatingShort": "Min rating {{rating}}★"
+      "minRatingShort": "Min rating {{rating}}★",
+      "ineligibleEmailNotVerified": "Instant Book does not apply because your email address is not verified. Submitting sends a standard request for driver approval.",
+      "ineligibleMinRatingNotMet": "Instant Book does not apply because this ride requires a minimum passenger rating of {{rating}}★ (first-time riders without reviews require manual approval). Submitting sends a standard request for driver approval.",
+      "ineligibleMinRatingGeneric": "Instant Book does not apply because you do not meet the driver's minimum passenger rating requirement (first-time riders without reviews require manual approval). Submitting sends a standard request for driver approval.",
+      "ineligibleBoth": "Instant Book does not apply because this ride requires a verified email address and a minimum passenger rating of {{rating}}★ (first-time riders without reviews require manual approval). Submitting sends a standard request for driver approval.",
+      "ineligibleGeneric": "Instant Book does not apply to your account for this ride. Submitting sends a standard request for driver approval."
     }
   },
   "matching": {

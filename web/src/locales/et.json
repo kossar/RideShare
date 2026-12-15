@@ -562,7 +562,12 @@
       "guardrailNoRequirements": "Avatud kõigile reisijatele",
       "detailDescription": "Sinu koht kinnitatakse kohe ilma juhi kinnitust ootamata.",
       "detailGuardrails": "Juhi nõuded kiirkinnituseks: {{rules}}",
-      "minRatingShort": "Min hinne {{rating}}★"
+      "minRatingShort": "Min hinne {{rating}}★",
+      "ineligibleEmailNotVerified": "Kiirbroneerimine ei kehti, kuna sinu e-posti aadress pole kinnitatud. Esitamisel saadetakse tavataotlus juhi kinnitamiseks.",
+      "ineligibleMinRatingNotMet": "Kiirbroneerimine ei kehti, kuna see sõit eeldab reisija keskmist hinnet vähemalt {{rating}}★ (esmakordsed ilma hinnanguteta reisijad vajavad juhi kinnitust). Esitamisel saadetakse tavataotlus juhi kinnitamiseks.",
+      "ineligibleMinRatingGeneric": "Kiirbroneerimine ei kehti, kuna sa ei vasta juhi minimaalse reisija hinde nõudele (esmakordsed ilma hinnanguteta reisijad vajavad juhi kinnitust). Esitamisel saadetakse tavataotlus juhi kinnitamiseks.",
+      "ineligibleBoth": "Kiirbroneerimine ei kehti, kuna see sõit eeldab kinnitatud e-posti aadressi ja reisija keskmist hinnet vähemalt {{rating}}★ (esmakordsed ilma hinnanguteta reisijad vajavad juhi kinnitust). Esitamisel saadetakse tavataotlus juhi kinnitamiseks.",
+      "ineligibleGeneric": "Kiirbroneerimine ei kehti sinu kontole selle sõidu puhul. Esitamisel saadetakse tavataotlus juhi kinnitamiseks."
     }
   },
   "matching": {
