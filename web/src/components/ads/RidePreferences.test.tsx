@@ -110,6 +110,7 @@ describe("RidePreferencesFields, RidePreferenceChips, and CardContainer", () => 
 
   it("displays structured preference chips on CardContainer and works seamlessly without them", () => {
     const legacyAd: TransportAdListModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "ad-legacy",
       startLocationCity: "Tallinn",
       destinationLocationCity: "Tartu",

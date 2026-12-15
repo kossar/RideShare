@@ -225,6 +225,7 @@ describe("Saved Route Alerts management in Profile", () => {
       data: {
         items: [
           {
+            acceptedPaymentMethods: ["Cash"],
             id: "offer-match-1",
             startLocationCity: "Tallinn",
             destinationLocationCity: "Tartu",

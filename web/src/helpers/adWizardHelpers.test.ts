@@ -19,6 +19,7 @@ describe("adWizardHelpers", () => {
     ];
     const recentAds: TransportAdListModel[] = [
       {
+        acceptedPaymentMethods: ["Cash"],
         id: "1",
         startLocationCity: "Tallinn",
         destinationLocationCity: "Tartu",
@@ -42,6 +43,7 @@ describe("adWizardHelpers", () => {
         unreadMessageCount: 0,
       },
       {
+        acceptedPaymentMethods: ["Cash"],
         id: "2",
         startLocationCity: "Tartu",
         destinationLocationCity: "Tallinn",
@@ -65,6 +67,7 @@ describe("adWizardHelpers", () => {
         unreadMessageCount: 0,
       },
       {
+        acceptedPaymentMethods: ["Cash"],
         id: "3",
         startLocationCity: "Tallinn",
         destinationLocationCity: "Narva",

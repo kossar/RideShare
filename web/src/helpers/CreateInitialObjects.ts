@@ -44,6 +44,8 @@ export class CreateInitialObjects {
       startAt: null,
       availableSeatCount: 0,
       price: undefined,
+      acceptedPaymentMethods: ["Cash"],
+      paymentInstructions: "",
       isAd: true,
       luggageSize: null,
       petsAllowed: null,

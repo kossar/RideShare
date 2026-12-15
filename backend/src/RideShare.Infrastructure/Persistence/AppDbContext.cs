@@ -216,10 +216,12 @@ public class AppDbContext : IdentityDbContext<
             .HasForeignKey(t => t.ScheduleId);
 
         builder.Entity<TransportOffer>().Property(o => o.Price).HasPrecision(9, 2);
+        builder.Entity<TransportOffer>().Property(o => o.PaymentInstructions).HasMaxLength(Domain.Entities.TransportOffer.MaxPaymentInstructionsLength);
         builder.Entity<TransportOffer>().Property(o => o.Description).HasMaxLength(512);
         builder.Entity<TransportOffer>().Property(o => o.InstantBookMinRating).HasPrecision(3, 2);
         builder.Entity<TransportOffer>().HasIndex(o => new { o.IsDeleted, o.IsAd, o.StartAt, o.CreatedAt });
         builder.Entity<TransportOffer>().HasIndex(o => new { o.IsDeleted, o.IsAd, o.InstantBookEnabled, o.StartAt, o.CreatedAt });
+        builder.Entity<TransportOffer>().HasIndex(o => new { o.IsDeleted, o.IsAd, o.AcceptsCash, o.AcceptsBankTransfer, o.StartAt });
         builder.Entity<TransportOffer>().HasIndex(o => new
         {
             o.IsDeleted,

@@ -171,6 +171,7 @@ public partial class EmailVerificationTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "123VRF" },
             AvailableSeatCount = 3,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         });
@@ -203,6 +204,7 @@ public partial class EmailVerificationTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "123VRF" },
             AvailableSeatCount = 3,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         });
@@ -317,6 +319,7 @@ public partial class EmailVerificationTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "111VRF" },
             AvailableSeatCount = 3,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -344,6 +347,7 @@ public partial class EmailVerificationTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "222VRF" },
             AvailableSeatCount = 2,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         });
@@ -400,6 +404,7 @@ public partial class EmailVerificationTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "222VRF" },
             AvailableSeatCount = 2,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();

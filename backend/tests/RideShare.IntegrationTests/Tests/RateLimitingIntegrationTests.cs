@@ -266,6 +266,7 @@ public class RateLimitingIntegrationTests : IClassFixture<RideShareWebApplicatio
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "999RLT" },
             AvailableSeatCount = 3,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(5)
         };

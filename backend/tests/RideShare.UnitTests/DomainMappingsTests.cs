@@ -23,6 +23,7 @@ public class DomainMappingsTests
             Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = "123ABC" },
             AvailableSeatCount = 2,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddHours(5)
         };
@@ -90,6 +91,7 @@ public class DomainMappingsTests
             Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = "123ABC" },
             AvailableSeatCount = 3,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(1),
             LuggageSize = "medium",
@@ -198,6 +200,7 @@ public class DomainMappingsTests
             Vehicle = vehicleModel,
             AvailableSeatCount = 2,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(1)
         };
@@ -246,6 +249,7 @@ public class DomainMappingsTests
             Vehicle = vehicleModel,
             AvailableSeatCount = 4,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(1)
         }.ToEntity(userId);
@@ -264,6 +268,7 @@ public class DomainMappingsTests
             SaveVehicleToProfile = true,
             AvailableSeatCount = 4,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(1)
         }.ToEntity(userId);

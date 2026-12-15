@@ -49,6 +49,7 @@ import {
 } from "../../helpers/routeSearchHelpers";
 import { AlertService } from "../../services/AlertService";
 import DepartureTimeWindowChips from "./DepartureTimeWindowChips";
+import { formatPaymentMethodLabel } from "./PaymentMethodChips";
 import RouteSearchFields from "./RouteSearchFields";
 
 export type AdSortOption = "newest" | "startAtAsc" | "priceAsc" | "priceDesc";
@@ -66,6 +67,7 @@ export interface AdFilterState {
   destLng?: string;
   maxDetourKm?: string;
   luggageSize?: string;
+  paymentMethod?: string;
   petsAllowed?: string;
   smokingAllowed?: string;
   flexiblePickup?: string;
@@ -81,6 +83,7 @@ export interface AdFilterState {
 
 const VALID_SORTS: readonly AdSortOption[] = ["newest", "startAtAsc", "priceAsc", "priceDesc"];
 const VALID_LUGGAGE_SIZES = ["None", "Small", "Medium", "Large"] as const;
+const VALID_PAYMENT_METHODS = ["Cash", "BankTransfer"] as const;
 const MIN_RATING_OPTIONS = ["3", "3.5", "4", "4.5"] as const;
 
 export const EMPTY_AD_FILTERS: AdFilterState = {
@@ -96,6 +99,7 @@ export const EMPTY_AD_FILTERS: AdFilterState = {
   destLng: "",
   maxDetourKm: "",
   luggageSize: "",
+  paymentMethod: "",
   petsAllowed: "",
   smokingAllowed: "",
   flexiblePickup: "",
@@ -128,6 +132,7 @@ export function countActiveSecondaryFilters(filters: AdFilterState): number {
   if (filters.minSeats.trim()) count += 1;
   if (filters.minRating?.trim()) count += 1;
   if (filters.luggageSize?.trim()) count += 1;
+  if (filters.paymentMethod?.trim()) count += 1;
   if (filters.petsAllowed?.trim()) count += 1;
   if (filters.smokingAllowed?.trim()) count += 1;
   if (filters.flexiblePickup?.trim()) count += 1;
@@ -175,6 +180,13 @@ function parseLuggageParam(raw: string | null): string {
   return matched ?? "";
 }
 
+function parsePaymentMethodParam(raw: string | null): string {
+  if (!raw) return "";
+  const normalized = raw.trim().toLowerCase();
+  const matched = VALID_PAYMENT_METHODS.find((v) => v.toLowerCase() === normalized);
+  return matched ?? "";
+}
+
 export function parseAdFiltersFromSearchParams(params: URLSearchParams): AdFilterState {
   const rawSort = params.get("sortBy") ?? "newest";
   const sortBy: AdSortOption = VALID_SORTS.includes(rawSort as AdSortOption)
@@ -196,6 +208,7 @@ export function parseAdFiltersFromSearchParams(params: URLSearchParams): AdFilte
     destLng: params.get("destLng") ?? "",
     maxDetourKm: params.get("maxDetourKm") ?? "",
     luggageSize: parseLuggageParam(params.get("luggageSize")),
+    paymentMethod: parsePaymentMethodParam(params.get("paymentMethod")),
     petsAllowed: parseBoolParam(params.get("petsAllowed")),
     smokingAllowed: parseBoolParam(params.get("smokingAllowed")),
     flexiblePickup: parseBoolParam(params.get("flexiblePickup")),
@@ -222,6 +235,7 @@ function appendCommonFilterParams(params: URLSearchParams, filters: AdFilterStat
   if (filters.maxPrice.trim()) params.set("maxPrice", filters.maxPrice.trim());
   if (filters.minSeats.trim()) params.set("minSeats", filters.minSeats.trim());
   if (filters.luggageSize?.trim()) params.set("luggageSize", filters.luggageSize.trim());
+  if (filters.paymentMethod?.trim()) params.set("paymentMethod", filters.paymentMethod.trim());
   if (filters.petsAllowed?.trim()) params.set("petsAllowed", filters.petsAllowed.trim());
   if (filters.smokingAllowed?.trim()) params.set("smokingAllowed", filters.smokingAllowed.trim());
   if (filters.flexiblePickup?.trim()) params.set("flexiblePickup", filters.flexiblePickup.trim());
@@ -505,6 +519,15 @@ const AdFilterBar = ({
         key: "luggageSize",
         label: t("ads.preferences.luggageChip", { size: t(luggageKey) }),
         onDelete: () => removePatch({ luggageSize: "" }),
+      });
+    }
+    if (filters.paymentMethod?.trim()) {
+      chips.push({
+        key: "paymentMethod",
+        label: t("ads.filter.paymentMethodChip", {
+          method: formatPaymentMethodLabel(filters.paymentMethod.trim(), t),
+        }),
+        onDelete: () => removePatch({ paymentMethod: "" }),
       });
     }
     if (filters.petsAllowed?.trim()) {
@@ -924,6 +947,30 @@ const AdFilterBar = ({
                     </Select>
                   </FormControl>
                 </Grid>
+                {adType !== "Need" ? (
+                  <Grid item xs={12} sm={6} md={3}>
+                    <FormControl size="small" fullWidth>
+                      <InputLabel id="filter-payment-method-label">
+                        {t("ads.filter.paymentMethodLabel")}
+                      </InputLabel>
+                      <Select
+                        labelId="filter-payment-method-label"
+                        id="filter-payment-method-select"
+                        label={t("ads.filter.paymentMethodLabel")}
+                        value={draft.paymentMethod ?? ""}
+                        onChange={(e) =>
+                          setDraft((prev) => ({ ...prev, paymentMethod: e.target.value }))
+                        }
+                      >
+                        <MenuItem value="">
+                          <em>{t("ads.filter.anyOption")}</em>
+                        </MenuItem>
+                        <MenuItem value="Cash">{t("ads.payment.cash")}</MenuItem>
+                        <MenuItem value="BankTransfer">{t("ads.payment.bankTransfer")}</MenuItem>
+                      </Select>
+                    </FormControl>
+                  </Grid>
+                ) : null}
               </Grid>
             </Collapse>
 

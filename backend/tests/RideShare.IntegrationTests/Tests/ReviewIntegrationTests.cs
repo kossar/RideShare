@@ -281,6 +281,7 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "222BBB" },
             AvailableSeatCount = 3,
             Price = 14m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(5)
         });
@@ -528,6 +529,7 @@ public class ReviewIntegrationTests : IClassFixture<RideShareWebApplicationFacto
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "333CCC" },
             AvailableSeatCount = 3,
             Price = 14m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(5)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();

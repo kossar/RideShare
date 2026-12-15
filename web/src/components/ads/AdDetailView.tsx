@@ -1,3 +1,4 @@
+import AccountBalanceOutlinedIcon from "@mui/icons-material/AccountBalanceOutlined";
 import BlockIcon from "@mui/icons-material/BlockOutlined";
 import BoltRoundedIcon from "@mui/icons-material/BoltRounded";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
@@ -44,6 +45,7 @@ import InstantBookBadge, {
   formatInstantBookGuardrailsSummary,
   resolveInstantBookIneligibleMessage,
 } from "./InstantBookBadge";
+import PaymentMethodChips from "./PaymentMethodChips";
 import PosterTrustPreview from "./PosterTrustPreview";
 import RideMatchingSection from "./RideMatchingSection";
 import RidePreferenceChips, { hasRidePreferences } from "./RidePreferenceChips";
@@ -567,6 +569,38 @@ const AdDetailView = ({
               {formatVehicleTitle(offerVehicle) || t("common.vehicle")}
               {isContactUnlocked && offerVehicle.number ? ` (${offerVehicle.number})` : ""}
             </Typography>
+          </Grid>
+        ) : null}
+
+        {!isNeed && (offerModel?.acceptedPaymentMethods?.length ?? 0) > 0 ? (
+          <Grid item xs={12}>
+            <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.75 }}>
+              {t("ads.payment.detailTitle")}
+            </Typography>
+            <PaymentMethodChips methods={offerModel?.acceptedPaymentMethods} size="medium" />
+            {isContactUnlocked && offerModel?.paymentInstructions ? (
+              <Alert
+                severity="info"
+                variant="outlined"
+                icon={<AccountBalanceOutlinedIcon fontSize="small" />}
+                sx={{ mt: 1 }}
+              >
+                <Typography variant="body2">
+                  <strong>{t("ads.payment.instructionsTitle")}</strong>{" "}
+                  {offerModel.paymentInstructions}
+                </Typography>
+              </Alert>
+            ) : !isContactUnlocked &&
+              offerModel?.acceptedPaymentMethods?.includes("BankTransfer") ? (
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                display="block"
+                sx={{ mt: 0.75 }}
+              >
+                {t("ads.payment.instructionsMaskedNotice")}
+              </Typography>
+            ) : null}
           </Grid>
         ) : null}
 

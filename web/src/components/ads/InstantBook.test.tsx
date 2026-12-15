@@ -29,6 +29,7 @@ vi.mock("../../services/RealtimeService", () => ({
 }));
 
 const baseOffer: TransportOfferModel = {
+  acceptedPaymentMethods: ["Cash"],
   id: "offer-123",
   userId: "user-1",
   createdAt: "2026-12-01T10:00:00Z",
@@ -117,6 +118,7 @@ describe("Instant Booking UI flows", () => {
         ok: true,
         statusCode: 201,
         data: {
+          acceptedPaymentMethods: ["Cash"],
           id: "match-fb",
           transportNeedId: "need-1",
           transportOfferId: "offer-123",
@@ -145,6 +147,7 @@ describe("Instant Booking UI flows", () => {
         ok: true,
         statusCode: 201,
         data: {
+          acceptedPaymentMethods: ["Cash"],
           id: "match-ib",
           transportNeedId: "need-2",
           transportOfferId: "offer-123",
@@ -551,6 +554,7 @@ describe("Instant Booking UI flows", () => {
       ok: true,
       statusCode: 201,
       data: {
+        acceptedPaymentMethods: ["Cash"],
         id: "match-rel-fb",
         transportNeedId: "need-rel-1",
         transportOfferId: "offer-123",

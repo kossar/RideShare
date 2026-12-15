@@ -1,4 +1,4 @@
-import type { CreateUpdateTransportNeedModel } from "../api/types";
+import type { CreateUpdateTransportNeedModel, PaymentMethod } from "../api/types";
 
 export interface LocationDraft {
   id?: string;
@@ -53,6 +53,8 @@ export interface TransportOfferDraft {
   vehicle: VehicleDraft;
   availableSeatCount: number | undefined;
   price: number | undefined;
+  acceptedPaymentMethods: PaymentMethod[];
+  paymentInstructions?: string | null;
   isAd: boolean;
   description: string | undefined;
   startAt: Date | null;

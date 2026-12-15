@@ -210,6 +210,7 @@ public class IdempotencyIntegrationTests : IClassFixture<RideShareWebApplication
             Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = "555IDM" },
             AvailableSeatCount = 3,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = day1,
             RecurrenceDates = [day2]
@@ -397,6 +398,7 @@ public class IdempotencyIntegrationTests : IClassFixture<RideShareWebApplication
             Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "111STA" },
             AvailableSeatCount = 4,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -592,6 +594,7 @@ public class IdempotencyIntegrationTests : IClassFixture<RideShareWebApplication
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "XC60", Number = "202RFO" },
             AvailableSeatCount = 3,
             Price = 11m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(4)
         });
@@ -702,6 +705,7 @@ public class IdempotencyIntegrationTests : IClassFixture<RideShareWebApplication
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Superb", Number = "303PFL" },
             AvailableSeatCount = 3,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         };

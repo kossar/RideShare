@@ -204,6 +204,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             VehicleId = savedVehicle!.Id,
             AvailableSeatCount = 3,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = day1,
             RecurrenceDates = new List<DateTime> { day2 }
@@ -278,6 +279,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Passat", Number = "654XYZ" },
             AvailableSeatCount = 3,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddHours(-2)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -359,6 +361,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             Vehicle = new CreateUpdateVehicleModel { Make = "Mazda", Model = "3", Number = "111CON" },
             AvailableSeatCount = 1,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(2)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -496,6 +499,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             Vehicle = new CreateUpdateVehicleModel { Make = "Hyundai", Model = "i30", Number = "555DUP" },
             AvailableSeatCount = 3,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(2)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -539,6 +543,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "RAV4", Number = "777CMP" },
             AvailableSeatCount = 2,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(2)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -589,6 +594,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V90", Number = "888CMP" },
             AvailableSeatCount = 3,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(2)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -640,6 +646,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
                 Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Superb", Number = $"10{i}ACC" },
                 AvailableSeatCount = 1,
                 Price = 14m,
+                AcceptedPaymentMethods = ["Cash"],
                 IsAd = true,
                 StartAt = DateTime.UtcNow.AddDays(2)
             })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -758,6 +765,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
                 Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Passat", Number = $"30{i}ACD" },
                 AvailableSeatCount = 1,
                 Price = 11m,
+                AcceptedPaymentMethods = ["Cash"],
                 IsAd = true,
                 StartAt = DateTime.UtcNow.AddDays(2)
             })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -813,6 +821,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             Vehicle = new CreateUpdateVehicleModel { Make = "Honda", Model = "Civic", Number = "400DCC" },
             AvailableSeatCount = 1,
             Price = 13m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(2)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -966,6 +975,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
                 Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = $"20{i}OHA" },
                 AvailableSeatCount = 3,
                 Price = 14m,
+                AcceptedPaymentMethods = ["Cash"],
                 IsAd = true,
                 StartAt = DateTime.UtcNow.AddDays(3)
             })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -1024,6 +1034,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
                 Vehicle = new CreateUpdateVehicleModel { Make = "Honda", Model = "Civic", Number = $"30{i}SDC" },
                 AvailableSeatCount = 3,
                 Price = 12m,
+                AcceptedPaymentMethods = ["Cash"],
                 IsAd = true,
                 StartAt = day1,
                 RecurrenceDates = [day2]
@@ -1096,6 +1107,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
                 Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = $"40{i}LCK" },
                 AvailableSeatCount = 2,
                 Price = 16m,
+                AcceptedPaymentMethods = ["Cash"],
                 IsAd = true,
                 StartAt = DateTime.UtcNow.AddDays(3)
             })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -1217,6 +1229,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
                 Vehicle = new CreateUpdateVehicleModel { Make = "Mazda", Model = "6", Number = $"60{i}SRS" },
                 AvailableSeatCount = 2,
                 Price = 14m,
+                AcceptedPaymentMethods = ["Cash"],
                 IsAd = true,
                 StartAt = startAt
             })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -1236,6 +1249,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
                 VehicleId = offer.VehicleId,
                 AvailableSeatCount = 1,
                 Price = 14m,
+                AcceptedPaymentMethods = ["Cash"],
                 StartAt = startAt
             };
             var req2Payload = new RequestForOfferRequest { PersonCount = 1, Price = 14m };
@@ -1395,6 +1409,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
                 VehicleId = offerVehicle!.Id,
                 AvailableSeatCount = 2,
                 Price = 11m,
+                AcceptedPaymentMethods = ["Cash"],
                 IsAd = true,
                 StartAt = DateTime.UtcNow.AddDays(3)
             };
@@ -1639,6 +1654,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             ],
             AvailableSeatCount = 3,
             Price = 18m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = startAt
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -1674,6 +1690,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
                     ],
                     AvailableSeatCount = 3,
                     Price = 20m,
+                    AcceptedPaymentMethods = ["Cash"],
                     StartAt = startAt
                 };
 
@@ -1768,6 +1785,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
                     ],
                     AvailableSeatCount = 3,
                     Price = 20m,
+                    AcceptedPaymentMethods = ["Cash"],
                     StartAt = startAt
                 };
 
@@ -1837,6 +1855,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
                 ],
                 AvailableSeatCount = 3,
                 Price = 21m,
+                AcceptedPaymentMethods = ["Cash"],
                 StartAt = startAt
             };
 
@@ -1871,6 +1890,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
                 ],
                 AvailableSeatCount = 3,
                 Price = 21m,
+                AcceptedPaymentMethods = ["Cash"],
                 StartAt = startAt
             };
 
@@ -1908,6 +1928,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             ],
             AvailableSeatCount = 3,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(4)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -1985,6 +2006,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             ],
             AvailableSeatCount = 3,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = day1,
             RecurrenceDates = [day2]
@@ -2215,6 +2237,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V70", Number = "100BLK" },
             AvailableSeatCount = 2,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -2298,6 +2321,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = "200NOS" },
             AvailableSeatCount = 2,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(2)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -2409,6 +2433,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             Vehicle = new CreateUpdateVehicleModel { Make = "Honda", Model = "Civic", Number = "300CAS" },
             AvailableSeatCount = 2,
             Price = 14m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -2490,6 +2515,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "400INA" },
             AvailableSeatCount = 3,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -2619,6 +2645,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V70", Number = "500RES" },
             AvailableSeatCount = 2,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(2)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -2721,6 +2748,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
                 Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A6", Number = $"9{tag}" },
                 AvailableSeatCount = 2,
                 Price = 15m,
+                AcceptedPaymentMethods = ["Cash"],
                 IsAd = true,
                 StartAt = DateTime.UtcNow.AddDays(2)
             })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -2881,6 +2909,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111SHR" },
             AvailableSeatCount = 2,
             Price = 14m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -2954,6 +2983,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
                 Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = $"2{tag}" },
                 AvailableSeatCount = 2,
                 Price = 15m,
+                AcceptedPaymentMethods = ["Cash"],
                 IsAd = true,
                 StartAt = DateTime.UtcNow.AddDays(3)
             })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -3139,6 +3169,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
             Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Corolla", Number = "333EXP" },
             AvailableSeatCount = 2,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();

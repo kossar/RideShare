@@ -97,6 +97,7 @@ public class AdDeletionHistoryPreservationTests : IClassFixture<RideShareWebAppl
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "123ABC" },
             AvailableSeatCount = seats,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             Description = "Audit test offer",
             StartAt = startAt ?? DateTime.UtcNow.AddDays(3)

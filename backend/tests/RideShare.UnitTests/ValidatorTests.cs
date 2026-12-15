@@ -278,6 +278,7 @@ public class ValidatorTests
             VehicleId = Guid.NewGuid(),
             AvailableSeatCount = 3,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(1),
             RecurrenceDates = Enumerable.Range(2, 11).Select(d => DateTime.UtcNow.AddDays(d)).ToList()
@@ -378,6 +379,7 @@ public class ValidatorTests
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "XC60", Number = "777AAA" },
             AvailableSeatCount = 3,
             Price = 20m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(1)
         };
@@ -484,6 +486,7 @@ public class ValidatorTests
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "XC60", Number = "777AAA" },
             AvailableSeatCount = 3,
             Price = 20m,
+            AcceptedPaymentMethods = ["Cash"],
             StartAt = DateTime.UtcNow.AddDays(1)
         };
         offerValidator.Validate(validOffer).IsValid.Should().BeTrue();
@@ -503,6 +506,7 @@ public class ValidatorTests
             Vehicle = new CreateUpdateVehicleModel { Number = "123ABC" },
             AvailableSeatCount = 3,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(2),
             InstantBookEnabled = true,
@@ -599,6 +603,7 @@ public class ValidatorTests
             VehicleId = Guid.NewGuid(),
             AvailableSeatCount = 3,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(1)
         };
@@ -623,6 +628,7 @@ public class ValidatorTests
             Vehicle = new CreateUpdateVehicleModel { Number = "123ABC" },
             AvailableSeatCount = 2,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(1)
         };
@@ -635,6 +641,7 @@ public class ValidatorTests
             Vehicle = new CreateUpdateVehicleModel { Number = "123ABC" },
             AvailableSeatCount = 2,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             StartAt = DateTime.UtcNow.AddDays(1)
         };
         updateOfferValidator.Validate(sameAddressUpdateOffer).IsValid.Should().BeFalse();
@@ -682,6 +689,7 @@ public class ValidatorTests
             Vehicle = new CreateUpdateVehicleModel { Number = "123ABC" },
             AvailableSeatCount = 2,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(1)
         };
@@ -709,6 +717,7 @@ public class ValidatorTests
             Vehicle = new CreateUpdateVehicleModel { Number = "123ABC" },
             AvailableSeatCount = 2,
             Price = 5m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(1)
         };

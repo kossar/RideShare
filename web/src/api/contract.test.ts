@@ -236,6 +236,7 @@ describe("OpenAPI generated contract types", () => {
 
     const noShowRequest: ReportNoShowRequest = { reason: "Counterpart did not arrive" };
     const noShowMatch: TransportMatchModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "match-1",
       transportNeedId: "need-1",
       transportOfferId: "offer-1",
@@ -261,6 +262,7 @@ describe("OpenAPI generated contract types", () => {
       noShowReason: "Counterpart did not arrive",
     };
     const expiredScheduleItem: ScheduleItemModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "sched-1",
       targetAdId: "offer-1",
       targetAdType: "Offer",
@@ -311,6 +313,7 @@ describe("OpenAPI generated contract types", () => {
       startAt: "2026-12-10T10:00:00Z",
     };
     const offerModel: TransportOfferModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "offer-1",
       userId: "user-1",
       availableSeatCount: 3,

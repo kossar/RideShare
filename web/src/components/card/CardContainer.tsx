@@ -22,6 +22,7 @@ import RatingBadge from "../reviews/RatingBadge";
 import ReliabilityBadges from "../reviews/ReliabilityBadges";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
 import InstantBookBadge from "../ads/InstantBookBadge";
+import PaymentMethodChips from "../ads/PaymentMethodChips";
 import RidePreferenceChips, { hasRidePreferences } from "../ads/RidePreferenceChips";
 
 export type ITransportAdCardProps = {
@@ -284,6 +285,15 @@ const CardContainer = (props: ITransportAdCardProps) => {
                   </Stack>
                 ) : null}
               </Stack>
+            ) : null}
+
+            {!isNeed && (props.transportAd.acceptedPaymentMethods?.length ?? 0) > 0 ? (
+              <Box sx={{ mt: 0.75 }}>
+                <PaymentMethodChips
+                  methods={props.transportAd.acceptedPaymentMethods}
+                  size="small"
+                />
+              </Box>
             ) : null}
 
             {hasRidePreferences(props.transportAd) ? (

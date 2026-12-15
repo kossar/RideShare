@@ -213,6 +213,10 @@ public class TransportOfferService : ITransportOfferService
                     InstantBookExcludeRecentNoShows = model.InstantBookEnabled && model.InstantBookExcludeRecentNoShows,
                     InstantBookMinRating = model.InstantBookEnabled ? model.InstantBookMinRating : null
                 };
+                entity.ConfigurePayment(
+                    model.Price,
+                    PaymentMethodHelper.ParseMethods(model.AcceptedPaymentMethods),
+                    model.PaymentInstructions);
 
                 var added = _unitOfWork.TransportOffers.Add(entity);
                 createdEntities.Add(added);
@@ -451,6 +455,10 @@ public class TransportOfferService : ITransportOfferService
 
             existing.AvailableSeatCount = model.AvailableSeatCount;
             existing.Price = model.Price;
+            existing.ConfigurePayment(
+                model.Price,
+                PaymentMethodHelper.ParseMethods(model.AcceptedPaymentMethods),
+                model.PaymentInstructions);
             existing.Description = model.Description;
             existing.StartAt = normalizedStartAt;
             existing.LuggageSize = RidePreferenceHelper.ParseNullableLuggageSize(model.LuggageSize);

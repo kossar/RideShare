@@ -215,6 +215,7 @@ public class DepartureTimeWindowIntegrationTests : IClassFixture<RideShareWebApp
             },
             AvailableSeatCount = 3,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = startAtUtc
         });

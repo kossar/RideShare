@@ -272,9 +272,24 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
         AssertStringEnum(schemas, "RideShare.Application.DTOs.Moderation.ReportModel", "status", ["Open", "Resolved", "Dismissed"]);
         AssertStringEnum(schemas, "RideShare.Application.DTOs.Moderation.ResolveReportRequest", "status", ["Resolved", "Dismissed"]);
         AssertStringEnum(schemas, "RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel", "luggageSize", ["None", "Small", "Medium", "Large"]);
+        AssertStringEnumArray(schemas, "RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel", "acceptedPaymentMethods", ["Cash", "BankTransfer"]);
+        AssertStringEnumArray(schemas, "RideShare.Application.DTOs.TransportOffer.UpdateTransportOfferRequest", "acceptedPaymentMethods", ["Cash", "BankTransfer"]);
+        AssertStringEnumArray(schemas, "RideShare.Application.DTOs.TransportOffer.TransportOfferModel", "acceptedPaymentMethods", ["Cash", "BankTransfer"]);
+        AssertStringEnumArray(schemas, "RideShare.Application.DTOs.Ad.TransportAdListModel", "acceptedPaymentMethods", ["Cash", "BankTransfer"]);
+        AssertStringEnumArray(schemas, "RideShare.Application.DTOs.Transport.TransportMatchModel", "acceptedPaymentMethods", ["Cash", "BankTransfer"]);
+        AssertStringEnumArray(schemas, "RideShare.Application.DTOs.Transport.ScheduleItemModel", "acceptedPaymentMethods", ["Cash", "BankTransfer"]);
+        AssertNullable(schemas, "RideShare.Application.DTOs.TransportOffer.TransportOfferModel", "paymentInstructions", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Transport.TransportMatchModel", "paymentInstructions", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Transport.ScheduleItemModel", "paymentInstructions", expectedNullable: true);
 
         // Explicit chat read-receipt endpoint exists
         var paths = root.GetProperty("paths");
+        var offerListParams = paths.GetProperty("/api/v1/TransportOffers").GetProperty("get").GetProperty("parameters");
+        var paymentMethodParam = offerListParams.EnumerateArray().Should().ContainSingle(p =>
+            p.GetProperty("name").GetString() == "PaymentMethod" && p.GetProperty("in").GetString() == "query").Subject;
+        paymentMethodParam.GetProperty("schema").GetProperty("type").GetString().Should().Be("string");
+        paymentMethodParam.GetProperty("schema").GetProperty("enum").EnumerateArray().Select(e => e.GetString()).ToArray()
+            .Should().BeEquivalentTo(["Cash", "BankTransfer"]);
         paths.TryGetProperty("/api/v1/Transports/{id}/messages/read", out var readPath).Should().BeTrue();
         readPath.TryGetProperty("post", out var readOp).Should().BeTrue();
         readOp.GetProperty("operationId").GetString().Should().Be("Transports_MarkMessagesAsRead");
@@ -593,6 +608,16 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
         var prop = schemas.GetProperty(schemaName).GetProperty("properties").GetProperty(propertyName);
         prop.GetProperty("type").GetString().Should().Be("string");
         var actualValues = prop.GetProperty("enum").EnumerateArray().Select(e => e.GetString()).ToArray();
+        actualValues.Should().BeEquivalentTo(expectedValues);
+    }
+
+    private static void AssertStringEnumArray(JsonElement schemas, string schemaName, string propertyName, string[] expectedValues)
+    {
+        var prop = schemas.GetProperty(schemaName).GetProperty("properties").GetProperty(propertyName);
+        prop.GetProperty("type").GetString().Should().Be("array");
+        var items = prop.GetProperty("items");
+        items.GetProperty("type").GetString().Should().Be("string");
+        var actualValues = items.GetProperty("enum").EnumerateArray().Select(e => e.GetString()).ToArray();
         actualValues.Should().BeEquivalentTo(expectedValues);
     }
 }

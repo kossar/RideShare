@@ -30,6 +30,7 @@ vi.mock("../../services/RealtimeService", () => ({
 }));
 
 const baseOffer: TransportOfferModel = {
+  acceptedPaymentMethods: ["Cash"],
   id: "offer-123",
   userId: "user-1",
   createdAt: "2026-12-01T10:00:00Z",
@@ -400,6 +401,7 @@ describe("AdDetail page (stops, auth refresh, reviews, reliability, suggestions)
       data: {
         items: [
           {
+            acceptedPaymentMethods: ["Cash"],
             id: "match-comp-1",
             transportNeedId: "need-1",
             transportOfferId: "offer-123",
@@ -524,6 +526,7 @@ describe("AdDetail page (stops, auth refresh, reviews, reliability, suggestions)
         medianResponseMinutes: 45,
       },
       contactUnlocked: false,
+      acceptedPaymentMethods: ["Cash"] as ("Cash" | "BankTransfer")[],
       canDecide: true,
       canCancel: true,
       canComplete: false,
@@ -593,6 +596,7 @@ describe("AdDetail page (stops, auth refresh, reviews, reliability, suggestions)
       data: {
         items: [
           {
+            acceptedPaymentMethods: ["Cash"],
             id: "need-sug-1",
             startLocationCity: "Tallinn",
             destinationLocationCity: "Tartu",

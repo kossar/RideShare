@@ -2,6 +2,7 @@ using FluentValidation;
 using RideShare.Application.Common;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.Helpers;
+using RideShare.Domain.Entities;
 
 namespace RideShare.Application.Validators;
 
@@ -64,6 +65,20 @@ public abstract class TransportOfferRequestValidatorBase<T> : AbstractValidator<
         RuleFor(x => x.Price)
             .GreaterThanOrEqualTo(0)
             .LessThanOrEqualTo(9_999_999.99m);
+
+        RuleForEach(x => x.AcceptedPaymentMethods)
+            .Must(PaymentMethodHelper.IsValidPaymentMethod)
+            .WithMessage("AcceptedPaymentMethods entries must be one of: Cash, BankTransfer.")
+            .When(x => x.AcceptedPaymentMethods != null);
+
+        RuleFor(x => x.AcceptedPaymentMethods)
+            .Must(methods => methods != null && methods.Any(PaymentMethodHelper.IsValidPaymentMethod))
+            .WithMessage("At least one accepted payment method (Cash or BankTransfer) is required when price is greater than 0.")
+            .When(x => x.Price > 0);
+
+        RuleFor(x => x.PaymentInstructions)
+            .MaximumLength(TransportOffer.MaxPaymentInstructionsLength)
+            .When(x => x.PaymentInstructions != null);
 
         RuleFor(x => x.Description)
             .MaximumLength(512)

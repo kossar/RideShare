@@ -127,6 +127,7 @@ public class MatchCascadeAndGuardrailsTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "123ABC" },
             AvailableSeatCount = seats,
             Price = price,
+            AcceptedPaymentMethods = price > 0 ? ["Cash"] : null,
             IsAd = true,
             Description = "Test ride offer",
             StartAt = startAt ?? DateTime.UtcNow.AddDays(5)

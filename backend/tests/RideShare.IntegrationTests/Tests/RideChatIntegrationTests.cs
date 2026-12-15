@@ -432,6 +432,7 @@ public class RideChatIntegrationTests : IClassFixture<RideShareWebApplicationFac
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111AAA" },
             AvailableSeatCount = 4,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(2)
         });
@@ -541,6 +542,7 @@ public class RideChatIntegrationTests : IClassFixture<RideShareWebApplicationFac
             Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "222BBB" },
             AvailableSeatCount = 4,
             Price = 9m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         });

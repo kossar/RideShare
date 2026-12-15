@@ -277,6 +277,7 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
       ok: true,
       statusCode: 201,
       data: {
+        acceptedPaymentMethods: ["Cash"],
         id: "match-1",
         transportNeedId: "need-1",
         transportOfferId: "offer-1",

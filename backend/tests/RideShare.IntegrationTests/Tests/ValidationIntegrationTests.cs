@@ -256,6 +256,7 @@ public class ValidationIntegrationTests : IClassFixture<RideShareWebApplicationF
             VehicleId = savedVeh.Id,
             AvailableSeatCount = 2,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(2)
         });
@@ -285,6 +286,7 @@ public class ValidationIntegrationTests : IClassFixture<RideShareWebApplicationF
             VehicleId = savedVeh.Id,
             AvailableSeatCount = 2,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(2)
         });
@@ -299,6 +301,7 @@ public class ValidationIntegrationTests : IClassFixture<RideShareWebApplicationF
             VehicleId = savedVeh.Id,
             AvailableSeatCount = 2,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(2)
         });
@@ -313,6 +316,7 @@ public class ValidationIntegrationTests : IClassFixture<RideShareWebApplicationF
             VehicleId = savedVeh.Id,
             AvailableSeatCount = 2,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             StartAt = createdOffer.StartAt
         });
         Assert.Equal(HttpStatusCode.BadRequest, badOfferPutResp.StatusCode);

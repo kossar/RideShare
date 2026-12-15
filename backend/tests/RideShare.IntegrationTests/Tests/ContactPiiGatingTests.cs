@@ -103,6 +103,7 @@ public class ContactPiiGatingTests : IClassFixture<RideShareWebApplicationFactor
             },
             AvailableSeatCount = 3,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         });
@@ -602,6 +603,7 @@ public class ContactPiiGatingTests : IClassFixture<RideShareWebApplicationFactor
             },
             AvailableSeatCount = 4,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         });

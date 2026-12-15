@@ -10,6 +10,7 @@ import { normalizeLanguage } from "../i18n";
 import { ITransportOfferCreateEditProps } from "../types/ITransportOfferCreateEditProps";
 import DepartureTimePresets from "./ads/DepartureTimePresets";
 import InstantBookFields from "./ads/InstantBookFields";
+import PaymentMethodFields from "./ads/PaymentMethodFields";
 import RidePreferencesFields from "./ads/RidePreferencesFields";
 
 const TransportOfferMainCreateEdit = (props: ITransportOfferCreateEditProps) => {
@@ -65,6 +66,28 @@ const TransportOfferMainCreateEdit = (props: ITransportOfferCreateEditProps) => 
           props.setTransportOffer({
             ...props.transportOffer,
             price: parseOptionalNumberInput(e.target.value),
+          })
+        }
+      />
+      <PaymentMethodFields
+        acceptedPaymentMethods={props.transportOffer.acceptedPaymentMethods ?? []}
+        paymentInstructions={props.transportOffer.paymentInstructions ?? ""}
+        price={props.transportOffer.price ?? 0}
+        methodsError={
+          props.errors.acceptedPaymentMethodsError
+            ? props.errors.acceptedPaymentMethodsErrorText
+            : undefined
+        }
+        instructionsError={
+          props.errors.paymentInstructionsError
+            ? props.errors.paymentInstructionsErrorText
+            : undefined
+        }
+        onChange={(next) =>
+          props.setTransportOffer({
+            ...props.transportOffer,
+            acceptedPaymentMethods: next.acceptedPaymentMethods,
+            paymentInstructions: next.paymentInstructions,
           })
         }
       />

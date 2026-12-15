@@ -200,6 +200,7 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
   it("wires offer availableSeatCount as totalSeats through RideMatchingSection into RequestForOfferForm", async () => {
     const user = userEvent.setup();
     const offer: TransportOfferModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "offer-cap-1",
       userId: "driver-1",
       createdAt: "2026-12-01T10:00:00Z",
@@ -287,6 +288,7 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
   it("renders interactive timeline for passengers and stop-by-stop manifest for drivers on AdDetailView", async () => {
     const user = userEvent.setup();
     const offer: TransportOfferModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "offer-ms-1",
       userId: "driver-1",
       createdAt: "2026-12-01T10:00:00Z",
@@ -379,6 +381,7 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
 
     // Driver view renders Stop-by-stop passenger manifest
     const driverMatch: TransportMatchModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "match-ms-1",
       transportNeedId: "need-1",
       transportOfferId: "offer-ms-1",
@@ -476,6 +479,7 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
 
   it("renders matched segment metadata on CardContainer, MatchCard, ActiveUserMatchCard, and MySchedule", async () => {
     const adItem: TransportAdListModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "offer-list-1",
       startLocationCity: "Tallinn",
       destinationLocationCity: "Tartu",
@@ -518,6 +522,7 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
     };
 
     const matchItem: TransportMatchModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "match-card-1",
       transportNeedId: "need-1",
       transportOfferId: "offer-list-1",
@@ -559,6 +564,7 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
     };
 
     const schedItem: ScheduleItemModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "sched-1",
       targetAdId: "offer-list-1",
       targetAdType: "Offer",
@@ -742,6 +748,7 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
   it("initializes AdDetailView timeline, summary fare/ETA/seats, and RequestForOfferForm from URL query params and ignores invalid params", async () => {
     const user = userEvent.setup();
     const offer: TransportOfferModel = {
+      acceptedPaymentMethods: ["Cash"],
       id: "offer-deeplink-1",
       userId: "driver-1",
       createdAt: "2026-12-01T10:00:00Z",

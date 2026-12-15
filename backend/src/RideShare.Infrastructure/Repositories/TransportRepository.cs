@@ -1070,6 +1070,15 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 ? (DateTime?)(t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt).AddSeconds(-decisionCutoffSeconds)
                 : null,
             Price = t.TransportNeed.IsAd ? t.TransportOffer!.Price : t.TransportNeed.Price,
+            AcceptedPaymentMethods = PaymentMethodHelper.ToMethodNames(
+                t.TransportOffer != null && t.TransportOffer.AcceptsCash,
+                t.TransportOffer != null && t.TransportOffer.AcceptsBankTransfer),
+            PaymentInstructions = t.TransportOffer != null
+                                  && (t.TransportOffer.UserId == userId
+                                      || t.Status == ETransportStatus.Accepted
+                                      || t.Status == ETransportStatus.Completed)
+                ? t.TransportOffer.PaymentInstructions
+                : null,
             SeatCount = t.TransportNeed.PersonCount,
             CounterpartUserId = t.TransportNeed.UserId == userId
                 ? t.TransportOffer!.UserId
@@ -1166,6 +1175,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             DestinationAddress = tn.DestinationLocation != null ? tn.DestinationLocation.Address : string.Empty,
             StartAt = tn.StartAt,
             Price = tn.Price,
+            AcceptedPaymentMethods = new List<string>(),
+            PaymentInstructions = null,
             SeatCount = tn.PersonCount,
             CounterpartUserId = null,
             CounterpartName = null,
@@ -1190,6 +1201,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             DestinationAddress = to.DestinationLocation != null ? to.DestinationLocation.Address : string.Empty,
             StartAt = to.StartAt,
             Price = to.Price,
+            AcceptedPaymentMethods = PaymentMethodHelper.ToMethodNames(to.AcceptsCash, to.AcceptsBankTransfer),
+            PaymentInstructions = to.PaymentInstructions,
             SeatCount = to.AvailableSeatCount,
             CounterpartUserId = null,
             CounterpartName = null,
@@ -2124,6 +2137,15 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             Price = t.TransportNeed != null && t.TransportNeed.IsAd
                 ? (t.TransportOffer != null ? t.TransportOffer.Price : 0)
                 : (t.TransportNeed != null ? t.TransportNeed.Price : 0),
+            AcceptedPaymentMethods = PaymentMethodHelper.ToMethodNames(
+                t.TransportOffer != null && t.TransportOffer.AcceptsCash,
+                t.TransportOffer != null && t.TransportOffer.AcceptsBankTransfer),
+            PaymentInstructions = t.TransportOffer != null
+                                  && (t.TransportOffer.UserId == viewerUserId
+                                      || t.Status == ETransportStatus.Accepted
+                                      || t.Status == ETransportStatus.Completed)
+                ? t.TransportOffer.PaymentInstructions
+                : null,
             Description = t.TransportNeed != null && t.TransportNeed.IsAd
                 ? (t.TransportOffer != null ? t.TransportOffer.Description : null)
                 : (t.TransportNeed != null ? t.TransportNeed.Description : null),

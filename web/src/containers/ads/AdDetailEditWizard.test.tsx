@@ -26,6 +26,7 @@ vi.mock("../../services/RealtimeService", () => ({
 }));
 
 const ownerOffer: TransportOfferModel = {
+  acceptedPaymentMethods: ["Cash"],
   id: "offer-123",
   userId: "user-1",
   createdAt: "2026-12-01T10:00:00Z",

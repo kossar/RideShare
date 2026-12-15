@@ -334,6 +334,7 @@ public class NotificationIntegrationTests : IClassFixture<RideShareWebApplicatio
             Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "555NTF" },
             AvailableSeatCount = 2,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         });

@@ -113,6 +113,7 @@ public class TransportSuggestionsIntegrationTests : IClassFixture<RideShareWebAp
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111SUG" },
             AvailableSeatCount = 3,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = anchorTime.AddHours(6)
         });
@@ -127,6 +128,7 @@ public class TransportSuggestionsIntegrationTests : IClassFixture<RideShareWebAp
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "222OUT" },
             AvailableSeatCount = 3,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = anchorTime.AddHours(13)
         })).StatusCode.Should().Be(HttpStatusCode.Created);
@@ -139,6 +141,7 @@ public class TransportSuggestionsIntegrationTests : IClassFixture<RideShareWebAp
             Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Passat", Number = "333ONE" },
             AvailableSeatCount = 1,
             Price = 11m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = anchorTime.AddHours(-2)
         })).StatusCode.Should().Be(HttpStatusCode.Created);
@@ -151,6 +154,7 @@ public class TransportSuggestionsIntegrationTests : IClassFixture<RideShareWebAp
             Vehicle = new CreateUpdateVehicleModel { Make = "Opel", Model = "Astra", Number = "444BLK" },
             AvailableSeatCount = 4,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = anchorTime.AddHours(1)
         })).StatusCode.Should().Be(HttpStatusCode.Created);
@@ -163,6 +167,7 @@ public class TransportSuggestionsIntegrationTests : IClassFixture<RideShareWebAp
             Vehicle = new CreateUpdateVehicleModel { Make = "Ford", Model = "Focus", Number = "555OWN" },
             AvailableSeatCount = 4,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = anchorTime.AddHours(1)
         })).StatusCode.Should().Be(HttpStatusCode.Created);
@@ -175,6 +180,7 @@ public class TransportSuggestionsIntegrationTests : IClassFixture<RideShareWebAp
             Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A6", Number = "666FUL" },
             AvailableSeatCount = 2,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = anchorTime.AddHours(2)
         });

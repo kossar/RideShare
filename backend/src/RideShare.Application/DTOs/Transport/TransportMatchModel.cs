@@ -19,6 +19,10 @@ public class TransportMatchModel
     public int PersonCount { get; set; }
     public int AvailableSeatCount { get; set; }
     public decimal Price { get; set; }
+
+    [OpenApiStringEnum(typeof(EPaymentMethod))]
+    public List<string> AcceptedPaymentMethods { get; set; } = new();
+    public string? PaymentInstructions { get; set; }
     public MatchedStopModel? MatchedPickupStop { get; set; }
     public MatchedStopModel? MatchedDropoffStop { get; set; }
     public DateTime? EstimatedPickupAt { get; set; }

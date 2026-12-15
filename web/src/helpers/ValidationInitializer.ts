@@ -50,6 +50,10 @@ export abstract class ValidationInitializer {
       anyError: false,
       availableSeatCountError: false,
       availableSeatCountErrorText: i18n.t("validation.seatCountRequired"),
+      acceptedPaymentMethodsError: false,
+      acceptedPaymentMethodsErrorText: undefined,
+      paymentInstructionsError: false,
+      paymentInstructionsErrorText: undefined,
       startAtError: false,
       startAtErrorText: i18n.t("validation.startAtRequired"),
     };

@@ -48,6 +48,7 @@ public class ConcurrencyLockingUnitTests
             {
                 AvailableSeatCount = 2,
                 Price = 10m,
+                AcceptedPaymentMethods = ["Cash"],
                 IsAd = true,
                 StartAt = DateTime.UtcNow.AddDays(2)
             },
@@ -625,6 +626,7 @@ public class ConcurrencyLockingUnitTests
             Vehicle = new CreateUpdateVehicleModel { Make = "Ford", Model = "Focus", Number = "111AAA" },
             AvailableSeatCount = 2,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(2)
         }, userId);
@@ -1098,6 +1100,7 @@ public class ConcurrencyLockingUnitTests
             VehicleId = vehicle.Id,
             AvailableSeatCount = 3,
             Price = 20m,
+            AcceptedPaymentMethods = ["Cash"],
             StartAt = now.AddDays(1)
         }, userId);
 
@@ -1174,6 +1177,7 @@ public class ConcurrencyLockingUnitTests
             VehicleId = vehicle.Id,
             AvailableSeatCount = 3,
             Price = 20m,
+            AcceptedPaymentMethods = ["Cash"],
             StartAt = now.AddDays(3)
         }, userId);
 
@@ -1247,6 +1251,7 @@ public class ConcurrencyLockingUnitTests
             VehicleId = vehicle.Id,
             AvailableSeatCount = 3,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             StartAt = now.AddMinutes(offsetMinutesFromNow)
         }, userId);
 

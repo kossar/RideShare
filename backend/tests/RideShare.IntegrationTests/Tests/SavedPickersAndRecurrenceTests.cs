@@ -88,6 +88,7 @@ public class SavedPickersAndRecurrenceTests : IClassFixture<RideShareWebApplicat
             VehicleId = veh!.Id,
             AvailableSeatCount = 3,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(2)
         });
@@ -113,6 +114,7 @@ public class SavedPickersAndRecurrenceTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "999ZZZ" },
             AvailableSeatCount = 2,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         });
@@ -125,6 +127,7 @@ public class SavedPickersAndRecurrenceTests : IClassFixture<RideShareWebApplicat
             VehicleId = veh.Id,
             AvailableSeatCount = 2,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         });
@@ -355,6 +358,7 @@ public class SavedPickersAndRecurrenceTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "555ABC" },
             AvailableSeatCount = 3,
             Price = 16m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = d1,
             RecurrenceDates = new List<DateTime> { d2, d3 },
@@ -371,6 +375,7 @@ public class SavedPickersAndRecurrenceTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "777XYZ" },
             AvailableSeatCount = 2,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(5),
             RecurrenceDates = new List<DateTime> { DateTime.UtcNow.AddDays(12) },

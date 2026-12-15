@@ -1465,6 +1465,7 @@ export interface components {
             remainingSeatCount?: number | null;
             /** Format: double */
             price: number;
+            acceptedPaymentMethods: ("Cash" | "BankTransfer")[];
             isTransportNeed: boolean;
             /** Format: date-time */
             startAt: string;
@@ -1919,6 +1920,8 @@ export interface components {
             personCount: number;
             /** Format: double */
             price: number;
+            acceptedPaymentMethods: ("Cash" | "BankTransfer")[];
+            paymentInstructions?: string | null;
             description?: string | null;
             /** Format: date-time */
             startAt: string;
@@ -1945,6 +1948,8 @@ export interface components {
             availableSeatCount: number;
             /** Format: double */
             price: number;
+            acceptedPaymentMethods: ("Cash" | "BankTransfer")[];
+            paymentInstructions?: string | null;
             description?: string | null;
             /** Format: date-time */
             startAt: string;
@@ -2538,6 +2543,8 @@ export interface components {
             legRemainingSeatCount?: number | null;
             /** Format: double */
             price: number;
+            acceptedPaymentMethods: ("Cash" | "BankTransfer")[];
+            paymentInstructions?: string | null;
             /** Format: int32 */
             seatCount: number;
             /** Format: uuid */
@@ -2588,6 +2595,8 @@ export interface components {
             availableSeatCount: number;
             /** Format: double */
             price: number;
+            acceptedPaymentMethods: ("Cash" | "BankTransfer")[];
+            paymentInstructions?: string | null;
             matchedPickupStop?: components["schemas"]["RideShare.Application.DTOs.Ad.MatchedStopModel"] | null;
             matchedDropoffStop?: components["schemas"]["RideShare.Application.DTOs.Ad.MatchedStopModel"] | null;
             /** Format: date-time */
@@ -2749,6 +2758,8 @@ export interface components {
             availableSeatCount: number;
             /** Format: double */
             price: number;
+            acceptedPaymentMethods?: ("Cash" | "BankTransfer")[] | null;
+            paymentInstructions?: string | null;
             isAd: boolean;
             description?: string | null;
             /** Format: date-time */
@@ -2806,6 +2817,8 @@ export interface components {
             legRemainingSeatCounts?: number[] | null;
             /** Format: double */
             price: number;
+            acceptedPaymentMethods: ("Cash" | "BankTransfer")[];
+            paymentInstructions?: string | null;
             isAd: boolean;
             description?: string | null;
             /** Format: date-time */
@@ -2850,6 +2863,8 @@ export interface components {
             availableSeatCount: number;
             /** Format: double */
             price: number;
+            acceptedPaymentMethods?: ("Cash" | "BankTransfer")[] | null;
+            paymentInstructions?: string | null;
             description?: string | null;
             /** Format: date-time */
             startAt: string;
@@ -5608,6 +5623,7 @@ export interface operations {
                 DestLng?: number;
                 MaxDetourKm?: number;
                 LuggageSize?: "None" | "Small" | "Medium" | "Large";
+                PaymentMethod?: "Cash" | "BankTransfer";
                 PetsAllowed?: boolean;
                 SmokingAllowed?: boolean;
                 FlexiblePickup?: boolean;
@@ -5992,6 +6008,7 @@ export interface operations {
                 DestLng?: number;
                 MaxDetourKm?: number;
                 LuggageSize?: "None" | "Small" | "Medium" | "Large";
+                PaymentMethod?: "Cash" | "BankTransfer";
                 PetsAllowed?: boolean;
                 SmokingAllowed?: boolean;
                 FlexiblePickup?: boolean;

@@ -59,12 +59,45 @@ describe("Zod validation schemas", () => {
     ).toBe(false);
 
     expect(
-      transportOfferSchema.safeParse({ availableSeatCount: 3, price: 15, startAt: futureDate })
-        .success
+      transportOfferSchema.safeParse({
+        availableSeatCount: 3,
+        price: 15,
+        acceptedPaymentMethods: ["Cash"],
+        startAt: futureDate,
+      }).success
     ).toBe(true);
     expect(
-      transportOfferSchema.safeParse({ availableSeatCount: 0, price: 15, startAt: futureDate })
-        .success
+      transportOfferSchema.safeParse({
+        availableSeatCount: 3,
+        price: 0,
+        acceptedPaymentMethods: [],
+        startAt: futureDate,
+      }).success
+    ).toBe(true);
+    expect(
+      transportOfferSchema.safeParse({
+        availableSeatCount: 3,
+        price: 15,
+        acceptedPaymentMethods: [],
+        startAt: futureDate,
+      }).success
+    ).toBe(false);
+    expect(
+      transportOfferSchema.safeParse({
+        availableSeatCount: 3,
+        price: 15,
+        acceptedPaymentMethods: ["BankTransfer"],
+        paymentInstructions: "x".repeat(301),
+        startAt: futureDate,
+      }).success
+    ).toBe(false);
+    expect(
+      transportOfferSchema.safeParse({
+        availableSeatCount: 0,
+        price: 15,
+        acceptedPaymentMethods: ["Cash"],
+        startAt: futureDate,
+      }).success
     ).toBe(false);
   });
 
@@ -104,7 +137,26 @@ describe("Zod validation schemas", () => {
     expect(createEditAdSchema(true).safeParse(basePayload).success).toBe(true);
     expect(createEditAdSchema(false).safeParse(basePayload).success).toBe(false);
     expect(
-      createEditAdSchema(false).safeParse({ ...basePayload, vehicleNumber: "123ABC" }).success
+      createEditAdSchema(false).safeParse({
+        ...basePayload,
+        vehicleNumber: "123ABC",
+        acceptedPaymentMethods: ["Cash"],
+      }).success
+    ).toBe(true);
+    expect(
+      createEditAdSchema(false).safeParse({
+        ...basePayload,
+        vehicleNumber: "123ABC",
+        acceptedPaymentMethods: [],
+      }).success
+    ).toBe(false);
+    expect(
+      createEditAdSchema(false).safeParse({
+        ...basePayload,
+        price: 0,
+        vehicleNumber: "123ABC",
+        acceptedPaymentMethods: [],
+      }).success
     ).toBe(true);
 
     expect(

@@ -357,6 +357,8 @@ const AdDetail = ({ type }: AdDetailProps) => {
               },
           availableSeatCount: values.count,
           price: values.price,
+          acceptedPaymentMethods: values.acceptedPaymentMethods ?? [],
+          paymentInstructions: values.paymentInstructions?.trim() || null,
           description: values.description?.trim() || null,
           startAt: parsedDate.toISOString(),
           luggageSize: values.luggageSize ?? null,

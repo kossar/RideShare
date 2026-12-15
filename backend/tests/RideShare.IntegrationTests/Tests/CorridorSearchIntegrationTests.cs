@@ -162,6 +162,7 @@ public class CorridorSearchIntegrationTests : IClassFixture<RideShareWebApplicat
             },
             AvailableSeatCount = 3,
             Price = 8,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = futureDate
         });
@@ -239,6 +240,7 @@ public class CorridorSearchIntegrationTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "111AAA" },
             AvailableSeatCount = 3,
             Price = 14,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = futureDate
         });
@@ -267,6 +269,7 @@ public class CorridorSearchIntegrationTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "222BBB" },
             AvailableSeatCount = 2,
             Price = 5,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = futureDate
         });
@@ -295,6 +298,7 @@ public class CorridorSearchIntegrationTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "333CCC" },
             AvailableSeatCount = 3,
             Price = 14,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = futureDate
         });
@@ -335,6 +339,7 @@ public class CorridorSearchIntegrationTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Superb", Number = "444DDD" },
             AvailableSeatCount = 3,
             Price = 16,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = futureDate
         });
@@ -442,6 +447,7 @@ public class CorridorSearchIntegrationTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "101COR" },
             AvailableSeatCount = 3,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = futureDate
         });
@@ -470,6 +476,7 @@ public class CorridorSearchIntegrationTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "102COR" },
             AvailableSeatCount = 3,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = futureDate
         });
@@ -511,6 +518,7 @@ public class CorridorSearchIntegrationTests : IClassFixture<RideShareWebApplicat
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Superb", Number = "103COR" },
             AvailableSeatCount = 3,
             Price = 16m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = futureDate
         });

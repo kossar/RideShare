@@ -209,6 +209,7 @@ public class LocalizationTimezoneIntegrationTests : IClassFixture<RideShareWebAp
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111ET" },
             AvailableSeatCount = 3,
             Price = 12.50m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = targetDay.UtcDateTime.AddHours(12)
         })).StatusCode.Should().Be(HttpStatusCode.Created);
@@ -416,6 +417,7 @@ public class LocalizationTimezoneIntegrationTests : IClassFixture<RideShareWebAp
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "777EST" },
             AvailableSeatCount = 3,
             Price = 10m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = startAtUtc
         });

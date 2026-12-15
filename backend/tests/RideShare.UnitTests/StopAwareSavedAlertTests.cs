@@ -336,6 +336,7 @@ public class StopAwareSavedAlertTests
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111AAA" },
             AvailableSeatCount = 3,
             Price = 20m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = departure
         }, userId);

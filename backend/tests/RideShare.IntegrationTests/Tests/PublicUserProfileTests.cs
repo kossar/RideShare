@@ -249,6 +249,7 @@ public class PublicUserProfileTests : IClassFixture<RideShareWebApplicationFacto
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111AAA" },
             AvailableSeatCount = 2,
             Price = 11m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(5)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -419,6 +420,7 @@ public class PublicUserProfileTests : IClassFixture<RideShareWebApplicationFacto
             Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "222BBB" },
             AvailableSeatCount = 3,
             Price = 12m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddHours(14)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -457,6 +459,7 @@ public class PublicUserProfileTests : IClassFixture<RideShareWebApplicationFacto
             Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111AAA" },
             AvailableSeatCount = 3,
             Price = 15m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(3)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -477,6 +480,7 @@ public class PublicUserProfileTests : IClassFixture<RideShareWebApplicationFacto
             Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "333CCC" },
             AvailableSeatCount = 2,
             Price = 11m,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(5)
         })).Content.ReadFromJsonAsync<TransportOfferModel>();

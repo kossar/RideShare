@@ -235,6 +235,7 @@ public class GeoCorridorMathTests
             Vehicle = new() { Make = "Skoda", Model = "Octavia", Number = "123ABC" },
             AvailableSeatCount = 3,
             Price = 12,
+            AcceptedPaymentMethods = ["Cash"],
             IsAd = true,
             StartAt = DateTime.UtcNow.AddDays(1),
             StopLocations = new List<StopLocationModel>
