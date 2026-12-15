@@ -96,7 +96,66 @@ public class AccountRefactoringTests
         jwtResponse.Roles.Should().BeEquivalentTo(["Admin"]);
         var parsed = new JwtSecurityTokenHandler().ReadJwtToken(jwtResponse.Token);
         parsed.Claims.Should().Contain(c => c.Type == AuthClaimTypes.SessionId && c.Value == sessionId.ToString());
+        parsed.Audiences.Should().Contain("https://rideshare.test");
         parsed.ValidTo.Should().BeCloseTo(fixedNow.UtcDateTime.AddMinutes(20), TimeSpan.FromSeconds(1));
+    }
+
+    [Fact]
+    public void JwtOptions_ResolveAudience_UsesConfiguredAudienceOrFallsBackToIssuer()
+    {
+        var configured = new JwtOptions
+        {
+            Issuer = "rideshare.ee",
+            Audience = "rideshare.mobile"
+        };
+        configured.ResolveAudience().Should().Be("rideshare.mobile");
+
+        var blank = new JwtOptions
+        {
+            Issuer = "rideshare.ee",
+            Audience = "   "
+        };
+        blank.ResolveAudience().Should().Be("rideshare.ee");
+
+        var missing = new JwtOptions
+        {
+            Issuer = "rideshare.ee",
+            Audience = null
+        };
+        missing.ResolveAudience().Should().Be("rideshare.ee");
+
+        JwtOptions.ResolveAudience("rideshare.ee", "rideshare.api").Should().Be("rideshare.api");
+        JwtOptions.ResolveAudience("rideshare.ee", "").Should().Be("rideshare.ee");
+    }
+
+    [Fact]
+    public async Task JwtTokenService_UsesConfiguredAudience_WhenDistinctFromIssuer()
+    {
+        var fixedNow = new DateTimeOffset(2026, 5, 10, 14, 30, 0, TimeSpan.Zero);
+        var user = new User
+        {
+            Id = Guid.NewGuid(),
+            Email = "mobile@rideshare.ee",
+            UserName = "mobile@rideshare.ee",
+            FirstName = "Mari",
+            LastName = "Tamm",
+            SecurityStamp = "stamp-2"
+        };
+        var userManager = new StubUserManager(user, ["User"]);
+        var signInManager = new StubSignInManager(userManager);
+        var options = Options.Create(new JwtOptions
+        {
+            Key = "TestJwtSigningKeyWithAtLeast32CharactersForHmacSha256!",
+            Issuer = "rideshare.ee",
+            Audience = "rideshare.mobile"
+        });
+
+        var tokenService = new JwtTokenService(signInManager, userManager, options, new FixedTimeProvider(fixedNow));
+        var jwtResponse = await tokenService.GenerateJwtResponseAsync(user.Id, Guid.NewGuid(), "refresh-token");
+
+        var parsed = new JwtSecurityTokenHandler().ReadJwtToken(jwtResponse.Token);
+        parsed.Issuer.Should().Be("rideshare.ee");
+        parsed.Audiences.Should().ContainSingle().Which.Should().Be("rideshare.mobile");
     }
 
     [Fact]

@@ -58,9 +58,7 @@ public sealed class JwtTokenService : IJwtTokenService
 
         var expiresAt = _timeProvider.GetUtcNow().UtcDateTime
             .AddMinutes(_jwtOptions.ResolveAccessTokenExpireMinutes());
-        var audience = string.IsNullOrWhiteSpace(_jwtOptions.Audience)
-            ? _jwtOptions.Issuer
-            : _jwtOptions.Audience;
+        var audience = _jwtOptions.ResolveAudience();
         var jwt = GenerateJwt(
             claims,
             _jwtOptions.Key,
