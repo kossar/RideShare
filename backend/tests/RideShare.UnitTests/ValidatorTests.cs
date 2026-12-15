@@ -423,6 +423,43 @@ public class ValidatorTests
     }
 
     [Fact]
+    public void AdFilterParamsValidator_ValidatesDepartureWindowsAndUtcOffsetMinutes()
+    {
+        var validator = new AdFilterParamsValidator();
+
+        validator.Validate(new AdFilterParams
+        {
+            DepartureWindows = ["Night", "Morning", "Afternoon", "Evening"],
+            UtcOffsetMinutes = 0
+        }).IsValid.Should().BeTrue();
+
+        validator.Validate(new AdFilterParams
+        {
+            DepartureWindows = ["morning", "EVENING"],
+            UtcOffsetMinutes = -720
+        }).IsValid.Should().BeTrue();
+
+        validator.Validate(new AdFilterParams
+        {
+            DepartureWindows = ["Morning"],
+            UtcOffsetMinutes = 840
+        }).IsValid.Should().BeTrue();
+
+        validator.Validate(new AdFilterParams
+        {
+            DepartureWindows = [],
+            UtcOffsetMinutes = 120
+        }).IsValid.Should().BeTrue();
+
+        validator.Validate(new AdFilterParams { DepartureWindows = ["Midnight"] }).IsValid.Should().BeFalse();
+        validator.Validate(new AdFilterParams { DepartureWindows = [""] }).IsValid.Should().BeFalse();
+        validator.Validate(new AdFilterParams { DepartureWindows = ["1"] }).IsValid.Should().BeFalse();
+        validator.Validate(new AdFilterParams { DepartureWindows = ["Morning", "Invalid"] }).IsValid.Should().BeFalse();
+        validator.Validate(new AdFilterParams { UtcOffsetMinutes = -721 }).IsValid.Should().BeFalse();
+        validator.Validate(new AdFilterParams { UtcOffsetMinutes = 841 }).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
     public void UpdateTransportNeedAndOfferValidators_EnforceSameRulesWithoutCreateOnlyFields()
     {
         var needValidator = new UpdateTransportNeedRequestValidator();

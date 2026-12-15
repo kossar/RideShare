@@ -96,4 +96,43 @@ describe("HomeSearchBar identical origin/destination validation", () => {
     expect(mockNavigate).not.toHaveBeenCalled();
     expect(await screen.findByText("Alguskoht ja sihtkoht ei tohi olla samad")).toBeInTheDocument();
   });
+
+  it("serializes optional departure time-of-day windows and utcOffsetMinutes into search URL params", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: null, firstname: "", lastname: "" },
+            setState: vi.fn(),
+          }}
+        >
+          <HomeSearchBar />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await user.type(screen.getByLabelText("Alguskoht"), "Tallinn");
+    await user.type(screen.getByLabelText("Sihtkoht"), "Tartu");
+
+    await user.click(screen.getByRole("button", { name: /Hommik/i }));
+    await user.click(screen.getByRole("button", { name: /Öö/i }));
+    await user.click(screen.getByRole("button", { name: /^Otsi$/i }));
+
+    const expectedOffset = String(-new Date().getTimezoneOffset() || 0);
+    expect(mockNavigate).toHaveBeenCalledWith(
+      `/transportoffers?originCity=Tallinn&destinationCity=Tartu&departureWindows=Morning&departureWindows=Night&utcOffsetMinutes=${expectedOffset}`
+    );
+
+    // Toggling off clears departureWindows and omits utcOffsetMinutes
+    mockNavigate.mockReset();
+    await user.click(screen.getByRole("button", { name: /Hommik/i }));
+    await user.click(screen.getByRole("button", { name: /Öö/i }));
+    await user.click(screen.getByRole("button", { name: /^Otsi$/i }));
+
+    expect(mockNavigate).toHaveBeenCalledWith(
+      "/transportoffers?originCity=Tallinn&destinationCity=Tartu"
+    );
+  });
 });

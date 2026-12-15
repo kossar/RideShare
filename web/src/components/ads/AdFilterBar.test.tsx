@@ -12,6 +12,7 @@ import AdFilterBar, {
   buildAdListEndpoint,
   EMPTY_AD_FILTERS,
   parseAdFiltersFromSearchParams,
+  toAdSearchParams,
 } from "./AdFilterBar";
 
 describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
@@ -46,6 +47,8 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
       includeFull: "",
       minRating: "",
       verifiedEmailOnly: "",
+      departureWindows: [],
+      utcOffsetMinutes: "",
       sortBy: "priceAsc",
       page: 2,
     });
@@ -776,5 +779,84 @@ describe("AdFilterBar and TransportOffersIndex URL filter sync", () => {
 
     await user.click(screen.getByRole("button", { name: /^Search$/i }));
     expect(onApply).toHaveBeenCalledTimes(1);
+  });
+
+  it("serializes and parses departureWindows and utcOffsetMinutes and toggles multi-select time chips", async () => {
+    const user = userEvent.setup();
+    const getPagedSpy = vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [],
+        page: 1,
+        pageSize: 10,
+        totalCount: 2,
+        totalPages: 1,
+      },
+    });
+
+    const parsedWindows = parseAdFiltersFromSearchParams(
+      new URLSearchParams(
+        "departureWindows=evening&departureWindows=Morning&departureWindows=invalid&utcOffsetMinutes=120"
+      )
+    );
+    expect(parsedWindows.departureWindows).toEqual(["Morning", "Evening"]);
+    expect(parsedWindows.utcOffsetMinutes).toBe("120");
+
+    const parsedComma = parseAdFiltersFromSearchParams(
+      new URLSearchParams("departureWindows=night,afternoon&utcOffsetMinutes=999")
+    );
+    expect(parsedComma.departureWindows).toEqual(["Afternoon", "Night"]);
+    expect(parsedComma.utcOffsetMinutes).toBe("");
+
+    const serialized = toAdSearchParams(parsedWindows);
+    expect(serialized.getAll("departureWindows")).toEqual(["Morning", "Evening"]);
+    expect(serialized.get("utcOffsetMinutes")).toBe("120");
+
+    const endpoint = buildAdListEndpoint(CTransportOffers, parsedWindows, 10);
+    expect(endpoint).toContain("departureWindows=Morning");
+    expect(endpoint).toContain("departureWindows=Evening");
+    expect(endpoint).toContain("utcOffsetMinutes=120");
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: null, firstname: "", lastname: "" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers" element={<TransportOffersIndex />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const timeGroup = await screen.findByRole("group", { name: "Väljumise kellaaeg" });
+    await user.click(within(timeGroup).getByRole("button", { name: /Hommik/i }));
+    await user.click(within(timeGroup).getByRole("button", { name: /Õhtu/i }));
+
+    const expectedOffset = String(-new Date().getTimezoneOffset() || 0);
+    await waitFor(() => {
+      const lastCallUrl = getPagedSpy.mock.calls[getPagedSpy.mock.calls.length - 1][0];
+      expect(lastCallUrl).toContain("departureWindows=Morning");
+      expect(lastCallUrl).toContain("departureWindows=Evening");
+      expect(lastCallUrl).toContain(`utcOffsetMinutes=${expectedOffset}`);
+    });
+
+    const activeFiltersGroup = screen.getByLabelText("Aktiivsed filtrid");
+    expect(within(activeFiltersGroup).getByText("Aeg: Hommik (06:00–11:59)")).toBeInTheDocument();
+    expect(within(activeFiltersGroup).getByText("Aeg: Õhtu (18:00–23:59)")).toBeInTheDocument();
+
+    // Deselecting all windows clears departureWindows and utcOffsetMinutes
+    await user.click(within(timeGroup).getByRole("button", { name: /Hommik/i }));
+    await user.click(within(timeGroup).getByRole("button", { name: /Õhtu/i }));
+
+    await waitFor(() => {
+      const lastCallUrl = getPagedSpy.mock.calls[getPagedSpy.mock.calls.length - 1][0];
+      expect(lastCallUrl).not.toContain("departureWindows=");
+      expect(lastCallUrl).not.toContain("utcOffsetMinutes=");
+    });
   });
 });

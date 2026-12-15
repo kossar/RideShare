@@ -5395,6 +5395,8 @@ export interface operations {
                 MinRating?: number;
                 VerifiedEmailOnly?: boolean;
                 VerifiedOnly?: boolean;
+                DepartureWindows?: ("Night" | "Morning" | "Afternoon" | "Evening")[];
+                UtcOffsetMinutes?: number;
             };
             header?: never;
             path?: never;
@@ -5777,6 +5779,8 @@ export interface operations {
                 MinRating?: number;
                 VerifiedEmailOnly?: boolean;
                 VerifiedOnly?: boolean;
+                DepartureWindows?: ("Night" | "Morning" | "Afternoon" | "Evening")[];
+                UtcOffsetMinutes?: number;
             };
             header?: never;
             path?: never;

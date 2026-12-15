@@ -33,6 +33,12 @@ export type MessageResponse = ApiSchemas["RideShare.Application.DTOs.Common.Mess
 export type PosterContactModel = ApiSchemas["RideShare.Application.DTOs.Ad.PosterContactModel"];
 export type MatchedStopModel = ApiSchemas["RideShare.Application.DTOs.Ad.MatchedStopModel"];
 export type TransportAdListModel = ApiSchemas["RideShare.Application.DTOs.Ad.TransportAdListModel"];
+export type TransportOfferQueryParams = NonNullable<
+  ApiPaths["/api/v1/TransportOffers"]["get"]["parameters"]["query"]
+>;
+export type DepartureTimeWindow = NonNullable<
+  TransportOfferQueryParams["DepartureWindows"]
+>[number];
 export type TransportNeedModel =
   ApiSchemas["RideShare.Application.DTOs.TransportNeed.TransportNeedModel"];
 export type CreateUpdateTransportNeedModel =

@@ -14,7 +14,11 @@ import {
 import { FormEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
-import type { GeocodeSuggestionModel } from "../../api/types";
+import type { DepartureTimeWindow, GeocodeSuggestionModel } from "../../api/types";
+import {
+  getLocalUtcOffsetMinutes,
+  toggleDepartureWindow,
+} from "../../helpers/departureWindowHelpers";
 import {
   applyRouteSuggestion,
   applyRouteTextChange,
@@ -24,6 +28,7 @@ import {
   swapRouteEndpoints,
   toggleRouteCityPreset,
 } from "../../helpers/routeSearchHelpers";
+import DepartureTimeWindowChips from "../ads/DepartureTimeWindowChips";
 import RouteSearchFields from "../ads/RouteSearchFields";
 
 const INITIAL_ROUTE: RouteEndpointFields = {
@@ -43,6 +48,7 @@ const HomeSearchBar = () => {
   const [originLabel, setOriginLabel] = useState("");
   const [destLabel, setDestLabel] = useState("");
   const [searchDate, setSearchDate] = useState("");
+  const [departureWindows, setDepartureWindows] = useState<DepartureTimeWindow[]>([]);
   const [routeError, setRouteError] = useState(false);
   const labelByCoordsRef = useRef<Map<string, RouteCoordLabelEntry>>(new Map());
 
@@ -109,6 +115,12 @@ const HomeSearchBar = () => {
     if (searchDate.trim()) {
       params.set("fromDate", searchDate.trim());
       params.set("toDate", searchDate.trim());
+    }
+    if (departureWindows.length > 0) {
+      for (const window of departureWindows) {
+        params.append("departureWindows", window);
+      }
+      params.set("utcOffsetMinutes", String(getLocalUtcOffsetMinutes()));
     }
 
     const basePath = adMode === "offer" ? "/transportoffers" : "/transportneeds";
@@ -209,6 +221,14 @@ const HomeSearchBar = () => {
               </Button>
             </Grid>
           </Grid>
+          <Box sx={{ mt: 1.5 }}>
+            <DepartureTimeWindowChips
+              selected={departureWindows}
+              onToggle={(window) =>
+                setDepartureWindows((prev) => toggleDepartureWindow(prev, window))
+              }
+            />
+          </Box>
           {routeError ? (
             <Alert severity="error" sx={{ mt: 1.5 }}>
               {t("validation.sameOriginDestinationSearch")}

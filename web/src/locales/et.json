@@ -389,7 +389,17 @@
       "minRatingOption": "{{rating}}+ tähte",
       "minRatingChip": "Hinne: {{rating}}★+",
       "verifiedEmailOnlyToggle": "Ainult kinnitatud e-mail",
-      "verifiedEmailOnlyChip": "Kinnitatud e-mail"
+      "verifiedEmailOnlyChip": "Kinnitatud e-mail",
+      "departureWindowsLabel": "Väljumisaeg",
+      "departureWindowsAria": "Väljumise kellaaeg",
+      "departureWindowMorning": "Hommik (06:00–11:59)",
+      "departureWindowAfternoon": "Päev (12:00–17:59)",
+      "departureWindowEvening": "Õhtu (18:00–23:59)",
+      "departureWindowNight": "Öö (00:00–05:59)",
+      "departureWindowMorningChip": "Aeg: Hommik (06:00–11:59)",
+      "departureWindowAfternoonChip": "Aeg: Päev (12:00–17:59)",
+      "departureWindowEveningChip": "Aeg: Õhtu (18:00–23:59)",
+      "departureWindowNightChip": "Aeg: Öö (00:00–05:59)"
     },
     "suggestions": {
       "headingOffers_one": "{{count}} sobiv sõidupakkumine on juba saadaval",

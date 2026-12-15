@@ -92,6 +92,16 @@ public class AdFilterParamsValidator : AbstractValidator<AdFilterParams>
             .WithMessage("MinRating must be a finite number.")
             .InclusiveBetween(1.0, 5.0)
             .When(x => x.MinRating.HasValue);
+
+        RuleFor(x => x.UtcOffsetMinutes)
+            .InclusiveBetween(
+                DepartureTimeWindowHelper.MinUtcOffsetMinutes,
+                DepartureTimeWindowHelper.MaxUtcOffsetMinutes);
+
+        RuleForEach(x => x.DepartureWindows)
+            .Must(DepartureTimeWindowHelper.IsValidWindow)
+            .WithMessage("DepartureWindows entries must be one of: Night, Morning, Afternoon, Evening.")
+            .When(x => x.DepartureWindows != null);
     }
 
     internal static bool IsValidDateRange(ApiDateInput fromDate, ApiDateInput toDate)

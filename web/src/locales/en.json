@@ -389,7 +389,17 @@
       "minRatingOption": "{{rating}}+ stars",
       "minRatingChip": "Rating: {{rating}}★+",
       "verifiedEmailOnlyToggle": "Verified email only",
-      "verifiedEmailOnlyChip": "Verified email"
+      "verifiedEmailOnlyChip": "Verified email",
+      "departureWindowsLabel": "Departure time",
+      "departureWindowsAria": "Departure time of day",
+      "departureWindowMorning": "Morning (06:00–11:59)",
+      "departureWindowAfternoon": "Afternoon (12:00–17:59)",
+      "departureWindowEvening": "Evening (18:00–23:59)",
+      "departureWindowNight": "Night (00:00–05:59)",
+      "departureWindowMorningChip": "Time: Morning (06:00–11:59)",
+      "departureWindowAfternoonChip": "Time: Afternoon (12:00–17:59)",
+      "departureWindowEveningChip": "Time: Evening (18:00–23:59)",
+      "departureWindowNightChip": "Time: Night (00:00–05:59)"
     },
     "suggestions": {
       "headingOffers_one": "{{count}} matching ride offer already available",

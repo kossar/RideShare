@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using RideShare.Application.Common;
 using RideShare.Domain.Enums;
 
@@ -36,6 +37,12 @@ public class AdFilterParams
     public double? MinRating { get; set; }
     public bool? VerifiedEmailOnly { get; set; }
     public bool? VerifiedOnly { get; set; }
+
+    [OpenApiStringEnum(typeof(EDepartureTimeWindow))]
+    public List<string>? DepartureWindows { get; set; }
+
+    [DefaultValue(0)]
+    public int UtcOffsetMinutes { get; set; } = 0;
 
     public static bool IsValidSortBy(string? value) =>
         !string.IsNullOrWhiteSpace(value)

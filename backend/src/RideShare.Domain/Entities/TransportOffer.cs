@@ -4,7 +4,7 @@ using RideShare.Domain.Identity;
 
 namespace RideShare.Domain.Entities;
 
-public class TransportOffer : DomainEntity, IRidePreferences, IUserOwned
+public class TransportOffer : DomainEntity, IRidePreferences, IUserOwned, IHasStartAt
 {
     public Guid UserId { get; set; }
     public User? User { get; set; }
