@@ -1,6 +1,8 @@
 <#
 .SYNOPSIS
-    Exports contracts/openapi.json from backend/API and regenerates web/src/api/generated.ts.
+    Exports contracts/openapi.json from backend/API, regenerates web/src/api/generated.ts,
+    and syncs mobile/src/api/generated.ts when /mobile is scaffolded with a generate:api script.
+    See docs/adr/ADR-005-mobile-stack.md for the mobile contract codegen layout.
 .EXAMPLE
     .\scripts\generate-contracts.ps1
     .\scripts\generate-contracts.ps1 -NoBuild
@@ -61,6 +63,28 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "openapi-typescript generation failed" }
 } finally {
     Pop-Location
+}
+
+# Sync mobile OpenAPI TypeScript types when /mobile is scaffolded (ADR-005).
+$mobileDir = Join-Path $repoRoot "mobile"
+$mobilePkgJson = Join-Path $mobileDir "package.json"
+if (Test-Path $mobilePkgJson) {
+    $mobilePkg = Get-Content -Path $mobilePkgJson -Raw | ConvertFrom-Json
+    $hasMobileGenerateApi = $null -ne $mobilePkg.scripts -and $null -ne $mobilePkg.scripts.'generate:api' -and -not [string]::IsNullOrWhiteSpace([string]$mobilePkg.scripts.'generate:api')
+    if ($hasMobileGenerateApi) {
+        Write-Host "==> Generating mobile TypeScript API types (mobile/src/api/generated.ts)" -ForegroundColor Cyan
+        Push-Location $mobileDir
+        try {
+            npm run generate:api
+            if ($LASTEXITCODE -ne 0) { throw "mobile openapi-typescript generation failed" }
+        } finally {
+            Pop-Location
+        }
+    } else {
+        Write-Host "==> Skipping mobile TypeScript API types (mobile/package.json does not define a 'generate:api' script)" -ForegroundColor DarkGray
+    }
+} else {
+    Write-Host "==> Skipping mobile TypeScript API types (/mobile not yet scaffolded; target: mobile/src/api/generated.ts)" -ForegroundColor DarkGray
 }
 
 Write-Host "`nContracts regenerated successfully!" -ForegroundColor Green
