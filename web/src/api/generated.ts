@@ -473,6 +473,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/App/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gets public client bootstrap configuration for mobile version gating, store links, maintenance mode, and legal URLs. */
+        get: operations["App_GetConfig"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/Devices": {
         parameters: {
             query?: never;
@@ -1533,6 +1550,19 @@ export interface components {
             petsAllowed?: boolean | null;
             smokingAllowed?: boolean | null;
             flexiblePickup?: boolean | null;
+        };
+        "RideShare.Application.DTOs.App.AppClientConfigModel": {
+            iosMinVersion: string;
+            iosLatestVersion: string;
+            iosStoreUrl: string;
+            androidMinVersion: string;
+            androidLatestVersion: string;
+            androidStoreUrl: string;
+            maintenanceMode: boolean;
+            maintenanceMessage: string;
+            supportEmail: string;
+            privacyPolicyUrl: string;
+            termsOfServiceUrl: string;
         };
         "RideShare.Application.DTOs.Common.Message": {
             messages: string[];
@@ -4408,6 +4438,26 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+        };
+    };
+    App_GetConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.App.AppClientConfigModel"];
                 };
             };
         };

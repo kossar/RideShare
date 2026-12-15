@@ -79,6 +79,7 @@ const ANONYMOUS_OPERATIONS = new Set([
   "POST /api/v1/Account/ForgotPassword",
   "POST /api/v1/Account/ResetPassword",
   "POST /api/v1/Account/ConfirmEmail",
+  "GET /api/v1/App/config",
   "GET /api/v1/Faq",
   "GET /api/v1/Locations/geocode",
   "GET /api/v1/Reviews/user/{userId}",

@@ -350,3 +350,62 @@ RideShare.API exposes anonymous, non-redirecting domain verification endpoints o
 - `DeepLinks:AndroidSha256CertFingerprints` (`DEEP_LINKS_ANDROID_SHA256_CERT_FINGERPRINTS`): One or more colon-separated SHA-256 signing certificate fingerprints (JSON array in `appsettings` or comma/semicolon-separated string in `.env`).
 - `DeepLinks:Paths`: Optional override list of AASA path patterns (defaults to `/transportoffers/*`, `/transportneeds/*`, `/my-schedule*`, `/identity/confirm-email*`, `/identity/reset-password*`, `/trip/*`, `/trips/*`).
 - `DeepLinks:CacheMaxAgeSeconds`: Optional `Cache-Control` `max-age` in seconds (default `3600`).
+
+---
+
+## 7. Client Bootstrap Config, Version Gating & Maintenance Status
+
+Mobile clients should fetch the anonymous bootstrap config endpoint on cold start (and optionally when returning to the foreground) to enforce minimum supported app versions, surface optional update prompts, display maintenance notices, and resolve support/legal links.
+
+### Endpoint
+
+- **Method & Path:** `GET /api/v1/App/config`
+- **Operation ID:** `App_GetConfig`
+- **Auth:** Anonymous (no Bearer token required)
+- **Caching:** `Cache-Control: public, max-age=300` (5 minutes)
+- **Response (`200 OK` -> `AppClientConfigModel`):**
+  ```json
+  {
+    "iosMinVersion": "1.0.0",
+    "iosLatestVersion": "1.2.0",
+    "iosStoreUrl": "https://apps.apple.com/app/id000000000",
+    "androidMinVersion": "1.0.0",
+    "androidLatestVersion": "1.2.0",
+    "androidStoreUrl": "https://play.google.com/store/apps/details?id=ee.rideshare.app",
+    "maintenanceMode": false,
+    "maintenanceMessage": "",
+    "supportEmail": "rideshare@info.ee",
+    "privacyPolicyUrl": "https://rideshare.ee/privacy",
+    "termsOfServiceUrl": "https://rideshare.ee/terms"
+  }
+  ```
+
+All fields are non-null. When optional settings are omitted in server configuration, `iosMinVersion`/`androidMinVersion` default to `"1.0.0"`, `iosLatestVersion`/`androidLatestVersion` default to the corresponding resolved min version, `iosStoreUrl`/`androidStoreUrl`/`maintenanceMessage` default to `""`, `maintenanceMode` defaults to `false`, `supportEmail` defaults to `"rideshare@info.ee"`, and `privacyPolicyUrl`/`termsOfServiceUrl` default to `{Frontend:BaseUrl}/privacy` and `{Frontend:BaseUrl}/terms` (`https://rideshare.ee/privacy` and `https://rideshare.ee/terms` by default).
+
+### Recommended Client Upgrade-Check & Maintenance Behavior
+
+1. **Maintenance Check (`maintenanceMode`):**
+   - If `maintenanceMode` is `true`, pause normal navigation and display a blocking maintenance notice screen.
+   - Show `maintenanceMessage` when non-empty, or a localized fallback message when `maintenanceMessage` is `""`, along with a **Retry** button that re-fetches `/api/v1/App/config`.
+2. **Force-Upgrade Gate (`iosMinVersion` / `androidMinVersion`):**
+   - Compare the installed semantic app version (`MAJOR.MINOR.PATCH`, ignoring build metadata) against the platform's `minVersion`.
+   - If `installedVersion < minVersion`, show a **non-dismissible** force-update screen that directs the user to `iosStoreUrl` / `androidStoreUrl` (when non-empty).
+3. **Soft-Update Prompt (`iosLatestVersion` / `androidLatestVersion`):**
+   - If `installedVersion >= minVersion` and `installedVersion < latestVersion`, show a **dismissible** update banner or prompt (remember dismissed version locally so the user is not nagged on every launch) linking to the platform store URL.
+4. **Resilience:**
+   - Respect `Cache-Control: public, max-age=300` (avoid hammering the endpoint on every screen transition) and **fail open** on transient offline/network errors so existing users can still open the app when offline or behind flaky connectivity.
+
+### Server Configuration (`AppConfig` section)
+
+- `AppConfig:IosMinVersion` (`APP_CONFIG_IOS_MIN_VERSION`)
+- `AppConfig:IosLatestVersion` (`APP_CONFIG_IOS_LATEST_VERSION`)
+- `AppConfig:IosStoreUrl` (`APP_CONFIG_IOS_STORE_URL`)
+- `AppConfig:AndroidMinVersion` (`APP_CONFIG_ANDROID_MIN_VERSION`)
+- `AppConfig:AndroidLatestVersion` (`APP_CONFIG_ANDROID_LATEST_VERSION`)
+- `AppConfig:AndroidStoreUrl` (`APP_CONFIG_ANDROID_STORE_URL`)
+- `AppConfig:MaintenanceMode` (`APP_CONFIG_MAINTENANCE_MODE`)
+- `AppConfig:MaintenanceMessage` (`APP_CONFIG_MAINTENANCE_MESSAGE`)
+- `AppConfig:SupportEmail` (`APP_CONFIG_SUPPORT_EMAIL`)
+- `AppConfig:PrivacyPolicyUrl` (`APP_CONFIG_PRIVACY_POLICY_URL`)
+- `AppConfig:TermsOfServiceUrl` (`APP_CONFIG_TERMS_OF_SERVICE_URL`)
+
