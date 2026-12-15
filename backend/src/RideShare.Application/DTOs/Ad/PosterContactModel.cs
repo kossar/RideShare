@@ -1,3 +1,6 @@
+using RideShare.Application.Common;
+using RideShare.Domain.Enums;
+
 namespace RideShare.Application.DTOs.Ad;
 
 public class PosterContactModel
@@ -5,6 +8,15 @@ public class PosterContactModel
     public string FirstName { get; set; } = default!;
     public string? LastName { get; set; }
     public string? AvatarUrl { get; set; }
+    public string? Bio { get; set; }
+
+    [OpenApiStringEnum(typeof(EChattiness))]
+    public string? Chattiness { get; set; }
+
+    [OpenApiStringEnum(typeof(EMusicPreference))]
+    public string? MusicPreference { get; set; }
+
+    public IReadOnlyList<string>? SpokenLanguages { get; set; } = Array.Empty<string>();
     public string? Email { get; set; }
     public string? PhoneNumber { get; set; }
     public bool ContactUnlocked { get; set; }

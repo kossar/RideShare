@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using RideShare.Domain.Entities;
+using RideShare.Domain.Enums;
 
 namespace RideShare.Domain.Identity;
 
@@ -9,6 +10,10 @@ public class User : IdentityUser<Guid>
     public string LastName { get; set; } = default!;
     public string? PreferredLocale { get; set; }
     public string? AvatarUrl { get; set; }
+    public string? Bio { get; private set; }
+    public EChattiness? Chattiness { get; private set; }
+    public EMusicPreference? MusicPreference { get; private set; }
+    public string? SpokenLanguages { get; private set; }
     public string? DepartureReminderMinutes { get; set; }
     public DateTime? NoShowCooldownUntilUtc { get; set; }
     public bool IsDeleted { get; set; }
@@ -17,6 +22,46 @@ public class User : IdentityUser<Guid>
     public DateTime? DeletedAt { get; set; }
 
     public string FullName => $"{FirstName} {LastName}";
+
+    public void UpdateTravelerProfile(
+        string? bio,
+        EChattiness? chattiness,
+        EMusicPreference? musicPreference,
+        IEnumerable<string>? spokenLanguages)
+    {
+        var sanitizedBio = TravelerProfileRules.SanitizeBio(bio);
+        if (sanitizedBio != null && sanitizedBio.Length > TravelerProfileRules.MaxBioLength)
+        {
+            throw new ArgumentException(
+                $"Bio cannot exceed {TravelerProfileRules.MaxBioLength} characters.",
+                nameof(bio));
+        }
+
+        if (chattiness.HasValue && !Enum.IsDefined(chattiness.Value))
+        {
+            throw new ArgumentOutOfRangeException(nameof(chattiness), chattiness, "Unsupported chattiness preference.");
+        }
+
+        if (musicPreference.HasValue && !Enum.IsDefined(musicPreference.Value))
+        {
+            throw new ArgumentOutOfRangeException(nameof(musicPreference), musicPreference, "Unsupported music preference.");
+        }
+
+        var serializedLanguages = TravelerProfileRules.SerializeSpokenLanguages(spokenLanguages);
+
+        Bio = sanitizedBio;
+        Chattiness = chattiness;
+        MusicPreference = musicPreference;
+        SpokenLanguages = serializedLanguages;
+    }
+
+    public void ClearTravelerProfile()
+    {
+        Bio = null;
+        Chattiness = null;
+        MusicPreference = null;
+        SpokenLanguages = null;
+    }
 
     public ICollection<UserRole>? UserRoles { get; set; }
     public ICollection<TransportNeed>? TransportNeeds { get; set; }

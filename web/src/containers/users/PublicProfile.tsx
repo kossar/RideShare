@@ -29,6 +29,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import type { PublicUserProfileModel } from "../../api/types";
 import ReportDialog from "../../components/moderation/ReportDialog";
 import UserAvatar from "../../components/common/UserAvatar";
+import TravelerVibeChips, { hasTravelerVibe } from "../../components/profile/TravelerVibeChips";
 import CoTravelerBadge from "../../components/reviews/CoTravelerBadge";
 import RatingBadge, { RoleRatingBadge } from "../../components/reviews/RatingBadge";
 import ReviewCard from "../../components/reviews/ReviewCard";
@@ -249,6 +250,31 @@ const PublicProfile = () => {
                   </Stack>
                 </Box>
               </Stack>
+
+              {profile.bio || hasTravelerVibe(profile) ? (
+                <Box data-testid="public-profile-traveler-section" sx={{ mb: 2.5 }}>
+                  <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.75 }}>
+                    {t("publicProfile.aboutTitle")}
+                  </Typography>
+                  {profile.bio ? (
+                    <Typography
+                      variant="body1"
+                      sx={{
+                        whiteSpace: "pre-line",
+                        mb: hasTravelerVibe(profile) ? 1.25 : 0,
+                      }}
+                    >
+                      {profile.bio}
+                    </Typography>
+                  ) : null}
+                  <TravelerVibeChips
+                    chattiness={profile.chattiness}
+                    musicPreference={profile.musicPreference}
+                    spokenLanguages={profile.spokenLanguages}
+                    size="small"
+                  />
+                </Box>
+              ) : null}
 
               <Divider sx={{ mb: 2.5 }} />
 

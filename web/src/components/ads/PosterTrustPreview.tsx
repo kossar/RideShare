@@ -17,6 +17,7 @@ import type { PublicUserProfileModel } from "../../api/types";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { UserService } from "../../services/UserService";
+import TravelerVibeChips, { hasTravelerVibe } from "../profile/TravelerVibeChips";
 import ReviewCard from "../reviews/ReviewCard";
 
 const PREVIEW_REVIEWS_PAGE_SIZE = 5;
@@ -148,6 +149,28 @@ const PosterTrustPreview = ({ userId, jwt, expanded }: PosterTrustPreviewProps) 
                 </Typography>
               </Grid>
             </Grid>
+
+            {profile.bio || hasTravelerVibe(profile) ? (
+              <Box>
+                {profile.bio ? (
+                  <Typography
+                    variant="body2"
+                    sx={{
+                      whiteSpace: "pre-line",
+                      mb: hasTravelerVibe(profile) ? 1 : 0,
+                    }}
+                  >
+                    {profile.bio}
+                  </Typography>
+                ) : null}
+                <TravelerVibeChips
+                  chattiness={profile.chattiness}
+                  musicPreference={profile.musicPreference}
+                  spokenLanguages={profile.spokenLanguages}
+                  size="small"
+                />
+              </Box>
+            ) : null}
 
             <Box>
               <Typography variant="subtitle2" gutterBottom>

@@ -9038,6 +9038,35 @@
             "type": "string",
             "nullable": true
           },
+          "bio": {
+            "type": "string",
+            "nullable": true
+          },
+          "chattiness": {
+            "enum": [
+              "Quiet",
+              "Moderate",
+              "Chatty"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "musicPreference": {
+            "enum": [
+              "NoMusic",
+              "DriversChoice",
+              "OpenToRequests"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "spokenLanguages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
           "email": {
             "type": "string",
             "nullable": true
@@ -10696,6 +10725,35 @@
             "type": "string",
             "nullable": true
           },
+          "bio": {
+            "type": "string",
+            "nullable": true
+          },
+          "chattiness": {
+            "enum": [
+              "Quiet",
+              "Moderate",
+              "Chatty"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "musicPreference": {
+            "enum": [
+              "NoMusic",
+              "DriversChoice",
+              "OpenToRequests"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "spokenLanguages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
           "emailConfirmed": {
             "type": "boolean"
           },
@@ -11117,6 +11175,35 @@
             "type": "string",
             "nullable": true
           },
+          "bio": {
+            "type": "string",
+            "nullable": true
+          },
+          "chattiness": {
+            "enum": [
+              "Quiet",
+              "Moderate",
+              "Chatty"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "musicPreference": {
+            "enum": [
+              "NoMusic",
+              "DriversChoice",
+              "OpenToRequests"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "spokenLanguages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
           "memberSince": {
             "type": "string",
             "format": "date-time"
@@ -11338,6 +11425,35 @@
           "deviceName": {
             "type": "string",
             "nullable": true
+          },
+          "bio": {
+            "type": "string",
+            "nullable": true
+          },
+          "chattiness": {
+            "enum": [
+              "Quiet",
+              "Moderate",
+              "Chatty"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "musicPreference": {
+            "enum": [
+              "NoMusic",
+              "DriversChoice",
+              "OpenToRequests"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "spokenLanguages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -11379,6 +11495,35 @@
           },
           "avatarUrl": {
             "type": "string",
+            "nullable": true
+          },
+          "bio": {
+            "type": "string",
+            "nullable": true
+          },
+          "chattiness": {
+            "enum": [
+              "Quiet",
+              "Moderate",
+              "Chatty"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "musicPreference": {
+            "enum": [
+              "NoMusic",
+              "DriversChoice",
+              "OpenToRequests"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "spokenLanguages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
             "nullable": true
           },
           "createdAt": {

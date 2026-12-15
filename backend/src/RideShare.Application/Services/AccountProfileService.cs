@@ -5,6 +5,8 @@ using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
+using RideShare.Domain.Enums;
+using RideShare.Domain.Identity;
 
 namespace RideShare.Application.Services;
 
@@ -75,6 +77,30 @@ public sealed class AccountProfileService : IAccountProfileService
         Guid? currentSessionId = null,
         CancellationToken cancellationToken = default)
     {
+        var sanitizedBio = TravelerProfileRules.SanitizeBio(dto.Bio);
+        if (sanitizedBio != null && sanitizedBio.Length > TravelerProfileRules.MaxBioLength)
+        {
+            return ServiceResult.BadRequest<UserProfile>(
+                $"Bio cannot exceed {TravelerProfileRules.MaxBioLength} characters.");
+        }
+
+        if (!EnumParsingHelper.TryParseOptionalNamed<EChattiness>(dto.Chattiness, out var chattiness))
+        {
+            return ServiceResult.BadRequest<UserProfile>(
+                "Chattiness must be one of: Quiet, Moderate, Chatty.");
+        }
+
+        if (!EnumParsingHelper.TryParseOptionalNamed<EMusicPreference>(dto.MusicPreference, out var musicPreference))
+        {
+            return ServiceResult.BadRequest<UserProfile>(
+                "MusicPreference must be one of: NoMusic, DriversChoice, OpenToRequests.");
+        }
+
+        if (!TravelerProfileRules.TryNormalizeSpokenLanguages(dto.SpokenLanguages, out var spokenLanguages, out var langError))
+        {
+            return ServiceResult.BadRequest<UserProfile>(langError!);
+        }
+
         var input = new UpdateIdentityProfileInput(
             userId,
             dto.Email.Trim(),
@@ -82,7 +108,11 @@ public sealed class AccountProfileService : IAccountProfileService
             dto.LastName.Trim(),
             string.IsNullOrWhiteSpace(dto.PhoneNumber) ? null : dto.PhoneNumber.Trim(),
             dto.PreferredLocale != null ? SupportedLocales.NormalizeOrNull(dto.PreferredLocale) : null,
-            _timeProvider.GetUtcNow().UtcDateTime);
+            _timeProvider.GetUtcNow().UtcDateTime,
+            sanitizedBio,
+            chattiness,
+            musicPreference,
+            spokenLanguages);
 
         var txResult = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
@@ -339,6 +369,10 @@ public sealed class AccountProfileService : IAccountProfileService
             PhoneNumber = user.PhoneNumber,
             PreferredLocale = user.PreferredLocale,
             AvatarUrl = user.AvatarUrl,
+            Bio = user.Bio,
+            Chattiness = TravelerProfileRules.FormatChattiness(user.Chattiness),
+            MusicPreference = TravelerProfileRules.FormatMusicPreference(user.MusicPreference),
+            SpokenLanguages = user.SpokenLanguages ?? Array.Empty<string>(),
             CreatedAt = user.CreatedAt,
             EmailConfirmed = user.EmailConfirmed,
             AverageRating = averageRating,

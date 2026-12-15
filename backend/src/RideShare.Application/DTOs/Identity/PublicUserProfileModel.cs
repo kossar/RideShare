@@ -1,5 +1,7 @@
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Review;
+using RideShare.Domain.Enums;
 
 namespace RideShare.Application.DTOs.Identity;
 
@@ -8,6 +10,15 @@ public class PublicUserProfileModel
     public Guid Id { get; set; }
     public string FirstName { get; set; } = default!;
     public string? AvatarUrl { get; set; }
+    public string? Bio { get; set; }
+
+    [OpenApiStringEnum(typeof(EChattiness))]
+    public string? Chattiness { get; set; }
+
+    [OpenApiStringEnum(typeof(EMusicPreference))]
+    public string? MusicPreference { get; set; }
+
+    public IReadOnlyList<string>? SpokenLanguages { get; set; } = Array.Empty<string>();
     public DateTime MemberSince { get; set; }
     public bool EmailConfirmed { get; set; }
     public int CompletedRidesCount { get; set; }

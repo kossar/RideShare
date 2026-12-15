@@ -536,6 +536,22 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
             props.TryGetProperty("firstname", out _).Should().BeFalse($"{identitySchema} must not use lowercase firstname");
             props.TryGetProperty("lastname", out _).Should().BeFalse($"{identitySchema} must not use lowercase lastname");
         }
+
+        // Traveler profile enums and fields are exposed on UpdateProfileRequest, UserProfile, PublicUserProfileModel, and PosterContactModel
+        foreach (var travelerSchema in new[]
+        {
+            "RideShare.Application.DTOs.Identity.UpdateProfileRequest",
+            "RideShare.Application.DTOs.Identity.UserProfile",
+            "RideShare.Application.DTOs.Identity.PublicUserProfileModel",
+            "RideShare.Application.DTOs.Ad.PosterContactModel"
+        })
+        {
+            var props = schemas.GetProperty(travelerSchema).GetProperty("properties");
+            props.TryGetProperty("bio", out _).Should().BeTrue($"{travelerSchema} must expose bio");
+            props.TryGetProperty("spokenLanguages", out _).Should().BeTrue($"{travelerSchema} must expose spokenLanguages");
+            AssertStringEnum(schemas, travelerSchema, "chattiness", ["Quiet", "Moderate", "Chatty"]);
+            AssertStringEnum(schemas, travelerSchema, "musicPreference", ["NoMusic", "DriversChoice", "OpenToRequests"]);
+        }
     }
 
     [Fact]

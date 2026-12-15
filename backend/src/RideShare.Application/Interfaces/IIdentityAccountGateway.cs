@@ -1,4 +1,5 @@
 using RideShare.Application.DTOs.Common;
+using RideShare.Domain.Enums;
 
 namespace RideShare.Application.Interfaces;
 
@@ -20,7 +21,11 @@ public sealed record AccountUserInfo(
     bool EmailConfirmed,
     bool IsDeleted,
     DateTime? NoShowCooldownUntilUtc,
-    string? AvatarUrl = null);
+    string? AvatarUrl = null,
+    string? Bio = null,
+    EChattiness? Chattiness = null,
+    EMusicPreference? MusicPreference = null,
+    IReadOnlyList<string>? SpokenLanguages = null);
 
 public sealed record RegisterAccountInput(
     string Email,
@@ -38,7 +43,11 @@ public sealed record UpdateIdentityProfileInput(
     string LastName,
     string? PhoneNumber,
     string? PreferredLocale,
-    DateTime ModifiedAtUtc);
+    DateTime ModifiedAtUtc,
+    string? Bio = null,
+    EChattiness? Chattiness = null,
+    EMusicPreference? MusicPreference = null,
+    IReadOnlyList<string>? SpokenLanguages = null);
 
 public sealed record UpdateIdentityProfileOutcome(
     AccountUserInfo User,

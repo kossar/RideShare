@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AxiosAdapter, AxiosError, AxiosHeaders } from "axios";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -111,6 +111,10 @@ describe("Profile page", () => {
           lastName: "Tamm",
           email: "mari@rideshare.ee",
           phoneNumber: "+372 5559 9999",
+          bio: null,
+          chattiness: null,
+          musicPreference: null,
+          spokenLanguages: [],
         },
         "jwt-123"
       );
@@ -214,6 +218,10 @@ describe("Profile page", () => {
           lastName: "Tamm",
           email: "mari-new@rideshare.ee",
           phoneNumber: "+372 5551 2345",
+          bio: null,
+          chattiness: null,
+          musicPreference: null,
+          spokenLanguages: [],
         },
         "jwt-old"
       );
@@ -1182,4 +1190,140 @@ describe("Profile page", () => {
     expect(await screen.findByText(/Profiilipilt on eemaldatud/i)).toBeInTheDocument();
     expect(screen.getByText("MT")).toBeInTheDocument();
   });
+
+  it("validates traveler bio max length of 300 characters client-side", async () => {
+    const user = userEvent.setup();
+
+    vi.spyOn(AccountService, "getProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        id: "user-1",
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        phoneNumber: "+372 5551 2345",
+        bio: "Tallinn–Tartu sõitja",
+        chattiness: "Moderate",
+        musicPreference: "DriversChoice",
+        spokenLanguages: ["et"],
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+        roles: [],
+      },
+    });
+    const updateSpy = vi.spyOn(AccountService, "updateProfile");
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <Profile />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const bioInput = await screen.findByLabelText(/Lühitutvustus/i);
+    expect(bioInput).toHaveValue("Tallinn–Tartu sõitja");
+
+    fireEvent.change(bioInput, { target: { value: "a".repeat(301) } });
+    await user.click(screen.getByRole("button", { name: /Salvesta muudatused/i }));
+
+    expect(await screen.findByText(/Tutvustus ei tohi ületada 300 tähemärki/i)).toBeInTheDocument();
+    expect(updateSpy).not.toHaveBeenCalled();
+  });
+
+  it("edits and saves traveler bio, chattiness, music preference, and spoken languages", async () => {
+    vi.spyOn(AccountService, "getProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        id: "user-1",
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        phoneNumber: "+372 5551 2345",
+        bio: "Tallinn–Tartu sõitja",
+        chattiness: "Moderate",
+        musicPreference: "DriversChoice",
+        spokenLanguages: ["et"],
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+        roles: [],
+      },
+    });
+
+    const updateSpy = vi.spyOn(AccountService, "updateProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        id: "user-1",
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        phoneNumber: "+372 5551 2345",
+        bio: "Armastan rahulikke sõite",
+        chattiness: "Quiet",
+        musicPreference: "OpenToRequests",
+        spokenLanguages: ["et", "en"],
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+        roles: [],
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <Profile />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const bioInput = await screen.findByLabelText(/Lühitutvustus/i);
+    fireEvent.change(bioInput, { target: { value: "Armastan rahulikke sõite" } });
+
+    fireEvent.mouseDown(screen.getByLabelText(/Vestluseelistus/i));
+    fireEvent.click(await screen.findByText(/Vaikne sõit/i));
+
+    fireEvent.mouseDown(screen.getByLabelText(/Muusikaeelistus/i));
+    fireEvent.click(await screen.findByText(/Avatud soovidele/i));
+
+    const langInput = screen.getByLabelText(/Räägitavad keeled/i);
+    fireEvent.mouseDown(langInput);
+    fireEvent.click(await screen.findByText(/\(EN\)/i));
+
+    fireEvent.click(screen.getByText(/Salvesta muudatused/i));
+
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith(
+        {
+          firstName: "Mari",
+          lastName: "Tamm",
+          email: "mari@rideshare.ee",
+          phoneNumber: "+372 5551 2345",
+          bio: "Armastan rahulikke sõite",
+          chattiness: "Quiet",
+          musicPreference: "OpenToRequests",
+          spokenLanguages: ["et", "en"],
+        },
+        "jwt-123"
+      );
+    });
+  }, 30_000);
 });

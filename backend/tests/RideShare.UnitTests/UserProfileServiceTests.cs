@@ -6,6 +6,7 @@ using RideShare.Application.DTOs.Transport;
 using RideShare.Application.Interfaces;
 using RideShare.Application.Services;
 using RideShare.Domain.Entities;
+using RideShare.Domain.Enums;
 using Xunit;
 
 namespace RideShare.UnitTests;
@@ -109,6 +110,36 @@ public class UserProfileServiceTests
         passengerResult.Data.RecentReviews.Items.Should().BeEmpty();
         passengerResult.Data.RecentReviews.TotalCount.Should().Be(0);
         uow.ReviewRepo.PagedCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task GetPublicProfileAsync_ExposesTravelerAttributes_EvenWithZeroReviews()
+    {
+        var userId = Guid.NewGuid();
+        var uow = new StubUnitOfWork
+        {
+            UserInfo = new PublicUserBasicInfo(
+                userId,
+                "Mari",
+                new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+                true,
+                AvatarUrl: null,
+                Bio: "Friendly morning commuter",
+                Chattiness: EChattiness.Quiet,
+                MusicPreference: EMusicPreference.NoMusic,
+                SpokenLanguages: ["et", "en"]),
+            RatingStats = (null, 0)
+        };
+        var service = new UserProfileService(uow);
+
+        var result = await service.GetPublicProfileAsync(userId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        result.Data!.ReviewCount.Should().Be(0);
+        result.Data.Bio.Should().Be("Friendly morning commuter");
+        result.Data.Chattiness.Should().Be("Quiet");
+        result.Data.MusicPreference.Should().Be("NoMusic");
+        result.Data.SpokenLanguages.Should().Equal("et", "en");
     }
 
     private sealed class StubUnitOfWork : IUnitOfWork

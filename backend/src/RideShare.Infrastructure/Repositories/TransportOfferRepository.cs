@@ -9,6 +9,7 @@ using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
+using RideShare.Domain.Identity;
 using RideShare.Infrastructure.Persistence;
 
 namespace RideShare.Infrastructure.Repositories;
@@ -1094,6 +1095,10 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                         FirstName = to.User.FirstName,
                         LastName = hasViewer ? to.User.LastName : null,
                         AvatarUrl = to.User.AvatarUrl,
+                        Bio = to.User.Bio,
+                        Chattiness = TravelerProfileRules.FormatChattiness(to.User.Chattiness),
+                        MusicPreference = TravelerProfileRules.FormatMusicPreference(to.User.MusicPreference),
+                        SpokenLanguages = TravelerProfileRules.ParseSpokenLanguages(to.User.SpokenLanguages),
                         Email = contactUnlocked ? to.User.Email : null,
                         PhoneNumber = contactUnlocked ? to.User.PhoneNumber : null,
                         ContactUnlocked = contactUnlocked,
