@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Notification;
 using RideShare.Application.DTOs.Review;
@@ -238,7 +239,7 @@ public class RideCompletionServiceTests
             driverId,
             "Tallinn",
             "Pärnu",
-            FixedNow.AddMinutes(30),
+            FixedNow.AddMinutes(90),
             needId,
             offerId));
 
@@ -260,6 +261,83 @@ public class RideCompletionServiceTests
         notifier.Singles[0].Type.Should().Be(ENotificationType.RideUpdated);
         notifier.Singles[0].RelatedTransportId.Should().Be(overdueId);
         notifier.Singles[0].LinkUrl.Should().Be("/my-schedule");
+    }
+
+    [Fact]
+    public async Task CompleteDueRidesAsync_ExpiresSubmittedMatchesAtConfigurablePreDepartureCutoff()
+    {
+        var withinCutoffId = Guid.NewGuid();
+        var beyondCutoffId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+
+        var uow = new StubUnitOfWork();
+        uow.TransportRepo.OverdueSubmitted.Add(new OverdueSubmittedMatchInfo(
+            withinCutoffId,
+            passengerId,
+            "passenger@rideshare.ee",
+            "Liis Lepp",
+            false,
+            passengerId,
+            driverId,
+            "Tallinn",
+            "Tartu",
+            FixedNow.AddMinutes(45),
+            Guid.NewGuid(),
+            Guid.NewGuid()));
+        uow.TransportRepo.OverdueSubmitted.Add(new OverdueSubmittedMatchInfo(
+            beyondCutoffId,
+            passengerId,
+            "passenger@rideshare.ee",
+            "Liis Lepp",
+            false,
+            passengerId,
+            driverId,
+            "Tallinn",
+            "Pärnu",
+            FixedNow.AddMinutes(75),
+            Guid.NewGuid(),
+            Guid.NewGuid()));
+
+        var notifier = new RecordingNotificationService();
+        var service = new RideCompletionService(
+            uow,
+            notifier,
+            NullLogger<RideCompletionService>.Instance,
+            pendingMatchTimingOptions: new PendingMatchTimingOptions
+            {
+                DecisionCutoff = TimeSpan.FromMinutes(60)
+            });
+
+        var count = await service.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100, FixedNow);
+
+        count.Should().Be(1);
+        uow.TransportRepo.ExpiredIds.Should().ContainSingle().Which.Should().Be(withinCutoffId);
+        notifier.Singles.Should().ContainSingle();
+        notifier.Singles[0].Body.Should().Contain("at least 1 hour before departure");
+
+        // With a tighter 30m cutoff, the 75m match remains untouched while 20m expires
+        var tightUow = new StubUnitOfWork();
+        var tightExpiredId = Guid.NewGuid();
+        tightUow.TransportRepo.OverdueSubmitted.Add(new OverdueSubmittedMatchInfo(
+            tightExpiredId, passengerId, "p@test.ee", "P", false, passengerId, driverId, "A", "B", FixedNow.AddMinutes(20), Guid.NewGuid(), Guid.NewGuid()));
+        tightUow.TransportRepo.OverdueSubmitted.Add(new OverdueSubmittedMatchInfo(
+            beyondCutoffId, passengerId, "p@test.ee", "P", false, passengerId, driverId, "C", "D", FixedNow.AddMinutes(45), Guid.NewGuid(), Guid.NewGuid()));
+
+        var tightNotifier = new RecordingNotificationService();
+        var tightService = new RideCompletionService(
+            tightUow,
+            tightNotifier,
+            NullLogger<RideCompletionService>.Instance,
+            pendingMatchTimingOptions: new PendingMatchTimingOptions
+            {
+                DecisionCutoff = TimeSpan.FromMinutes(30)
+            });
+
+        var tightCount = await tightService.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100, FixedNow);
+        tightCount.Should().Be(1);
+        tightUow.TransportRepo.ExpiredIds.Should().ContainSingle().Which.Should().Be(tightExpiredId);
+        tightNotifier.Singles[0].Body.Should().Contain("30 minutes before departure");
     }
 
     [Fact]

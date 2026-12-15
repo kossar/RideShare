@@ -15,6 +15,7 @@ public class TransportMatchModel
     [OpenApiStringEnum(typeof(ETransportStatus))]
     public string Status { get; set; } = default!;
     public DateTime CreatedAt { get; set; }
+    public DateTime? DecisionCutoffAtUtc { get; set; }
     public int PersonCount { get; set; }
     public int AvailableSeatCount { get; set; }
     public decimal Price { get; set; }

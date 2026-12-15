@@ -25,6 +25,7 @@ public enum NotificationContentKey
     RideDetailsUpdated,
     InstantBookDriverConfirmed,
     DepartureReminder,
+    PendingMatchTriageReminder,
     SeatRequestUpdated,
     RideCheckInUpdated,
     CounterpartReviewSubmitted
@@ -56,6 +57,7 @@ public sealed record NotificationTemplate(
         NotificationContentKey.RideDetailsUpdated => "notification.rideDetailsUpdated",
         NotificationContentKey.InstantBookDriverConfirmed => "notification.instantBookDriverConfirmed",
         NotificationContentKey.DepartureReminder => "notification.departureReminder",
+        NotificationContentKey.PendingMatchTriageReminder => "notification.pendingMatchTriageReminder",
         NotificationContentKey.SeatRequestUpdated => "notification.seatRequestUpdated",
         NotificationContentKey.RideCheckInUpdated => "notification.rideCheckInUpdated",
         NotificationContentKey.CounterpartReviewSubmitted => "notification.counterpartReviewSubmitted",
@@ -129,6 +131,7 @@ public static class NotificationLocalizer
                 ? ("Kiirbroneering kinnitatud", "Reisija broneeris automaatselt koha sinu sõidupakkumisel.")
                 : ("Instant booking confirmed", "A passenger instantly booked a seat on your ride offer."),
             NotificationContentKey.DepartureReminder => RenderDepartureReminder(p, isEstonian),
+            NotificationContentKey.PendingMatchTriageReminder => RenderPendingMatchTriageReminder(p, isEstonian),
             NotificationContentKey.SeatRequestUpdated => isEstonian
                 ? ("Kohasoovi muudeti", "Reisija uuendas oma ootel kohasoovi sinu sõidupakkumisel.")
                 : ("Seat request updated", "A passenger updated their pending seat request on your ride offer."),
@@ -152,19 +155,7 @@ public static class NotificationLocalizer
         var locale = isEstonian ? SupportedLocales.Estonian : SupportedLocales.EnglishUk;
         var culture = SupportedLocales.GetCultureInfo(locale);
 
-        var formattedDate = string.Empty;
-        if (p.TryGetValue("startAtUtc", out var rawStartAt)
-            && DateTime.TryParse(rawStartAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var startAtUtc))
-        {
-            var tz = SupportedLocales.GetDisplayTimeZone(locale);
-            var localTime = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(startAtUtc, DateTimeKind.Utc), tz);
-            var tzOffset = tz.GetUtcOffset(localTime);
-            var offsetText = tzOffset == TimeSpan.Zero
-                ? "UTC"
-                : $"UTC{(tzOffset >= TimeSpan.Zero ? "+" : "-")}{tzOffset:hh\\:mm}";
-            var datePattern = isEstonian ? "dd.MM.yyyy HH:mm" : "yyyy-MM-dd HH:mm";
-            formattedDate = $"{localTime.ToString(datePattern, culture)} ({offsetText})";
-        }
+        var formattedDate = FormatDisplayDateTime(p.GetValueOrDefault("startAtUtc"), isEstonian);
 
         var formattedPrice = string.Empty;
         if (p.TryGetValue("price", out var rawPrice)
@@ -340,23 +331,60 @@ public static class NotificationLocalizer
         var origin = p.GetValueOrDefault("originCity");
         var dest = p.GetValueOrDefault("destinationCity");
         var hasRoute = !string.IsNullOrWhiteSpace(origin) && !string.IsNullOrWhiteSpace(dest);
+        int? cutoffMinutes = null;
+        if (p.TryGetValue("cutoffMinutes", out var rawCutoff)
+            && int.TryParse(rawCutoff, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedCutoff)
+            && parsedCutoff >= 0)
+        {
+            cutoffMinutes = parsedCutoff;
+        }
 
         if (isEstonian)
         {
             var route = hasRoute ? $"{origin!.Trim()} → {dest!.Trim()}" : "sinu sõit";
             var title = isOffer ? $"Sõidupakkumine aegus: {route}" : $"Kohasoov aegus: {route}";
+            string reason;
+            if (cutoffMinutes is > 0)
+            {
+                var duration = FormatBeforeDepartureDuration(cutoffMinutes.Value, isEstonian: true);
+                reason = $"kuna seda ei kinnitatud vähemalt {duration} enne väljumist.";
+            }
+            else if (cutoffMinutes == 0)
+            {
+                reason = "kuna väljumisaeg möödus ilma kinnituseta.";
+            }
+            else
+            {
+                reason = "kuna väljumiseelne kinnitamise tähtaeg möödus ilma kinnituseta.";
+            }
+
             var body = isOffer
-                ? $"Sinu ootel sõidupakkumine ({route}) aegus, kuna väljumisaeg möödus ilma kinnituseta."
-                : $"Sinu ootel kohasoov ({route}) aegus, kuna väljumisaeg möödus ilma kinnituseta.";
+                ? $"Sinu ootel sõidupakkumine ({route}) aegus, {reason}"
+                : $"Sinu ootel kohasoov ({route}) aegus, {reason}";
             return (title, body);
         }
         else
         {
             var route = hasRoute ? $"{origin!.Trim()} → {dest!.Trim()}" : "your ride";
             var title = isOffer ? $"Ride offer expired: {route}" : $"Ride request expired: {route}";
+            string reason;
+            if (cutoffMinutes is > 0)
+            {
+                var duration = FormatBeforeDepartureDuration(cutoffMinutes.Value, isEstonian: false);
+                reason = $"because it was not confirmed at least {duration} before departure.";
+            }
+            else if (cutoffMinutes == 0)
+            {
+                reason = "because the departure time passed without confirmation.";
+            }
+            else
+            {
+                reason = "because the pre-departure confirmation cutoff passed without confirmation.";
+            }
+
             var body = isOffer
-                ? $"Your pending ride offer ({route}) expired because the departure time passed without confirmation."
-                : $"Your pending seat request ({route}) expired because the departure time passed without confirmation.";
+                ? $"Your pending ride offer ({route}) expired {reason}"
+                : $"Your pending seat request ({route}) expired {reason}";
             return (title, body);
         }
     }
@@ -514,21 +542,7 @@ public static class NotificationLocalizer
             leadMinutes = parsedLead;
         }
 
-        var locale = isEstonian ? SupportedLocales.Estonian : SupportedLocales.EnglishUk;
-        var culture = SupportedLocales.GetCultureInfo(locale);
-        var formattedDate = string.Empty;
-        if (p.TryGetValue("startAtUtc", out var rawStartAt)
-            && DateTime.TryParse(rawStartAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var startAtUtc))
-        {
-            var tz = SupportedLocales.GetDisplayTimeZone(locale);
-            var localTime = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(startAtUtc, DateTimeKind.Utc), tz);
-            var tzOffset = tz.GetUtcOffset(localTime);
-            var offsetText = tzOffset == TimeSpan.Zero
-                ? "UTC"
-                : $"UTC{(tzOffset >= TimeSpan.Zero ? "+" : "-")}{tzOffset:hh\\:mm}";
-            var datePattern = isEstonian ? "dd.MM.yyyy HH:mm" : "yyyy-MM-dd HH:mm";
-            formattedDate = $"{localTime.ToString(datePattern, culture)} ({offsetText})";
-        }
+        var formattedDate = FormatDisplayDateTime(p.GetValueOrDefault("startAtUtc"), isEstonian);
 
         var leadLabel = FormatLeadTime(leadMinutes, isEstonian);
 
@@ -548,6 +562,110 @@ public static class NotificationLocalizer
             var body = $"Your ride ({routeLabel}) departs in {leadLabel}{timePart}.{withPart}";
             return (title, body);
         }
+    }
+
+    private static (string Title, string Body) RenderPendingMatchTriageReminder(
+        IReadOnlyDictionary<string, string> p,
+        bool isEstonian)
+    {
+        var origin = p.GetValueOrDefault("originCity")?.Trim();
+        var dest = p.GetValueOrDefault("destinationCity")?.Trim();
+        var hasRoute = !string.IsNullOrWhiteSpace(origin) && !string.IsNullOrWhiteSpace(dest);
+        var routeLabel = hasRoute ? $"{origin} → {dest}" : (isEstonian ? "sinu sõit" : "your ride");
+
+        var pendingCount = 1;
+        if (p.TryGetValue("pendingCount", out var rawCount)
+            && int.TryParse(rawCount, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedCount)
+            && parsedCount > 0)
+        {
+            pendingCount = parsedCount;
+        }
+
+        var isNeedAd = string.Equals(p.GetValueOrDefault("targetAdType"), "Need", StringComparison.OrdinalIgnoreCase);
+        var formattedStart = FormatDisplayDateTime(p.GetValueOrDefault("startAtUtc"), isEstonian);
+        var formattedCutoff = FormatDisplayDateTime(p.GetValueOrDefault("decisionCutoffAtUtc"), isEstonian);
+
+        if (isEstonian)
+        {
+            var itemWord = isNeedAd
+                ? (pendingCount == 1 ? "sõidupakkumine" : "sõidupakkumist")
+                : (pendingCount == 1 ? "kohasoov" : "kohasoovi");
+            var title = $"Ootab kinnitust: {pendingCount} {itemWord} ({routeLabel})";
+            var departurePart = string.IsNullOrEmpty(formattedStart) ? string.Empty : $" (väljub {formattedStart})";
+            var cutoffPart = string.IsNullOrEmpty(formattedCutoff)
+                ? "enne kinnitamise tähtaega"
+                : $"hiljemalt {formattedCutoff}";
+            var body = $"Sul on {pendingCount} ootel {itemWord} sõidule {routeLabel}{departurePart}. Vasta {cutoffPart}, enne kui vastamata taotlused automaatselt aeguvad.";
+            return (title, body);
+        }
+        else
+        {
+            var itemWord = isNeedAd
+                ? (pendingCount == 1 ? "ride offer" : "ride offers")
+                : (pendingCount == 1 ? "seat request" : "seat requests");
+            var title = $"Action needed: {pendingCount} pending {itemWord} ({routeLabel})";
+            var departurePart = string.IsNullOrEmpty(formattedStart) ? string.Empty : $" (departs {formattedStart})";
+            var cutoffPart = string.IsNullOrEmpty(formattedCutoff)
+                ? "before the decision cutoff"
+                : $"by {formattedCutoff}";
+            var pluralSubject = isNeedAd ? "unanswered offers" : "unanswered requests";
+            var body = $"You have {pendingCount} pending {itemWord} for {routeLabel}{departurePart}. Respond {cutoffPart} before {pluralSubject} expire automatically.";
+            return (title, body);
+        }
+    }
+
+    private static string FormatDisplayDateTime(string? rawUtc, bool isEstonian)
+    {
+        if (string.IsNullOrWhiteSpace(rawUtc)
+            || !DateTime.TryParse(rawUtc, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var utc))
+        {
+            return string.Empty;
+        }
+
+        var locale = isEstonian ? SupportedLocales.Estonian : SupportedLocales.EnglishUk;
+        var culture = SupportedLocales.GetCultureInfo(locale);
+        var tz = SupportedLocales.GetDisplayTimeZone(locale);
+        var localTime = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), tz);
+        var tzOffset = tz.GetUtcOffset(localTime);
+        var offsetText = tzOffset == TimeSpan.Zero
+            ? "UTC"
+            : $"UTC{(tzOffset >= TimeSpan.Zero ? "+" : "-")}{tzOffset:hh\\:mm}";
+        var datePattern = isEstonian ? "dd.MM.yyyy HH:mm" : "yyyy-MM-dd HH:mm";
+        return $"{localTime.ToString(datePattern, culture)} ({offsetText})";
+    }
+
+    private static string FormatBeforeDepartureDuration(int minutes, bool isEstonian)
+    {
+        if (isEstonian)
+        {
+            if (minutes >= 2880 && minutes % 1440 == 0)
+            {
+                var days = minutes / 1440;
+                return days == 1 ? "1 päev" : $"{days} päeva";
+            }
+
+            if (minutes % 60 == 0)
+            {
+                var hours = minutes / 60;
+                return hours == 1 ? "1 tund" : $"{hours} tundi";
+            }
+
+            return minutes == 1 ? "1 minut" : $"{minutes} minutit";
+        }
+
+        if (minutes >= 2880 && minutes % 1440 == 0)
+        {
+            var days = minutes / 1440;
+            return days == 1 ? "1 day" : $"{days} days";
+        }
+
+        if (minutes % 60 == 0)
+        {
+            var hours = minutes / 60;
+            return hours == 1 ? "1 hour" : $"{hours} hours";
+        }
+
+        return minutes == 1 ? "1 minute" : $"{minutes} minutes";
     }
 
     private static string FormatLeadTime(int leadMinutes, bool isEstonian)

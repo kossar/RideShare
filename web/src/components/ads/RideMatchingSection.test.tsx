@@ -2378,4 +2378,58 @@ describe("RideMatchingSection", () => {
       await screen.findByText(/sul on sellel väljumisajal juba teine kinnitatud sõit/i)
     ).toBeInTheDocument();
   });
+
+  it("renders response deadline badge on Submitted matches from decisionCutoffAtUtc without hardcoded cutoff math", async () => {
+    const ownerPendingMatch: TransportMatchModel = {
+      ...submittedMatch,
+      id: "match-deadline-1",
+      status: "Submitted",
+      canDecide: true,
+      decisionCutoffAtUtc: "2099-12-20T09:00:00Z",
+    };
+
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: paged([ownerPendingMatch]),
+    });
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={true}
+          defaultCount={3}
+          defaultPrice={15}
+          jwt="jwt-owner"
+        />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/Vasta hiljemalt/i)).toBeInTheDocument();
+    unmount();
+
+    // Submitter view shows expiry deadline badge as well
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: paged([{ ...ownerPendingMatch, canDecide: false }]),
+    });
+
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={false}
+          defaultCount={3}
+          defaultPrice={15}
+          jwt="jwt-passenger"
+        />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/Aegub/i)).toBeInTheDocument();
+  });
 });

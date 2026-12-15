@@ -346,6 +346,138 @@ public class DepartureReminderAndCalendarTests
     }
 
     [Fact]
+    public async Task SendDueRemindersAsync_DispatchesIdempotentPendingMatchTriageReminder_OncePerListingWithNeedsActionLink()
+    {
+        var ownerId = Guid.NewGuid();
+        var offerId = Guid.NewGuid();
+        var needId = Guid.NewGuid();
+        var m1 = new Guid("00000000-0000-0000-0000-000000000011");
+        var m2 = new Guid("00000000-0000-0000-0000-000000000012");
+        var mTooEarly = new Guid("00000000-0000-0000-0000-000000000013");
+        var mPastCutoff = new Guid("00000000-0000-0000-0000-000000000014");
+        var mNeedAd = new Guid("00000000-0000-0000-0000-000000000015");
+
+        var uow = new StubUnitOfWork();
+        // Two Submitted matches on same offer within 6h window and before 60m cutoff -> 1 combined triage reminder
+        uow.TransportRepo.PendingCandidates.AddRange([
+            CreatePendingCandidate(m1, offerId, isNeedAd: false, FixedNow.AddHours(4), ownerId, preferredLocale: "en-GB"),
+            CreatePendingCandidate(m2, offerId, isNeedAd: false, FixedNow.AddHours(4), ownerId, preferredLocale: "en-GB"),
+            // Outside 6h window (7h out) -> not sent
+            CreatePendingCandidate(mTooEarly, Guid.NewGuid(), isNeedAd: false, FixedNow.AddHours(7), ownerId),
+            // Inside 60m cutoff (45m out) -> not sent (handled by pre-departure expiry)
+            CreatePendingCandidate(mPastCutoff, Guid.NewGuid(), isNeedAd: false, FixedNow.AddMinutes(45), ownerId),
+            // Separate Need listing within 6h window -> 1 triage reminder
+            CreatePendingCandidate(mNeedAd, needId, isNeedAd: true, FixedNow.AddHours(2), ownerId, preferredLocale: "et")
+        ]);
+        uow.ReminderLogRepo.TrackListing(m1, offerId, isNeedAd: false);
+        uow.ReminderLogRepo.TrackListing(m2, offerId, isNeedAd: false);
+        uow.ReminderLogRepo.TrackListing(mNeedAd, needId, isNeedAd: true);
+
+        var notifier = new RecordingNotificationService();
+        var service = new DepartureReminderService(uow, notifier, NullLogger<DepartureReminderService>.Instance);
+
+        var firstSweep = await service.SendDueRemindersAsync(batchSize: 10, utcNow: FixedNow);
+
+        firstSweep.Should().Be(2);
+        notifier.DispatchedPayloads.Should().HaveCount(2);
+        notifier.DispatchedPayloads.Should().OnlyContain(p =>
+            p.LinkUrl == "/my-schedule?tab=needsAction"
+            && p.RecipientUserId == ownerId);
+
+        var offerNotif = notifier.DispatchedPayloads.Single(p => p.RelatedTransportId == m1);
+        offerNotif.Title.Should().Contain("2 pending seat requests");
+        offerNotif.Body.Should().Contain("Tallinn → Tartu");
+
+        var needNotif = notifier.DispatchedPayloads.Single(p => p.RelatedTransportId == mNeedAd);
+        needNotif.Title.Should().Contain("Ootab kinnitust: 1 sõidupakkumine");
+
+        uow.ReminderLogRepo.RecordedLogs.Should().Contain(l =>
+            l.TransportId == m1 && l.UserId == ownerId && l.LeadMinutes == DepartureReminderService.PendingMatchTriageLeadMinutes);
+
+        // Second sweep (even if a 3rd pending request arrives for the same offer) must be idempotent
+        var m3 = new Guid("00000000-0000-0000-0000-000000000016");
+        uow.TransportRepo.PendingCandidates.Add(
+            CreatePendingCandidate(m3, offerId, isNeedAd: false, FixedNow.AddHours(4), ownerId));
+        uow.ReminderLogRepo.TrackListing(m3, offerId, isNeedAd: false);
+
+        var secondSweep = await service.SendDueRemindersAsync(batchSize: 2, utcNow: FixedNow);
+        secondSweep.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task SendDueRemindersAsync_WhenSubmittedMatchIsAcceptedAfterTriage_StillSendsAcceptedDepartureReminder()
+    {
+        var passengerId = Guid.NewGuid();
+        var driverId = Guid.NewGuid();
+        var offerId = Guid.NewGuid();
+        var transportId = Guid.NewGuid();
+        var startAt = FixedNow.AddHours(3);
+
+        var uow = new StubUnitOfWork();
+        uow.TransportRepo.PendingCandidates.Add(
+            CreatePendingCandidate(transportId, offerId, isNeedAd: false, startAt, driverId));
+        uow.ReminderLogRepo.TrackListing(transportId, offerId, isNeedAd: false);
+
+        var notifier = new RecordingNotificationService();
+        var service = new DepartureReminderService(uow, notifier, NullLogger<DepartureReminderService>.Instance);
+
+        // T-3h: triage reminder sent to listing owner
+        (await service.SendDueRemindersAsync(batchSize: 10, utcNow: FixedNow)).Should().Be(1);
+
+        // Match is accepted -> moves from PendingCandidates to accepted Candidates
+        uow.TransportRepo.PendingCandidates.Clear();
+        uow.TransportRepo.Candidates.Add(CreateCandidate(transportId, startAt, passengerId, driverId));
+
+        // T-45m: accepted 60m departure reminders still dispatch for both participants without colliding with triage sentinel (-1)
+        var acceptedSweep = await service.SendDueRemindersAsync(batchSize: 10, utcNow: startAt.AddMinutes(-45));
+        acceptedSweep.Should().Be(2);
+    }
+
+    [Fact]
+    public void NotificationLocalizer_RendersPendingMatchTriageReminderAndPreDepartureExpiredInEnglishAndEstonian()
+    {
+        var startAt = new DateTime(2026, 12, 20, 12, 0, 0, DateTimeKind.Utc);
+        var cutoffAt = startAt.AddMinutes(-60);
+
+        var triageTemplate = new NotificationTemplate(
+            NotificationContentKey.PendingMatchTriageReminder,
+            new Dictionary<string, string>
+            {
+                ["originCity"] = "Tallinn",
+                ["destinationCity"] = "Tartu",
+                ["startAtUtc"] = startAt.ToString("O", CultureInfo.InvariantCulture),
+                ["decisionCutoffAtUtc"] = cutoffAt.ToString("O", CultureInfo.InvariantCulture),
+                ["pendingCount"] = "2",
+                ["targetAdType"] = "Offer"
+            });
+
+        var enTriage = NotificationLocalizer.Render(triageTemplate, "en-GB");
+        enTriage.Title.Should().Contain("2 pending seat requests").And.Contain("Tallinn → Tartu");
+        enTriage.Body.Should().Contain("Respond by").And.Contain("expire automatically");
+
+        var etTriage = NotificationLocalizer.Render(triageTemplate, "et");
+        etTriage.Title.Should().Contain("2 kohasoovi").And.Contain("Tallinn → Tartu");
+        etTriage.Body.Should().Contain("Vasta hiljemalt").And.Contain("automaatselt aeguvad");
+
+        var expiredRequestTemplate = new NotificationTemplate(
+            NotificationContentKey.RideRequestExpired,
+            new Dictionary<string, string>
+            {
+                ["originCity"] = "Tallinn",
+                ["destinationCity"] = "Tartu",
+                ["cutoffMinutes"] = "60"
+            });
+
+        var enExpired = NotificationLocalizer.Render(expiredRequestTemplate, "en-GB");
+        enExpired.Title.Should().Be("Ride request expired: Tallinn → Tartu");
+        enExpired.Body.Should().Contain("at least 1 hour before departure");
+
+        var etExpired = NotificationLocalizer.Render(expiredRequestTemplate, "et");
+        etExpired.Title.Should().Be("Kohasoov aegus: Tallinn → Tartu");
+        etExpired.Body.Should().Contain("vähemalt 1 tund enne väljumist");
+    }
+
+    [Fact]
     public async Task SendDueRemindersAsync_DoesNotRecordClaim_WhenTokenCancelledBeforeTryRecordSentAsync()
     {
         var transportId = Guid.NewGuid();
@@ -395,10 +527,31 @@ public class DepartureReminderAndCalendarTests
             null,
             DriverIsActive: true);
 
+    private static PendingMatchTriageCandidate CreatePendingCandidate(
+        Guid transportId,
+        Guid targetAdId,
+        bool isNeedAd,
+        DateTime startAtUtc,
+        Guid ownerUserId,
+        string? preferredLocale = "en-GB") =>
+        new(
+            transportId,
+            targetAdId,
+            isNeedAd,
+            startAtUtc,
+            "Tallinn",
+            "Tartu",
+            ownerUserId,
+            "owner@rideshare.ee",
+            "Marten Mägi",
+            preferredLocale,
+            OwnerIsActive: true);
+
     private sealed class RecordingNotificationService : INotificationService
     {
         public List<Guid> DispatchedTransportIds { get; } = [];
         public List<(Guid TransportId, Guid UserId)> DispatchedRecipients { get; } = [];
+        public List<NotificationRecipientPayload> DispatchedPayloads { get; } = [];
         public List<CancellationToken> ObservedCancellationTokens { get; } = [];
         public Func<ENotificationType, IReadOnlyList<NotificationRecipientPayload>, CancellationToken, Task>? OnNotifyManyTemplated { get; set; }
 
@@ -416,6 +569,7 @@ public class DepartureReminderAndCalendarTests
 
             foreach (var r in recipients)
             {
+                DispatchedPayloads.Add(r);
                 if (r.RelatedTransportId.HasValue)
                 {
                     DispatchedTransportIds.Add(r.RelatedTransportId.Value);
@@ -481,12 +635,18 @@ public class DepartureReminderAndCalendarTests
     private sealed class StubDepartureReminderLogRepository : IDepartureReminderLogRepository
     {
         private readonly Dictionary<Guid, (Guid TransportId, Guid UserId, int LeadMinutes, DateTime ScheduledDepartureAtUtc)> _logsById = [];
+        private readonly Dictionary<Guid, (Guid TargetAdId, bool IsNeedAd)> _listingByTransportId = [];
         public List<Guid> DeletedLogIds { get; } = [];
         public int TryRecordAttempts { get; private set; }
         public Action<DepartureReminderLog>? OnClaimRecorded { get; set; }
 
         public IReadOnlyCollection<(Guid TransportId, Guid UserId, int LeadMinutes, DateTime ScheduledDepartureAtUtc)> RecordedLogs =>
             _logsById.Values;
+
+        public void TrackListing(Guid transportId, Guid targetAdId, bool isNeedAd)
+        {
+            _listingByTransportId[transportId] = (targetAdId, isNeedAd);
+        }
 
         public void SeedSent(Guid transportId, Guid userId, int leadMinutes, DateTime scheduledDepartureAtUtc)
         {
@@ -499,6 +659,28 @@ public class DepartureReminderAndCalendarTests
         {
             var idSet = transportIds.ToHashSet();
             return Task.FromResult(_logsById.Values.Where(k => idSet.Contains(k.TransportId)).ToHashSet());
+        }
+
+        public Task<HashSet<(Guid TargetAdId, bool IsNeedAd, Guid UserId, DateTime ScheduledDepartureAtUtc)>> GetSentTriageListingKeysAsync(
+            IReadOnlyCollection<Guid> needIds,
+            IReadOnlyCollection<Guid> offerIds,
+            int triageLeadMinutes,
+            CancellationToken cancellationToken = default)
+        {
+            var needSet = needIds.ToHashSet();
+            var offerSet = offerIds.ToHashSet();
+            var result = new HashSet<(Guid TargetAdId, bool IsNeedAd, Guid UserId, DateTime ScheduledDepartureAtUtc)>();
+
+            foreach (var entry in _logsById.Values.Where(v => v.LeadMinutes == triageLeadMinutes))
+            {
+                if (_listingByTransportId.TryGetValue(entry.TransportId, out var listing)
+                    && (listing.IsNeedAd ? needSet.Contains(listing.TargetAdId) : offerSet.Contains(listing.TargetAdId)))
+                {
+                    result.Add((listing.TargetAdId, listing.IsNeedAd, entry.UserId, entry.ScheduledDepartureAtUtc));
+                }
+            }
+
+            return Task.FromResult(result);
         }
 
         public Task<bool> TryRecordSentAsync(DepartureReminderLog log, CancellationToken cancellationToken = default)
@@ -528,9 +710,38 @@ public class DepartureReminderAndCalendarTests
     private sealed class StubTransportRepository : ITransportRepository
     {
         public List<DueDepartureReminderCandidate> Candidates { get; } = [];
+        public List<PendingMatchTriageCandidate> PendingCandidates { get; } = [];
         public List<(DateTime? AfterStartAtUtc, Guid? AfterTransportId)> QueryCursors { get; } = [];
         public bool IgnoreCursor { get; set; }
         public Action? OnAfterQuery { get; set; }
+
+        public Task<IReadOnlyList<PendingMatchTriageCandidate>> GetPendingMatchesForTriageRemindersAsync(
+            DateTime minStartAtUtc,
+            DateTime maxStartAtUtc,
+            int batchSize,
+            DateTime? afterStartAtUtc = null,
+            Guid? afterTransportId = null,
+            CancellationToken cancellationToken = default)
+        {
+            IEnumerable<PendingMatchTriageCandidate> query = PendingCandidates
+                .Where(c => c.StartAtUtc > minStartAtUtc && c.StartAtUtc <= maxStartAtUtc);
+
+            if (!IgnoreCursor && afterStartAtUtc.HasValue)
+            {
+                query = afterTransportId.HasValue
+                    ? query.Where(c => c.StartAtUtc > afterStartAtUtc.Value
+                                       || (c.StartAtUtc == afterStartAtUtc.Value && c.TransportId.CompareTo(afterTransportId.Value) > 0))
+                    : query.Where(c => c.StartAtUtc > afterStartAtUtc.Value);
+            }
+
+            IReadOnlyList<PendingMatchTriageCandidate> result = query
+                .OrderBy(c => c.StartAtUtc)
+                .ThenBy(c => c.TransportId)
+                .Take(batchSize)
+                .ToList();
+
+            return Task.FromResult(result);
+        }
 
         public Task<IReadOnlyList<DueDepartureReminderCandidate>> GetAcceptedRidesForDepartureRemindersAsync(
             DateTime minStartAtUtc,

@@ -2438,6 +2438,8 @@ export interface components {
             destinationAddress: string;
             /** Format: date-time */
             startAt: string;
+            /** Format: date-time */
+            decisionCutoffAtUtc?: string | null;
             matchedPickupStop?: components["schemas"]["RideShare.Application.DTOs.Ad.MatchedStopModel"] | null;
             matchedDropoffStop?: components["schemas"]["RideShare.Application.DTOs.Ad.MatchedStopModel"] | null;
             /** Format: date-time */
@@ -2490,6 +2492,8 @@ export interface components {
             status: "Submitted" | "Accepted" | "Denied" | "Completed" | "Cancelled" | "NoShow" | "Expired";
             /** Format: date-time */
             createdAt: string;
+            /** Format: date-time */
+            decisionCutoffAtUtc?: string | null;
             /** Format: int32 */
             personCount: number;
             /** Format: int32 */

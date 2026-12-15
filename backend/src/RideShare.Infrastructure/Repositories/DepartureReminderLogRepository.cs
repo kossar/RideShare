@@ -42,6 +42,45 @@ public class DepartureReminderLogRepository
             .ToHashSet();
     }
 
+    public async Task<HashSet<(Guid TargetAdId, bool IsNeedAd, Guid UserId, DateTime ScheduledDepartureAtUtc)>> GetSentTriageListingKeysAsync(
+        IReadOnlyCollection<Guid> needIds,
+        IReadOnlyCollection<Guid> offerIds,
+        int triageLeadMinutes,
+        CancellationToken cancellationToken = default)
+    {
+        if (needIds.Count == 0 && offerIds.Count == 0)
+        {
+            return [];
+        }
+
+        var rows = await ReadOnlyQueryable
+            .Where(l => l.LeadMinutes == triageLeadMinutes
+                        && l.Transport != null
+                        && l.Transport.TransportNeed != null
+                        && (
+                            (needIds.Count > 0 && l.Transport.TransportNeed.IsAd && needIds.Contains(l.Transport.TransportNeedId))
+                            || (offerIds.Count > 0 && !l.Transport.TransportNeed.IsAd && offerIds.Contains(l.Transport.TransportOfferId))
+                        ))
+            .Select(l => new
+            {
+                TargetAdId = l.Transport!.TransportNeed!.IsAd
+                    ? l.Transport.TransportNeedId
+                    : l.Transport.TransportOfferId,
+                l.Transport.TransportNeed.IsAd,
+                l.UserId,
+                l.ScheduledDepartureAtUtc
+            })
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .Select(r => (
+                r.TargetAdId,
+                r.IsAd,
+                r.UserId,
+                DateTime.SpecifyKind(r.ScheduledDepartureAtUtc, DateTimeKind.Utc)))
+            .ToHashSet();
+    }
+
     public async Task<bool> TryRecordSentAsync(
         DepartureReminderLog log,
         CancellationToken cancellationToken = default)

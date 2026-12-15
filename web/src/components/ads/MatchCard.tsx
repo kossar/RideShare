@@ -1,6 +1,7 @@
 import ChatIcon from "@mui/icons-material/ChatBubbleOutline";
 import EditIcon from "@mui/icons-material/EditOutlined";
 import FlagIcon from "@mui/icons-material/FlagOutlined";
+import ScheduleIcon from "@mui/icons-material/ScheduleOutlined";
 import ShareIcon from "@mui/icons-material/ShareOutlined";
 import StarIcon from "@mui/icons-material/StarRounded";
 import {
@@ -82,6 +83,48 @@ export function isMatchChatReadOnly(status?: string | null): boolean {
     status === "Denied" || status === "Cancelled" || status === "Expired" || status === "NoShow"
   );
 }
+
+export interface DecisionDeadlineChipProps {
+  status?: string | null;
+  decisionCutoffAtUtc?: string | null;
+  canDecide?: boolean;
+}
+
+export const DecisionDeadlineChip = ({
+  status,
+  decisionCutoffAtUtc,
+  canDecide = false,
+}: DecisionDeadlineChipProps) => {
+  const { t, i18n } = useTranslation();
+  if (status !== "Submitted" || !decisionCutoffAtUtc) {
+    return null;
+  }
+
+  const cutoffMs = new Date(decisionCutoffAtUtc).getTime();
+  if (Number.isNaN(cutoffMs)) {
+    return null;
+  }
+
+  const lang = normalizeLanguage(i18n.language);
+  const time = ToTextHelper.dateToText(decisionCutoffAtUtc, lang);
+  const isPast = cutoffMs <= Date.now();
+  const label = isPast
+    ? t("matching.decisionDeadlinePassed", { time })
+    : canDecide
+      ? t("matching.respondBy", { time })
+      : t("matching.expiresAt", { time });
+
+  return (
+    <Chip
+      size="small"
+      variant="outlined"
+      color={isPast ? "error" : "warning"}
+      icon={<ScheduleIcon fontSize="small" />}
+      label={label}
+      sx={{ maxWidth: "100%", height: "auto", "& .MuiChip-label": { whiteSpace: "normal" } }}
+    />
+  );
+};
 
 export interface ReportUserTarget {
   userId: string;
@@ -177,7 +220,14 @@ export const MatchCard = ({
               </>
             ) : null}
           </Stack>
-          <Chip label={badge.label} color={badge.color} size="small" />
+          <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
+            <DecisionDeadlineChip
+              status={match.status}
+              decisionCutoffAtUtc={match.decisionCutoffAtUtc}
+              canDecide={match.canDecide}
+            />
+            <Chip label={badge.label} color={badge.color} size="small" />
+          </Stack>
         </Stack>
 
         <Stack spacing={0.5} sx={{ mb: 1.5 }}>
@@ -514,7 +564,14 @@ export const ActiveUserMatchCard = ({
           <Typography variant="subtitle1">
             {isNeed ? t("matching.yourOffer") : t("matching.yourRequest")}
           </Typography>
-          <Chip label={badge.label} color={badge.color} size="small" />
+          <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
+            <DecisionDeadlineChip
+              status={match.status}
+              decisionCutoffAtUtc={match.decisionCutoffAtUtc}
+              canDecide={false}
+            />
+            <Chip label={badge.label} color={badge.color} size="small" />
+          </Stack>
         </Stack>
         <Typography variant="body2" sx={{ mb: 1.5 }}>
           <strong>{isNeed ? t("matching.seatsLabel") : t("matching.peopleLabel")}</strong>{" "}

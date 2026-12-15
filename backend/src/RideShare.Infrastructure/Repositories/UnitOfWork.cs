@@ -16,7 +16,8 @@ public class UnitOfWork : IUnitOfWork
     public UnitOfWork(
         AppDbContext dbContext,
         IIdempotencyMutationState? mutationState = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        PendingMatchTimingOptions? pendingMatchTimingOptions = null)
     {
         _dbContext = dbContext;
         _mutationState = mutationState;
@@ -29,7 +30,7 @@ public class UnitOfWork : IUnitOfWork
         Vehicles = new VehicleRepository(dbContext);
         TransportNeeds = new TransportNeedRepository(dbContext, timeProvider);
         TransportOffers = new TransportOfferRepository(dbContext, timeProvider);
-        Transports = new TransportRepository(dbContext, mutationState, timeProvider);
+        Transports = new TransportRepository(dbContext, mutationState, timeProvider, pendingMatchTimingOptions);
         ChatMessages = new ChatMessageRepository(dbContext);
         Notifications = new NotificationRepository(dbContext);
         NotificationPreferences = new NotificationPreferenceRepository(dbContext);

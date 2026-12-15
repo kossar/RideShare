@@ -11729,6 +11729,11 @@
             "type": "string",
             "format": "date-time"
           },
+          "decisionCutoffAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
           "matchedPickupStop": {
             "allOf": [
               {
@@ -11926,6 +11931,11 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "decisionCutoffAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           },
           "personCount": {
             "type": "integer",

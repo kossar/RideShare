@@ -655,4 +655,135 @@ public class DepartureRemindersCalendarShareTests : IClassFixture<RideShareWebAp
         stopToDestCard.EstimatedPickupAt.Should().NotBeNull();
         stopToDestCard.EstimatedPickupAt!.Value.Should().BeCloseTo(offer.StartAt.AddMinutes(90), TimeSpan.FromSeconds(1));
     }
+
+    [Fact]
+    public async Task PendingMatchTriageReminders_DispatchIdempotently_RespectCancelAndDecisionTransitions_AndExposeDecisionCutoff()
+    {
+        var (factory, _, pushSender) = CreateFactoryWithRecorders();
+        using var _f = factory;
+        using var driver = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passenger1 = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passenger2 = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var driverAuth = await RegisterAsync(factory, driver, $"triage-drv-{Guid.NewGuid():N}@rideshare.ee", "Marten", "Mägi", "+372 5333 0001");
+        var p1Auth = await RegisterAsync(factory, passenger1, $"triage-p1-{Guid.NewGuid():N}@rideshare.ee", "Liis", "Lepp", "+372 5333 0002");
+        var p2Auth = await RegisterAsync(factory, passenger2, $"triage-p2-{Guid.NewGuid():N}@rideshare.ee", "Kati", "Kask", "+372 5333 0003");
+
+        driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverAuth.Token);
+        passenger1.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p1Auth.Token);
+        passenger2.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p2Auth.Token);
+
+        (await driver.PostAsJsonAsync("api/v1/Devices", new RegisterDeviceRequest
+        {
+            Platform = "Android",
+            PushToken = $"fcm-triage-{Guid.NewGuid():N}",
+            DeviceName = "Driver Phone"
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Offer 1: ~4h out with 2 pending requests -> 1 combined triage reminder for owner
+        var offer1StartAt = DateTime.UtcNow.AddHours(4);
+        var offer1Resp = await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111TRG" },
+            AvailableSeatCount = 3,
+            Price = 12m,
+            IsAd = true,
+            StartAt = offer1StartAt
+        });
+        offer1Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer1 = (await offer1Resp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var req1 = (await (await passenger1.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer1.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 12m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        req1.DecisionCutoffAtUtc.Should().NotBeNull();
+        req1.DecisionCutoffAtUtc!.Value.Should().BeCloseTo(offer1.StartAt.AddMinutes(-60), TimeSpan.FromSeconds(1));
+
+        (await passenger2.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer1.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 12m }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Verify schedule exposes decisionCutoffAtUtc for Submitted items
+        var driverSchedule = await (await driver.GetAsync("api/v1/Transports/schedule/paged?needsAction=true"))
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        driverSchedule!.Items.Should().HaveCount(2);
+        driverSchedule.Items.Should().OnlyContain(i =>
+            i.Status == "Submitted"
+            && i.DecisionCutoffAtUtc.HasValue
+            && Math.Abs((i.DecisionCutoffAtUtc.Value - offer1.StartAt.AddMinutes(-60)).TotalSeconds) <= 2);
+
+        // Offer 2: ~4h out, submitted and then cancelled before sweep -> no triage reminder
+        var offer2 = (await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "222TRG" },
+            AvailableSeatCount = 2,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddHours(4)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        var cancelledMatch = (await (await passenger1.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer2.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 10m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await passenger1.PostAsJsonAsync($"api/v1/Transports/{cancelledMatch.Id}/cancel", new CancelTransportRequest { Reason = "Changed plans" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Offer 3: ~1.5h out (outside offer1's 2h schedule-conflict window), submitted and accepted before sweep -> no triage reminder
+        var offer3 = (await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Narva", Address = "Peetri 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "333TRG" },
+            AvailableSeatCount = 2,
+            Price = 14m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddHours(1).AddMinutes(30)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        var acceptedMatch = (await (await passenger1.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer3.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 14m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        var acceptResp = await driver.PostAsync($"api/v1/Transports/{acceptedMatch.Id}/accept", null);
+        acceptResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var acceptedDto = (await acceptResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        acceptedDto.DecisionCutoffAtUtc.Should().BeNull();
+
+        while (pushSender.Sent.TryDequeue(out _)) { }
+
+        var worker = factory.Services.GetServices<IHostedService>().OfType<DepartureReminderBackgroundService>().Single();
+        var dispatched = await worker.RunSweepOnceAsync();
+        dispatched.Should().Be(1);
+
+        // Second sweep must be completely idempotent
+        (await worker.RunSweepOnceAsync()).Should().Be(0);
+
+        var driverNotifs = await (await driver.GetAsync("api/v1/Notifications?page=1&pageSize=20"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        var triageNotif = driverNotifs!.Items.Should().ContainSingle(n =>
+            n.Type == nameof(ENotificationType.DepartureReminder)
+            && n.LinkUrl == "/my-schedule?tab=needsAction").Subject;
+        triageNotif.Title.Should().Contain("2 pending seat requests");
+        triageNotif.Body.Should().Contain("Tallinn → Tartu");
+
+        pushSender.Sent.Should().ContainSingle(p =>
+            p.NotificationType == nameof(ENotificationType.DepartureReminder)
+            && p.LinkUrl == "/my-schedule?tab=needsAction");
+
+        // Now accept req1 on offer1 and verify the subsequent 1h accepted-ride departure reminder still fires
+        (await driver.PostAsync($"api/v1/Transports/{req1.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var reminderService = scope.ServiceProvider.GetRequiredService<IDepartureReminderService>();
+            var acceptedLeadCount = await reminderService.SendDueRemindersAsync(
+                batchSize: 50,
+                utcNow: offer1.StartAt.AddMinutes(-45));
+            acceptedLeadCount.Should().BeGreaterThanOrEqualTo(2);
+        }
+    }
 }
