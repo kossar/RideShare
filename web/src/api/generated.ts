@@ -2364,12 +2364,17 @@ export interface components {
         "RideShare.Application.DTOs.Transport.PublicTripShareModel": {
             originCity: string;
             destinationCity: string;
+            pickupCity?: string | null;
+            dropoffCity?: string | null;
             stopCities: string[];
             /** Format: date-time */
             startAt: string;
+            /** Format: date-time */
+            estimatedPickupAt?: string | null;
             /** @enum {string} */
             status: "Submitted" | "Accepted" | "Denied" | "Completed" | "Cancelled" | "NoShow" | "Expired";
             driverFirstName: string;
+            vehicleColor?: string | null;
             vehicleMake?: string | null;
             vehicleModel?: string | null;
             vehiclePlate?: string | null;
