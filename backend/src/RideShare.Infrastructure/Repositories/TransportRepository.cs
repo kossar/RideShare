@@ -847,7 +847,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             return query
                 .Where(t => (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) <= now
                             && (t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) >= reviewCutoff
-                            && (t.Reviews == null || !t.Reviews.Any(r => (!r.IsDeleted || r.IsModerated) && r.ReviewerId == userId)))
+                            && !t.Reviews!.Any(r => (!r.IsDeleted || r.IsModerated) && r.ReviewerId == userId))
                 .OrderByDescending(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
                 .ThenBy(t => t.Id);
         }
@@ -932,8 +932,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .Where(tn => tn.IsAd
                          && tn.UserId == userId
                          && tn.StartAt > now
-                         && (tn.Transports == null || !tn.Transports.Any(t =>
-                             !t.IsDeleted && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted))))
+                         && !tn.Transports!.Any(t =>
+                             !t.IsDeleted && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted)))
             .OrderBy(tn => tn.StartAt)
             .ThenBy(tn => tn.Id);
     }
@@ -944,8 +944,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .Where(to => to.IsAd
                          && to.UserId == userId
                          && to.StartAt > now
-                         && (to.Transports == null || !to.Transports.Any(t =>
-                             !t.IsDeleted && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted))))
+                         && !to.Transports!.Any(t =>
+                             !t.IsDeleted && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted)))
             .OrderBy(to => to.StartAt)
             .ThenBy(to => to.Id);
     }
@@ -1047,21 +1047,19 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 : null,
             CancellationReason = t.Status == ETransportStatus.Cancelled ? t.CancellationReason : null,
             NoShowReason = t.Status == ETransportStatus.NoShow ? t.NoShowReason : null,
-            UnreadMessageCount = t.ChatMessages != null
-                ? t.ChatMessages.Count(m => !m.IsDeleted && m.SenderId != userId && m.ReadAt == null)
-                : 0,
+            UnreadMessageCount = t.ChatMessages!.Count(m => !m.IsDeleted && m.SenderId != userId && m.ReadAt == null),
             CanDecide = t.Status == ETransportStatus.Submitted
                         && t.UserId != userId
                         && !t.TransportNeed.IsDeleted
                         && !t.TransportOffer!.IsDeleted
                         && (t.TransportNeed.IsAd ? t.TransportNeed.UserId == userId : t.TransportOffer.UserId == userId)
                         && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) > utcNow,
-            HasReviewed = includeReviewFlags && t.Reviews != null && t.Reviews.Any(r => !r.IsDeleted && r.ReviewerId == userId),
+            HasReviewed = includeReviewFlags && t.Reviews!.Any(r => !r.IsDeleted && r.ReviewerId == userId),
             CanReview = includeReviewFlags
                         && (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)
                         && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) <= utcNow
                         && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) >= reviewCutoff
-                        && (t.Reviews == null || !t.Reviews.Any(r => (!r.IsDeleted || r.IsModerated) && r.ReviewerId == userId)),
+                        && !t.Reviews!.Any(r => (!r.IsDeleted || r.IsModerated) && r.ReviewerId == userId),
             CanComplete = t.Status == ETransportStatus.Accepted
                           && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt) <= utcNow,
             CanReportNoShow = t.Status == ETransportStatus.Accepted
@@ -1072,15 +1070,13 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                                && t.NoShowReportedByUserId != userId
                                && t.NoShowReportedAt != null
                                && t.NoShowReportedAt.Value >= disputeCutoff
-                               && t.Reports != null
-                               && t.Reports.Any(r =>
+                               && t.Reports!.Any(r =>
                                    !r.IsDeleted
                                    && r.Category == EReportCategory.NoShow
                                    && r.Status == EReportStatus.Open
                                    && r.DisputedAt == null),
             HasDisputedNoShow = t.Status == ETransportStatus.NoShow
-                                && t.Reports != null
-                                && t.Reports.Any(r =>
+                                && t.Reports!.Any(r =>
                                     !r.IsDeleted
                                     && r.Category == EReportCategory.NoShow
                                     && r.Status == EReportStatus.Open
@@ -1525,11 +1521,11 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         && t.TransportNeed != null
                         && t.TransportOffer != null
                         && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
-                        && (t.Reports == null || !t.Reports.Any(r =>
+                        && !t.Reports!.Any(r =>
                             !r.IsDeleted
                             && r.Category == EReportCategory.NoShow
                             && r.Status == EReportStatus.Open
-                            && r.DisputedAt != null)))
+                            && r.DisputedAt != null))
             .CountAsync(cancellationToken);
     }
 
@@ -1547,11 +1543,11 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         && t.TransportNeed != null
                         && t.TransportOffer != null
                         && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
-                        && (t.Reports == null || !t.Reports.Any(r =>
+                        && !t.Reports!.Any(r =>
                             !r.IsDeleted
                             && r.Category == EReportCategory.NoShow
                             && r.Status == EReportStatus.Open
-                            && r.DisputedAt != null)))
+                            && r.DisputedAt != null))
             .CountAsync(cancellationToken);
     }
 
@@ -1990,12 +1986,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                         : null,
                     ContactUnlocked = t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed,
                     EmailConfirmed = t.User.EmailConfirmed,
-                    ReviewCount = t.User.ReviewsReceived != null
-                        ? t.User.ReviewsReceived.Count(r => !r.IsDeleted && r.IsPublished)
-                        : 0,
-                    AverageRating = t.User.ReviewsReceived != null
-                        ? t.User.ReviewsReceived.Where(r => !r.IsDeleted && r.IsPublished).Average(r => (double?)r.Rating)
-                        : null
+                    ReviewCount = t.User.ReviewsReceived!.Count(r => !r.IsDeleted && r.IsPublished),
+                    AverageRating = t.User.ReviewsReceived!.Where(r => !r.IsDeleted && r.IsPublished).Average(r => (double?)r.Rating)
                 }
                 : null,
             CanDecide = t.Status == ETransportStatus.Submitted
@@ -2047,20 +2039,18 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                     || t.TransportNeed.UserId == viewerUserId
                     || t.TransportOffer.UserId == viewerUserId
                 )
-                && t.Reports != null
-                && t.Reports.Any(r =>
+                && t.Reports!.Any(r =>
                     !r.IsDeleted
                     && r.Category == EReportCategory.NoShow
                     && r.Status == EReportStatus.Open
                     && r.DisputedAt == null),
             HasDisputedNoShow = t.Status == ETransportStatus.NoShow
-                && t.Reports != null
-                && t.Reports.Any(r =>
+                && t.Reports!.Any(r =>
                     !r.IsDeleted
                     && r.Category == EReportCategory.NoShow
                     && r.Status == EReportStatus.Open
                     && r.DisputedAt != null),
-            HasReviewed = t.Reviews != null && t.Reviews.Any(r => !r.IsDeleted && r.ReviewerId == viewerUserId),
+            HasReviewed = t.Reviews!.Any(r => !r.IsDeleted && r.ReviewerId == viewerUserId),
             CanReview = (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)
                 && t.TransportNeed != null
                 && t.TransportOffer != null
@@ -2072,10 +2062,8 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                     || t.TransportNeed.UserId == viewerUserId
                     || t.TransportOffer.UserId == viewerUserId
                 )
-                && (t.Reviews == null || !t.Reviews.Any(r => (!r.IsDeleted || r.IsModerated) && r.ReviewerId == viewerUserId)),
-            UnreadMessageCount = t.ChatMessages != null
-                ? t.ChatMessages.Count(m => !m.IsDeleted && m.SenderId != viewerUserId && m.ReadAt == null)
-                : 0,
+                && !t.Reviews!.Any(r => (!r.IsDeleted || r.IsModerated) && r.ReviewerId == viewerUserId),
+            UnreadMessageCount = t.ChatMessages!.Count(m => !m.IsDeleted && m.SenderId != viewerUserId && m.ReadAt == null),
             CanCheckIn = t.Status == ETransportStatus.Accepted
                 && t.TransportNeed != null
                 && !t.TransportNeed.IsDeleted
@@ -2181,6 +2169,51 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         }
     }
 
+    internal sealed record SegmentMetadataOfferRow(
+        Guid Id,
+        decimal Price,
+        int AvailableSeatCount,
+        DateTime StartAt,
+        string StartCity,
+        string? StartAddress,
+        double? StartLat,
+        double? StartLng,
+        string DestCity,
+        string? DestAddress,
+        double? DestLat,
+        double? DestLng,
+        List<RouteStopInfo> ActiveStops);
+
+    internal IQueryable<SegmentMetadataOfferRow> BuildSegmentMetadataOfferQuery(IReadOnlyCollection<Guid> offerIds) =>
+        ReadOnlyQueryableFor<TransportOffer>()
+            .Where(o => offerIds.Contains(o.Id))
+            .Select(o => new SegmentMetadataOfferRow(
+                o.Id,
+                o.Price,
+                o.AvailableSeatCount,
+                o.StartAt,
+                o.StartLocation != null ? o.StartLocation.City : string.Empty,
+                o.StartLocation != null ? o.StartLocation.Address : null,
+                o.StartLocation != null ? o.StartLocation.Latitude : null,
+                o.StartLocation != null ? o.StartLocation.Longitude : null,
+                o.DestinationLocation != null ? o.DestinationLocation.City : string.Empty,
+                o.DestinationLocation != null ? o.DestinationLocation.Address : null,
+                o.DestinationLocation != null ? o.DestinationLocation.Latitude : null,
+                o.DestinationLocation != null ? o.DestinationLocation.Longitude : null,
+                o.StopLocations!
+                    .Where(s => !s.IsDeleted)
+                    .OrderBy(s => s.OrderIndex)
+                    .Select(s => new RouteStopInfo(
+                        s.Id,
+                        s.OrderIndex,
+                        s.City,
+                        s.Address,
+                        s.Latitude,
+                        s.Longitude,
+                        s.EstimatedOffsetMinutes,
+                        s.PriceFromStart))
+                    .ToList()));
+
     private async Task<Dictionary<Guid, ResolvedSegmentMetadata>> LoadSegmentMetadataByTransportIdAsync(
         List<Guid> transportIds,
         Guid viewerUserId,
@@ -2231,52 +2264,29 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         }
 
         var offerIds = transportRows.Select(r => r.TransportOfferId).Distinct().ToList();
-        var offerRows = (await ReadOnlyQueryableFor<TransportOffer>()
-                .Where(o => offerIds.Contains(o.Id))
-                .Select(o => new
-                {
-                    o.Id,
-                    o.Price,
-                    o.AvailableSeatCount,
-                    o.StartAt,
-                    StartCity = o.StartLocation != null ? o.StartLocation.City : string.Empty,
-                    StartAddress = o.StartLocation != null ? o.StartLocation.Address : null,
-                    StartLat = o.StartLocation != null ? o.StartLocation.Latitude : null,
-                    StartLng = o.StartLocation != null ? o.StartLocation.Longitude : null,
-                    DestCity = o.DestinationLocation != null ? o.DestinationLocation.City : string.Empty,
-                    DestAddress = o.DestinationLocation != null ? o.DestinationLocation.Address : null,
-                    DestLat = o.DestinationLocation != null ? o.DestinationLocation.Latitude : null,
-                    DestLng = o.DestinationLocation != null ? o.DestinationLocation.Longitude : null,
-                    ActiveStops = o.StopLocations != null
-                        ? o.StopLocations
-                            .Where(s => !s.IsDeleted)
-                            .OrderBy(s => s.OrderIndex)
-                            .Select(s => new RouteStopInfo(
-                                s.Id,
-                                s.OrderIndex,
-                                s.City,
-                                s.Address,
-                                s.Latitude,
-                                s.Longitude,
-                                s.EstimatedOffsetMinutes,
-                                s.PriceFromStart))
-                            .ToList()
-                        : new List<RouteStopInfo>(),
-                    AcceptedSegments = o.Transports != null
-                        ? o.Transports
-                            .Where(tr => !tr.IsDeleted
-                                         && tr.Status == ETransportStatus.Accepted
-                                         && tr.TransportNeed != null
-                                         && !tr.TransportNeed.IsDeleted)
-                            .Select(tr => new BookedSegmentInfo(
-                                tr.PickupStopId,
-                                tr.DropoffStopId,
-                                tr.TransportNeed!.PersonCount))
-                            .ToList()
-                        : new List<BookedSegmentInfo>()
-                })
+        var offerRows = (await BuildSegmentMetadataOfferQuery(offerIds)
                 .ToListAsync(cancellationToken))
             .ToDictionary(o => o.Id);
+
+        var acceptedSegmentsByOfferId = (await ReadOnlyQueryable
+                .Where(tr => offerIds.Contains(tr.TransportOfferId)
+                             && tr.Status == ETransportStatus.Accepted
+                             && tr.TransportNeed != null
+                             && !tr.TransportNeed.IsDeleted)
+                .Select(tr => new
+                {
+                    tr.TransportOfferId,
+                    tr.PickupStopId,
+                    tr.DropoffStopId,
+                    tr.TransportNeed!.PersonCount
+                })
+                .ToListAsync(cancellationToken))
+            .GroupBy(x => x.TransportOfferId)
+            .ToDictionary(
+                g => g.Key,
+                g => (IReadOnlyList<BookedSegmentInfo>)g
+                    .Select(x => new BookedSegmentInfo(x.PickupStopId, x.DropoffStopId, x.PersonCount))
+                    .ToList());
 
         var result = new Dictionary<Guid, ResolvedSegmentMetadata>(transportRows.Count);
         foreach (var row in transportRows)
@@ -2291,10 +2301,14 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             var start = new RouteEndpointInfo(offer.StartCity, offer.StartAddress, offer.StartLat, offer.StartLng);
             var dest = new RouteEndpointInfo(offer.DestCity, offer.DestAddress, offer.DestLat, offer.DestLng);
 
+            var acceptedSegments = acceptedSegmentsByOfferId.TryGetValue(row.TransportOfferId, out var segs)
+                ? segs
+                : Array.Empty<BookedSegmentInfo>();
+
             var legRemaining = MultiStopRouteHelper.ComputeLegRemainingSeats(
                 offer.AvailableSeatCount,
                 offer.ActiveStops,
-                offer.AcceptedSegments);
+                acceptedSegments);
 
             var (boardIndex, alightIndex) = MultiStopRouteHelper.ResolvePersistedSegmentBounds(
                 offer.ActiveStops,

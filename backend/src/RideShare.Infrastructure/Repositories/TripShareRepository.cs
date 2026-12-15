@@ -57,8 +57,8 @@ public class TripShareRepository : BaseRepository<TripShare>, ITripShareReposito
                 DestinationCity = s.Transport.TransportNeed.IsAd
                     ? (s.Transport.TransportNeed.DestinationLocation != null ? s.Transport.TransportNeed.DestinationLocation.City : string.Empty)
                     : (s.Transport.TransportOffer!.DestinationLocation != null ? s.Transport.TransportOffer.DestinationLocation.City : string.Empty),
-                StopCities = !s.Transport.TransportNeed.IsAd && s.Transport.TransportOffer!.StopLocations != null
-                    ? s.Transport.TransportOffer.StopLocations
+                StopCities = !s.Transport.TransportNeed.IsAd
+                    ? s.Transport.TransportOffer!.StopLocations!
                         .Where(st => !st.IsDeleted)
                         .OrderBy(st => st.OrderIndex)
                         .Select(st => st.City)

@@ -33,7 +33,7 @@ internal sealed class CorridorCandidate
     public decimal Price { get; set; }
     public DateTime StartAt { get; set; }
     public List<CorridorStopPoint>? StopPoints { get; set; }
-    public List<BookedSegmentInfo>? AcceptedSegments { get; set; }
+    public IReadOnlyList<BookedSegmentInfo>? AcceptedSegments { get; set; }
 }
 
 internal sealed class PreparedAlertCriteria
@@ -405,9 +405,8 @@ internal static class TransportAdQueryHelper
             var minRating = filter.MinRating.Value;
             query = query.Where(x =>
                 x.User != null
-                && x.User.ReviewsReceived != null
-                && x.User.ReviewsReceived.Any(r => !r.IsDeleted && r.IsPublished)
-                && x.User.ReviewsReceived.Where(r => !r.IsDeleted && r.IsPublished).Average(r => (double?)r.Rating) >= minRating);
+                && x.User.ReviewsReceived!.Any(r => !r.IsDeleted && r.IsPublished)
+                && x.User.ReviewsReceived!.Where(r => !r.IsDeleted && r.IsPublished).Average(r => (double?)r.Rating) >= minRating);
         }
 
         return query;

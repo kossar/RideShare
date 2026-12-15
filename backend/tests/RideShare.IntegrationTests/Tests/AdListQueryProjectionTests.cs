@@ -6,6 +6,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
@@ -39,10 +40,22 @@ public class AdListQueryProjectionTests : IClassFixture<RideShareWebApplicationF
     {
         var options = new DbContextOptionsBuilder<AppDbContext>()
             .UseNpgsql("Host=localhost;Database=rideshare_sql_check")
-            .ConfigureWarnings(w => w.Throw(RelationalEventId.MultipleCollectionIncludeWarning))
+            .ConfigureWarnings(w => w.Throw(
+                RelationalEventId.MultipleCollectionIncludeWarning,
+                CoreEventId.PossibleUnintendedCollectionNavigationNullComparisonWarning))
             .Options;
 
         return new AppDbContext(options);
+    }
+
+    private sealed class ThrowOnEfQueryWarningsConfiguration : IDbContextOptionsConfiguration<AppDbContext>
+    {
+        public void Configure(IServiceProvider applicationServiceProvider, DbContextOptionsBuilder optionsBuilder)
+        {
+            optionsBuilder.ConfigureWarnings(w => w.Throw(
+                RelationalEventId.MultipleCollectionIncludeWarning,
+                CoreEventId.PossibleUnintendedCollectionNavigationNullComparisonWarning));
+        }
     }
 
     private static void AssertCleanOfferListSql(string sql)
@@ -141,6 +154,179 @@ public class AdListQueryProjectionTests : IClassFixture<RideShareWebApplicationF
             .Select(TransportNeedRepository.ToListModel(canView: true))
             .ToQueryString();
         AssertCleanNeedListSql(pagedUserSql);
+    }
+
+    [Fact]
+    public void MultiStopOfferCorridorRescuedAndSegmentMetadataQueries_AvoidCartesianJoinsAndNullWarnings()
+    {
+        using var db = CreateNpgsqlModelContext();
+        var offerRepo = new TransportOfferRepository(db);
+        var needRepo = new TransportNeedRepository(db);
+        var transportRepo = new TransportRepository(db);
+        var now = DateTime.UtcNow;
+        var nowOffset = DateTimeOffset.UtcNow;
+        var userId = Guid.NewGuid();
+        var corridorFilter = new AdFilterParams
+        {
+            OriginCity = "Tallinn",
+            DestinationCity = "Tartu",
+            OriginLat = 59.437,
+            OriginLng = 24.7536,
+            DestLat = 58.378,
+            DestLng = 26.729,
+            MinRating = 3.5,
+            MinSeats = 1
+        };
+
+        var corridorOrdered = offerRepo.BuildActiveAdsOrderedQuery(
+            null,
+            corridorFilter,
+            now,
+            nowOffset,
+            userId,
+            excludeUserId: null,
+            allowMultiStopLegCheck: true);
+        var (minLat, maxLat, minLon, maxLon) = TransportAdQueryHelper.GetSearchBoundingBox(corridorFilter);
+        var corridorSql = TransportOfferRepository
+            .BuildCorridorCandidatesQuery(corridorOrdered, minLat, maxLat, minLon, maxLon)
+            .ToQueryString();
+        corridorSql.Should().Contain("\"TransportOfferStops\"");
+        corridorSql.Should().NotContain("LEFT JOIN \"Transports\"");
+
+        var cityFilter = new AdFilterParams
+        {
+            OriginCity = "Tallinn",
+            DestinationCity = "Tartu",
+            MinRating = 3.5,
+            MinSeats = 2
+        };
+        var rescuedSql = offerRepo
+            .BuildRescuedMultiStopCandidatesQuery(null, cityFilter, now, nowOffset, userId, excludeUserId: null, minSeats: 2)
+            .ToQueryString();
+        rescuedSql.Should().Contain("\"TransportOfferStops\"");
+        rescuedSql.Should().NotContain("LEFT JOIN \"Transports\"");
+
+        var needFilteredSql = needRepo
+            .BuildActiveAdsOrderedQuery(null, cityFilter, now, nowOffset, userId, excludeUserId: null)
+            .Select(TransportNeedRepository.ToListModel(canView: true))
+            .ToQueryString();
+        AssertCleanNeedListSql(needFilteredSql);
+
+        var segmentOfferSql = transportRepo
+            .BuildSegmentMetadataOfferQuery([Guid.NewGuid(), Guid.NewGuid()])
+            .ToQueryString();
+        segmentOfferSql.Should().Contain("\"TransportOfferStops\"");
+        segmentOfferSql.Should().NotContain("LEFT JOIN \"Transports\"");
+    }
+
+    [Fact]
+    public async Task PublicOfferListingCorridorScheduleAndTripShareEndpoints_ExecuteWithoutEfCollectionOrNullWarnings()
+    {
+        using var strictFactory = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("test_database_name", $"strict_ef_warnings_{Guid.NewGuid():N}");
+            builder.ConfigureServices(services =>
+            {
+                services.AddSingleton<IDbContextOptionsConfiguration<AppDbContext>>(
+                    new ThrowOnEfQueryWarningsConfiguration());
+            });
+        });
+
+        using var driverClient = strictFactory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passenger1Client = strictFactory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passenger2Client = strictFactory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var anonClient = strictFactory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var driverReg = await RegisterUserAsync(strictFactory, driverClient, $"efwarn-drv-{Guid.NewGuid():N}@rideshare.ee", "Marek", "Magi");
+        var p1Reg = await RegisterUserAsync(strictFactory, passenger1Client, $"efwarn-p1-{Guid.NewGuid():N}@rideshare.ee", "Kati", "Kask");
+        var p2Reg = await RegisterUserAsync(strictFactory, passenger2Client, $"efwarn-p2-{Guid.NewGuid():N}@rideshare.ee", "Jaan", "Jogi");
+
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverReg.Token);
+        passenger1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p1Reg.Token);
+        passenger2Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p2Reg.Token);
+
+        // Multi-stop offer: 2 seats total, 2 intermediate stops (Tallinn -> Paide -> Põltsamaa -> Tartu).
+        // Two non-overlapping 1-seat bookings leave leg (Põltsamaa -> Tartu) with 2 seats while global sum = 0,
+        // exercising FindRescuedMultiStopOfferIdsAsync on GET /api/v1/TransportOffers.
+        var offerResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1", Latitude = 59.4370, Longitude = 24.7536 },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1", Latitude = 58.3780, Longitude = 26.7290 },
+            StopLocations = new List<StopLocationModel>
+            {
+                new() { OrderIndex = 0, City = "Paide", Address = "Keskväljak 5", Latitude = 58.8856, Longitude = 25.5572, EstimatedOffsetMinutes = 55 },
+                new() { OrderIndex = 1, City = "Põltsamaa", Address = "Lossi 1", Latitude = 58.6525, Longitude = 25.9706, EstimatedOffsetMinutes = 90 }
+            },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "123ABC" },
+            AvailableSeatCount = 2,
+            Price = 18m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        var paideStopId = offer.StopLocations![0].Id!.Value;
+        var poltsamaaStopId = offer.StopLocations![1].Id!.Value;
+
+        var leg1Resp = await passenger1Client.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            Price = 8m,
+            DropoffStopId = paideStopId
+        });
+        leg1Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var leg1 = (await leg1Resp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driverClient.PostAsync($"api/v1/Transports/{leg1.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var leg2Resp = await passenger2Client.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            Price = 8m,
+            PickupStopId = paideStopId,
+            DropoffStopId = poltsamaaStopId
+        });
+        leg2Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var leg2 = (await leg2Resp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driverClient.PostAsync($"api/v1/Transports/{leg2.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var needResp = await passenger1Client.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1", Latitude = 59.4370, Longitude = 24.7536 },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1", Latitude = 58.3780, Longitude = 26.7290 },
+            PersonCount = 1,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(4)
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need = (await needResp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        var shareResp = await passenger1Client.PostAsync($"api/v1/Transports/{leg1.Id}/share-link", null);
+        shareResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var share = (await shareResp.Content.ReadFromJsonAsync<TripShareLinkModel>())!;
+
+        // 1. Default public offer listing + rescued multi-stop offer with MinSeats=2 (Põltsamaa -> Tartu has 2 seats)
+        var publicOffers = await anonClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportOffers?pageSize=50");
+        publicOffers.Should().NotBeNull();
+        publicOffers!.Items.Should().Contain(x => x.Id == offer.Id);
+
+        var rescuedForMinSeats2 = await anonClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>(
+            "api/v1/TransportOffers?originCity=P%C3%B5ltsamaa&destinationCity=Tartu&minSeats=2&pageSize=50");
+        rescuedForMinSeats2.Should().NotBeNull();
+        rescuedForMinSeats2!.Items.Should().ContainSingle(x => x.Id == offer.Id);
+
+        // 2. Corridor search on multi-stop offer
+        var corridorOffers = await anonClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>(
+            "api/v1/TransportOffers?originLat=58.6525&originLng=25.9706&destLat=58.3780&destLng=26.7290&minSeats=2&pageSize=50");
+        corridorOffers.Should().NotBeNull();
+        corridorOffers!.Items.Should().ContainSingle(x => x.Id == offer.Id);
+
+        // 3. Offer/Need details + filtered needs + schedule (segment metadata hydration) + public trip share
+        (await anonClient.GetAsync($"api/v1/TransportOffers/{offer.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await anonClient.GetAsync("api/v1/TransportNeeds?minRating=1&pageSize=20")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await anonClient.GetAsync($"api/v1/TransportNeeds/{need.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await passenger1Client.GetAsync("api/v1/Transports/schedule")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await anonClient.GetAsync($"api/v1/TripShares/{Uri.EscapeDataString(share.Token)}")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]
@@ -448,7 +634,15 @@ public class AdListQueryProjectionTests : IClassFixture<RideShareWebApplicationF
         }
     }
 
-    private async Task<JwtResponse> RegisterUserAsync(
+    private Task<JwtResponse> RegisterUserAsync(
+        HttpClient client,
+        string email,
+        string firstName,
+        string lastName) =>
+        RegisterUserAsync(_factory, client, email, firstName, lastName);
+
+    private static async Task<JwtResponse> RegisterUserAsync(
+        WebApplicationFactory<Program> factory,
         HttpClient client,
         string email,
         string firstName,
@@ -463,7 +657,7 @@ public class AdListQueryProjectionTests : IClassFixture<RideShareWebApplicationF
             LastName = lastName
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
-        await _factory.ConfirmUserEmailAsync(email);
+        await factory.ConfirmUserEmailAsync(email);
         return (await resp.Content.ReadFromJsonAsync<JwtResponse>())!;
     }
 }

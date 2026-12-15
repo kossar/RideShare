@@ -493,10 +493,10 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                 IsOwner = hasViewer && tn.UserId == viewerId,
                 ContactUnlocked = hasViewer && (
                     (tn.IsAd && tn.UserId == viewerId)
-                    || (tn.Transports != null && tn.Transports.Any(t =>
+                    || tn.Transports!.Any(t =>
                         !t.IsDeleted
                         && t.UserId == viewerId
-                        && (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed))))
+                        && (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)))
             })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -532,8 +532,8 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                 CreatedAt = tn.CreatedAt,
                 IsOwner = isOwner,
                 ContactUnlocked = contactUnlocked,
-                ActiveMatchCount = hasViewer && tn.UserId == viewerId && tn.Transports != null
-                    ? tn.Transports.Count(t => !t.IsDeleted
+                ActiveMatchCount = hasViewer && tn.UserId == viewerId
+                    ? tn.Transports!.Count(t => !t.IsDeleted
                                                && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted)
                                                && t.TransportOffer != null
                                                && !t.TransportOffer.IsDeleted)
@@ -548,12 +548,8 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                         PhoneNumber = contactUnlocked ? tn.User.PhoneNumber : null,
                         ContactUnlocked = contactUnlocked,
                         EmailConfirmed = tn.User.EmailConfirmed,
-                        ReviewCount = tn.User.ReviewsReceived != null
-                            ? tn.User.ReviewsReceived.Count(r => !r.IsDeleted && r.IsPublished)
-                            : 0,
-                        AverageRating = tn.User.ReviewsReceived != null
-                            ? tn.User.ReviewsReceived.Where(r => !r.IsDeleted && r.IsPublished).Average(r => (double?)r.Rating)
-                            : null
+                        ReviewCount = tn.User.ReviewsReceived!.Count(r => !r.IsDeleted && r.IsPublished),
+                        AverageRating = tn.User.ReviewsReceived!.Where(r => !r.IsDeleted && r.IsPublished).Average(r => (double?)r.Rating)
                     },
                 PersonCount = tn.PersonCount,
                 Price = tn.Price,
