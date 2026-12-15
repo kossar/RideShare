@@ -1,6 +1,7 @@
 import DownloadIcon from "@mui/icons-material/Download";
 import {
   Alert,
+  AlertTitle,
   Box,
   Button,
   Card,
@@ -37,6 +38,8 @@ import RatingBadge from "../../components/reviews/RatingBadge";
 import VerifiedEmailBadge from "../../components/reviews/VerifiedEmailBadge";
 import { AppContext } from "../../context/AppContext";
 import { EMPTY_AUTH } from "../../helpers/authStorage";
+import { ToTextHelper } from "../../helpers/ToTextHelper";
+import { normalizeLanguage } from "../../i18n";
 import { AccountService } from "../../services/AccountService";
 import { createProfileSchema, ProfileFormValues } from "../../validation/schemas";
 
@@ -44,6 +47,7 @@ type ProfileTab = "account" | "vehicles" | "locations" | "alerts" | "blocks";
 
 const Profile = () => {
   const { t, i18n } = useTranslation();
+  const lang = normalizeLanguage(i18n.language);
   const appState = useContext(AppContext);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -71,6 +75,7 @@ const Profile = () => {
   const [deleting, setDeleting] = useState(false);
   const [upcomingMatchCount, setUpcomingMatchCount] = useState(0);
   const [emailConfirmed, setEmailConfirmed] = useState(false);
+  const [noShowCooldownUntilUtc, setNoShowCooldownUntilUtc] = useState<string | null>(null);
   const [resendingVerification, setResendingVerification] = useState(false);
   const [resendSuccess, setResendSuccess] = useState(false);
   const [resendErrors, setResendErrors] = useState<string[]>([]);
@@ -131,6 +136,7 @@ const Profile = () => {
     }
     if (result.ok && result.data) {
       setEmailConfirmed(Boolean(result.data.emailConfirmed));
+      setNoShowCooldownUntilUtc(result.data.noShowCooldownUntilUtc ?? null);
       setUpcomingMatchCount(result.data.upcomingMatchCount ?? 0);
       setRatingSummary({
         averageRating: result.data.averageRating,
@@ -195,6 +201,7 @@ const Profile = () => {
         phoneNumber: result.data.phoneNumber ?? "",
       });
       setEmailConfirmed(Boolean(result.data.emailConfirmed));
+      setNoShowCooldownUntilUtc(result.data.noShowCooldownUntilUtc ?? null);
       setResendSuccess(false);
       setResendErrors([]);
       setSaveSuccess(true);
@@ -291,6 +298,11 @@ const Profile = () => {
     }
   };
 
+  const cooldownDateMs = noShowCooldownUntilUtc ? new Date(noShowCooldownUntilUtc).getTime() : NaN;
+  const isCooldownActive = Boolean(
+    noShowCooldownUntilUtc && !Number.isNaN(cooldownDateMs) && cooldownDateMs > Date.now()
+  );
+
   return (
     <Container maxWidth="md" component="div">
       <Card sx={{ my: 6 }}>
@@ -318,6 +330,17 @@ const Profile = () => {
               </Stack>
             ) : null}
           </Stack>
+
+          {!loading && loadError === null && isCooldownActive ? (
+            <Box px={2} sx={{ mb: 2 }}>
+              <Alert severity="warning">
+                <AlertTitle>{t("profile.cooldownBannerTitle")}</AlertTitle>
+                {t("profile.cooldownBannerBody", {
+                  date: ToTextHelper.dateToText(noShowCooldownUntilUtc, lang),
+                })}
+              </Alert>
+            </Box>
+          ) : null}
 
           <Box sx={{ borderBottom: 1, borderColor: "divider", mb: 2, px: 2 }}>
             <Tabs

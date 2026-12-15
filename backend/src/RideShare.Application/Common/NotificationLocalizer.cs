@@ -16,6 +16,7 @@ public enum NotificationContentKey
     NoShowDisputed,
     NoShowDismissed,
     NoShowCooldownWarning,
+    LateCancellationCooldownWarning,
     ChatMessageReceived,
     RideOfferExpired,
     RideRequestExpired,
@@ -46,6 +47,7 @@ public sealed record NotificationTemplate(
         NotificationContentKey.NoShowDisputed => "notification.noShowDisputed",
         NotificationContentKey.NoShowDismissed => "notification.noShowDismissed",
         NotificationContentKey.NoShowCooldownWarning => "notification.noShowCooldownWarning",
+        NotificationContentKey.LateCancellationCooldownWarning => "notification.lateCancellationCooldownWarning",
         NotificationContentKey.ChatMessageReceived => "notification.chatMessageReceived",
         NotificationContentKey.RideOfferExpired => "notification.rideOfferExpired",
         NotificationContentKey.RideRequestExpired => "notification.rideRequestExpired",
@@ -116,6 +118,7 @@ public static class NotificationLocalizer
             NotificationContentKey.NoShowDisputed => RenderNoShowDisputed(p, isEstonian),
             NotificationContentKey.NoShowDismissed => RenderNoShowDismissed(p, isEstonian),
             NotificationContentKey.NoShowCooldownWarning => RenderNoShowCooldownWarning(p, isEstonian),
+            NotificationContentKey.LateCancellationCooldownWarning => RenderLateCancellationCooldownWarning(p, isEstonian),
             NotificationContentKey.ChatMessageReceived => RenderChatMessage(p, isEstonian),
             NotificationContentKey.RideOfferExpired => RenderRideExpired(p, isEstonian, isOffer: true),
             NotificationContentKey.RideRequestExpired => RenderRideExpired(p, isEstonian, isOffer: false),
@@ -298,6 +301,21 @@ public static class NotificationLocalizer
         return (
             "Temporary booking restriction",
             $"You have accumulated multiple confirmed no-shows within the last 30 days. Creating new ride offers and seat requests is temporarily restricted until {untilUtc}.");
+    }
+
+    private static (string Title, string Body) RenderLateCancellationCooldownWarning(IReadOnlyDictionary<string, string> p, bool isEstonian)
+    {
+        var untilUtc = p.GetValueOrDefault("untilUtc") ?? string.Empty;
+        if (isEstonian)
+        {
+            return (
+                "Ajutine broneerimispiirang",
+                $"Oled viimase 30 päeva jooksul tühistanud mitu kinnitatud sõitu vähem kui 24 tundi enne väljumist. Uute sõidupakkumiste ja kohasoovide loomine on ajutiselt peatatud kuni {untilUtc}.");
+        }
+
+        return (
+            "Temporary booking restriction",
+            $"You have cancelled multiple confirmed rides within 24 hours of departure in the last 30 days. Creating new ride offers and seat requests is temporarily restricted until {untilUtc}.");
     }
 
     private static (string Title, string Body) RenderChatMessage(IReadOnlyDictionary<string, string> p, bool isEstonian)

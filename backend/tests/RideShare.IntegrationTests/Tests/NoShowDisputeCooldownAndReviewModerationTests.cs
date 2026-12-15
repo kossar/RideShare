@@ -766,4 +766,126 @@ public class NoShowDisputeCooldownAndReviewModerationTests : IClassFixture<RideS
             .Content.ReadFromJsonAsync<NotificationsResponse>();
         notifications!.Items.Count(n => n.TemplateKey == "notification.noShowCooldownWarning").Should().Be(1);
     }
+
+    [Fact]
+    public async Task RollingLateCancellations_EnforceCooldownAcrossAllGates_NotifyOffender_AndCanBeClearedByAdmin()
+    {
+        using var offender = CreateClient();
+        using var counterpart = CreateClient();
+        using var bystander = CreateClient();
+        using var admin = CreateClient();
+
+        var (_, offenderId) = await RegisterWithIdAsync(offender, $"latecool-off-{Guid.NewGuid():N}@rideshare.ee", "Kalle", "Kivi");
+        await RegisterWithIdAsync(counterpart, $"latecool-cp-{Guid.NewGuid():N}@rideshare.ee", "Liis", "Lepp");
+        await RegisterWithIdAsync(bystander, $"latecool-by-{Guid.NewGuid():N}@rideshare.ee", "Mati", "Mets");
+        await PromoteAdminAndLoginAsync(admin, $"latecool-adm-{Guid.NewGuid():N}@rideshare.ee");
+
+        var openNeed = await (await bystander.PostAsJsonAsync("api/v1/TransportNeeds", BuildNeedPayload(DateTime.UtcNow.AddDays(3))))
+            .Content.ReadFromJsonAsync<TransportNeedModel>();
+        var openOffer = await (await bystander.PostAsJsonAsync("api/v1/TransportOffers", BuildOfferPayload(DateTime.UtcNow.AddDays(3))))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        async Task<Guid> CreateMatchAndCancelAsync(DateTime startAtUtc, bool acceptFirst)
+        {
+            var offerResp = await offender.PostAsJsonAsync("api/v1/TransportOffers", BuildOfferPayload(startAtUtc));
+            offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            var offer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+            var matchResp = await counterpart.PostAsJsonAsync(
+                $"api/v1/Transports/request-for-offer/{offer.Id}",
+                new RequestForOfferRequest { PersonCount = 1 });
+            matchResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            var match = (await matchResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+            if (acceptFirst)
+            {
+                (await offender.PostAsync($"api/v1/Transports/{match.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+            }
+
+            (await offender.PostAsJsonAsync(
+                $"api/v1/Transports/{match.Id}/cancel",
+                new CancelTransportRequest { Reason = "Plans changed" }))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+            return match.Id;
+        }
+
+        // Non-late (>=24h) and Submitted (<24h) cancellations do not count toward threshold
+        await CreateMatchAndCancelAsync(DateTime.UtcNow.AddHours(30), acceptFirst: true);
+        await CreateMatchAndCancelAsync(DateTime.UtcNow.AddHours(6), acceptFirst: false);
+
+        // 1st and 2nd late cancellations (<24h Accepted) -> below threshold of 3
+        var firstLateMatchId = await CreateMatchAndCancelAsync(DateTime.UtcNow.AddHours(6), acceptFirst: true);
+        await CreateMatchAndCancelAsync(DateTime.UtcNow.AddHours(6), acceptFirst: true);
+
+        var profileBeforeThreshold = await (await offender.GetAsync("api/v1/Account/Profile"))
+            .Content.ReadFromJsonAsync<UserProfile>();
+        profileBeforeThreshold!.NoShowCooldownUntilUtc.Should().BeNull();
+
+        // Age 1st late cancellation outside the 30-day rolling window -> 3rd total, only 2 in window -> still allowed
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var oldCancel = await db.Transports.SingleAsync(t => t.Id == firstLateMatchId);
+            db.Entry(oldCancel).Property(x => x.CancelledAt).CurrentValue = DateTime.UtcNow.AddDays(-31);
+            await db.SaveChangesAsync();
+        }
+
+        await CreateMatchAndCancelAsync(DateTime.UtcNow.AddHours(6), acceptFirst: true);
+        var profileWithTwoInWindow = await (await offender.GetAsync("api/v1/Account/Profile"))
+            .Content.ReadFromJsonAsync<UserProfile>();
+        profileWithTwoInWindow!.NoShowCooldownUntilUtc.Should().BeNull();
+
+        // 3rd late cancellation within the 30-day rolling window -> imposes cooldown and notifies offender
+        await CreateMatchAndCancelAsync(DateTime.UtcNow.AddHours(6), acceptFirst: true);
+
+        var notifications = await (await offender.GetAsync("api/v1/Notifications"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        notifications!.Items.Should().Contain(n =>
+            n.TemplateKey == "notification.lateCancellationCooldownWarning"
+            && n.LinkUrl == "/profile");
+
+        var restrictedProfile = await (await offender.GetAsync("api/v1/Account/Profile"))
+            .Content.ReadFromJsonAsync<UserProfile>();
+        restrictedProfile!.NoShowCooldownUntilUtc.Should().NotBeNull();
+        restrictedProfile.NoShowCooldownUntilUtc!.Value.Should().BeAfter(DateTime.UtcNow.AddDays(6));
+
+        // All 4 cooldown gates reject with 403 Forbidden (no_show_cooldown)
+        var blockedOfferResp = await offender.PostAsJsonAsync("api/v1/TransportOffers", BuildOfferPayload(DateTime.UtcNow.AddDays(4)));
+        blockedOfferResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var blockedProblem = await blockedOfferResp.Content.ReadFromJsonAsync<ProblemDetails>();
+        blockedProblem!.Extensions["code"]?.ToString().Should().Be("no_show_cooldown");
+
+        var blockedNeedResp = await offender.PostAsJsonAsync("api/v1/TransportNeeds", BuildNeedPayload(DateTime.UtcNow.AddDays(4)));
+        blockedNeedResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await blockedNeedResp.Content.ReadFromJsonAsync<ProblemDetails>())!
+            .Extensions["code"]?.ToString().Should().Be("no_show_cooldown");
+
+        var blockedOfferForNeedResp = await offender.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{openNeed!.Id}", new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "222BBB" },
+            AvailableSeatCount = 2,
+            Price = 10m
+        });
+        blockedOfferForNeedResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await blockedOfferForNeedResp.Content.ReadFromJsonAsync<ProblemDetails>())!
+            .Extensions["code"]?.ToString().Should().Be("no_show_cooldown");
+
+        var blockedRequestForOfferResp = await offender.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{openOffer!.Id}",
+            new RequestForOfferRequest { PersonCount = 1 });
+        blockedRequestForOfferResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await blockedRequestForOfferResp.Content.ReadFromJsonAsync<ProblemDetails>())!
+            .Extensions["code"]?.ToString().Should().Be("no_show_cooldown");
+
+        // Admin clears cooldown -> Profile shows no restriction and user can post again
+        var clearResp = await admin.PostAsync($"api/v1/Admin/users/{offenderId}/clear-cooldown", null);
+        clearResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var clearedUser = await clearResp.Content.ReadFromJsonAsync<AdminUserModel>();
+        clearedUser!.NoShowCooldownUntilUtc.Should().BeNull();
+
+        var clearedProfile = await (await offender.GetAsync("api/v1/Account/Profile"))
+            .Content.ReadFromJsonAsync<UserProfile>();
+        clearedProfile!.NoShowCooldownUntilUtc.Should().BeNull();
+
+        (await offender.PostAsJsonAsync("api/v1/TransportOffers", BuildOfferPayload(DateTime.UtcNow.AddDays(5))))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+    }
 }

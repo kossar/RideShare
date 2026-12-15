@@ -226,6 +226,29 @@ public class LocalizationAndDateRangeTests
     }
 
     [Fact]
+    public void NotificationLocalizer_RendersLateCancellationCooldownWarningInEstonianAndEnglish()
+    {
+        var template = new NotificationTemplate(
+            NotificationContentKey.LateCancellationCooldownWarning,
+            new Dictionary<string, string>
+            {
+                ["untilUtc"] = "2026-12-22 12:00 UTC"
+            });
+
+        var etText = NotificationLocalizer.Render(template, "et-EE");
+        etText.TemplateKey.Should().Be("notification.lateCancellationCooldownWarning");
+        etText.Title.Should().Be("Ajutine broneerimispiirang");
+        etText.Body.Should().Contain("24 tundi enne väljumist");
+        etText.Body.Should().Contain("2026-12-22 12:00 UTC");
+
+        var enText = NotificationLocalizer.Render(template, "en-GB");
+        enText.TemplateKey.Should().Be("notification.lateCancellationCooldownWarning");
+        enText.Title.Should().Be("Temporary booking restriction");
+        enText.Body.Should().Contain("within 24 hours of departure");
+        enText.Body.Should().Contain("2026-12-22 12:00 UTC");
+    }
+
+    [Fact]
     public async Task NotificationService_NotifyTemplatedAsync_UsesUserPreferredLocaleAndDeviceLocale()
     {
         var userId = Guid.NewGuid();

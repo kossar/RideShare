@@ -755,6 +755,94 @@ public class TransportServiceTests
     }
 
     [Fact]
+    public async Task CancelAsync_WhenRollingLateCancellationThresholdReached_SetsCooldownAndNotifiesActingUser()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
+        var harness = CreateMatchHarness(
+            ETransportStatus.Accepted,
+            startAt: fixedNow.UtcDateTime.AddHours(6),
+            isNeedAd: false,
+            timeProvider: new MutableTimeProvider(fixedNow));
+        harness.UnitOfWork.TransportRepo.LateCancellationCountInWindow =
+            RideShare.Application.Helpers.NoShowPolicyHelper.LateCancellationCooldownThreshold;
+
+        var result = await harness.Service.CancelAsync(
+            harness.Transport.Id,
+            new CancelTransportRequest { Reason = "Emergency" },
+            harness.PassengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        harness.UnitOfWork.TransportRepo.LastLateCancelWindowStartUtc.Should()
+            .Be(fixedNow.UtcDateTime - RideShare.Application.Helpers.NoShowPolicyHelper.RollingWindow);
+        harness.UnitOfWork.UserRepo.Cooldowns.Should().ContainKey(harness.PassengerId);
+        var expectedCooldown = fixedNow.UtcDateTime + RideShare.Application.Helpers.NoShowPolicyHelper.CooldownDuration;
+        harness.UnitOfWork.UserRepo.Cooldowns[harness.PassengerId].Should().Be(expectedCooldown);
+
+        harness.Notifications.TemplatedCalls.Should().ContainSingle(c =>
+            c.RecipientUserId == harness.DriverId
+            && c.Template.Key == NotificationContentKey.MatchCancelled);
+        harness.Notifications.TemplatedCalls.Should().ContainSingle(c =>
+            c.RecipientUserId == harness.PassengerId
+            && c.Template.Key == NotificationContentKey.LateCancellationCooldownWarning
+            && c.LinkUrl == "/profile"
+            && c.RelatedTransportId == harness.Transport.Id
+            && c.Template.Params["untilUtc"] == $"{expectedCooldown:yyyy-MM-dd HH:mm} UTC");
+    }
+
+    [Fact]
+    public async Task CancelAsync_BelowThresholdOrNonLateOrAlreadyActiveCooldown_DoesNotSendDuplicateCooldownWarning()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
+
+        // 1. Late cancellation below threshold (2 < 3) -> no cooldown
+        var belowHarness = CreateMatchHarness(
+            ETransportStatus.Accepted,
+            startAt: fixedNow.UtcDateTime.AddHours(4),
+            isNeedAd: false,
+            timeProvider: new MutableTimeProvider(fixedNow));
+        belowHarness.UnitOfWork.TransportRepo.LateCancellationCountInWindow =
+            RideShare.Application.Helpers.NoShowPolicyHelper.LateCancellationCooldownThreshold - 1;
+
+        (await belowHarness.Service.CancelAsync(belowHarness.Transport.Id, null, belowHarness.PassengerId))
+            .Outcome.Should().Be(ServiceOutcome.Success);
+        belowHarness.UnitOfWork.UserRepo.Cooldowns.Should().BeEmpty();
+        belowHarness.Notifications.TemplatedCalls.Should().NotContain(c =>
+            c.Template.Key == NotificationContentKey.LateCancellationCooldownWarning);
+
+        // 2. Early (>=24h) cancellation even when historical count >= 3 -> no cooldown evaluated/applied
+        var earlyHarness = CreateMatchHarness(
+            ETransportStatus.Accepted,
+            startAt: fixedNow.UtcDateTime.AddHours(24),
+            isNeedAd: false,
+            timeProvider: new MutableTimeProvider(fixedNow));
+        earlyHarness.UnitOfWork.TransportRepo.LateCancellationCountInWindow =
+            RideShare.Application.Helpers.NoShowPolicyHelper.LateCancellationCooldownThreshold;
+
+        (await earlyHarness.Service.CancelAsync(earlyHarness.Transport.Id, null, earlyHarness.DriverId))
+            .Outcome.Should().Be(ServiceOutcome.Success);
+        earlyHarness.UnitOfWork.UserRepo.Cooldowns.Should().BeEmpty();
+        earlyHarness.Notifications.TemplatedCalls.Should().NotContain(c =>
+            c.Template.Key == NotificationContentKey.LateCancellationCooldownWarning);
+
+        // 3. Active cooldown already present -> extends cooldown without sending duplicate warning
+        var activeHarness = CreateMatchHarness(
+            ETransportStatus.Accepted,
+            startAt: fixedNow.UtcDateTime.AddHours(2),
+            isNeedAd: false,
+            timeProvider: new MutableTimeProvider(fixedNow));
+        activeHarness.UnitOfWork.TransportRepo.LateCancellationCountInWindow =
+            RideShare.Application.Helpers.NoShowPolicyHelper.LateCancellationCooldownThreshold;
+        activeHarness.UnitOfWork.UserRepo.Cooldowns[activeHarness.PassengerId] = fixedNow.UtcDateTime.AddDays(3);
+
+        (await activeHarness.Service.CancelAsync(activeHarness.Transport.Id, null, activeHarness.PassengerId))
+            .Outcome.Should().Be(ServiceOutcome.Success);
+        activeHarness.UnitOfWork.UserRepo.Cooldowns[activeHarness.PassengerId].Should()
+            .Be(fixedNow.UtcDateTime + RideShare.Application.Helpers.NoShowPolicyHelper.CooldownDuration);
+        activeHarness.Notifications.TemplatedCalls.Should().NotContain(c =>
+            c.Template.Key == NotificationContentKey.LateCancellationCooldownWarning);
+    }
+
+    [Fact]
     public async Task UpdateRequestAsync_WhenSubmittedAndCapacitySufficient_UpdatesCounterNeedLocksAndNotifiesDriverWithoutCancelling()
     {
         var fixedNow = new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
@@ -1079,6 +1167,8 @@ public class TransportServiceTests
         public bool RejectTransition { get; set; }
         public Action<Transport>? OnLock { get; set; }
         public IReadOnlyList<BookedSegmentInfo> AcceptedSegments { get; set; } = [];
+        public int LateCancellationCountInWindow { get; set; }
+        public DateTime? LastLateCancelWindowStartUtc { get; private set; }
 
         public Task<Transport?> GetByIdForDecisionAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult<Transport?>(id == transport.Id ? transport : null);
@@ -1337,6 +1427,11 @@ public class TransportServiceTests
         public Task<bool> TryMarkAsExpiredAsync(Guid transportId, DateTime expiredAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> GetCompletedRidesCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> GetNoShowCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> GetLateCancellationCountInWindowAsync(Guid userId, DateTime windowStartUtc, CancellationToken cancellationToken = default)
+        {
+            LastLateCancelWindowStartUtc = windowStartUtc;
+            return Task.FromResult(LateCancellationCountInWindow);
+        }
         public Task<RideShare.Application.DTOs.Identity.UserReliabilityMetrics> GetReliabilityMetricsForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> GetActiveUpcomingMatchCountForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -1435,12 +1530,22 @@ public class TransportServiceTests
     private sealed class StubUserRepository : IUserRepository
     {
         public HashSet<Guid> InactiveUserIds { get; } = [];
+        public Dictionary<Guid, DateTime?> Cooldowns { get; } = [];
 
         public Task<PublicUserBasicInfo?> GetPublicProfileInfoAsync(Guid userId, CancellationToken cancellationToken = default) =>
             Task.FromResult<PublicUserBasicInfo?>(null);
 
         public Task<bool> IsActiveAsync(Guid userId, CancellationToken cancellationToken = default) =>
             Task.FromResult(!InactiveUserIds.Contains(userId));
+
+        public Task<DateTime?> GetNoShowCooldownUntilAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Cooldowns.GetValueOrDefault(userId));
+
+        public Task SetNoShowCooldownUntilAsync(Guid userId, DateTime? cooldownUntilUtc, CancellationToken cancellationToken = default)
+        {
+            Cooldowns[userId] = cooldownUntilUtc;
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class RecordingRealtimeNotifier : IRealtimeNotifier
@@ -1470,6 +1575,32 @@ public class TransportServiceTests
         public Guid? LastRecipientId { get; private set; }
         public ENotificationType? LastNotificationType { get; private set; }
         public List<(ENotificationType Type, IReadOnlyList<NotificationRecipientPayload> Recipients)> ManyBatches { get; } = [];
+        public List<(Guid RecipientUserId, ENotificationType Type, NotificationTemplate Template, string? LinkUrl, Guid? RelatedTransportId)> TemplatedCalls { get; } = [];
+
+        public Task NotifyTemplatedAsync(
+            Guid recipientUserId,
+            ENotificationType type,
+            NotificationTemplate notificationTemplate,
+            string? linkUrl = null,
+            Guid? relatedTransportId = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (ThrowOnNotify)
+            {
+                throw new InvalidOperationException("Simulated notification DB failure.");
+            }
+
+            TemplatedCalls.Add((recipientUserId, type, notificationTemplate, linkUrl, relatedTransportId));
+            var rendered = NotificationLocalizer.Render(notificationTemplate, SupportedLocales.DefaultLocale);
+            return NotifyAsync(
+                recipientUserId,
+                type,
+                rendered.Title,
+                rendered.Body,
+                linkUrl,
+                relatedTransportId,
+                cancellationToken);
+        }
 
         public Task NotifyAsync(
             Guid recipientUserId,
