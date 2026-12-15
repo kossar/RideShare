@@ -221,6 +221,18 @@ public class TransportOfferService : ITransportOfferService
         {
             var originCity = created.Dto.StartLocation?.City ?? string.Empty;
             var destinationCity = created.Dto.DestinationLocation?.City ?? string.Empty;
+            var stopLocations = (created.Dto.StopLocations ?? [])
+                .OrderBy(s => s.OrderIndex)
+                .Select(s => new RouteStopInfo(
+                    s.Id ?? Guid.Empty,
+                    s.OrderIndex,
+                    s.City,
+                    s.Address,
+                    s.Latitude,
+                    s.Longitude,
+                    s.EstimatedOffsetMinutes,
+                    s.PriceFromStart))
+                .ToList();
             try
             {
                 await _savedAlertService.NotifyMatchingAlertsAsync(
@@ -235,7 +247,12 @@ public class TransportOfferService : ITransportOfferService
                         RidePreferenceHelper.ParseNullableLuggageSize(model.LuggageSize),
                         model.PetsAllowed,
                         model.SmokingAllowed,
-                        model.FlexiblePickup),
+                        model.FlexiblePickup,
+                        created.Dto.StartLocation?.Latitude,
+                        created.Dto.StartLocation?.Longitude,
+                        created.Dto.DestinationLocation?.Latitude,
+                        created.Dto.DestinationLocation?.Longitude,
+                        stopLocations),
                     CancellationToken.None);
             }
             catch (Exception ex)

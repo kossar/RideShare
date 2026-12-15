@@ -1124,6 +1124,241 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
         }
     }
 
+    [Fact]
+    public async Task CreatingMultiStopOffer_DispatchesStopAwareAlerts_WithSegmentPriceAndPickupTime_AndRejectsReverseOrOverBudget()
+    {
+        var (factory, emailRecorder) = CreateFactoryWithEmailRecorder();
+        using var _f = factory;
+
+        using var driver = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var midSegmentSub = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var startToStopSub = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var stopToDestSub = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var overBudgetSub = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var reverseOrderSub = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var multiAlertSub = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var outOfWindowSub = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        var origin = $"Tallinn-{tag}";
+        var stop1 = $"Paide-{tag}";
+        var stop2 = $"Põltsamaa-{tag}";
+        var dest = $"Tartu-{tag}";
+
+        var midEmail = $"ms-mid-{tag}@rideshare.ee";
+        var startStopEmail = $"ms-startstop-{tag}@rideshare.ee";
+        var stopDestEmail = $"ms-stopdest-{tag}@rideshare.ee";
+        var overBudgetEmail = $"ms-overbudget-{tag}@rideshare.ee";
+        var reverseEmail = $"ms-reverse-{tag}@rideshare.ee";
+        var multiEmail = $"ms-multi-{tag}@rideshare.ee";
+        var outWindowEmail = $"ms-outwin-{tag}@rideshare.ee";
+
+        driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", await RegisterAsync(factory, driver, $"ms-drv-{tag}@rideshare.ee", "Driver", "Multi"));
+        midSegmentSub.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", await RegisterAsync(factory, midSegmentSub, midEmail, "Mid", "Rider"));
+        startToStopSub.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", await RegisterAsync(factory, startToStopSub, startStopEmail, "Start", "Stop"));
+        stopToDestSub.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", await RegisterAsync(factory, stopToDestSub, stopDestEmail, "Stop", "Dest"));
+        overBudgetSub.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", await RegisterAsync(factory, overBudgetSub, overBudgetEmail, "Cheap", "Rider"));
+        reverseOrderSub.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", await RegisterAsync(factory, reverseOrderSub, reverseEmail, "Reverse", "Rider"));
+        multiAlertSub.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", await RegisterAsync(factory, multiAlertSub, multiEmail, "Multi", "Alert"));
+        outOfWindowSub.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", await RegisterAsync(factory, outOfWindowSub, outWindowEmail, "Out", "Window"));
+
+        // Departure at 23:30Z on Day +5; Paide (+60m) is 00:30Z on Day +6; Põltsamaa (+90m) is 01:00Z on Day +6
+        var day5 = DateTime.UtcNow.Date.AddDays(5);
+        var departure = day5.AddHours(23).AddMinutes(30);
+        var paidePickup = departure.AddMinutes(60);
+
+        // 1. Mid-segment subscriber (Paide -> Põltsamaa): segment price = 13 - 7 = 6, pickup = Day+6 00:30Z
+        //    FromDate is Day+6 00:00Z (AFTER offer StartAt 23:30Z!) to prove pickup time is evaluated at Paide
+        (await midSegmentSub.PostAsJsonAsync("api/v1/Alerts", new CreateSavedAlertRequest
+        {
+            AdType = "Offer",
+            OriginCity = stop1,
+            DestinationCity = stop2,
+            FromDate = day5.AddDays(1),
+            ToDate = day5.AddDays(1).AddHours(1),
+            MaxPrice = 6m
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // 2. Origin -> stop1 subscriber (Tallinn -> Paide): segment price = 7 <= MaxPrice 8 (< full offer price 20)
+        (await startToStopSub.PostAsJsonAsync("api/v1/Alerts", new CreateSavedAlertRequest
+        {
+            AdType = "Offer",
+            OriginCity = origin,
+            DestinationCity = stop1,
+            MaxPrice = 8m
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // 3. Stop2 -> dest subscriber (Põltsamaa -> Tartu): segment price = 20 - 13 = 7 <= MaxPrice 10
+        (await stopToDestSub.PostAsJsonAsync("api/v1/Alerts", new CreateSavedAlertRequest
+        {
+            AdType = "Offer",
+            OriginCity = stop2,
+            DestinationCity = dest,
+            MaxPrice = 10m
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // 4. Over-budget subscriber (Paide -> Põltsamaa, segment price 6 > MaxPrice 5) -> excluded
+        (await overBudgetSub.PostAsJsonAsync("api/v1/Alerts", new CreateSavedAlertRequest
+        {
+            AdType = "Offer",
+            OriginCity = stop1,
+            DestinationCity = stop2,
+            MaxPrice = 5m
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // 5. Reverse stop order (Põltsamaa -> Paide and Tartu -> Paide) -> excluded
+        (await reverseOrderSub.PostAsJsonAsync("api/v1/Alerts", new CreateSavedAlertRequest
+        {
+            AdType = "Offer",
+            OriginCity = stop2,
+            DestinationCity = stop1
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await reverseOrderSub.PostAsJsonAsync("api/v1/Alerts", new CreateSavedAlertRequest
+        {
+            AdType = "Offer",
+            OriginCity = dest,
+            DestinationCity = stop1
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // 6. Multi-alert subscriber with 2 matching segment alerts -> must receive at most 1 notification
+        (await multiAlertSub.PostAsJsonAsync("api/v1/Alerts", new CreateSavedAlertRequest
+        {
+            AdType = "Offer",
+            OriginCity = origin,
+            DestinationCity = stop1,
+            MaxPrice = 10m
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await multiAlertSub.PostAsJsonAsync("api/v1/Alerts", new CreateSavedAlertRequest
+        {
+            AdType = "Offer",
+            OriginCity = stop1,
+            DestinationCity = dest,
+            MaxPrice = 15m
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // 7. Out-of-window subscriber: ToDate is whole-day Day+5, while Paide pickup is Day+6 00:30Z -> excluded
+        (await outOfWindowSub.PostAsJsonAsync("api/v1/Alerts", new CreateSavedAlertRequest
+        {
+            AdType = "Offer",
+            OriginCity = stop1,
+            DestinationCity = dest,
+            ToDate = new ApiDateInput(new DateTimeOffset(day5, TimeSpan.Zero), isDateOnly: true)
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Driver posts multi-stop offer: Tallinn -> Paide (+60m, 7€) -> Põltsamaa (+90m, 13€) -> Tartu (20€)
+        var offerResp = await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = origin,
+                Address = "Viru 1",
+                Latitude = 59.4370,
+                Longitude = 24.7536
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = dest,
+                Address = "Raekoja 1",
+                Latitude = 58.3780,
+                Longitude = 26.7290
+            },
+            StopLocations =
+            [
+                new StopLocationModel
+                {
+                    OrderIndex = 0,
+                    City = stop1,
+                    Address = "Keskväljak 5",
+                    Latitude = 58.8856,
+                    Longitude = 25.5572,
+                    EstimatedOffsetMinutes = 60,
+                    PriceFromStart = 7m
+                },
+                new StopLocationModel
+                {
+                    OrderIndex = 1,
+                    City = stop2,
+                    Address = "Kesk 3",
+                    Latitude = 58.6525,
+                    Longitude = 25.9706,
+                    EstimatedOffsetMinutes = 90,
+                    PriceFromStart = 13m
+                }
+            ],
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "353STP" },
+            AvailableSeatCount = 3,
+            Price = 20m,
+            IsAd = true,
+            StartAt = departure
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var createdOffer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        // Assert mid-segment subscriber notification payload displays segment city pair, pickup time, and segment price
+        var midNotifs = (await (await midSegmentSub.GetAsync("api/v1/Notifications"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>())!;
+        midNotifs.Items.Should().ContainSingle();
+        var midNotif = midNotifs.Items[0];
+        midNotif.Type.Should().Be("AlertMatched");
+        midNotif.LinkUrl.Should().Be($"/transportoffers/{createdOffer.Id}");
+        midNotif.Title.Should().Contain($"{stop1} → {stop2}");
+        midNotif.Body.Should().Contain("€6");
+        midNotif.TemplateParams.Should().NotBeNull();
+        midNotif.TemplateParams!["originCity"].Should().Be(stop1);
+        midNotif.TemplateParams["destinationCity"].Should().Be(stop2);
+        midNotif.TemplateParams["price"].Should().Be("6");
+        DateTime.Parse(midNotif.TemplateParams["startAtUtc"], null, System.Globalization.DateTimeStyles.RoundtripKind)
+            .Should().BeCloseTo(paidePickup, TimeSpan.FromSeconds(1));
+
+        // Assert startToStop & stopToDest subscribers matched with segment prices
+        var startToStopNotifs = (await (await startToStopSub.GetAsync("api/v1/Notifications"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>())!;
+        startToStopNotifs.Items.Should().ContainSingle();
+        startToStopNotifs.Items[0].Title.Should().Contain($"{origin} → {stop1}");
+        startToStopNotifs.Items[0].TemplateParams!["price"].Should().Be("7");
+
+        var stopToDestNotifs = (await (await stopToDestSub.GetAsync("api/v1/Notifications"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>())!;
+        stopToDestNotifs.Items.Should().ContainSingle();
+        stopToDestNotifs.Items[0].Title.Should().Contain($"{stop2} → {dest}");
+        stopToDestNotifs.Items[0].TemplateParams!["price"].Should().Be("7");
+
+        // Assert multi-alert subscriber received at most 1 notification
+        var multiNotifs = (await (await multiAlertSub.GetAsync("api/v1/Notifications"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>())!;
+        multiNotifs.Items.Should().ContainSingle();
+
+        // Assert over-budget, reverse-order, and out-of-window subscribers received 0 notifications
+        (await (await overBudgetSub.GetAsync("api/v1/Notifications")).Content.ReadFromJsonAsync<NotificationsResponse>())!
+            .Items.Should().BeEmpty();
+        (await (await reverseOrderSub.GetAsync("api/v1/Notifications")).Content.ReadFromJsonAsync<NotificationsResponse>())!
+            .Items.Should().BeEmpty();
+        (await (await outOfWindowSub.GetAsync("api/v1/Notifications")).Content.ReadFromJsonAsync<NotificationsResponse>())!
+            .Items.Should().BeEmpty();
+
+        // Assert email dispatch counts match exact recipients (excluding registration confirmation emails)
+        var alertEmails = emailRecorder.Sent
+            .Where(e => e.Subject.StartsWith("[Tahan Küüti] New ride offer", StringComparison.Ordinal))
+            .ToList();
+        alertEmails.Where(e => e.ToEmail == midEmail).Should().ContainSingle(e => e.Subject.Contains($"{stop1} → {stop2}") && e.Body.Contains("€6"));
+        alertEmails.Where(e => e.ToEmail == startStopEmail).Should().ContainSingle();
+        alertEmails.Where(e => e.ToEmail == stopDestEmail).Should().ContainSingle();
+        alertEmails.Where(e => e.ToEmail == multiEmail).Should().ContainSingle();
+        alertEmails.Where(e => e.ToEmail == overBudgetEmail).Should().BeEmpty();
+        alertEmails.Where(e => e.ToEmail == reverseEmail).Should().BeEmpty();
+        alertEmails.Where(e => e.ToEmail == outWindowEmail).Should().BeEmpty();
+    }
+
     private sealed class AlertQueryTracker
     {
         public int SnapshotPageCalls;
@@ -1258,6 +1493,7 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
                 bool? petsAllowed = null,
                 bool? smokingAllowed = null,
                 bool? flexiblePickup = null,
+                IReadOnlyList<RideShare.Application.Helpers.RouteStopInfo>? stopLocations = null,
                 CancellationToken cancellationToken = default) =>
                 innerRepo.GetMatchingCandidatesAsync(
                     targetAdType,
@@ -1272,6 +1508,7 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
                     petsAllowed,
                     smokingAllowed,
                     flexiblePickup,
+                    stopLocations,
                     cancellationToken);
             public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) =>
                 innerRepo.SoftDeleteByUserIdAsync(userId, deletedAtUtc, cancellationToken);
