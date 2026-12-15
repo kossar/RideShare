@@ -355,6 +355,18 @@ public interface ITransportRepository
         Guid userId,
         CancellationToken cancellationToken = default);
 
+    Task<int> GetPriorCompletedRidesCountAsync(
+        Guid viewerUserId,
+        Guid counterpartUserId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(0);
+
+    Task<IReadOnlyList<FrequentRouteModel>> GetFrequentRoutesAsync(
+        Guid userId,
+        int maxCount = 3,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<FrequentRouteModel>>([]);
+
     Task<int> GetNoShowCountForUserAsync(
         Guid userId,
         CancellationToken cancellationToken = default);

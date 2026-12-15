@@ -51,6 +51,23 @@ public class TransportsController : ControllerBase
     }
 
     /// <summary>
+    /// Gets up to 3 top repeated route corridors derived from the authenticated user's past listings and completed rides.
+    /// </summary>
+    [HttpGet("frequent-routes")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(List<FrequentRouteModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<List<FrequentRouteModel>>> GetFrequentRoutes(
+        CancellationToken cancellationToken = default)
+    {
+        var routes = await _transportService.GetFrequentRoutesAsync(
+            User.GetUserId()!.Value,
+            maxCount: 3,
+            cancellationToken);
+        return Ok(routes);
+    }
+
+    /// <summary>
     /// Gets paginated active opposite-side ride listings compatible with a given Need or Offer (matching route, +/-12h window, and capacity).
     /// </summary>
     [HttpGet("suggestions")]

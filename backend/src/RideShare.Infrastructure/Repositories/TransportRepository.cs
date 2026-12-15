@@ -112,6 +112,11 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             items,
             nowUtc,
             cancellationToken);
+        await UserReliabilityQueryHelper.PopulateMatchCoTravelerHistoryAsync(
+            DbContext,
+            items,
+            viewerUserId,
+            cancellationToken);
 
         return new PagedResult<TransportMatchModel>
         {
@@ -139,6 +144,11 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 DbContext,
                 [dto],
                 nowUtc,
+                cancellationToken);
+            await UserReliabilityQueryHelper.PopulateMatchCoTravelerHistoryAsync(
+                DbContext,
+                [dto],
+                viewerUserId,
                 cancellationToken);
         }
 
@@ -1042,6 +1052,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         {
             Id = t.Id,
             TargetAdId = t.TransportNeed!.IsAd ? t.TransportNeedId : t.TransportOfferId,
+            TransportNeedId = t.TransportNeedId,
             TransportOfferId = t.TransportOfferId,
             TargetAdType = t.TransportNeed.IsAd ? "Need" : "Offer",
             Role = t.TransportNeed.UserId == userId ? "Passenger" : "Driver",
@@ -1194,6 +1205,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         {
             Id = tn.Id,
             TargetAdId = tn.Id,
+            TransportNeedId = tn.Id,
             TransportOfferId = null,
             TargetAdType = "Need",
             Role = "Passenger",
@@ -1602,6 +1614,239 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                             || (t.Status == ETransportStatus.Accepted
                                 && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= now)))
             .CountAsync(cancellationToken);
+    }
+
+    public Task<int> GetPriorCompletedRidesCountAsync(
+        Guid viewerUserId,
+        Guid counterpartUserId,
+        CancellationToken cancellationToken = default) =>
+        UserReliabilityQueryHelper.GetPriorCompletedRidesCountAsync(
+            DbContext,
+            viewerUserId,
+            counterpartUserId,
+            cancellationToken);
+
+    private sealed record FrequentRouteSample(
+        string Role,
+        string SourceAdType,
+        Guid SourceAdId,
+        Guid? OriginLocationId,
+        string OriginCity,
+        string? OriginAddress,
+        Guid? DestinationLocationId,
+        string DestinationCity,
+        string? DestinationAddress,
+        decimal Price,
+        int Seats,
+        DateTime StartAt,
+        DateTime CreatedAt);
+
+    public async Task<IReadOnlyList<FrequentRouteModel>> GetFrequentRoutesAsync(
+        Guid userId,
+        int maxCount = 3,
+        CancellationToken cancellationToken = default)
+    {
+        if (userId == Guid.Empty || maxCount <= 0)
+        {
+            return Array.Empty<FrequentRouteModel>();
+        }
+
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        const int maxPerSource = 200;
+
+        var pastOffers = await ReadOnlyQueryableFor<TransportOffer>()
+            .Where(o => o.UserId == userId
+                        && o.IsAd
+                        && o.StartAt <= now
+                        && o.StartLocation != null
+                        && o.DestinationLocation != null)
+            .OrderByDescending(o => o.StartAt)
+            .ThenByDescending(o => o.CreatedAt)
+            .Take(maxPerSource)
+            .Select(o => new FrequentRouteSample(
+                "Driver",
+                "Offer",
+                o.Id,
+                o.StartLocationId,
+                o.StartLocation!.City,
+                o.StartLocation.Address,
+                o.DestinationLocationId,
+                o.DestinationLocation!.City,
+                o.DestinationLocation.Address,
+                o.Price,
+                o.AvailableSeatCount,
+                o.StartAt,
+                o.CreatedAt))
+            .ToListAsync(cancellationToken);
+
+        var pastNeeds = await ReadOnlyQueryableFor<TransportNeed>()
+            .Where(n => n.UserId == userId
+                        && n.IsAd
+                        && n.StartAt <= now
+                        && n.StartLocation != null
+                        && n.DestinationLocation != null)
+            .OrderByDescending(n => n.StartAt)
+            .ThenByDescending(n => n.CreatedAt)
+            .Take(maxPerSource)
+            .Select(n => new FrequentRouteSample(
+                "Passenger",
+                "Need",
+                n.Id,
+                n.StartLocationId,
+                n.StartLocation!.City,
+                n.StartLocation.Address,
+                n.DestinationLocationId,
+                n.DestinationLocation!.City,
+                n.DestinationLocation.Address,
+                n.Price,
+                n.PersonCount,
+                n.StartAt,
+                n.CreatedAt))
+            .ToListAsync(cancellationToken);
+
+        var completedRides = await ReadOnlyQueryable
+            .Where(t => t.Status == ETransportStatus.Completed
+                        && t.TransportNeed != null
+                        && !t.TransportNeed.IsDeleted
+                        && t.TransportOffer != null
+                        && !t.TransportOffer.IsDeleted
+                        && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
+                        && t.TransportNeed.StartLocation != null
+                        && t.TransportNeed.DestinationLocation != null
+                        && t.TransportOffer.StartLocation != null
+                        && t.TransportOffer.DestinationLocation != null)
+            .OrderByDescending(t => t.TransportNeed!.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt)
+            .ThenByDescending(t => t.CreatedAt)
+            .Take(maxPerSource)
+            .Select(t => new
+            {
+                IsDriver = t.TransportOffer!.UserId == userId,
+                IsPassenger = t.TransportNeed!.UserId == userId,
+                OfferId = t.TransportOfferId,
+                OfferStartLocationId = t.TransportOffer.StartLocationId,
+                OfferStartCity = t.TransportOffer.StartLocation!.City,
+                OfferStartAddress = t.TransportOffer.StartLocation.Address,
+                OfferDestLocationId = t.TransportOffer.DestinationLocationId,
+                OfferDestCity = t.TransportOffer.DestinationLocation!.City,
+                OfferDestAddress = t.TransportOffer.DestinationLocation.Address,
+                OfferPrice = t.TransportOffer.Price,
+                OfferSeats = t.TransportOffer.AvailableSeatCount,
+                OfferCreatedAt = t.TransportOffer.CreatedAt,
+                NeedId = t.TransportNeedId,
+                NeedStartLocationId = t.TransportNeed.StartLocationId,
+                NeedStartCity = t.TransportNeed.StartLocation!.City,
+                NeedStartAddress = t.TransportNeed.StartLocation.Address,
+                NeedDestLocationId = t.TransportNeed.DestinationLocationId,
+                NeedDestCity = t.TransportNeed.DestinationLocation!.City,
+                NeedDestAddress = t.TransportNeed.DestinationLocation.Address,
+                NeedPrice = t.TransportNeed.Price,
+                NeedSeats = t.TransportNeed.PersonCount,
+                NeedCreatedAt = t.TransportNeed.CreatedAt,
+                StartAt = t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt
+            })
+            .ToListAsync(cancellationToken);
+
+        var deduped = new Dictionary<(string SourceAdType, Guid SourceAdId), FrequentRouteSample>();
+        foreach (var offer in pastOffers)
+        {
+            deduped.TryAdd((offer.SourceAdType, offer.SourceAdId), offer);
+        }
+
+        foreach (var need in pastNeeds)
+        {
+            deduped.TryAdd((need.SourceAdType, need.SourceAdId), need);
+        }
+
+        foreach (var ride in completedRides)
+        {
+            if (ride.IsDriver)
+            {
+                deduped.TryAdd(
+                    ("Offer", ride.OfferId),
+                    new FrequentRouteSample(
+                        "Driver",
+                        "Offer",
+                        ride.OfferId,
+                        ride.OfferStartLocationId,
+                        ride.OfferStartCity,
+                        ride.OfferStartAddress,
+                        ride.OfferDestLocationId,
+                        ride.OfferDestCity,
+                        ride.OfferDestAddress,
+                        ride.OfferPrice,
+                        ride.OfferSeats,
+                        ride.StartAt,
+                        ride.OfferCreatedAt));
+            }
+
+            if (ride.IsPassenger && !ride.IsDriver)
+            {
+                deduped.TryAdd(
+                    ("Need", ride.NeedId),
+                    new FrequentRouteSample(
+                        "Passenger",
+                        "Need",
+                        ride.NeedId,
+                        ride.NeedStartLocationId,
+                        ride.NeedStartCity,
+                        ride.NeedStartAddress,
+                        ride.NeedDestLocationId,
+                        ride.NeedDestCity,
+                        ride.NeedDestAddress,
+                        ride.NeedPrice,
+                        ride.NeedSeats,
+                        ride.StartAt,
+                        ride.NeedCreatedAt));
+            }
+        }
+
+        return deduped.Values
+            .Where(s => !string.IsNullOrWhiteSpace(s.OriginCity)
+                        && !string.IsNullOrWhiteSpace(s.DestinationCity)
+                        && !string.Equals(s.OriginCity.Trim(), s.DestinationCity.Trim(), StringComparison.OrdinalIgnoreCase))
+            .GroupBy(s => (
+                OriginCity: s.OriginCity.Trim().ToLowerInvariant(),
+                DestCity: s.DestinationCity.Trim().ToLowerInvariant(),
+                s.Role))
+            .Select(g =>
+            {
+                var ordered = g
+                    .OrderByDescending(x => x.StartAt)
+                    .ThenByDescending(x => x.CreatedAt)
+                    .ThenByDescending(x => x.SourceAdId)
+                    .ToList();
+                var latest = ordered[0];
+                var typicalPrice = ordered
+                    .Select(x => x.Price)
+                    .OrderBy(p => p)
+                    .ElementAt(ordered.Count / 2);
+                var typicalSeats = ordered
+                    .Select(x => x.Seats)
+                    .OrderBy(c => c)
+                    .ElementAt(ordered.Count / 2);
+
+                return new FrequentRouteModel
+                {
+                    OriginLocationId = latest.OriginLocationId,
+                    OriginCity = latest.OriginCity.Trim(),
+                    OriginAddress = latest.OriginAddress,
+                    DestinationLocationId = latest.DestinationLocationId,
+                    DestinationCity = latest.DestinationCity.Trim(),
+                    DestinationAddress = latest.DestinationAddress,
+                    Role = latest.Role,
+                    SourceAdType = latest.SourceAdType,
+                    SourceAdId = latest.SourceAdId,
+                    TypicalPrice = typicalPrice,
+                    TypicalSeats = typicalSeats,
+                    TripCount = ordered.Count,
+                    LastTraveledAt = latest.StartAt
+                };
+            })
+            .OrderByDescending(r => r.TripCount)
+            .ThenByDescending(r => r.LastTraveledAt)
+            .ThenByDescending(r => r.SourceAdId)
+            .Take(maxCount)
+            .ToList();
     }
 
     public Task<int> GetNoShowCountForUserAsync(

@@ -21,6 +21,7 @@ public class TransportNeedModel
     public DateTime StartAt { get; set; }
     public DateTime CreatedAt { get; set; }
     public bool IsOwner { get; set; }
+    public int PriorCompletedRidesWithViewer { get; set; }
     public bool ContactUnlocked { get; set; }
     public int ActiveMatchCount { get; set; }
     public PosterContactModel? Poster { get; set; }

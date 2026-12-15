@@ -2,8 +2,10 @@ import ChatIcon from "@mui/icons-material/ChatBubbleOutline";
 import DirectionsCarIcon from "@mui/icons-material/DirectionsCarOutlined";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import PhoneIcon from "@mui/icons-material/PhoneOutlined";
+import ReplayIcon from "@mui/icons-material/Replay";
 import ShareIcon from "@mui/icons-material/ShareOutlined";
 import StarIcon from "@mui/icons-material/StarRounded";
+import SwapHorizIcon from "@mui/icons-material/SwapHoriz";
 import {
   Alert,
   Badge,
@@ -52,7 +54,9 @@ import { useTranslation } from "react-i18next";
 import { Link as RouterLink, useSearchParams } from "react-router-dom";
 import type { ReviewModel, RideLocationUpdatedEvent, ScheduleItemModel } from "../../api/types";
 import CancelMatchDialog from "../../components/ads/CancelMatchDialog";
+import CloneRideDialog, { type CloneRideTarget } from "../../components/ads/CloneRideDialog";
 import DisputeNoShowDialog from "../../components/ads/DisputeNoShowDialog";
+import FrequentRoutesStrip from "../../components/ads/FrequentRoutesStrip";
 import {
   DecisionDeadlineChip,
   getMatchStatusBadge,
@@ -119,6 +123,27 @@ function getDetailPath(item: ScheduleItemModel): string {
   return item.targetAdType === "Need"
     ? `/transportneeds/${item.targetAdId}`
     : `/transportoffers/${item.targetAdId}`;
+}
+
+function resolveScheduleCloneSource(
+  item: ScheduleItemModel
+): { adId: string; adType: "Offer" | "Need" } | null {
+  if (item.role === "Driver") {
+    const adId = item.transportOfferId || (item.targetAdType === "Offer" ? item.targetAdId : null);
+    return adId ? { adId, adType: "Offer" } : null;
+  }
+  const adId = item.transportNeedId || (item.targetAdType === "Need" ? item.targetAdId : null);
+  return adId ? { adId, adType: "Need" } : null;
+}
+
+function isPastOrTerminalScheduleStatus(status?: string | null): boolean {
+  return (
+    status === "Completed" ||
+    status === "Expired" ||
+    status === "Cancelled" ||
+    status === "Denied" ||
+    status === "NoShow"
+  );
 }
 
 function formatScheduleAddresses(item: ScheduleItemModel): string | null {
@@ -210,6 +235,7 @@ const MySchedule = () => {
     transportId: string;
     routeLabel: string;
   } | null>(null);
+  const [cloneTarget, setCloneTarget] = useState<CloneRideTarget | null>(null);
   const [sharingOfferIds, setSharingOfferIds] = useState<Set<string>>(() => new Set());
   const [togglingOfferId, setTogglingOfferId] = useState<string | null>(null);
   const watchIdsRef = useRef<Map<string, number>>(new Map());
@@ -782,9 +808,27 @@ const MySchedule = () => {
             ? t("schedule.emptyNeedsReview")
             : t("schedule.emptyState");
 
+  const openScheduleClone = (item: ScheduleItemModel, reverseRoute: boolean) => {
+    const source = resolveScheduleCloneSource(item);
+    if (!source) return;
+    setCloneTarget({
+      adId: source.adId,
+      adType: source.adType,
+      originCity: item.originCity,
+      destinationCity: item.destinationCity,
+      reverseRoute,
+      hasStops: source.adType === "Offer",
+    });
+  };
+
   const renderScheduleActions = (item: ScheduleItemModel, isMobile: boolean) => {
+    const cloneSource = resolveScheduleCloneSource(item);
+    const showInlineRepeatButtons =
+      Boolean(cloneSource) && (activeTab === "past" || isPastOrTerminalScheduleStatus(item.status));
     const hasSecondaryActions =
-      canCancelScheduleItem(item) || (item.canReportNoShow && Boolean(item.id));
+      canCancelScheduleItem(item) ||
+      (item.canReportNoShow && Boolean(item.id)) ||
+      (Boolean(cloneSource) && !showInlineRepeatButtons);
     const isBusy =
       decidingId === item.id ||
       completingId === item.id ||
@@ -921,10 +965,36 @@ const MySchedule = () => {
             </Button>
           </>
         ) : null}
+        {showInlineRepeatButtons ? (
+          <>
+            <Button
+              variant="contained"
+              size="small"
+              startIcon={<ReplayIcon fontSize="small" />}
+              disabled={isBusy}
+              onClick={() => openScheduleClone(item, false)}
+            >
+              {t("repeatRide.rideAgain")}
+            </Button>
+            <Button
+              variant="outlined"
+              size="small"
+              startIcon={<SwapHorizIcon fontSize="small" />}
+              disabled={isBusy}
+              onClick={() => openScheduleClone(item, true)}
+            >
+              {t("repeatRide.postReturnTrip")}
+            </Button>
+          </>
+        ) : null}
         <Button
           component={RouterLink}
           to={getDetailPath(item)}
-          variant={item.canDecide || item.canComplete || item.canReview ? "outlined" : "contained"}
+          variant={
+            item.canDecide || item.canComplete || item.canReview || showInlineRepeatButtons
+              ? "outlined"
+              : "contained"
+          }
           size="small"
         >
           {t("common.view")}
@@ -992,6 +1062,8 @@ const MySchedule = () => {
           <Tab value="needsReview" label={t("schedule.tabNeedsReview")} />
         </Tabs>
       </Box>
+
+      {auth.token ? <FrequentRoutesStrip /> : null}
 
       {reviewSuccessState ? (
         <Alert severity="success" onClose={() => setReviewSuccessState(null)} sx={{ mb: 2 }}>
@@ -1679,6 +1751,28 @@ const MySchedule = () => {
             open={Boolean(moreMenuState)}
             onClose={() => setMoreMenuState(null)}
           >
+            {moreMenuState?.item && resolveScheduleCloneSource(moreMenuState.item) ? (
+              <MenuItem
+                onClick={() => {
+                  const target = moreMenuState.item;
+                  setMoreMenuState(null);
+                  openScheduleClone(target, false);
+                }}
+              >
+                <ListItemText>{t("repeatRide.rideAgain")}</ListItemText>
+              </MenuItem>
+            ) : null}
+            {moreMenuState?.item && resolveScheduleCloneSource(moreMenuState.item) ? (
+              <MenuItem
+                onClick={() => {
+                  const target = moreMenuState.item;
+                  setMoreMenuState(null);
+                  openScheduleClone(target, true);
+                }}
+              >
+                <ListItemText>{t("repeatRide.postReturnTrip")}</ListItemText>
+              </MenuItem>
+            ) : null}
             {moreMenuState?.item.canReportNoShow && moreMenuState.item.id ? (
               <MenuItem
                 disabled={reportingNoShow || completingId === moreMenuState.item.id}
@@ -1720,6 +1814,11 @@ const MySchedule = () => {
             routeLabel={shareTarget?.routeLabel}
             jwt={auth.token}
             onClose={() => setShareTarget(null)}
+          />
+          <CloneRideDialog
+            target={cloneTarget}
+            jwt={auth.token}
+            onClose={() => setCloneTarget(null)}
           />
         </>
       ) : null}

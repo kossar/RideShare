@@ -82,20 +82,16 @@ public class TransportNeedService : ITransportNeedService
 
     public async Task<ServiceResult<TransportNeedModel>> CreateResultAsync(CreateUpdateTransportNeedModel model, Guid userId, CancellationToken cancellationToken = default)
     {
-        if (!await _unitOfWork.Users.IsEmailConfirmedAsync(userId, cancellationToken))
-        {
-            return ServiceResult.Forbidden<TransportNeedModel>(
-                "You must verify your email address before posting a ride request.",
-                ApiErrorCode.EmailVerificationRequired);
-        }
-
         var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
-        var cooldownUntil = await _unitOfWork.Users.GetNoShowCooldownUntilAsync(userId, cancellationToken);
-        if (NoShowPolicyHelper.IsCooldownActive(cooldownUntil, utcNow))
+        var eligibilityError = await AdReferenceHelper.ValidateAdPostingEligibilityAsync<TransportNeedModel>(
+            _unitOfWork,
+            userId,
+            utcNow,
+            "You must verify your email address before posting a ride request.",
+            cancellationToken);
+        if (eligibilityError != null)
         {
-            return ServiceResult.Forbidden<TransportNeedModel>(
-                NoShowPolicyHelper.FormatCooldownRestrictionMessage(cooldownUntil!.Value),
-                ApiErrorCode.NoShowCooldown);
+            return eligibilityError;
         }
 
         var created = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
@@ -195,32 +191,130 @@ public class TransportNeedService : ITransportNeedService
 
         if (model.IsAd && created.MatchOccurrences != null)
         {
-            var originCity = created.Dto.StartLocation?.City ?? string.Empty;
-            var destinationCity = created.Dto.DestinationLocation?.City ?? string.Empty;
-            try
-            {
-                await _savedAlertService.NotifyMatchingAlertsAsync(
-                    new AlertMatchContext(
-                        EAlertAdType.Need,
-                        userId,
-                        originCity,
-                        destinationCity,
-                        model.Price,
-                        model.PersonCount,
-                        created.MatchOccurrences,
-                        RidePreferenceHelper.ParseNullableLuggageSize(model.LuggageSize),
-                        model.PetsAllowed,
-                        model.SmokingAllowed,
-                        model.FlexiblePickup),
-                    CancellationToken.None);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Saved alert matching failed for created transport need {TransportNeedId}.", created.Dto.Id);
-            }
+            await NotifyMatchingAlertsForNeedAsync(created.Dto, userId, created.MatchOccurrences);
         }
 
         return ServiceResult.Ok(created.Dto);
+    }
+
+    public async Task<ServiceResult<TransportNeedModel>> CloneAsync(
+        Guid id,
+        CloneTransportAdRequest request,
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+        var eligibilityError = await AdReferenceHelper.ValidateAdPostingEligibilityAsync<TransportNeedModel>(
+            _unitOfWork,
+            userId,
+            utcNow,
+            "You must verify your email address before posting a ride request.",
+            cancellationToken);
+        if (eligibilityError != null)
+        {
+            return eligibilityError;
+        }
+
+        var normalizedStartAt = AdFilterParams.ToUtc(request.StartAt);
+        if (normalizedStartAt <= utcNow)
+        {
+            return ServiceResult.BadRequest<TransportNeedModel>(
+                "Departure time must be in the future.",
+                ApiErrorCode.ValidationFailed);
+        }
+
+        var cloned = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var source = await _unitOfWork.TransportNeeds.GetByIdForCloneAsync(id, ct);
+            if (source == null)
+            {
+                return (
+                    Dto: (TransportNeedModel?)null,
+                    Error: ServiceResult.NotFound<TransportNeedModel>("Ride need listing not found."));
+            }
+
+            if (source.UserId != userId)
+            {
+                return (
+                    Dto: (TransportNeedModel?)null,
+                    Error: ServiceResult.Forbidden<TransportNeedModel>("You can only clone your own ride need listings."));
+            }
+
+            if (source.StartLocation == null || source.DestinationLocation == null)
+            {
+                return (
+                    Dto: (TransportNeedModel?)null,
+                    Error: ServiceResult.BadRequest<TransportNeedModel>("Source listing is missing required route details."));
+            }
+
+            var targetSourceStart = request.ReverseRoute ? source.DestinationLocation : source.StartLocation;
+            var targetSourceDest = request.ReverseRoute ? source.StartLocation : source.DestinationLocation;
+
+            var (startLocationId, startLocationSnapshot) = AdReferenceHelper.ResolveClonedLocation(targetSourceStart, userId);
+            var (destLocationId, destLocationSnapshot) = AdReferenceHelper.ResolveClonedLocation(targetSourceDest, userId);
+
+            var entity = source.CloneAsActiveAd(
+                userId,
+                normalizedStartAt,
+                startLocationId,
+                startLocationSnapshot,
+                destLocationId,
+                destLocationSnapshot);
+
+            var added = _unitOfWork.TransportNeeds.Add(entity);
+            await _unitOfWork.SaveChangesAsync(ct);
+
+            var dto = await _unitOfWork.TransportNeeds.GetDtoByIdAsync(added.Id, userId, ct)
+                      ?? added.ToDto();
+            return (Dto: (TransportNeedModel?)dto, Error: (ServiceResult<TransportNeedModel>?)null);
+        }, cancellationToken);
+
+        if (cloned.Error != null)
+        {
+            return cloned.Error;
+        }
+
+        if (cloned.Dto == null)
+        {
+            return ServiceResult.NotFound<TransportNeedModel>("Ride need listing not found.");
+        }
+
+        await NotifyMatchingAlertsForNeedAsync(
+            cloned.Dto,
+            userId,
+            [new AlertMatchOccurrence(cloned.Dto.Id, cloned.Dto.StartAt)]);
+
+        return ServiceResult.Ok(cloned.Dto);
+    }
+
+    private async Task NotifyMatchingAlertsForNeedAsync(
+        TransportNeedModel dto,
+        Guid userId,
+        List<AlertMatchOccurrence> matchOccurrences)
+    {
+        var originCity = dto.StartLocation?.City ?? string.Empty;
+        var destinationCity = dto.DestinationLocation?.City ?? string.Empty;
+        try
+        {
+            await _savedAlertService.NotifyMatchingAlertsAsync(
+                new AlertMatchContext(
+                    EAlertAdType.Need,
+                    userId,
+                    originCity,
+                    destinationCity,
+                    dto.Price,
+                    dto.PersonCount,
+                    matchOccurrences,
+                    RidePreferenceHelper.ParseNullableLuggageSize(dto.LuggageSize),
+                    dto.PetsAllowed,
+                    dto.SmokingAllowed,
+                    dto.FlexiblePickup),
+                CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Saved alert matching failed for created transport need {TransportNeedId}.", dto.Id);
+        }
     }
 
     public async Task<ServiceResult> UpdateAsync(Guid id, UpdateTransportNeedRequest model, Guid userId, CancellationToken cancellationToken = default)

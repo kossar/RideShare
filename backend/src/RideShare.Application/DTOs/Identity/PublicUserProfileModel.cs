@@ -11,6 +11,7 @@ public class PublicUserProfileModel
     public DateTime MemberSince { get; set; }
     public bool EmailConfirmed { get; set; }
     public int CompletedRidesCount { get; set; }
+    public int PriorCompletedRidesWithViewer { get; set; }
     public int DriverCompletedRidesCount { get; set; }
     public int PassengerCompletedRidesCount { get; set; }
     public int AcceptedCancellationCount { get; set; }

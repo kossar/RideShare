@@ -140,6 +140,11 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       statusCode: 200,
       data: { count: 0 },
     });
+    vi.spyOn(TransportService, "getFrequentRoutes").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [],
+    });
   });
 
   afterEach(() => {
@@ -569,6 +574,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         personCount: 1,
         availableSeatCount: 3,
         price: 15,
+        priorCompletedRidesWithViewer: 0,
         contactUnlocked: true,
         canDecide: false,
         canCancel: false,
@@ -775,6 +781,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         personCount: 1,
         availableSeatCount: 3,
         price: 12,
+        priorCompletedRidesWithViewer: 0,
         contactUnlocked: true,
         canDecide: false,
         canCancel: false,
@@ -803,6 +810,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         personCount: 1,
         availableSeatCount: 3,
         price: 12,
+        priorCompletedRidesWithViewer: 0,
         contactUnlocked: true,
         canDecide: false,
         canCancel: false,
@@ -1130,6 +1138,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         personCount: 2,
         availableSeatCount: 3,
         price: 14,
+        priorCompletedRidesWithViewer: 0,
         contactUnlocked: true,
         canDecide: false,
         canCancel: true,
@@ -1298,6 +1307,11 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       statusCode: 200,
       data: { count: 0 },
     });
+    vi.spyOn(TransportService, "getFrequentRoutes").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [],
+    });
     const noShowItem = {
       id: "match-ns-disp",
       targetAdId: "ad-ns-disp",
@@ -1357,6 +1371,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         personCount: 1,
         availableSeatCount: 2,
         price: 12,
+        priorCompletedRidesWithViewer: 0,
         contactUnlocked: false,
         canDecide: false,
         canCancel: false,
@@ -1480,6 +1495,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
         personCount: 1,
         availableSeatCount: 3,
         price: 15,
+        priorCompletedRidesWithViewer: 0,
         contactUnlocked: true,
         canDecide: false,
         canCancel: true,
@@ -1933,7 +1949,9 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
 
       const liveMaps = await screen.findAllByTestId("live-driver-map");
       expect(liveMaps).toHaveLength(2);
-      expect(liveMaps[0].querySelector(".rideshare-live-driver-icon")).not.toBeNull();
+      await waitFor(() => {
+        expect(liveMaps[0].querySelector(".rideshare-live-driver-icon")).not.toBeNull();
+      });
 
       // SignalR RideLocationUpdated stop removes LiveDriverMap
       act(() => {

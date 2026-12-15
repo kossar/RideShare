@@ -4,6 +4,8 @@ import BoltRoundedIcon from "@mui/icons-material/BoltRounded";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import FlagIcon from "@mui/icons-material/FlagOutlined";
+import ReplayIcon from "@mui/icons-material/Replay";
+import SwapHorizIcon from "@mui/icons-material/SwapHoriz";
 import {
   Alert,
   Box,
@@ -38,6 +40,7 @@ import { estimateRouteMetrics, hasValidRouteCoordinates } from "../../helpers/ro
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import UserAvatar from "../common/UserAvatar";
+import CoTravelerBadge from "../reviews/CoTravelerBadge";
 import RatingBadge, { RoleRatingBadge } from "../reviews/RatingBadge";
 import ReliabilityBadges from "../reviews/ReliabilityBadges";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
@@ -45,6 +48,7 @@ import InstantBookBadge, {
   formatInstantBookGuardrailsSummary,
   resolveInstantBookIneligibleMessage,
 } from "./InstantBookBadge";
+import CloneRideDialog, { type CloneRideTarget } from "./CloneRideDialog";
 import PaymentMethodChips from "./PaymentMethodChips";
 import PosterTrustPreview from "./PosterTrustPreview";
 import RideMatchingSection from "./RideMatchingSection";
@@ -71,6 +75,8 @@ export interface AdDetailViewProps {
   blockUpcomingAcceptedWarning?: boolean;
   onStartEdit: () => void;
   onRequestDelete: () => void;
+  onRideAgain?: () => void;
+  onPostReturnTrip?: () => void;
   onOpenReport: () => void;
   onOpenBlock: () => void;
   onDismissReportSuccess: () => void;
@@ -91,6 +97,8 @@ const AdDetailView = ({
   blockUpcomingAcceptedWarning = false,
   onStartEdit,
   onRequestDelete,
+  onRideAgain,
+  onPostReturnTrip,
   onOpenReport,
   onOpenBlock,
   onDismissReportSuccess,
@@ -164,6 +172,27 @@ const AdDetailView = ({
   );
   const [timelineTrigger, setTimelineTrigger] = useState(0);
   const [trustExpanded, setTrustExpanded] = useState(false);
+  const [localCloneTarget, setLocalCloneTarget] = useState<CloneRideTarget | null>(null);
+
+  const openCloneDialog = (reverseRoute: boolean) => {
+    if (reverseRoute && onPostReturnTrip) {
+      onPostReturnTrip();
+      return;
+    }
+    if (!reverseRoute && onRideAgain) {
+      onRideAgain();
+      return;
+    }
+    if (!ad.id) return;
+    setLocalCloneTarget({
+      adId: ad.id,
+      adType: isNeed ? "Need" : "Offer",
+      originCity: ad.startLocation?.city ?? "",
+      destinationCity: ad.destinationLocation?.city ?? "",
+      reverseRoute,
+      hasStops: !isNeed && offerStops.length > 0,
+    });
+  };
 
   useEffect(() => {
     setSelectedPickupStopId(initialSegmentStops.pickupStopId);
@@ -699,6 +728,7 @@ const AdDetailView = ({
                 passengerReviewCount={ad.poster.passengerReviewCount}
               />
               <VerifiedEmailBadge verified={ad.poster.emailConfirmed} />
+              {!ad.isOwner ? <CoTravelerBadge count={ad.priorCompletedRidesWithViewer} /> : null}
             </Stack>
             <ReliabilityBadges
               driverCompletedRidesCount={ad.poster.driverCompletedRidesCount}
@@ -831,18 +861,37 @@ const AdDetailView = ({
       {ad.isOwner ? (
         <>
           <Divider />
-          <Stack direction="row" spacing={2}>
+          <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
+            {!isExpired ? (
+              <Button variant="contained" color="primary" onClick={onStartEdit}>
+                {t("common.edit")}
+              </Button>
+            ) : null}
             <Button
-              variant="contained"
-              color={isExpired ? "warning" : "primary"}
-              onClick={onStartEdit}
+              variant={isExpired ? "contained" : "outlined"}
+              color="primary"
+              startIcon={<ReplayIcon fontSize="small" />}
+              onClick={() => openCloneDialog(false)}
             >
-              {isExpired ? t("ads.detail.reschedule") : t("common.edit")}
+              {t("repeatRide.rideAgain")}
+            </Button>
+            <Button
+              variant="outlined"
+              color="primary"
+              startIcon={<SwapHorizIcon fontSize="small" />}
+              onClick={() => openCloneDialog(true)}
+            >
+              {t("repeatRide.postReturnTrip")}
             </Button>
             <Button variant="outlined" color="error" onClick={onRequestDelete} disabled={deleting}>
               {t("common.delete")}
             </Button>
           </Stack>
+          <CloneRideDialog
+            target={localCloneTarget}
+            jwt={jwt}
+            onClose={() => setLocalCloneTarget(null)}
+          />
         </>
       ) : jwt ? (
         <Box>

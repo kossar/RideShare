@@ -1,4 +1,6 @@
+import ReplayIcon from "@mui/icons-material/Replay";
 import ShareIcon from "@mui/icons-material/Share";
+import SwapHorizIcon from "@mui/icons-material/SwapHoriz";
 import {
   Alert,
   Box,
@@ -30,6 +32,7 @@ import type {
 } from "../../api/types";
 import AdDetailView from "../../components/ads/AdDetailView";
 import AdEditForm, { toDateTimeLocalValue } from "../../components/ads/AdEditForm";
+import CloneRideDialog, { type CloneRideTarget } from "../../components/ads/CloneRideDialog";
 import { isDepartureWithin24Hours } from "../../components/ads/CancelMatchDialog";
 import DeleteListingDialog from "../../components/ads/DeleteListingDialog";
 import OppositeSideSuggestionsCard from "../../components/ads/OppositeSideSuggestionsCard";
@@ -163,6 +166,7 @@ const AdDetail = ({ type }: AdDetailProps) => {
   const [blockUpcomingAcceptedWarning, setBlockUpcomingAcceptedWarning] = useState(false);
   const [suggestions, setSuggestions] = useState<TransportAdListModel[]>([]);
   const [suggestionsTotalCount, setSuggestionsTotalCount] = useState(0);
+  const [cloneTarget, setCloneTarget] = useState<CloneRideTarget | null>(null);
   const requestIdRef = useRef(0);
   const loadControllerRef = useRef<AbortController | null>(null);
   const tokenRef = useRef(appState.auth.token);
@@ -455,6 +459,18 @@ const AdDetail = ({ type }: AdDetailProps) => {
     setIsEditing(true);
   };
 
+  const handleOpenClone = (reverseRoute: boolean) => {
+    if (!ad?.id) return;
+    setCloneTarget({
+      adId: ad.id,
+      adType: isNeed ? "Need" : "Offer",
+      originCity: ad.startLocation?.city ?? "",
+      destinationCity: ad.destinationLocation?.city ?? "",
+      reverseRoute,
+      hasStops: !isNeed && ((ad as TransportOfferModel).stopLocations?.length ?? 0) > 0,
+    });
+  };
+
   const handleCopyLink = async () => {
     if (!id) return;
     const base = (import.meta.env.BASE_URL || "/").replace(/\/$/, "");
@@ -612,9 +628,24 @@ const AdDetail = ({ type }: AdDetailProps) => {
                 sx={{ mb: 2 }}
                 action={
                   !isEditing ? (
-                    <Button color="inherit" size="small" onClick={handleStartEdit}>
-                      {t("ads.detail.reschedule")}
-                    </Button>
+                    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                      <Button
+                        color="inherit"
+                        size="small"
+                        startIcon={<ReplayIcon fontSize="small" />}
+                        onClick={() => handleOpenClone(false)}
+                      >
+                        {t("repeatRide.rideAgain")}
+                      </Button>
+                      <Button
+                        color="inherit"
+                        size="small"
+                        startIcon={<SwapHorizIcon fontSize="small" />}
+                        onClick={() => handleOpenClone(true)}
+                      >
+                        {t("repeatRide.postReturnTrip")}
+                      </Button>
+                    </Stack>
                   ) : undefined
                 }
               >
@@ -647,6 +678,8 @@ const AdDetail = ({ type }: AdDetailProps) => {
                 blockUpcomingAcceptedWarning={blockUpcomingAcceptedWarning}
                 onStartEdit={handleStartEdit}
                 onRequestDelete={() => setDeleteDialogOpen(true)}
+                onRideAgain={() => handleOpenClone(false)}
+                onPostReturnTrip={() => handleOpenClone(true)}
                 onOpenReport={() => setReportDialogOpen(true)}
                 onOpenBlock={() => setBlockDialogOpen(true)}
                 onDismissReportSuccess={() => setReportSuccess(false)}
@@ -671,6 +704,12 @@ const AdDetail = ({ type }: AdDetailProps) => {
           destinationCity={ad.destinationLocation?.city}
         />
       ) : null}
+
+      <CloneRideDialog
+        target={cloneTarget}
+        jwt={appState.auth.token}
+        onClose={() => setCloneTarget(null)}
+      />
 
       <DeleteListingDialog
         open={deleteDialogOpen}

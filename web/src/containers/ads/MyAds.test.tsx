@@ -153,8 +153,11 @@ describe("MyAds history & reschedule flow", () => {
     expect(await screen.findByText(/Pärnu → Tallinn/)).toBeInTheDocument();
     expect(screen.getByText("Aegunud")).toBeInTheDocument();
 
-    const rescheduleLink = screen.getByRole("link", { name: /Muuda aega \/ Avalda uuesti/i });
-    expect(rescheduleLink).toHaveAttribute("href", "/transportoffers/offer-past-1?edit=1");
+    expect(
+      screen.queryByRole("link", { name: /Muuda aega \/ Avalda uuesti/i })
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Sõida uuesti/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Postita tagasisõit/i })).toBeInTheDocument();
 
     expect(getPagedSpy).toHaveBeenCalledWith(
       expect.stringContaining("TransportOffers/mine?page=1&pageSize=50&status=past"),
@@ -575,14 +578,14 @@ describe("MyAds history & reschedule flow", () => {
       </MemoryRouter>
     );
 
-    // Recurring badge is shown for the offer series, and only 1 more-actions menu button exists (not on standalone need)
+    // Recurring badge is shown for the offer series, and both active ads expose more-actions menus
     expect(await screen.findByText("Iganädalane sõit")).toBeInTheDocument();
     expect(screen.getByText(/Pärnu → Tallinn/)).toBeInTheDocument();
     const moreActionButtons = screen.getAllByRole("button", { name: /Rohkem tegevusi/i });
-    expect(moreActionButtons).toHaveLength(1);
+    expect(moreActionButtons).toHaveLength(2);
 
     // Cancel confirmation dialog does not call deleteResource
-    await user.click(moreActionButtons[0]);
+    await user.click(moreActionButtons[1]);
     await user.click(await screen.findByRole("menuitem", { name: /Kustuta kogu sari/i }));
     expect(await screen.findByText(/Kustutada kogu korduv sari\?/i)).toBeInTheDocument();
     expect(screen.getByText(/Iganädalane sõit/i, { selector: "p" })).toBeInTheDocument();
@@ -593,7 +596,8 @@ describe("MyAds history & reschedule flow", () => {
     expect(deleteSpy).not.toHaveBeenCalled();
 
     // Confirm deletion calls deleteResource and reloads active ads
-    await user.click(await screen.findByRole("button", { name: /Rohkem tegevusi/i }));
+    const refreshedMoreButtons = await screen.findAllByRole("button", { name: /Rohkem tegevusi/i });
+    await user.click(refreshedMoreButtons[1]);
     await user.click(await screen.findByRole("menuitem", { name: /Kustuta kogu sari/i }));
     await user.click(await screen.findByRole("button", { name: /^Kustuta$/i }));
 

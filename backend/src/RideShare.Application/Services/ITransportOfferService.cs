@@ -12,6 +12,7 @@ public interface ITransportOfferService
     Task<ServiceResult<TransportOfferModel>> GetByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default);
     Task<TransportOfferModel?> CreateAsync(CreateUpdateTransportOfferModel model, Guid userId, CancellationToken cancellationToken = default);
     Task<ServiceResult<TransportOfferModel>> CreateResultAsync(CreateUpdateTransportOfferModel model, Guid userId, CancellationToken cancellationToken = default);
+    Task<ServiceResult<TransportOfferModel>> CloneAsync(Guid id, CloneTransportAdRequest request, Guid userId, CancellationToken cancellationToken = default);
     Task<ServiceResult> UpdateAsync(Guid id, UpdateTransportOfferRequest model, Guid userId, CancellationToken cancellationToken = default);
     Task<ServiceResult> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) =>
         DeleteAsync(id, userId, request: null, cancellationToken);

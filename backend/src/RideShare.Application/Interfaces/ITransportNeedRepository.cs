@@ -18,6 +18,7 @@ public interface ITransportNeedRepository
     Task<TransportNeed?> GetActiveEntityForUpdateAsync(Guid id, CancellationToken cancellationToken = default);
     Task<TransportNeed?> GetActiveEntityForDeleteAsync(Guid id, CancellationToken cancellationToken = default);
     Task<TransportNeed?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
+    Task<TransportNeed?> GetByIdForCloneAsync(Guid id, CancellationToken cancellationToken = default) => Task.FromResult<TransportNeed?>(null);
     Task LockForUpdateAsync(TransportNeed need, CancellationToken cancellationToken = default);
     Task<TransportNeed?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<TransportNeed>> GetFutureByScheduleForDeleteAsync(Guid scheduleId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default);

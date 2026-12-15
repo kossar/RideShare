@@ -29,6 +29,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import type { PublicUserProfileModel } from "../../api/types";
 import ReportDialog from "../../components/moderation/ReportDialog";
 import UserAvatar from "../../components/common/UserAvatar";
+import CoTravelerBadge from "../../components/reviews/CoTravelerBadge";
 import RatingBadge, { RoleRatingBadge } from "../../components/reviews/RatingBadge";
 import ReviewCard from "../../components/reviews/ReviewCard";
 import {
@@ -211,6 +212,9 @@ const PublicProfile = () => {
                       showNoReviews
                     />
                     <VerifiedEmailBadge verified={profile.emailConfirmed} />
+                    {currentUserId !== profile.id ? (
+                      <CoTravelerBadge count={profile.priorCompletedRidesWithViewer} />
+                    ) : null}
                     {(profile.noShowCount ?? 0) > 0 ? (
                       <Chip
                         size="small"

@@ -15,4 +15,16 @@ public class Vehicle : DomainEntity
     public bool IsSnapshot { get; set; }
 
     public ICollection<TransportOffer>? TransportOffers { get; set; }
+
+    public Vehicle CreateSnapshotCopyForUser(Guid userId) => new()
+    {
+        Id = Guid.Empty,
+        UserId = userId,
+        Make = Make,
+        Model = Model,
+        Color = Color,
+        DefaultSeatCount = DefaultSeatCount,
+        Number = Number,
+        IsSnapshot = true
+    };
 }

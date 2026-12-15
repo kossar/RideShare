@@ -50,6 +50,14 @@ public class UserProfileService : IUserProfileService
         var ratingStats = await _unitOfWork.Reviews.GetRoleSplitRatingStatsForUserAsync(
             userId,
             cancellationToken);
+        var priorCompletedRidesWithViewer = viewerUserId.HasValue
+            && viewerUserId.Value != Guid.Empty
+            && viewerUserId.Value != userId
+            ? await _unitOfWork.Transports.GetPriorCompletedRidesCountAsync(
+                viewerUserId.Value,
+                userId,
+                cancellationToken)
+            : 0;
 
         var filteredReviewCount = ratingStats.GetReviewCountForRole(role);
         var recentReviews = filteredReviewCount > 0
@@ -70,6 +78,7 @@ public class UserProfileService : IUserProfileService
             MemberSince = userInfo.CreatedAt,
             EmailConfirmed = userInfo.EmailConfirmed,
             CompletedRidesCount = completedRidesCount,
+            PriorCompletedRidesWithViewer = priorCompletedRidesWithViewer,
             NoShowCount = noShowCount,
             RecentReviews = recentReviews
         };

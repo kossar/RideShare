@@ -287,6 +287,7 @@ describe("Saved Vehicles & Locations management and reuse (#119)", () => {
         personCount: 1,
         availableSeatCount: 2,
         price: 10,
+        priorCompletedRidesWithViewer: 0,
         contactUnlocked: false,
         canDecide: false,
         canCancel: true,

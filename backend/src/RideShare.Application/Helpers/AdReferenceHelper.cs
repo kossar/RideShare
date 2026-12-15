@@ -1,3 +1,4 @@
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Application.Interfaces;
@@ -8,6 +9,55 @@ namespace RideShare.Application.Helpers;
 
 public static class AdReferenceHelper
 {
+    public static async Task<ServiceResult<TDto>?> ValidateAdPostingEligibilityAsync<TDto>(
+        IUnitOfWork unitOfWork,
+        Guid userId,
+        DateTime utcNow,
+        string emailVerificationMessage,
+        CancellationToken cancellationToken)
+        where TDto : notnull
+    {
+        if (!await unitOfWork.Users.IsEmailConfirmedAsync(userId, cancellationToken))
+        {
+            return ServiceResult.Forbidden<TDto>(
+                emailVerificationMessage,
+                ApiErrorCode.EmailVerificationRequired);
+        }
+
+        var cooldownUntil = await unitOfWork.Users.GetNoShowCooldownUntilAsync(userId, cancellationToken);
+        if (NoShowPolicyHelper.IsCooldownActive(cooldownUntil, utcNow))
+        {
+            return ServiceResult.Forbidden<TDto>(
+                NoShowPolicyHelper.FormatCooldownRestrictionMessage(cooldownUntil!.Value),
+                ApiErrorCode.NoShowCooldown);
+        }
+
+        return null;
+    }
+
+    public static (Guid LocationId, Location? SnapshotLocation) ResolveClonedLocation(
+        Location sourceLocation,
+        Guid userId)
+    {
+        if (!sourceLocation.IsDeleted && !sourceLocation.IsSnapshot && sourceLocation.UserId == userId)
+        {
+            return (sourceLocation.Id, null);
+        }
+
+        return (Guid.Empty, sourceLocation.CreateSnapshotCopyForUser(userId));
+    }
+
+    public static (Guid VehicleId, Vehicle? SnapshotVehicle) ResolveClonedVehicle(
+        Vehicle sourceVehicle,
+        Guid userId)
+    {
+        if (!sourceVehicle.IsDeleted && !sourceVehicle.IsSnapshot && sourceVehicle.UserId == userId)
+        {
+            return (sourceVehicle.Id, null);
+        }
+
+        return (Guid.Empty, sourceVehicle.CreateSnapshotCopyForUser(userId));
+    }
     public static async Task<Location?> LockActiveLocationAsync(
         IUnitOfWork unitOfWork,
         Guid locationId,

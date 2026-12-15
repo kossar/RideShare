@@ -17,6 +17,7 @@ const sampleProfile: PublicUserProfileModel = {
   memberSince: "2025-11-15T10:00:00Z",
   emailConfirmed: true,
   completedRidesCount: 7,
+  priorCompletedRidesWithViewer: 0,
   driverCompletedRidesCount: 5,
   passengerCompletedRidesCount: 2,
   acceptedCancellationCount: 1,

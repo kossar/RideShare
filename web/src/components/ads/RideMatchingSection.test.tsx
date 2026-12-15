@@ -93,6 +93,7 @@ const submittedMatch: TransportMatchModel = {
   availableSeatCount: 3,
   price: 15,
   description: "Sobib hästi",
+  priorCompletedRidesWithViewer: 0,
   submitter: {
     firstName: "Kati",
     lastName: "Kask",

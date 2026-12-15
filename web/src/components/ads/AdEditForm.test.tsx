@@ -12,6 +12,7 @@ const sampleOffer: TransportOfferModel = {
   userId: "user-1",
   createdAt: "2026-12-01T10:00:00Z",
   isOwner: true,
+  priorCompletedRidesWithViewer: 0,
   contactUnlocked: true,
   remainingSeatCount: 3,
   activeMatchCount: 0,

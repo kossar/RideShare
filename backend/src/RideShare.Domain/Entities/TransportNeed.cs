@@ -25,4 +25,29 @@ public class TransportNeed : DomainEntity, IRidePreferences, IUserOwned, IHasSta
     public bool? FlexiblePickup { get; set; }
 
     public ICollection<Transport>? Transports { get; set; }
+
+    public TransportNeed CloneAsActiveAd(
+        Guid ownerUserId,
+        DateTime startAtUtc,
+        Guid startLocationId,
+        Location? startLocation,
+        Guid destinationLocationId,
+        Location? destinationLocation) => new()
+        {
+            UserId = ownerUserId,
+            StartLocationId = startLocationId,
+            StartLocation = startLocation,
+            DestinationLocationId = destinationLocationId,
+            DestinationLocation = destinationLocation,
+            ScheduleId = null,
+            PersonCount = PersonCount,
+            Price = Price,
+            IsAd = true,
+            Description = Description,
+            StartAt = DateTime.SpecifyKind(startAtUtc, DateTimeKind.Utc),
+            LuggageSize = LuggageSize,
+            PetsAllowed = PetsAllowed,
+            SmokingAllowed = SmokingAllowed,
+            FlexiblePickup = FlexiblePickup
+        };
 }
