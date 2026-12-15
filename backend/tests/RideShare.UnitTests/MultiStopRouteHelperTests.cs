@@ -1,4 +1,5 @@
 using FluentAssertions;
+using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportOffer;
@@ -200,5 +201,15 @@ public class MultiStopRouteHelperTests
         requestValidator.Validate(new RequestForOfferRequest { PersonCount = 1, PickupStopId = stopA, DropoffStopId = stopB }).IsValid.Should().BeTrue();
         requestValidator.Validate(new RequestForOfferRequest { PersonCount = 1, PickupStopId = stopA, DropoffStopId = stopA }).IsValid.Should().BeFalse();
         requestValidator.Validate(new RequestForOfferRequest { PersonCount = 1, PickupStopId = Guid.Empty }).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void AdFilterParams_HasSegmentSearch_DetectsCityAndCorridorFiltersOnly()
+    {
+        new AdFilterParams { MaxPrice = 10m }.HasSegmentSearch().Should().BeFalse();
+        new AdFilterParams { OriginCity = "Paide", MaxPrice = 10m }.HasSegmentSearch().Should().BeTrue();
+        new AdFilterParams { DestinationCity = "Tartu", MaxPrice = 10m }.HasSegmentSearch().Should().BeTrue();
+        new AdFilterParams { OriginLat = 58.88, OriginLng = 25.55, MaxPrice = 10m }.HasSegmentSearch().Should().BeTrue();
+        new AdFilterParams { DestLat = 58.37, DestLng = 26.72, MaxPrice = 10m }.HasSegmentSearch().Should().BeTrue();
     }
 }

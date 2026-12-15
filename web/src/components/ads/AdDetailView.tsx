@@ -23,7 +23,10 @@ import type { MaskedLocationModel, TransportNeedModel, TransportOfferModel } fro
 import { formatVehicleTitle } from "../../helpers/adWizardHelpers";
 import {
   computeEstimatedPickupIso,
+  computeSegmentUnitPrice,
   computeStopCumulativePrices,
+  getSegmentRemainingSeats,
+  resolveInitialSegmentStopIds,
 } from "../../helpers/multiStopHelpers";
 import { estimateRouteMetrics, hasValidRouteCoordinates } from "../../helpers/routeMetrics";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
@@ -123,17 +126,29 @@ const AdDetailView = ({
       : remainingSeatCount;
   const isAllLegsFull = !isNeed && typeof maxRemainingSeats === "number" && maxRemainingSeats <= 0;
 
-  const [selectedPickupStopId, setSelectedPickupStopId] = useState<string | null>(null);
-  const [selectedDropoffStopId, setSelectedDropoffStopId] = useState<string | null>(null);
+  const initialSegmentStops = useMemo(
+    () =>
+      !isNeed
+        ? resolveInitialSegmentStopIds(location.search, offerStops)
+        : { pickupStopId: null, dropoffStopId: null },
+    [isNeed, location.search, offerStops]
+  );
+
+  const [selectedPickupStopId, setSelectedPickupStopId] = useState<string | null>(
+    () => initialSegmentStops.pickupStopId
+  );
+  const [selectedDropoffStopId, setSelectedDropoffStopId] = useState<string | null>(
+    () => initialSegmentStops.dropoffStopId
+  );
   const [timelineTrigger, setTimelineTrigger] = useState(0);
   const [trustExpanded, setTrustExpanded] = useState(false);
 
   useEffect(() => {
-    setSelectedPickupStopId(null);
-    setSelectedDropoffStopId(null);
+    setSelectedPickupStopId(initialSegmentStops.pickupStopId);
+    setSelectedDropoffStopId(initialSegmentStops.dropoffStopId);
     setTimelineTrigger(0);
     setTrustExpanded(false);
-  }, [ad.id, ad.userId]);
+  }, [ad.id, ad.userId, initialSegmentStops.dropoffStopId, initialSegmentStops.pickupStopId]);
 
   const cumulativePrices = useMemo(
     () =>
@@ -147,6 +162,61 @@ const AdDetailView = ({
         : [],
     [ad.destinationLocation, ad.price, ad.startLocation, offerStops]
   );
+
+  const selectedBoardIndex = useMemo(() => {
+    if (isNeed || offerStops.length === 0 || !selectedPickupStopId) return 0;
+    const idx = offerStops.findIndex((s) => s.id === selectedPickupStopId);
+    return idx >= 0 ? 1 + idx : 0;
+  }, [isNeed, offerStops, selectedPickupStopId]);
+
+  const selectedAlightIndex = useMemo(() => {
+    if (isNeed || offerStops.length === 0 || !selectedDropoffStopId) {
+      return offerStops.length + 1;
+    }
+    const idx = offerStops.findIndex((s) => s.id === selectedDropoffStopId);
+    return idx >= 0 && 1 + idx > selectedBoardIndex ? 1 + idx : offerStops.length + 1;
+  }, [isNeed, offerStops, selectedBoardIndex, selectedDropoffStopId]);
+
+  const hasActiveSubSegment =
+    !isNeed &&
+    offerStops.length > 0 &&
+    (selectedBoardIndex > 0 || selectedAlightIndex < offerStops.length + 1) &&
+    selectedBoardIndex < selectedAlightIndex;
+
+  const displayedSummaryPrice = hasActiveSubSegment
+    ? computeSegmentUnitPrice(
+        ad.price ?? 0,
+        ad.startLocation,
+        offerStops,
+        ad.destinationLocation,
+        selectedBoardIndex,
+        selectedAlightIndex
+      )
+    : (ad.price ?? 0);
+
+  const displayedRemainingSeats =
+    hasActiveSubSegment && legRemainingSeatCounts && legRemainingSeatCounts.length > 0
+      ? getSegmentRemainingSeats(
+          legRemainingSeatCounts,
+          selectedBoardIndex,
+          selectedAlightIndex,
+          remainingSeatCount ?? count
+        )
+      : remainingSeatCount;
+
+  const displayedPickupIso =
+    hasActiveSubSegment && selectedBoardIndex > 0
+      ? computeEstimatedPickupIso(ad.startAt, offerStops, selectedBoardIndex)
+      : ad.startAt;
+
+  const displayedStartCity =
+    selectedBoardIndex > 0
+      ? (offerStops[selectedBoardIndex - 1]?.city ?? ad.startLocation?.city ?? "")
+      : (ad.startLocation?.city ?? "");
+  const displayedDropoffCity =
+    selectedAlightIndex <= offerStops.length
+      ? (offerStops[selectedAlightIndex - 1]?.city ?? ad.destinationLocation?.city ?? "")
+      : (ad.destinationLocation?.city ?? "");
 
   const canSelectStopsFromTimeline = Boolean(
     !isNeed && !ad.isOwner && jwt && !isExpired && !isAllLegsFull
@@ -287,9 +357,13 @@ const AdDetailView = ({
                     node.pointIndex < legRemainingSeatCounts.length
                       ? legRemainingSeatCounts[node.pointIndex]
                       : null;
+                  const hasSegmentSelection =
+                    selectedPickupStopId !== null ||
+                    selectedDropoffStopId !== null ||
+                    timelineTrigger > 0;
                   const isBoardSelected =
                     !node.isDestination &&
-                    ((node.isOrigin && selectedPickupStopId === null && timelineTrigger > 0) ||
+                    ((node.isOrigin && selectedPickupStopId === null && hasSegmentSelection) ||
                       (!node.isOrigin &&
                         node.stopId != null &&
                         selectedPickupStopId === node.stopId));
@@ -297,7 +371,7 @@ const AdDetailView = ({
                     !node.isOrigin &&
                     ((node.isDestination &&
                       selectedDropoffStopId === null &&
-                      timelineTrigger > 0) ||
+                      hasSegmentSelection) ||
                       (!node.isDestination &&
                         node.stopId != null &&
                         selectedDropoffStopId === node.stopId));
@@ -410,8 +484,22 @@ const AdDetailView = ({
             {t("ads.fields.startAt")}
           </Typography>
           <Typography variant="body1">
-            {ad.startAt ? ToTextHelper.dateToText(ad.startAt, lang) : "-"}
+            {hasActiveSubSegment && selectedBoardIndex > 0
+              ? displayedPickupIso
+                ? ToTextHelper.dateToText(displayedPickupIso, lang)
+                : t("ads.stops.offsetNotSpecified")
+              : ad.startAt
+                ? ToTextHelper.dateToText(ad.startAt, lang)
+                : "-"}
           </Typography>
+          {hasActiveSubSegment ? (
+            <Typography variant="caption" color="text.secondary" display="block">
+              {t("ads.card.matchedSegment", {
+                from: displayedStartCity,
+                to: displayedDropoffCity,
+              })}
+            </Typography>
+          ) : null}
         </Grid>
 
         <Grid item xs={12} sm={4}>
@@ -420,7 +508,7 @@ const AdDetailView = ({
           </Typography>
           <Typography variant="body1">
             {hasRemaining
-              ? t("ads.card.seatsRemaining", { remaining: remainingSeatCount, total: count })
+              ? t("ads.card.seatsRemaining", { remaining: displayedRemainingSeats, total: count })
               : count}
           </Typography>
         </Grid>
@@ -432,8 +520,13 @@ const AdDetailView = ({
           <Typography variant="h6" color="primary.main">
             {isNeed
               ? `${ad.price ?? 0} €`
-              : t("ads.fields.pricePerSeatValue", { price: ad.price ?? 0 })}
+              : t("ads.fields.pricePerSeatValue", { price: displayedSummaryPrice })}
           </Typography>
+          {hasActiveSubSegment && displayedSummaryPrice !== (ad.price ?? 0) ? (
+            <Typography variant="caption" color="text.secondary" display="block">
+              {t("ads.card.fullRoutePriceHint", { price: ad.price ?? 0 })}
+            </Typography>
+          ) : null}
         </Grid>
 
         {ad.description ? (

@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TransportAdListModel } from "../../api/types";
 import { AppContextProvider } from "../../context/AppContext";
@@ -263,6 +263,101 @@ describe("RideMapView and corridor filter URL sync", () => {
     const tallinnHeading = await screen.findByText("Tallinn", { selector: "p" });
     await user.click(tallinnHeading);
     expect(await screen.findByText("Offer Detail ride-2")).toBeInTheDocument();
+  });
+
+  it("forwards matched pickup/dropoff stop IDs when tapping a mobile card or opening from map view", async () => {
+    const matchedRide: TransportAdListModel = {
+      ...ride2,
+      id: "ride-ms-1",
+      price: 20,
+      segmentPrice: 8,
+      matchedPickupStop: {
+        stopId: "stop-paide",
+        orderIndex: 0,
+        city: "Paide",
+        isRouteOrigin: false,
+        isRouteDestination: false,
+      },
+      matchedDropoffStop: {
+        stopId: "stop-poltsamaa",
+        orderIndex: 1,
+        city: "Põltsamaa",
+        isRouteOrigin: false,
+        isRouteDestination: false,
+      },
+    };
+
+    const LocationSpy = () => {
+      const loc = useLocation();
+      return <div data-testid="detail-location">{`${loc.pathname}${loc.search}`}</div>;
+    };
+
+    // 1. Mobile list tap forwards pickupStopId & dropoffStopId
+    mockMatchMedia(false);
+    const user = userEvent.setup();
+    vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [matchedRide],
+        page: 1,
+        pageSize: 10,
+        totalCount: 1,
+        totalPages: 1,
+      },
+    });
+
+    const { unmount } = render(
+      <MemoryRouter initialEntries={["/transportoffers"]}>
+        <AppThemeProvider>
+          <AppContextProvider
+            value={{
+              auth: { token: "jwt-token", firstname: "Mari", lastname: "Tamm" },
+              setState: vi.fn(),
+            }}
+          >
+            <Routes>
+              <Route path="/transportoffers" element={<TransportAdsIndex type="offer" />} />
+              <Route path="/transportoffers/:id" element={<LocationSpy />} />
+            </Routes>
+          </AppContextProvider>
+        </AppThemeProvider>
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByText("Tallinn", { selector: "p" }));
+    expect(await screen.findByTestId("detail-location")).toHaveTextContent(
+      "/transportoffers/ride-ms-1?pickupStopId=stop-paide&dropoffStopId=stop-poltsamaa"
+    );
+    unmount();
+
+    // 2. Desktop map view View action forwards pickupStopId & dropoffStopId and shows segmentPrice
+    mockMatchMedia(true);
+    render(
+      <MemoryRouter initialEntries={["/transportoffers"]}>
+        <AppThemeProvider>
+          <AppContextProvider
+            value={{
+              auth: { token: "jwt-token", firstname: "Mari", lastname: "Tamm" },
+              setState: vi.fn(),
+            }}
+          >
+            <Routes>
+              <Route path="/transportoffers" element={<TransportAdsIndex type="offer" />} />
+              <Route path="/transportoffers/:id" element={<LocationSpy />} />
+            </Routes>
+          </AppContextProvider>
+        </AppThemeProvider>
+      </MemoryRouter>
+    );
+
+    const cardTitle = await screen.findByText("Tallinn", { selector: "p" });
+    await user.click(cardTitle);
+    const viewButtons = await screen.findAllByRole("button", { name: "Vaata" });
+    await user.click(viewButtons[0]);
+    expect(await screen.findByTestId("detail-location")).toHaveTextContent(
+      "/transportoffers/ride-ms-1?pickupStopId=stop-paide&dropoffStopId=stop-poltsamaa"
+    );
   });
 
   it("round-trips corridor filter parameters through URLSearchParams and API endpoint", () => {

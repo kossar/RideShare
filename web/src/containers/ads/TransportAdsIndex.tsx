@@ -44,6 +44,7 @@ import {
   buildCreateAlertPayloadFromFilters,
   resolveCityFromFiltersOrCoords,
 } from "../../helpers/alertHelpers";
+import { buildAdDetailPath } from "../../helpers/multiStopHelpers";
 import { AlertService } from "../../services/AlertService";
 import { BaseService } from "../../services/BaseService";
 
@@ -351,7 +352,7 @@ const TransportAdsIndex = ({ type }: TransportAdsIndexProps) => {
                   onSelect={() => {
                     if (!ad.id) return;
                     if (!isDesktop && mobileView === "list") {
-                      navigate(`${basePath}/${ad.id}`);
+                      navigate(buildAdDetailPath(ad));
                       return;
                     }
                     setSelectedAdId(ad.id);
@@ -392,7 +393,7 @@ const TransportAdsIndex = ({ type }: TransportAdsIndexProps) => {
               hoveredAdId={hoveredAdId}
               focusTick={focusTick}
               onSelectAd={setSelectedAdId}
-              onOpenAd={(item) => navigate(`${basePath}/${item.id}`)}
+              onOpenAd={(item) => navigate(buildAdDetailPath(item))}
               corridor={corridor}
               visible={isDesktop || mobileView === "map"}
             />

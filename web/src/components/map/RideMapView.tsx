@@ -266,10 +266,14 @@ const RideMapView = ({
           timeEl.textContent = ToTextHelper.dateToText(item.startAt, lang);
           root.appendChild(timeEl);
 
+          const displayPrice =
+            !item.isTransportNeed && typeof item.segmentPrice === "number"
+              ? item.segmentPrice
+              : (item.price ?? 0);
           const priceEl = document.createElement("div");
           priceEl.style.fontWeight = "600";
           priceEl.style.marginBottom = "6px";
-          priceEl.textContent = `${item.price ?? 0} €`;
+          priceEl.textContent = `${displayPrice} €`;
           root.appendChild(priceEl);
 
           if (onOpenRef.current) {
@@ -465,7 +469,11 @@ const RideMapView = ({
                   color={highlightedItem.isTransportNeed ? "primary.main" : "info.main"}
                   sx={{ flexShrink: 0 }}
                 >
-                  {highlightedItem.price ?? 0} €
+                  {!highlightedItem.isTransportNeed &&
+                  typeof highlightedItem.segmentPrice === "number"
+                    ? highlightedItem.segmentPrice
+                    : (highlightedItem.price ?? 0)}{" "}
+                  €
                 </Typography>
               </Stack>
 

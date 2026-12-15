@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
 import type { TransportAdListModel } from "../../api/types";
 import { formatVehicleTitle } from "../../helpers/adWizardHelpers";
+import { buildAdDetailPath } from "../../helpers/multiStopHelpers";
 import {
   estimateRouteMetrics,
   formatDistanceKm,
@@ -328,11 +329,7 @@ const CardContainer = (props: ITransportAdCardProps) => {
               color={isNeed ? "primary" : "info"}
               size="medium"
               component={RouterLink}
-              to={
-                isNeed
-                  ? `/transportneeds/${props.transportAd.id}`
-                  : `/transportoffers/${props.transportAd.id}`
-              }
+              to={buildAdDetailPath(props.transportAd)}
               onClick={(e) => e.stopPropagation()}
               sx={{ px: 3 }}
             >
