@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using RideShare.Application.Interfaces;
+using RideShare.Domain.Identity;
 using RideShare.Infrastructure.Persistence;
 
 namespace RideShare.Infrastructure.Repositories;
@@ -15,23 +16,42 @@ public class UserRepository : IUserRepository
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
-    public Task<PublicUserBasicInfo?> GetPublicProfileInfoAsync(
+    public async Task<PublicUserBasicInfo?> GetPublicProfileInfoAsync(
         Guid userId,
         CancellationToken cancellationToken = default)
     {
         var nowOffset = _timeProvider.GetUtcNow();
-        return _dbContext.Users
+        var row = await _dbContext.Users
             .AsNoTracking()
             .Where(u => u.Id == userId
                         && !u.IsDeleted
                         && (!u.LockoutEnabled || u.LockoutEnd == null || u.LockoutEnd <= nowOffset))
-            .Select(u => new PublicUserBasicInfo(
+            .Select(u => new
+            {
                 u.Id,
                 u.FirstName,
                 u.CreatedAt,
                 u.EmailConfirmed,
-                u.AvatarUrl))
+                u.AvatarUrl,
+                u.Bio,
+                u.Chattiness,
+                u.MusicPreference,
+                u.SpokenLanguages
+            })
             .FirstOrDefaultAsync(cancellationToken);
+
+        return row == null
+            ? null
+            : new PublicUserBasicInfo(
+                row.Id,
+                row.FirstName,
+                row.CreatedAt,
+                row.EmailConfirmed,
+                row.AvatarUrl,
+                row.Bio,
+                row.Chattiness,
+                row.MusicPreference,
+                TravelerProfileRules.ParseSpokenLanguages(row.SpokenLanguages));
     }
 
     public Task<bool> IsActiveAsync(

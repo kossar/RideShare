@@ -23,6 +23,15 @@ public class ExportedProfileModel
     public string Email { get; set; } = string.Empty;
     public string? PhoneNumber { get; set; }
     public string? AvatarUrl { get; set; }
+    public string? Bio { get; set; }
+
+    [OpenApiStringEnum(typeof(EChattiness))]
+    public string? Chattiness { get; set; }
+
+    [OpenApiStringEnum(typeof(EMusicPreference))]
+    public string? MusicPreference { get; set; }
+
+    public IReadOnlyList<string>? SpokenLanguages { get; set; } = Array.Empty<string>();
     public bool EmailConfirmed { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? ModifiedAt { get; set; }

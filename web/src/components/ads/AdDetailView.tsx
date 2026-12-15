@@ -40,6 +40,7 @@ import { estimateRouteMetrics, hasValidRouteCoordinates } from "../../helpers/ro
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import UserAvatar from "../common/UserAvatar";
+import TravelerVibeChips, { hasTravelerVibe } from "../profile/TravelerVibeChips";
 import CoTravelerBadge from "../reviews/CoTravelerBadge";
 import RatingBadge, { RoleRatingBadge } from "../reviews/RatingBadge";
 import ReliabilityBadges from "../reviews/ReliabilityBadges";
@@ -738,6 +739,17 @@ const AdDetailView = ({
               reliableCompletionRatePercent={ad.poster.reliableCompletionRatePercent}
               medianResponseMinutes={ad.poster.medianResponseMinutes}
             />
+            {hasTravelerVibe(ad.poster) ? (
+              <Box data-testid="poster-traveler-vibe-chips" sx={{ pt: 0.5 }}>
+                <TravelerVibeChips
+                  chattiness={ad.poster.chattiness}
+                  musicPreference={ad.poster.musicPreference}
+                  spokenLanguages={ad.poster.spokenLanguages}
+                  size="small"
+                  maxLanguages={3}
+                />
+              </Box>
+            ) : null}
             {ad.userId ? (
               <Box sx={{ pt: 0.5 }}>
                 <Button

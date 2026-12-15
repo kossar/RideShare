@@ -1,3 +1,5 @@
+using RideShare.Domain.Enums;
+
 namespace RideShare.Application.Interfaces;
 
 public sealed record PublicUserBasicInfo(
@@ -5,7 +7,11 @@ public sealed record PublicUserBasicInfo(
     string FirstName,
     DateTime CreatedAt,
     bool EmailConfirmed,
-    string? AvatarUrl = null);
+    string? AvatarUrl = null,
+    string? Bio = null,
+    EChattiness? Chattiness = null,
+    EMusicPreference? MusicPreference = null,
+    IReadOnlyList<string>? SpokenLanguages = null);
 
 public interface IUserRepository
 {

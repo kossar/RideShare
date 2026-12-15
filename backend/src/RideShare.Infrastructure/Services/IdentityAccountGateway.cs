@@ -138,6 +138,11 @@ public sealed class IdentityAccountGateway : IIdentityAccountGateway
         {
             appUser.PreferredLocale = input.PreferredLocale;
         }
+        appUser.UpdateTravelerProfile(
+            input.Bio,
+            input.Chattiness,
+            input.MusicPreference,
+            input.SpokenLanguages);
         appUser.ModifiedAt = input.ModifiedAtUtc;
 
         var updateResult = await _userManager.UpdateAsync(appUser);
@@ -351,6 +356,7 @@ public sealed class IdentityAccountGateway : IIdentityAccountGateway
         appUser.PhoneNumber = null;
         appUser.PreferredLocale = null;
         appUser.AvatarUrl = null;
+        appUser.ClearTravelerProfile();
         appUser.PhoneNumberConfirmed = false;
         appUser.EmailConfirmed = false;
         appUser.IsDeleted = true;
@@ -398,7 +404,11 @@ public sealed class IdentityAccountGateway : IIdentityAccountGateway
             user.EmailConfirmed,
             user.IsDeleted,
             user.NoShowCooldownUntilUtc,
-            user.AvatarUrl);
+            user.AvatarUrl,
+            user.Bio,
+            user.Chattiness,
+            user.MusicPreference,
+            TravelerProfileRules.ParseSpokenLanguages(user.SpokenLanguages));
 
     private static string[] ExtractIdentityErrors(IdentityResult result, string fallback)
     {

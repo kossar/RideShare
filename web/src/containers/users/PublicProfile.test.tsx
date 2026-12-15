@@ -466,4 +466,54 @@ describe("PublicProfile page", () => {
       await screen.findByText(/Selles rollis pole veel kirjalikke hinnanguid\./i)
     ).toBeInTheDocument();
   });
+
+  it("renders traveler bio, vibe chips, and spoken languages even with zero reviews in ET and EN", async () => {
+    const zeroReviewProfile: PublicUserProfileModel = {
+      ...sampleProfile,
+      reviewCount: 0,
+      driverReviewCount: 0,
+      passengerReviewCount: 0,
+      averageRating: null,
+      driverAverageRating: null,
+      passengerAverageRating: null,
+      bio: "Täpne Tallinn–Tartu sõitja, kohvipeatused sobivad.",
+      chattiness: "Moderate",
+      musicPreference: "OpenToRequests",
+      spokenLanguages: ["et", "en", "fi"],
+      recentReviews: {
+        items: [],
+        page: 1,
+        pageSize: 10,
+        totalCount: 0,
+        totalPages: 0,
+        hasMore: false,
+      },
+    };
+
+    vi.spyOn(UserService, "getPublicProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: zeroReviewProfile,
+    });
+
+    renderPublicProfile();
+
+    expect(
+      await screen.findByText("Täpne Tallinn–Tartu sõitja, kohvipeatused sobivad.")
+    ).toBeInTheDocument();
+    expect(screen.getByText("Mõõdukas vestlus")).toBeInTheDocument();
+    expect(screen.getByText("Avatud soovidele")).toBeInTheDocument();
+    expect(screen.getByTestId("public-profile-traveler-section")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Sellel kasutajal pole veel kirjalikke hinnanguid/i)
+    ).toBeInTheDocument();
+
+    await act(async () => {
+      await setAppLanguage("en");
+    });
+
+    expect(screen.getByText("About this traveler")).toBeInTheDocument();
+    expect(screen.getByText("Easygoing chat")).toBeInTheDocument();
+    expect(screen.getByText("Open to requests")).toBeInTheDocument();
+  });
 });

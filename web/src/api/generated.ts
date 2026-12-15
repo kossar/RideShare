@@ -1501,6 +1501,12 @@ export interface components {
             firstName: string;
             lastName?: string | null;
             avatarUrl?: string | null;
+            bio?: string | null;
+            /** @enum {string|null} */
+            chattiness?: "Quiet" | "Moderate" | "Chatty" | null;
+            /** @enum {string|null} */
+            musicPreference?: "NoMusic" | "DriversChoice" | "OpenToRequests" | null;
+            spokenLanguages?: string[] | null;
             email?: string | null;
             phoneNumber?: string | null;
             contactUnlocked: boolean;
@@ -1983,6 +1989,12 @@ export interface components {
             email: string;
             phoneNumber?: string | null;
             avatarUrl?: string | null;
+            bio?: string | null;
+            /** @enum {string|null} */
+            chattiness?: "Quiet" | "Moderate" | "Chatty" | null;
+            /** @enum {string|null} */
+            musicPreference?: "NoMusic" | "DriversChoice" | "OpenToRequests" | null;
+            spokenLanguages?: string[] | null;
             emailConfirmed: boolean;
             /** Format: date-time */
             createdAt: string;
@@ -2101,6 +2113,12 @@ export interface components {
             id: string;
             firstName: string;
             avatarUrl?: string | null;
+            bio?: string | null;
+            /** @enum {string|null} */
+            chattiness?: "Quiet" | "Moderate" | "Chatty" | null;
+            /** @enum {string|null} */
+            musicPreference?: "NoMusic" | "DriversChoice" | "OpenToRequests" | null;
+            spokenLanguages?: string[] | null;
             /** Format: date-time */
             memberSince: string;
             emailConfirmed: boolean;
@@ -2173,6 +2191,12 @@ export interface components {
             phoneNumber?: string | null;
             preferredLocale?: string | null;
             deviceName?: string | null;
+            bio?: string | null;
+            /** @enum {string|null} */
+            chattiness?: "Quiet" | "Moderate" | "Chatty" | null;
+            /** @enum {string|null} */
+            musicPreference?: "NoMusic" | "DriversChoice" | "OpenToRequests" | null;
+            spokenLanguages?: string[] | null;
         };
         "RideShare.Application.DTOs.Identity.UserProfile": {
             /** Format: uuid */
@@ -2183,6 +2207,12 @@ export interface components {
             phoneNumber?: string | null;
             preferredLocale?: string | null;
             avatarUrl?: string | null;
+            bio?: string | null;
+            /** @enum {string|null} */
+            chattiness?: "Quiet" | "Moderate" | "Chatty" | null;
+            /** @enum {string|null} */
+            musicPreference?: "NoMusic" | "DriversChoice" | "OpenToRequests" | null;
+            spokenLanguages?: string[] | null;
             /** Format: date-time */
             createdAt: string;
             emailConfirmed: boolean;

@@ -10,6 +10,7 @@ using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
+using RideShare.Domain.Identity;
 using RideShare.Domain.ValueObjects;
 using RideShare.Infrastructure.Persistence;
 
@@ -2446,6 +2447,10 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                     FirstName = t.User.FirstName,
                     LastName = t.User.LastName,
                     AvatarUrl = t.User.AvatarUrl,
+                    Bio = t.User.Bio,
+                    Chattiness = TravelerProfileRules.FormatChattiness(t.User.Chattiness),
+                    MusicPreference = TravelerProfileRules.FormatMusicPreference(t.User.MusicPreference),
+                    SpokenLanguages = TravelerProfileRules.ParseSpokenLanguages(t.User.SpokenLanguages),
                     Email = t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed
                         ? t.User.Email
                         : null,

@@ -4,10 +4,12 @@ import PhotoCameraIcon from "@mui/icons-material/PhotoCamera";
 import {
   Alert,
   AlertTitle,
+  Autocomplete,
   Box,
   Button,
   Card,
   CardContent,
+  Chip,
   CircularProgress,
   Container,
   Dialog,
@@ -16,6 +18,7 @@ import {
   DialogContentText,
   DialogTitle,
   Divider,
+  MenuItem,
   Skeleton,
   Stack,
   Tab,
@@ -25,9 +28,10 @@ import {
 } from "@mui/material";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import type { Chattiness, MusicPreference } from "../../api/types";
 import Errors from "../../components/Errors";
 import UserAvatar from "../../components/common/UserAvatar";
 import ActiveSessionsSection from "../../components/profile/ActiveSessionsSection";
@@ -42,6 +46,17 @@ import VerifiedEmailBadge from "../../components/reviews/VerifiedEmailBadge";
 import { AppContext } from "../../context/AppContext";
 import { EMPTY_AUTH } from "../../helpers/authStorage";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
+import {
+  CHATTINESS_OPTIONS,
+  formatSpokenLanguageChipLabel,
+  formatSpokenLanguageOptionLabel,
+  getChattinessLabel,
+  getMusicPreferenceLabel,
+  getTravelerLanguageOptions,
+  MAX_BIO_LENGTH,
+  MAX_SPOKEN_LANGUAGES,
+  MUSIC_PREFERENCE_OPTIONS,
+} from "../../helpers/travelerProfileHelpers";
 import { normalizeLanguage } from "../../i18n";
 import { AccountService } from "../../services/AccountService";
 import { createProfileSchema, ProfileFormValues } from "../../validation/schemas";
@@ -103,10 +118,12 @@ const Profile = () => {
   const schema = useMemo(() => createProfileSchema(t), [t]);
 
   const {
+    control,
     register,
     handleSubmit,
     reset,
     trigger,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<ProfileFormValues>({
     resolver: zodResolver(schema),
@@ -115,8 +132,19 @@ const Profile = () => {
       lastName: "",
       email: "",
       phoneNumber: "",
+      bio: "",
+      chattiness: "",
+      musicPreference: "",
+      spokenLanguages: [],
     },
   });
+
+  const watchedBio = watch("bio") ?? "";
+  const watchedSpokenLanguages = watch("spokenLanguages");
+  const languageOptions = useMemo(
+    () => getTravelerLanguageOptions(watchedSpokenLanguages),
+    [watchedSpokenLanguages]
+  );
 
   const errorsRef = useRef(errors);
   errorsRef.current = errors;
@@ -165,6 +193,10 @@ const Profile = () => {
         lastName: result.data.lastName ?? "",
         email: result.data.email ?? "",
         phoneNumber: result.data.phoneNumber ?? "",
+        bio: result.data.bio ?? "",
+        chattiness: result.data.chattiness ?? "",
+        musicPreference: result.data.musicPreference ?? "",
+        spokenLanguages: result.data.spokenLanguages ?? [],
       });
     } else {
       setLoadError(result.messages?.filter(Boolean).join(" ") || "");
@@ -194,6 +226,12 @@ const Profile = () => {
         lastName: values.lastName.trim(),
         email: values.email.trim(),
         phoneNumber: values.phoneNumber?.trim() || null,
+        bio: values.bio?.trim() || null,
+        chattiness: values.chattiness ? (values.chattiness as Chattiness) : null,
+        musicPreference: values.musicPreference
+          ? (values.musicPreference as MusicPreference)
+          : null,
+        spokenLanguages: values.spokenLanguages ?? [],
       },
       token
     );
@@ -217,6 +255,10 @@ const Profile = () => {
         lastName: updatedLastName,
         email: result.data.email ?? values.email.trim(),
         phoneNumber: result.data.phoneNumber ?? "",
+        bio: result.data.bio ?? "",
+        chattiness: result.data.chattiness ?? "",
+        musicPreference: result.data.musicPreference ?? "",
+        spokenLanguages: result.data.spokenLanguages ?? [],
       });
       setEmailConfirmed(Boolean(result.data.emailConfirmed));
       setNoShowCooldownUntilUtc(result.data.noShowCooldownUntilUtc ?? null);
@@ -636,6 +678,127 @@ const Profile = () => {
                 helperText={errors.email?.message}
                 {...register("email")}
               />
+
+              <Divider sx={{ my: 3 }} />
+
+              <Box data-testid="traveler-profile-section">
+                <Typography variant="h6" gutterBottom>
+                  {t("profile.traveler.sectionTitle")}
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+                  {t("profile.traveler.sectionDescription")}
+                </Typography>
+
+                <TextField
+                  id="profile-bio"
+                  label={t("profile.traveler.bioLabel")}
+                  placeholder={t("profile.traveler.bioPlaceholder")}
+                  multiline
+                  minRows={2}
+                  maxRows={4}
+                  fullWidth
+                  error={Boolean(errors.bio)}
+                  helperText={
+                    errors.bio?.message ??
+                    t("profile.traveler.bioCounter", {
+                      count: watchedBio.length,
+                      max: MAX_BIO_LENGTH,
+                    })
+                  }
+                  inputProps={{ maxLength: MAX_BIO_LENGTH + 50 }}
+                  {...register("bio")}
+                />
+
+                <Stack direction={{ xs: "column", sm: "row" }} spacing={2} sx={{ mt: 1 }}>
+                  <Controller
+                    name="chattiness"
+                    control={control}
+                    render={({ field }) => (
+                      <TextField
+                        {...field}
+                        value={field.value ?? ""}
+                        select
+                        id="profile-chattiness"
+                        label={t("profile.traveler.chattinessLabel")}
+                        fullWidth
+                      >
+                        <MenuItem value="">{t("profile.traveler.notSpecified")}</MenuItem>
+                        {CHATTINESS_OPTIONS.map((opt) => (
+                          <MenuItem key={opt} value={opt}>
+                            {getChattinessLabel(opt, t)}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                    )}
+                  />
+
+                  <Controller
+                    name="musicPreference"
+                    control={control}
+                    render={({ field }) => (
+                      <TextField
+                        {...field}
+                        value={field.value ?? ""}
+                        select
+                        id="profile-musicPreference"
+                        label={t("profile.traveler.musicLabel")}
+                        fullWidth
+                      >
+                        <MenuItem value="">{t("profile.traveler.notSpecified")}</MenuItem>
+                        {MUSIC_PREFERENCE_OPTIONS.map((opt) => (
+                          <MenuItem key={opt} value={opt}>
+                            {getMusicPreferenceLabel(opt, t)}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                    )}
+                  />
+                </Stack>
+
+                <Controller
+                  name="spokenLanguages"
+                  control={control}
+                  render={({ field }) => (
+                    <Autocomplete
+                      multiple
+                      id="profile-spokenLanguages"
+                      options={languageOptions}
+                      value={field.value ?? []}
+                      onChange={(_event, nextValue) => {
+                        field.onChange(nextValue.slice(0, MAX_SPOKEN_LANGUAGES));
+                      }}
+                      getOptionLabel={(code) => formatSpokenLanguageOptionLabel(code, lang)}
+                      getOptionDisabled={(option) =>
+                        (field.value?.length ?? 0) >= MAX_SPOKEN_LANGUAGES &&
+                        !(field.value ?? []).includes(option)
+                      }
+                      renderTags={(value, getTagProps) =>
+                        value.map((option, index) => (
+                          <Chip
+                            {...getTagProps({ index })}
+                            key={option}
+                            size="small"
+                            label={formatSpokenLanguageChipLabel(option, lang)}
+                          />
+                        ))
+                      }
+                      renderInput={(params) => (
+                        <TextField
+                          {...params}
+                          label={t("profile.traveler.languagesLabel")}
+                          placeholder={t("profile.traveler.languagesPlaceholder")}
+                          error={Boolean(errors.spokenLanguages)}
+                          helperText={
+                            errors.spokenLanguages?.message ??
+                            t("profile.traveler.languagesHint", { max: MAX_SPOKEN_LANGUAGES })
+                          }
+                        />
+                      )}
+                      sx={{ mt: 1 }}
+                    />
+                  )}
+                />
+              </Box>
 
               {backendErrors.length > 0 ? <Errors messages={backendErrors} /> : null}
 

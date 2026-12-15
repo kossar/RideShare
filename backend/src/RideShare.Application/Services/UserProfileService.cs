@@ -3,6 +3,7 @@ using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Review;
 using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
+using RideShare.Domain.Identity;
 
 namespace RideShare.Application.Services;
 
@@ -75,6 +76,10 @@ public class UserProfileService : IUserProfileService
             Id = userInfo.Id,
             FirstName = userInfo.FirstName,
             AvatarUrl = userInfo.AvatarUrl,
+            Bio = userInfo.Bio,
+            Chattiness = TravelerProfileRules.FormatChattiness(userInfo.Chattiness),
+            MusicPreference = TravelerProfileRules.FormatMusicPreference(userInfo.MusicPreference),
+            SpokenLanguages = userInfo.SpokenLanguages ?? Array.Empty<string>(),
             MemberSince = userInfo.CreatedAt,
             EmailConfirmed = userInfo.EmailConfirmed,
             CompletedRidesCount = completedRidesCount,

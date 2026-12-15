@@ -1,6 +1,9 @@
 using FluentValidation;
 using RideShare.Application.Common;
 using RideShare.Application.DTOs.Identity;
+using RideShare.Application.Helpers;
+using RideShare.Domain.Enums;
+using RideShare.Domain.Identity;
 
 namespace RideShare.Application.Validators;
 
@@ -34,5 +37,34 @@ public class UpdateProfileRequestValidator : AbstractValidator<UpdateProfileRequ
         RuleFor(x => x.DeviceName)
             .MaximumLength(256)
             .When(x => !string.IsNullOrWhiteSpace(x.DeviceName));
+
+        RuleFor(x => x.Bio)
+            .Must(bio =>
+            {
+                var sanitized = TravelerProfileRules.SanitizeBio(bio);
+                return sanitized == null || sanitized.Length <= TravelerProfileRules.MaxBioLength;
+            })
+            .WithMessage($"Bio cannot exceed {TravelerProfileRules.MaxBioLength} characters.")
+            .When(x => x.Bio != null);
+
+        RuleFor(x => x.Chattiness)
+            .Must(value => EnumParsingHelper.TryParseOptionalNamed<EChattiness>(value, out _))
+            .WithMessage("Chattiness must be one of: Quiet, Moderate, Chatty.")
+            .When(x => x.Chattiness != null);
+
+        RuleFor(x => x.MusicPreference)
+            .Must(value => EnumParsingHelper.TryParseOptionalNamed<EMusicPreference>(value, out _))
+            .WithMessage("MusicPreference must be one of: NoMusic, DriversChoice, OpenToRequests.")
+            .When(x => x.MusicPreference != null);
+
+        RuleFor(x => x.SpokenLanguages)
+            .Must(langs => langs!.Count <= TravelerProfileRules.MaxSpokenLanguagesCount)
+            .WithMessage($"At most {TravelerProfileRules.MaxSpokenLanguagesCount} spoken languages are allowed.")
+            .When(x => x.SpokenLanguages != null);
+
+        RuleForEach(x => x.SpokenLanguages)
+            .Must(TravelerProfileRules.IsValidLanguageCode)
+            .WithMessage("SpokenLanguages entries must be valid ISO 639-1 two-letter language codes (e.g. 'et', 'en').")
+            .When(x => x.SpokenLanguages != null);
     }
 }

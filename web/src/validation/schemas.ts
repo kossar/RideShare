@@ -62,6 +62,10 @@ export function createProfileSchema(t: TFunction = defaultT) {
     lastName: z.string().trim().min(1, t("validation.lastNameRequired")).max(128),
     email: z.string().trim().email(t("validation.emailInvalid")).max(128),
     phoneNumber: z.string().trim().max(64, t("validation.phoneTooLong")).optional(),
+    bio: z.string().trim().max(300, t("validation.bioTooLong")).optional(),
+    chattiness: z.enum(["", "Quiet", "Moderate", "Chatty"]).optional(),
+    musicPreference: z.enum(["", "NoMusic", "DriversChoice", "OpenToRequests"]).optional(),
+    spokenLanguages: z.array(z.string()).max(10, t("validation.spokenLanguagesMax")).optional(),
   });
 }
 

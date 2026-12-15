@@ -153,6 +153,29 @@
     "exportButton": "Laadi minu andmed alla",
     "exportSuccess": "Sinu andmete eksport on alla laaditud.",
     "exportFailed": "Andmete allalaadimine ebaõnnestus. Palun proovi uuesti.",
+    "traveler": {
+      "sectionTitle": "Reisija profiil",
+      "sectionDescription": "Lisa lühike tutvustus, vestluse ja muusika eelistus ning keeled, mida räägid, et kaassõitjad tunneksid end kindlamalt.",
+      "bioLabel": "Lühitutvustus",
+      "bioPlaceholder": "Nt täpne Tallinn–Tartu sõitja, teen meeleldi lühikese kohvipeatuse.",
+      "bioCounter": "{{count}}/{{max}}",
+      "chattinessLabel": "Vestluseelistus",
+      "musicLabel": "Muusikaeelistus",
+      "languagesLabel": "Räägitavad keeled",
+      "languagesPlaceholder": "Vali keeled",
+      "languagesHint": "Vali kuni {{max}} keelt.",
+      "notSpecified": "Määramata",
+      "chattiness": {
+        "Quiet": "Vaikne sõit",
+        "Moderate": "Mõõdukas vestlus",
+        "Chatty": "Jutukas"
+      },
+      "music": {
+        "NoMusic": "Muusikata",
+        "DriversChoice": "Juhi valik",
+        "OpenToRequests": "Avatud soovidele"
+      }
+    },
     "avatar": {
       "title": "Profiilipilt",
       "hint": "JPEG, PNG või WebP kuni 2 MB.",
@@ -919,6 +942,8 @@
     "lastNameMin": "Perekonnanimi peab olema vähemalt 2 tähemärki",
     "phoneRequired": "Telefoninumber on kohustuslik",
     "phoneTooLong": "Telefoninumber on liiga pikk",
+    "bioTooLong": "Tutvustus ei tohi ületada 300 tähemärki",
+    "spokenLanguagesMax": "Saad valida kuni 10 keelt",
     "countryRequired": "Riik on kohustuslik",
     "startCountryRequired": "Alguskoha riik on kohustuslik",
     "destCountryRequired": "Sihtkoha riik on kohustuslik",
@@ -1195,7 +1220,10 @@
     "noShowCountLabel": "Mitteilmumisi",
     "viewFullProfile": "Vaata kogu profiili",
     "noShowsBadge_one": "{{count}} mitteilmumine",
-    "noShowsBadge_other": "{{count}} mitteilmumist"
+    "noShowsBadge_other": "{{count}} mitteilmumist",
+    "aboutTitle": "Reisija tutvustus",
+    "languagesLabel": "Keeled",
+    "vibeLabel": "Sõidumeeleolu"
   },
   "reliability": {
     "completionRateChip": "{{rate}}% täituvus",

@@ -153,6 +153,29 @@
     "exportButton": "Download my data",
     "exportSuccess": "Your data export has been downloaded.",
     "exportFailed": "Failed to download your data. Please try again.",
+    "traveler": {
+      "sectionTitle": "Traveler profile",
+      "sectionDescription": "Share a short bio, conversation and music vibe, and languages you speak so fellow travelers know what to expect.",
+      "bioLabel": "Short bio",
+      "bioPlaceholder": "E.g., Punctual Tallinn–Tartu commuter, happy to share coffee stops.",
+      "bioCounter": "{{count}}/{{max}}",
+      "chattinessLabel": "Conversation vibe",
+      "musicLabel": "Music preference",
+      "languagesLabel": "Spoken languages",
+      "languagesPlaceholder": "Select languages",
+      "languagesHint": "Select up to {{max}} languages.",
+      "notSpecified": "Not specified",
+      "chattiness": {
+        "Quiet": "Quiet ride",
+        "Moderate": "Easygoing chat",
+        "Chatty": "Love to chat"
+      },
+      "music": {
+        "NoMusic": "No music",
+        "DriversChoice": "Driver's choice",
+        "OpenToRequests": "Open to requests"
+      }
+    },
     "avatar": {
       "title": "Profile photo",
       "hint": "JPEG, PNG, or WebP up to 2 MB.",
@@ -919,6 +942,8 @@
     "lastNameMin": "Last name must be at least 2 characters",
     "phoneRequired": "Phone number is required",
     "phoneTooLong": "Phone number is too long",
+    "bioTooLong": "Bio cannot exceed 300 characters",
+    "spokenLanguagesMax": "You can select at most 10 spoken languages",
     "countryRequired": "Country is required",
     "startCountryRequired": "Origin country is required",
     "destCountryRequired": "Destination country is required",
@@ -1195,7 +1220,10 @@
     "noShowCountLabel": "No-shows",
     "viewFullProfile": "View full profile",
     "noShowsBadge_one": "{{count}} no-show reported",
-    "noShowsBadge_other": "{{count}} no-shows reported"
+    "noShowsBadge_other": "{{count}} no-shows reported",
+    "aboutTitle": "About this traveler",
+    "languagesLabel": "Speaks",
+    "vibeLabel": "Ride vibe"
   },
   "reliability": {
     "completionRateChip": "{{rate}}% completion",

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
+using RideShare.Domain.Identity;
 using RideShare.Infrastructure.Persistence;
 
 namespace RideShare.Infrastructure.Repositories;
@@ -20,27 +21,48 @@ public sealed class AccountDataExportRepository : IAccountDataExportRepository
         Guid userId,
         CancellationToken cancellationToken = default)
     {
-        var profile = await _dbContext.Users
+        var profileRow = await _dbContext.Users
             .AsNoTracking()
             .Where(u => u.Id == userId && !u.IsDeleted)
-            .Select(u => new ExportedProfileModel
+            .Select(u => new
             {
-                Id = u.Id,
-                FirstName = u.FirstName,
-                LastName = u.LastName,
+                u.Id,
+                u.FirstName,
+                u.LastName,
                 Email = u.Email ?? string.Empty,
-                PhoneNumber = u.PhoneNumber,
-                AvatarUrl = u.AvatarUrl,
-                EmailConfirmed = u.EmailConfirmed,
-                CreatedAt = u.CreatedAt,
-                ModifiedAt = u.ModifiedAt
+                u.PhoneNumber,
+                u.AvatarUrl,
+                u.Bio,
+                u.Chattiness,
+                u.MusicPreference,
+                u.SpokenLanguages,
+                u.EmailConfirmed,
+                u.CreatedAt,
+                u.ModifiedAt
             })
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (profile == null)
+        if (profileRow == null)
         {
             return null;
         }
+
+        var profile = new ExportedProfileModel
+        {
+            Id = profileRow.Id,
+            FirstName = profileRow.FirstName,
+            LastName = profileRow.LastName,
+            Email = profileRow.Email,
+            PhoneNumber = profileRow.PhoneNumber,
+            AvatarUrl = profileRow.AvatarUrl,
+            Bio = profileRow.Bio,
+            Chattiness = TravelerProfileRules.FormatChattiness(profileRow.Chattiness),
+            MusicPreference = TravelerProfileRules.FormatMusicPreference(profileRow.MusicPreference),
+            SpokenLanguages = TravelerProfileRules.ParseSpokenLanguages(profileRow.SpokenLanguages),
+            EmailConfirmed = profileRow.EmailConfirmed,
+            CreatedAt = profileRow.CreatedAt,
+            ModifiedAt = profileRow.ModifiedAt
+        };
 
         var vehicles = await _dbContext.Vehicle
             .AsNoTracking()

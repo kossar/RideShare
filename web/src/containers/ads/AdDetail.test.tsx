@@ -959,4 +959,43 @@ describe("AdDetail page", () => {
     expect(await screen.findByText("Sinine Skoda Octavia")).toBeInTheDocument();
     expect(screen.queryByText(/123ABC/i)).not.toBeInTheDocument();
   });
+
+  it("surfaces compact traveler vibe and spoken language chips on the poster summary", async () => {
+    const offerWithVibe: TransportOfferModel = {
+      ...baseOffer,
+      poster: {
+        ...baseOffer.poster!,
+        bio: "Early commuter",
+        chattiness: "Chatty",
+        musicPreference: "DriversChoice",
+        spokenLanguages: ["et", "en", "fi", "de"],
+      },
+    };
+
+    vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: offerWithVibe,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-token", firstname: "Mari", lastname: "Kask" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const chipsBox = await screen.findByTestId("poster-traveler-vibe-chips");
+    expect(chipsBox).toHaveTextContent("Jutukas");
+    expect(chipsBox).toHaveTextContent("Juhi valik");
+    expect(chipsBox).toHaveTextContent("+1");
+  });
 });
