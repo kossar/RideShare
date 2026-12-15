@@ -1,4 +1,5 @@
 using FluentValidation;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.Helpers;
 
@@ -24,9 +25,19 @@ public class AdFilterParamsValidator : AbstractValidator<AdFilterParams>
             .InclusiveBetween(1, 50)
             .When(x => x.MinSeats.HasValue);
 
+        RuleFor(x => x.FromDate)
+            .Must(d => !d!.Value.IsUnspecified)
+            .WithMessage("FromDate must specify an explicit UTC offset or be in 'yyyy-MM-dd' format.")
+            .When(x => x.FromDate.HasValue);
+
+        RuleFor(x => x.ToDate)
+            .Must(d => !d!.Value.IsUnspecified)
+            .WithMessage("ToDate must specify an explicit UTC offset or be in 'yyyy-MM-dd' format.")
+            .When(x => x.ToDate.HasValue);
+
         RuleFor(x => x)
-            .Must(x => AdFilterParams.ToUtc(x.FromDate!.Value) <= AdFilterParams.ToUtc(x.ToDate!.Value))
-            .When(x => x.FromDate.HasValue && x.ToDate.HasValue)
+            .Must(x => IsValidDateRange(x.FromDate!.Value, x.ToDate!.Value))
+            .When(x => x.FromDate.HasValue && x.ToDate.HasValue && !x.FromDate.Value.IsUnspecified && !x.ToDate.Value.IsUnspecified)
             .WithMessage("FromDate must be less than or equal to ToDate.");
 
         RuleFor(x => x.OriginLat)
@@ -55,19 +66,63 @@ public class AdFilterParamsValidator : AbstractValidator<AdFilterParams>
             .When(x => x.MaxDetourKm.HasValue);
 
         RuleFor(x => x)
-            .Must(x =>
-            {
-                var count = (x.OriginLat.HasValue ? 1 : 0)
-                    + (x.OriginLng.HasValue ? 1 : 0)
-                    + (x.DestLat.HasValue ? 1 : 0)
-                    + (x.DestLng.HasValue ? 1 : 0);
-                return count is 0 or 4;
-            })
-            .WithMessage("OriginLat, OriginLng, DestLat, and DestLng must all be provided together.");
+            .Must(x => x.OriginLat.HasValue == x.OriginLng.HasValue)
+            .WithMessage("OriginLat and OriginLng must both be provided together.");
+
+        RuleFor(x => x)
+            .Must(x => x.DestLat.HasValue == x.DestLng.HasValue)
+            .WithMessage("DestLat and DestLng must both be provided together.");
+
+        RuleFor(x => x)
+            .Must(HaveDistinctSearchEndpoints)
+            .WithMessage("Origin and destination cannot be identical.");
+
+        RuleFor(x => x.SortBy)
+            .Must(AdFilterParams.IsValidSortBy)
+            .WithMessage("SortBy must be one of: newest, startAtAsc, priceAsc, priceDesc.")
+            .When(x => !string.IsNullOrWhiteSpace(x.SortBy));
 
         RuleFor(x => x.LuggageSize)
             .Must(RidePreferenceHelper.IsValidLuggageSize)
             .WithMessage("LuggageSize must be one of: None, Small, Medium, Large.")
             .When(x => !string.IsNullOrWhiteSpace(x.LuggageSize));
+
+        RuleFor(x => x.MinRating)
+            .Must(v => double.IsFinite(v!.Value))
+            .WithMessage("MinRating must be a finite number.")
+            .InclusiveBetween(1.0, 5.0)
+            .When(x => x.MinRating.HasValue);
+    }
+
+    internal static bool IsValidDateRange(ApiDateInput fromDate, ApiDateInput toDate)
+    {
+        var fromUtc = fromDate.UtcDateTime;
+        var (toBound, isExclusive) = ApiDateInput.GetToDateBound(toDate.Value, toDate.IsDateOnly);
+        return isExclusive ? fromUtc < toBound : fromUtc <= toBound;
+    }
+
+    private static bool HaveDistinctSearchEndpoints(AdFilterParams filter)
+    {
+        if (!string.IsNullOrWhiteSpace(filter.OriginCity)
+            && !string.IsNullOrWhiteSpace(filter.DestinationCity)
+            && string.Equals(
+                filter.OriginCity.Trim(),
+                filter.DestinationCity.Trim(),
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (filter.HasFullCorridorSearch()
+            && EntityComparisonHelper.AreCoordinatesIdentical(
+                filter.OriginLat,
+                filter.OriginLng,
+                filter.DestLat,
+                filter.DestLng))
+        {
+            return false;
+        }
+
+        return true;
     }
 }

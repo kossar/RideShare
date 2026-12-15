@@ -9,6 +9,8 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using RideShare.API.Configuration;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Infrastructure.Persistence;
@@ -26,7 +28,10 @@ public class RefreshTokenTests : IClassFixture<RideShareWebApplicationFactory>
         _factory = factory;
     }
 
-    private WebApplicationFactory<Program> CreateIsolatedFactory(bool enableRateLimit = false, int permitLimit = 10)
+    private WebApplicationFactory<Program> CreateIsolatedFactory(
+        bool enableRateLimit = false,
+        int permitLimit = 10,
+        TimeProvider? timeProvider = null)
     {
         return _factory.WithWebHostBuilder(builder =>
         {
@@ -36,6 +41,15 @@ public class RefreshTokenTests : IClassFixture<RideShareWebApplicationFactory>
                 builder.UseSetting("RateLimiting:Enabled", "true");
                 builder.UseSetting("RateLimiting:AuthPermitLimit", permitLimit.ToString(CultureInfo.InvariantCulture));
                 builder.UseSetting("RateLimiting:AuthWindowSeconds", "60");
+            }
+
+            if (timeProvider != null)
+            {
+                builder.ConfigureServices(services =>
+                {
+                    services.RemoveAll<TimeProvider>();
+                    services.AddSingleton(timeProvider);
+                });
             }
         });
     }
@@ -51,8 +65,8 @@ public class RefreshTokenTests : IClassFixture<RideShareWebApplicationFactory>
             Email = email,
             Password = password,
             PasswordConfirmation = password,
-            Firstname = "Test",
-            Lastname = "User",
+            FirstName = "Test",
+            LastName = "User",
             DeviceName = deviceName
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -195,6 +209,190 @@ public class RefreshTokenTests : IClassFixture<RideShareWebApplicationFactory>
     }
 
     [Fact]
+    public async Task Refresh_DroppedResponseRetryWithinGraceWindow_ReturnsSuccessorAndPreservesSession()
+    {
+        var clock = new MutableTimeProvider();
+        using var factory = CreateIsolatedFactory(timeProvider: clock);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var email = $"rt_grace_ok_{Guid.NewGuid():N}@test.ee";
+
+        var initial = await RegisterUserAsync(client, email, deviceName: "iPhone 15 Pro");
+
+        // Attempt 1 succeeds on server, response assumed dropped on cellular network
+        var firstResp = await client.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = initial.RefreshToken
+        });
+        firstResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var firstRotated = (await firstResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+
+        // Client retries with the same refresh token 10 seconds later (inside 30s grace window)
+        clock.Advance(TimeSpan.FromSeconds(10));
+        var retryResp = await client.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = initial.RefreshToken
+        });
+        retryResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var retryRotated = (await retryResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+        retryRotated.RefreshToken.Should().Be(firstRotated.RefreshToken);
+
+        // Authenticated requests and session listing remain intact
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", retryRotated.Token);
+        var sessionsResp = await client.GetAsync("api/v1/Account/Sessions");
+        sessionsResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var sessions = (await sessionsResp.Content.ReadFromJsonAsync<PagedResult<SessionModel>>())!;
+        sessions.Items.Should().ContainSingle(s => s.DeviceName == "iPhone 15 Pro" && s.IsCurrent);
+
+        // Next scheduled refresh using the recovered successor token works normally
+        client.DefaultRequestHeaders.Authorization = null;
+        var nextResp = await client.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = retryRotated.RefreshToken
+        });
+        nextResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var nextRotated = (await nextResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+        nextRotated.RefreshToken.Should().NotBe(retryRotated.RefreshToken);
+    }
+
+    [Fact]
+    public async Task Refresh_DelayedTokenReuseAfterGraceWindow_RevokesEntireFamilyWithoutAffectingOtherDevices()
+    {
+        var clock = new MutableTimeProvider();
+        using var factory = CreateIsolatedFactory(timeProvider: clock);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var email = $"rt_grace_expired_{Guid.NewGuid():N}@test.ee";
+
+        var mobileSession = await RegisterUserAsync(client, email, deviceName: "Mobile App");
+        var laptopSession = await LoginUserAsync(client, email, deviceName: "Laptop");
+
+        // Mobile rotates t1 -> t2
+        var r1 = await client.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = mobileSession.RefreshToken
+        });
+        r1.StatusCode.Should().Be(HttpStatusCode.OK);
+        var t2 = (await r1.Content.ReadFromJsonAsync<JwtResponse>())!;
+
+        // Delayed replay attack arrives 35 seconds later (outside 30s grace window)
+        clock.Advance(TimeSpan.FromSeconds(35));
+        var delayedReplay = await client.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = mobileSession.RefreshToken
+        });
+        delayedReplay.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // Entire Mobile family (including unused successor t2) must now be revoked
+        var t2AfterReuse = await client.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = t2.RefreshToken
+        });
+        t2AfterReuse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // Laptop session remains unaffected
+        var laptopRefresh = await client.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = laptopSession.RefreshToken
+        });
+        laptopRefresh.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Refresh_ReplayWithinGraceWindowAfterSuccessorConsumed_RevokesEntireFamily()
+    {
+        var clock = new MutableTimeProvider();
+        using var factory = CreateIsolatedFactory(timeProvider: clock);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var email = $"rt_grace_consumed_{Guid.NewGuid():N}@test.ee";
+
+        var t1 = await RegisterUserAsync(client, email, deviceName: "Mobile");
+
+        // Rotate t1 -> t2
+        var r1 = await client.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest { RefreshToken = t1.RefreshToken });
+        r1.StatusCode.Should().Be(HttpStatusCode.OK);
+        var t2 = (await r1.Content.ReadFromJsonAsync<JwtResponse>())!;
+
+        // Legitimate client consumes t2 -> t3 two seconds later
+        clock.Advance(TimeSpan.FromSeconds(2));
+        var r2 = await client.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest { RefreshToken = t2.RefreshToken });
+        r2.StatusCode.Should().Be(HttpStatusCode.OK);
+        var t3 = (await r2.Content.ReadFromJsonAsync<JwtResponse>())!;
+
+        // Attacker replays t1 4 seconds after initial rotation (inside 30s window, but t2 is already consumed)
+        clock.Advance(TimeSpan.FromSeconds(2));
+        var replay = await client.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest { RefreshToken = t1.RefreshToken });
+        replay.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // Current head t3 is now revoked
+        var headAfterReplay = await client.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest { RefreshToken = t3.RefreshToken });
+        headAfterReplay.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task Refresh_WithIdempotencyKey_ReplaysMatchingRetryAndRevokesOnMismatch()
+    {
+        var clock = new MutableTimeProvider();
+        using var factory = CreateIsolatedFactory(timeProvider: clock);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var email = $"rt_idem_key_{Guid.NewGuid():N}@test.ee";
+
+        var initial = await RegisterUserAsync(client, email, deviceName: "Mobile");
+
+        using var req1 = new HttpRequestMessage(HttpMethod.Post, "api/v1/Account/Refresh")
+        {
+            Content = JsonContent.Create(new RefreshTokenRequest { RefreshToken = initial.RefreshToken })
+        };
+        req1.Headers.Add(IdempotencyHeaders.Key, "mobile-refresh-1");
+        var resp1 = await client.SendAsync(req1);
+        resp1.StatusCode.Should().Be(HttpStatusCode.OK);
+        var t2 = (await resp1.Content.ReadFromJsonAsync<JwtResponse>())!;
+
+        clock.Advance(TimeSpan.FromSeconds(5));
+        using var req2 = new HttpRequestMessage(HttpMethod.Post, "api/v1/Account/Refresh")
+        {
+            Content = JsonContent.Create(new RefreshTokenRequest { RefreshToken = initial.RefreshToken })
+        };
+        req2.Headers.Add(IdempotencyHeaders.Key, "mobile-refresh-1");
+        var resp2 = await client.SendAsync(req2);
+        resp2.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await resp2.Content.ReadFromJsonAsync<JwtResponse>())!.RefreshToken.Should().Be(t2.RefreshToken);
+
+        // Replay with a different Idempotency-Key fails and revokes family
+        using var req3 = new HttpRequestMessage(HttpMethod.Post, "api/v1/Account/Refresh")
+        {
+            Content = JsonContent.Create(new RefreshTokenRequest { RefreshToken = initial.RefreshToken })
+        };
+        req3.Headers.Add(IdempotencyHeaders.Key, "attacker-key");
+        var resp3 = await client.SendAsync(req3);
+        resp3.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        var t2AfterMismatch = await client.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest { RefreshToken = t2.RefreshToken });
+        t2AfterMismatch.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task Refresh_ExplicitlyRevokedByLogout_IsRejectedImmediatelyInsideGraceWindow()
+    {
+        var clock = new MutableTimeProvider();
+        using var factory = CreateIsolatedFactory(timeProvider: clock);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var email = $"rt_logout_grace_{Guid.NewGuid():N}@test.ee";
+
+        var initial = await RegisterUserAsync(client, email, deviceName: "Mobile");
+
+        var logoutResp = await client.PostAsJsonAsync("api/v1/Account/Logout", new LogoutRequest
+        {
+            RefreshToken = initial.RefreshToken
+        });
+        logoutResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var refreshAfterLogout = await client.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = initial.RefreshToken
+        });
+        refreshAfterLogout.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
     public async Task Refresh_InvalidEmptyOrExpiredToken_ReturnsExpectedErrors()
     {
         using var factory = CreateIsolatedFactory();
@@ -263,6 +461,66 @@ public class RefreshTokenTests : IClassFixture<RideShareWebApplicationFactory>
         var paged = await sessionsResp.Content.ReadFromJsonAsync<PagedResult<SessionModel>>();
         paged.Should().NotBeNull();
         paged!.Items.Should().ContainSingle(s => s.DeviceName == "Browser 2" && s.IsCurrent);
+    }
+
+    [Fact]
+    public async Task Logout_WithBearerAndEmptyBody_WithOrWithoutContentType_RevokesCurrentSessionOnly()
+    {
+        using var factory = CreateIsolatedFactory();
+        using var anonClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var email = $"rt_logout_empty_{Guid.NewGuid():N}@test.ee";
+
+        var session1 = await RegisterUserAsync(anonClient, email, deviceName: "Mobile 1");
+        var session2 = await LoginUserAsync(anonClient, email, deviceName: "Mobile 2");
+        var session3 = await LoginUserAsync(anonClient, email, deviceName: "Mobile 3");
+
+        // Unauthenticated empty-body logout without Content-Type -> 401 ProblemDetails
+        var unauthResp = await anonClient.PostAsync("api/v1/Account/Logout", content: null);
+        unauthResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        unauthResp.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
+
+        // 1. Bearer logout with null content (no request body, no Content-Type)
+        using var client1 = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        client1.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session1.Token);
+        using var noContentTypeReq = new HttpRequestMessage(HttpMethod.Post, "api/v1/Account/Logout");
+        var noBodyResp = await client1.SendAsync(noContentTypeReq);
+        noBodyResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // Session 1 is revoked, Session 2 and 3 remain active
+        (await anonClient.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = session1.RefreshToken
+        })).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // 2. Bearer logout with Content-Type: application/json and empty body
+        using var client2 = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        client2.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session2.Token);
+        using var emptyJsonContent = new StringContent(string.Empty, Encoding.UTF8, "application/json");
+        var emptyJsonResp = await client2.PostAsync("api/v1/Account/Logout", emptyJsonContent);
+        emptyJsonResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // Session 2 is revoked
+        (await anonClient.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = session2.RefreshToken
+        })).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // Session 3 remains active
+        using var client3 = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        client3.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session3.Token);
+        var sessionsResp = await client3.GetAsync("api/v1/Account/Sessions");
+        sessionsResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var paged = await sessionsResp.Content.ReadFromJsonAsync<PagedResult<SessionModel>>();
+        paged.Should().NotBeNull();
+        paged!.Items.Should().ContainSingle(s => s.DeviceName == "Mobile 3" && s.IsCurrent);
+
+        // 3. Invalid LogoutRequest body still returns 400 ValidationProblemDetails
+        var invalidBodyResp = await client3.PostAsJsonAsync("api/v1/Account/Logout", new LogoutRequest
+        {
+            RefreshToken = new string('x', 513)
+        });
+        invalidBodyResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        invalidBodyResp.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
     }
 
     [Fact]
@@ -384,5 +642,14 @@ public class RefreshTokenTests : IClassFixture<RideShareWebApplicationFactory>
         (await client.PostAsJsonAsync("api/v1/Account/Refresh", payload)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await client.PostAsJsonAsync("api/v1/Account/Refresh", payload)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await client.PostAsJsonAsync("api/v1/Account/Refresh", payload)).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+    }
+
+    private sealed class MutableTimeProvider : TimeProvider
+    {
+        private DateTimeOffset _utcNow = DateTimeOffset.UtcNow;
+
+        public override DateTimeOffset GetUtcNow() => _utcNow;
+
+        public void Advance(TimeSpan delta) => _utcNow = _utcNow.Add(delta);
     }
 }

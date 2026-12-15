@@ -1,15 +1,13 @@
-import {
-  ExpandLessRounded as ExpandLessRoundedIcon,
-  ExpandMoreRounded as ExpandMoreRoundedIcon,
-  RouteRounded as RouteRoundedIcon,
-} from "@mui/icons-material";
+import ExpandLessRoundedIcon from "@mui/icons-material/ExpandLessRounded";
+import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
+import RouteRoundedIcon from "@mui/icons-material/RouteRounded";
 import { Box, Button, Chip, Collapse, Paper, Stack, Typography } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { CreateUpdateLocationModel } from "../../api/types";
+import type { MaskedLocationModel, StopLocationModel } from "../../api/types";
 import {
   estimateRouteMetrics,
   formatRouteSummary,
@@ -23,12 +21,18 @@ import {
 } from "./leafletHelpers";
 
 export interface AdRoutePreviewProps {
-  startLocation: CreateUpdateLocationModel;
-  destinationLocation: CreateUpdateLocationModel;
+  startLocation: MaskedLocationModel;
+  destinationLocation: MaskedLocationModel;
+  stopLocations?: StopLocationModel[] | null;
   isNeed: boolean;
 }
 
-const AdRoutePreview = ({ startLocation, destinationLocation, isNeed }: AdRoutePreviewProps) => {
+const AdRoutePreview = ({
+  startLocation,
+  destinationLocation,
+  stopLocations,
+  isNeed,
+}: AdRoutePreviewProps) => {
   const { t } = useTranslation();
   const theme = useTheme();
   const isDark = theme.palette.mode === "dark";
@@ -46,13 +50,28 @@ const AdRoutePreview = ({ startLocation, destinationLocation, isNeed }: AdRouteP
     destinationLocation.longitude
   );
 
+  const validStops = useMemo(
+    () =>
+      [...(stopLocations ?? [])]
+        .sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0))
+        .filter(
+          (s): s is StopLocationModel & { latitude: number; longitude: number } =>
+            typeof s.latitude === "number" &&
+            typeof s.longitude === "number" &&
+            Number.isFinite(s.latitude) &&
+            Number.isFinite(s.longitude)
+        ),
+    [stopLocations]
+  );
+
   const metrics = useMemo(() => {
     if (!coordsValid) return null;
     return estimateRouteMetrics(
       startLocation.latitude!,
       startLocation.longitude!,
       destinationLocation.latitude!,
-      destinationLocation.longitude!
+      destinationLocation.longitude!,
+      validStops
     );
   }, [
     coordsValid,
@@ -60,6 +79,7 @@ const AdRoutePreview = ({ startLocation, destinationLocation, isNeed }: AdRouteP
     destinationLocation.longitude,
     startLocation.latitude,
     startLocation.longitude,
+    validStops,
   ]);
 
   useEffect(() => {
@@ -89,11 +109,13 @@ const AdRoutePreview = ({ startLocation, destinationLocation, isNeed }: AdRouteP
     group.clearLayers();
     const start: [number, number] = [startLocation.latitude!, startLocation.longitude!];
     const dest: [number, number] = [destinationLocation.latitude!, destinationLocation.longitude!];
+    const stopCoords: Array<[number, number]> = validStops.map((s) => [s.latitude, s.longitude]);
+    const routePath: Array<[number, number]> = [start, ...stopCoords, dest];
     const color = isNeed ? theme.palette.primary.main : theme.palette.info.main;
     const paperColor = theme.palette.background.paper;
 
     if (canRenderLeafletVectors()) {
-      L.polyline([start, dest], {
+      L.polyline(routePath, {
         color,
         weight: 4,
         opacity: 0.9,
@@ -110,6 +132,19 @@ const AdRoutePreview = ({ startLocation, destinationLocation, isNeed }: AdRouteP
         startMarker.bindTooltip(startLocation.city);
       }
 
+      for (const stop of validStops) {
+        const stopMarker = L.circleMarker([stop.latitude, stop.longitude], {
+          radius: 5,
+          color,
+          fillColor: paperColor,
+          fillOpacity: 1,
+          weight: 2,
+        }).addTo(group);
+        if (stop.city) {
+          stopMarker.bindTooltip(stop.city);
+        }
+      }
+
       const destMarker = L.circleMarker(dest, {
         radius: 7,
         color,
@@ -122,7 +157,7 @@ const AdRoutePreview = ({ startLocation, destinationLocation, isNeed }: AdRouteP
       }
     }
 
-    const bounds = L.latLngBounds([start, dest]);
+    const bounds = L.latLngBounds(routePath);
     boundsRef.current = bounds;
     fitMapToBounds(map, bounds, { padding: [32, 32], maxZoom: 12, animate: false });
   }, [
@@ -137,6 +172,7 @@ const AdRoutePreview = ({ startLocation, destinationLocation, isNeed }: AdRouteP
     theme.palette.background.paper,
     theme.palette.info.main,
     theme.palette.primary.main,
+    validStops,
   ]);
 
   const handleMapEntered = useCallback(() => {

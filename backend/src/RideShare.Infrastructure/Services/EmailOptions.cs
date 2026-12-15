@@ -12,4 +12,8 @@ public class EmailOptions
     public bool UseSsl { get; set; } = true;
     public string FromEmail { get; set; } = "noreply@rideshare.ee";
     public string FromName { get; set; } = "Tahan Küüti";
+    public int MaxRetryAttempts { get; set; } = 3;
+    public TimeSpan InitialRetryDelay { get; set; } = TimeSpan.FromSeconds(1);
+    public TimeSpan MaxRetryDelay { get; set; } = TimeSpan.FromSeconds(30);
+    public TimeSpan ShutdownDrainTimeout { get; set; } = TimeSpan.FromSeconds(15);
 }

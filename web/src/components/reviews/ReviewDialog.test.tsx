@@ -45,8 +45,14 @@ describe("RatingBadge & ReviewDialog", () => {
       data: {
         id: "rev-1",
         transportId: "tr-1",
+        reviewerId: "user-1",
+        reviewerName: "Mari Tamm",
+        revieweeId: "user-2",
         rating: 5,
         comment: "Väga hea sõit!",
+        isPublished: false,
+        publishedAt: null,
+        createdAt: "2026-12-08T00:00:00Z",
       },
     });
 
@@ -63,6 +69,8 @@ describe("RatingBadge & ReviewDialog", () => {
       />
     );
 
+    expect(screen.getByText(/14-päevane hindamisaken/i)).toBeInTheDocument();
+
     await user.type(screen.getByPlaceholderText(/Jaga oma kogemust/i), "Väga hea sõit!");
     await user.click(screen.getByRole("button", { name: /Saada hinnang/i }));
 
@@ -72,7 +80,10 @@ describe("RatingBadge & ReviewDialog", () => {
         "fake-jwt"
       );
     });
-    expect(onSubmitted).toHaveBeenCalledWith("tr-1");
+    expect(onSubmitted).toHaveBeenCalledWith(
+      "tr-1",
+      expect.objectContaining({ id: "rev-1", isPublished: false })
+    );
     expect(onClose).toHaveBeenCalled();
   });
 

@@ -1,11 +1,9 @@
-import {
-  EditLocationAltRounded as EditLocationAltRoundedIcon,
-  LuggageRounded as LuggageRoundedIcon,
-  NoLuggageRounded as NoLuggageRoundedIcon,
-  PetsRounded as PetsRoundedIcon,
-  SmokeFreeRounded as SmokeFreeRoundedIcon,
-  SmokingRoomsRounded as SmokingRoomsRoundedIcon,
-} from "@mui/icons-material";
+import EditLocationAltRoundedIcon from "@mui/icons-material/EditLocationAltRounded";
+import LuggageRoundedIcon from "@mui/icons-material/LuggageRounded";
+import NoLuggageRoundedIcon from "@mui/icons-material/NoLuggageRounded";
+import PetsRoundedIcon from "@mui/icons-material/PetsRounded";
+import SmokeFreeRoundedIcon from "@mui/icons-material/SmokeFreeRounded";
+import SmokingRoomsRoundedIcon from "@mui/icons-material/SmokingRoomsRounded";
 import { Box, Chip, Stack, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import type { RidePreferencesValue } from "./RidePreferenceChips";

@@ -56,8 +56,8 @@ public class FaqController : ControllerBase
         [FromBody] CreateUpdateFaqRequest request,
         CancellationToken cancellationToken = default)
     {
-        var created = await _faqService.CreateAsync(request, User.GetUserId()!.Value, cancellationToken);
-        return StatusCode(StatusCodes.Status201Created, created);
+        var result = await _faqService.CreateAsync(request, User.GetUserId()!.Value, cancellationToken);
+        return this.ToCreatedActionResult(result);
     }
 
     /// <summary>
@@ -77,13 +77,8 @@ public class FaqController : ControllerBase
         [FromBody] CreateUpdateFaqRequest request,
         CancellationToken cancellationToken = default)
     {
-        var updated = await _faqService.UpdateAsync(id, request, cancellationToken);
-        if (updated == null)
-        {
-            return this.ProblemResponse(StatusCodes.Status404NotFound, "FAQ entry not found.");
-        }
-
-        return Ok(updated);
+        var result = await _faqService.UpdateAsync(id, request, cancellationToken);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -97,12 +92,7 @@ public class FaqController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteFaq(Guid id, CancellationToken cancellationToken = default)
     {
-        var deleted = await _faqService.DeleteAsync(id, cancellationToken);
-        if (!deleted)
-        {
-            return this.ProblemResponse(StatusCodes.Status404NotFound, "FAQ entry not found.");
-        }
-
-        return NoContent();
+        var result = await _faqService.DeleteAsync(id, cancellationToken);
+        return this.ToNoContentActionResult(result);
     }
 }

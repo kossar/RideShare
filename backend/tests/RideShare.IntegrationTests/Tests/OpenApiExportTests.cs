@@ -93,10 +93,15 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
             "POST /api/v1/Account/ResetPassword",
             "POST /api/v1/Account/ConfirmEmail",
             "GET /api/v1/Faq",
+            "GET /api/v1/Locations/geocode",
             "GET /api/v1/Reviews/user/{userId}",
             "GET /api/v1/TransportNeeds",
+            "GET /api/v1/TransportNeeds/{id}",
             "GET /api/v1/TransportOffers",
-            "GET /api/v1/Transports/Latest"
+            "GET /api/v1/TransportOffers/{id}",
+            "GET /api/v1/Transports/Latest",
+            "GET /api/v1/TripShares/{token}",
+            "GET /api/v1/Users/{id}/public-profile"
         };
 
         var operationIds = new HashSet<string>(StringComparer.Ordinal);
@@ -164,6 +169,19 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
                     allowedErrorSchemas.Should().Contain(
                         schemaRef,
                         $"{methodProp.Name.ToUpperInvariant()} {pathProp.Name} ({respProp.Name}) must use RFC 7807 ProblemDetails");
+
+                    if (respProp.Name == "400")
+                    {
+                        schemaRef.Should().Be(
+                            "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails",
+                            $"{methodProp.Name.ToUpperInvariant()} {pathProp.Name} (400) must declare ValidationProblemDetails");
+                    }
+                    else
+                    {
+                        schemaRef.Should().Be(
+                            "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails",
+                            $"{methodProp.Name.ToUpperInvariant()} {pathProp.Name} ({respProp.Name}) must declare ProblemDetails");
+                    }
                 }
             }
         }
@@ -197,6 +215,24 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
         AssertNullable(schemas, "RideShare.Application.DTOs.Transport.OfferForNeedRequest", "vehicle", expectedNullable: true);
         AssertNullable(schemas, "RideShare.Application.DTOs.TransportNeed.TransportNeedModel", "poster", expectedNullable: true);
         AssertNullable(schemas, "RideShare.Application.DTOs.TransportOffer.TransportOfferModel", "poster", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Ad.PosterContactModel", "lastName", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Ad.PosterContactModel", "email", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Location.CreateUpdateLocationModel", "address", expectedNullable: false);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Location.LocationModel", "address", expectedNullable: false);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Location.MaskedLocationModel", "address", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel", "number", expectedNullable: false);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Vehicle.UpdateVehicleRequest", "number", expectedNullable: false);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Vehicle.VehicleModel", "number", expectedNullable: false);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Vehicle.MaskedVehicleModel", "number", expectedNullable: true);
+
+        // Write schemas mark address/number required; PII-masked read schemas omit them from required
+        AssertRequiredContains(schemas, "RideShare.Application.DTOs.Location.CreateUpdateLocationModel", "address", "city", "country");
+        AssertRequiredContains(schemas, "RideShare.Application.DTOs.Location.LocationModel", "id", "address", "city", "country");
+        AssertRequiredExcludes(schemas, "RideShare.Application.DTOs.Location.MaskedLocationModel", "address");
+        AssertRequiredContains(schemas, "RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel", "number");
+        AssertRequiredContains(schemas, "RideShare.Application.DTOs.Vehicle.UpdateVehicleRequest", "number");
+        AssertRequiredContains(schemas, "RideShare.Application.DTOs.Vehicle.VehicleModel", "id", "userId", "number");
+        AssertRequiredExcludes(schemas, "RideShare.Application.DTOs.Vehicle.MaskedVehicleModel", "number");
 
         // Enum serialization: string enums only (no integer enums)
         foreach (var schemaProp in schemas.EnumerateObject())
@@ -223,10 +259,240 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
         AssertStringEnum(schemas, "RideShare.Application.DTOs.Device.RegisterDeviceRequest", "platform", ["iOS", "Android", "Web"]);
         AssertStringEnum(schemas, "RideShare.Application.DTOs.Device.UserDeviceModel", "platform", ["iOS", "Android", "Web"]);
         AssertStringEnum(schemas, "RideShare.Application.DTOs.Alert.CreateSavedAlertRequest", "adType", ["Any", "Need", "Offer"]);
-        AssertStringEnum(schemas, "RideShare.Application.DTOs.Transport.TransportMatchModel", "status", ["Submitted", "Accepted", "Denied", "Completed", "Cancelled"]);
+        AssertStringEnum(schemas, "RideShare.Application.DTOs.Transport.TransportMatchModel", "status", ["Submitted", "Accepted", "Denied", "Completed", "Cancelled", "NoShow", "Expired"]);
+        AssertStringEnum(schemas, "RideShare.Application.DTOs.Transport.ScheduleItemModel", "status", ["Open", "Submitted", "Accepted", "Denied", "Completed", "Cancelled", "NoShow", "Expired"]);
+        AssertStringEnum(schemas, "RideShare.Application.DTOs.Moderation.CreateReportRequest", "category", ["Harassment", "UnsafeBehavior", "SpamScam", "NoShow", "Other"]);
+        AssertStringEnum(schemas, "RideShare.Application.DTOs.Moderation.ReportModel", "category", ["Harassment", "UnsafeBehavior", "SpamScam", "NoShow", "Other"]);
         AssertStringEnum(schemas, "RideShare.Application.DTOs.Moderation.ReportModel", "status", ["Open", "Resolved", "Dismissed"]);
         AssertStringEnum(schemas, "RideShare.Application.DTOs.Moderation.ResolveReportRequest", "status", ["Resolved", "Dismissed"]);
         AssertStringEnum(schemas, "RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel", "luggageSize", ["None", "Small", "Medium", "Large"]);
+
+        // Explicit chat read-receipt endpoint exists
+        var paths = root.GetProperty("paths");
+        paths.TryGetProperty("/api/v1/Transports/{id}/messages/read", out var readPath).Should().BeTrue();
+        readPath.TryGetProperty("post", out var readOp).Should().BeTrue();
+        readOp.GetProperty("operationId").GetString().Should().Be("Transports_MarkMessagesAsRead");
+
+        // Single-match GET endpoint exists with participant 403/404 responses
+        paths.TryGetProperty("/api/v1/Transports/{id}", out var getMatchPath).Should().BeTrue();
+        getMatchPath.TryGetProperty("get", out var getMatchOp).Should().BeTrue();
+        getMatchOp.GetProperty("operationId").GetString().Should().Be("Transports_GetById");
+        var getMatchResponses = getMatchOp.GetProperty("responses");
+        getMatchResponses.TryGetProperty("200", out _).Should().BeTrue();
+        getMatchResponses.TryGetProperty("401", out _).Should().BeTrue();
+        getMatchResponses.TryGetProperty("403", out _).Should().BeTrue();
+        getMatchResponses.TryGetProperty("404", out _).Should().BeTrue();
+
+        // Paginated match & admin list endpoints document page/pageSize and PagedResult schemas
+        foreach (var (pagedPath, pagedSchemaName, hasStatusEnum) in new[]
+        {
+            ("/api/v1/Transports/for-need/{needId}", "RideShare.Application.DTOs.Common.PagedResult_TransportMatchModel", true),
+            ("/api/v1/Transports/for-offer/{offerId}", "RideShare.Application.DTOs.Common.PagedResult_TransportMatchModel", true),
+            ("/api/v1/Admin/reports", "RideShare.Application.DTOs.Common.PagedResult_ReportModel", true),
+            ("/api/v1/Admin/users", "RideShare.Application.DTOs.Common.PagedResult_AdminUserModel", false)
+        })
+        {
+            var getOp = paths.GetProperty(pagedPath).GetProperty("get");
+            var paramNames = getOp.GetProperty("parameters").EnumerateArray()
+                .Select(p => p.GetProperty("name").GetString())
+                .ToArray();
+            paramNames.Should().Contain(["page", "pageSize"]);
+            if (hasStatusEnum)
+            {
+                paramNames.Should().Contain("status");
+                getOp.GetProperty("responses").TryGetProperty("400", out _).Should().BeTrue($"{pagedPath} should document 400 ValidationProblemDetails");
+            }
+
+            var okSchema = getOp.GetProperty("responses").GetProperty("200")
+                .GetProperty("content").GetProperty("application/json").GetProperty("schema");
+            var okSchemaRef = okSchema.TryGetProperty("$ref", out var r)
+                ? r.GetString()
+                : okSchema.GetProperty("allOf")[0].GetProperty("$ref").GetString();
+            okSchemaRef.Should().Be($"#/components/schemas/{pagedSchemaName}");
+        }
+
+        // Idempotent endpoints expose optional Idempotency-Key header parameter and 409 ProblemDetails response
+        var idempotentOperations = new (string Path, string Method)[]
+        {
+            ("/api/v1/Transports/offer-for-need/{needId}", "post"),
+            ("/api/v1/Transports/request-for-offer/{offerId}", "post"),
+            ("/api/v1/Transports/{id}/messages", "post"),
+            ("/api/v1/Transports/{id}/accept", "post"),
+            ("/api/v1/Transports/{id}/decline", "post"),
+            ("/api/v1/Transports/{id}/cancel", "post"),
+            ("/api/v1/Transports/{id}/complete", "post"),
+            ("/api/v1/Transports/{id}/no-show", "post"),
+            ("/api/v1/TransportNeeds", "post"),
+            ("/api/v1/TransportOffers", "post"),
+            ("/api/v1/Locations", "post"),
+            ("/api/v1/Vehicles", "post"),
+            ("/api/v1/Alerts", "post"),
+            ("/api/v1/Reports", "post"),
+            ("/api/v1/Reviews", "post"),
+            ("/api/v1/Account/Blocks", "post")
+        };
+
+        foreach (var (path, method) in idempotentOperations)
+        {
+            var op = paths.GetProperty(path).GetProperty(method);
+            op.TryGetProperty("parameters", out var parameters).Should().BeTrue($"{method.ToUpperInvariant()} {path} should declare parameters");
+            var hasOptionalIdempotencyHeader = parameters.EnumerateArray().Any(p =>
+                p.GetProperty("name").GetString() == "Idempotency-Key"
+                && p.GetProperty("in").GetString() == "header"
+                && (!p.TryGetProperty("required", out var req) || !req.GetBoolean())
+                && p.GetProperty("schema").GetProperty("type").GetString() == "string"
+                && p.GetProperty("schema").GetProperty("maxLength").GetInt32() == 128);
+            hasOptionalIdempotencyHeader.Should().BeTrue($"{method.ToUpperInvariant()} {path} should declare optional Idempotency-Key header");
+            op.GetProperty("responses").TryGetProperty("409", out _).Should().BeTrue($"{method.ToUpperInvariant()} {path} should document 409 Conflict");
+        }
+
+        // Refresh endpoint validates Idempotency-Key for grace-window retries without IdempotencyFilter 409 semantics
+        var refreshOp = paths.GetProperty("/api/v1/Account/Refresh").GetProperty("post");
+        refreshOp.GetProperty("operationId").GetString().Should().Be("Account_Refresh");
+        refreshOp.TryGetProperty("parameters", out var refreshParams).Should().BeTrue("POST /api/v1/Account/Refresh should declare parameters");
+        var refreshIdempotencyHeader = refreshParams.EnumerateArray().Should().ContainSingle(p =>
+            p.GetProperty("name").GetString() == "Idempotency-Key"
+            && p.GetProperty("in").GetString() == "header").Subject;
+        (!refreshIdempotencyHeader.TryGetProperty("required", out var refreshReq) || !refreshReq.GetBoolean())
+            .Should().BeTrue("Idempotency-Key on POST /api/v1/Account/Refresh must be optional");
+        refreshIdempotencyHeader.GetProperty("schema").GetProperty("type").GetString().Should().Be("string");
+        refreshIdempotencyHeader.GetProperty("schema").GetProperty("maxLength").GetInt32().Should().Be(128);
+        refreshOp.GetProperty("responses").TryGetProperty("409", out _).Should().BeFalse("POST /api/v1/Account/Refresh does not return 409 Conflict");
+
+        // Every RideShare.Application schema with non-nullable properties must emit OpenAPI required arrays
+        foreach (var schemaProp in schemas.EnumerateObject())
+        {
+            if (!schemaProp.Name.StartsWith("RideShare.Application.", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (!schemaProp.Value.TryGetProperty("properties", out var props))
+            {
+                continue;
+            }
+
+            var expectedRequired = props.EnumerateObject()
+                .Where(p => !p.Value.TryGetProperty("nullable", out var n) || !n.GetBoolean())
+                .Select(p => p.Name)
+                .ToArray();
+
+            if (expectedRequired.Length == 0)
+            {
+                continue;
+            }
+
+            schemaProp.Value.TryGetProperty("required", out var reqProp).Should().BeTrue(
+                $"{schemaProp.Name} has non-nullable properties and must emit a required array");
+            var actualRequired = reqProp.EnumerateArray().Select(e => e.GetString()).ToArray();
+            actualRequired.Should().BeEquivalentTo(
+                expectedRequired,
+                $"{schemaProp.Name} required array must match all non-nullable properties");
+        }
+
+        // PUT endpoints use dedicated Update*Request schemas excluding server-owned read-only fields
+        var putSchemaExpectations = new (string Path, string SchemaName)[]
+        {
+            ("/api/v1/Locations/{id}", "RideShare.Application.DTOs.Location.CreateUpdateLocationModel"),
+            ("/api/v1/TransportNeeds/{id}", "RideShare.Application.DTOs.TransportNeed.UpdateTransportNeedRequest"),
+            ("/api/v1/TransportOffers/{id}", "RideShare.Application.DTOs.TransportOffer.UpdateTransportOfferRequest"),
+            ("/api/v1/Vehicles/{id}", "RideShare.Application.DTOs.Vehicle.UpdateVehicleRequest")
+        };
+
+        var forbiddenPutFields = new[]
+        {
+            "userId", "scheduleId", "createdAt", "isOwner", "remainingSeatCount", "poster"
+        };
+
+        foreach (var (path, schemaName) in putSchemaExpectations)
+        {
+            var putBodySchema = paths.GetProperty(path)
+                .GetProperty("put")
+                .GetProperty("requestBody")
+                .GetProperty("content")
+                .GetProperty("application/json")
+                .GetProperty("schema");
+
+            var putBodySchemaRef = putBodySchema.TryGetProperty("$ref", out var directRef)
+                ? directRef.GetString()
+                : putBodySchema.GetProperty("allOf")[0].GetProperty("$ref").GetString();
+
+            putBodySchemaRef.Should().Be($"#/components/schemas/{schemaName}");
+
+            var props = schemas.GetProperty(schemaName).GetProperty("properties");
+            foreach (var forbidden in forbiddenPutFields)
+            {
+                props.TryGetProperty(forbidden, out _).Should().BeFalse(
+                    $"{schemaName} must exclude server-owned read-only field '{forbidden}'");
+            }
+        }
+
+        // Write endpoints use non-nullable Location/Vehicle request schemas; read endpoints use PII-masked models
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel", "startLocation", "RideShare.Application.DTOs.Location.CreateUpdateLocationModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel", "destinationLocation", "RideShare.Application.DTOs.Location.CreateUpdateLocationModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportNeed.UpdateTransportNeedRequest", "startLocation", "RideShare.Application.DTOs.Location.CreateUpdateLocationModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportNeed.UpdateTransportNeedRequest", "destinationLocation", "RideShare.Application.DTOs.Location.CreateUpdateLocationModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel", "startLocation", "RideShare.Application.DTOs.Location.CreateUpdateLocationModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel", "destinationLocation", "RideShare.Application.DTOs.Location.CreateUpdateLocationModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel", "vehicle", "RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportOffer.UpdateTransportOfferRequest", "startLocation", "RideShare.Application.DTOs.Location.CreateUpdateLocationModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportOffer.UpdateTransportOfferRequest", "destinationLocation", "RideShare.Application.DTOs.Location.CreateUpdateLocationModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportOffer.UpdateTransportOfferRequest", "vehicle", "RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.Transport.OfferForNeedRequest", "vehicle", "RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel");
+
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportNeed.TransportNeedModel", "startLocation", "RideShare.Application.DTOs.Location.MaskedLocationModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportNeed.TransportNeedModel", "destinationLocation", "RideShare.Application.DTOs.Location.MaskedLocationModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportOffer.TransportOfferModel", "startLocation", "RideShare.Application.DTOs.Location.MaskedLocationModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportOffer.TransportOfferModel", "destinationLocation", "RideShare.Application.DTOs.Location.MaskedLocationModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.TransportOffer.TransportOfferModel", "vehicle", "RideShare.Application.DTOs.Vehicle.MaskedVehicleModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.Transport.TransportMatchModel", "vehicle", "RideShare.Application.DTOs.Vehicle.MaskedVehicleModel");
+        AssertSchemaPropertyRef(schemas, "RideShare.Application.DTOs.Transport.ScheduleItemModel", "vehicle", "RideShare.Application.DTOs.Vehicle.MaskedVehicleModel");
+
+        // Ad GET models exclude write-only request fields
+        foreach (var writeOnlyField in new[] { "saveStartLocationToProfile", "saveDestinationLocationToProfile", "recurrenceDates", "scheduleName" })
+        {
+            schemas.GetProperty("RideShare.Application.DTOs.TransportNeed.TransportNeedModel")
+                .GetProperty("properties").TryGetProperty(writeOnlyField, out _).Should().BeFalse();
+            schemas.GetProperty("RideShare.Application.DTOs.TransportOffer.TransportOfferModel")
+                .GetProperty("properties").TryGetProperty(writeOnlyField, out _).Should().BeFalse();
+        }
+        schemas.GetProperty("RideShare.Application.DTOs.TransportOffer.TransportOfferModel")
+            .GetProperty("properties").TryGetProperty("saveVehicleToProfile", out _).Should().BeFalse();
+
+        // /mine endpoints declare status enum and 400 ValidationProblemDetails
+        foreach (var minePath in new[] { "/api/v1/TransportNeeds/mine", "/api/v1/TransportOffers/mine" })
+        {
+            var mineOp = paths.GetProperty(minePath).GetProperty("get");
+            mineOp.GetProperty("responses").TryGetProperty("400", out _).Should().BeTrue($"{minePath} should document 400 ValidationProblemDetails");
+            var statusParam = mineOp.GetProperty("parameters").EnumerateArray()
+                .Single(p => p.GetProperty("name").GetString() == "status");
+            var statusEnum = statusParam.GetProperty("schema").GetProperty("enum")
+                .EnumerateArray().Select(e => e.GetString()).ToArray();
+            statusEnum.Should().BeEquivalentTo(["active", "past", "all"]);
+        }
+
+        // MatchStatusChangedEvent SignalR payload schema is exposed in components.schemas
+        const string matchEventSchemaName = "RideShare.Application.DTOs.Transport.MatchStatusChangedEvent";
+        schemas.TryGetProperty(matchEventSchemaName, out var matchEventSchema).Should().BeTrue();
+        matchEventSchema.GetProperty("required").EnumerateArray().Select(e => e.GetString())
+            .Should().BeEquivalentTo(["transportId", "transportNeedId", "transportOfferId", "status", "occurredAtUtc"]);
+        AssertStringEnum(schemas, matchEventSchemaName, "status", ["Submitted", "Accepted", "Denied", "Completed", "Cancelled", "NoShow", "Expired"]);
+
+        // Name casing is aligned across Register, JwtResponse, UserProfile, and PosterContactModel
+        foreach (var identitySchema in new[]
+        {
+            "RideShare.Application.DTOs.Identity.Register",
+            "RideShare.Application.DTOs.Identity.JwtResponse",
+            "RideShare.Application.DTOs.Identity.UserProfile",
+            "RideShare.Application.DTOs.Ad.PosterContactModel"
+        })
+        {
+            var props = schemas.GetProperty(identitySchema).GetProperty("properties");
+            props.TryGetProperty("firstName", out _).Should().BeTrue($"{identitySchema} must use firstName");
+            props.TryGetProperty("lastName", out _).Should().BeTrue($"{identitySchema} must use lastName");
+            props.TryGetProperty("firstname", out _).Should().BeFalse($"{identitySchema} must not use lowercase firstname");
+            props.TryGetProperty("lastname", out _).Should().BeFalse($"{identitySchema} must not use lowercase lastname");
+        }
     }
 
     [Fact]
@@ -264,6 +530,34 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
         isNullable.Should().Be(
             expectedNullable,
             $"{schemaName}.{propertyName} nullable flag should be {expectedNullable}");
+    }
+
+    private static void AssertRequiredContains(JsonElement schemas, string schemaName, params string[] expectedFields)
+    {
+        var required = schemas.GetProperty(schemaName).GetProperty("required")
+            .EnumerateArray().Select(e => e.GetString()).ToArray();
+        required.Should().Contain(expectedFields, $"{schemaName} must require {string.Join(", ", expectedFields)}");
+    }
+
+    private static void AssertRequiredExcludes(JsonElement schemas, string schemaName, params string[] excludedFields)
+    {
+        var schema = schemas.GetProperty(schemaName);
+        if (!schema.TryGetProperty("required", out var reqProp))
+        {
+            return;
+        }
+
+        var required = reqProp.EnumerateArray().Select(e => e.GetString()).ToArray();
+        required.Should().NotContain(excludedFields, $"{schemaName} must not require {string.Join(", ", excludedFields)}");
+    }
+
+    private static void AssertSchemaPropertyRef(JsonElement schemas, string schemaName, string propertyName, string expectedTargetSchema)
+    {
+        var prop = schemas.GetProperty(schemaName).GetProperty("properties").GetProperty(propertyName);
+        var refValue = prop.TryGetProperty("$ref", out var directRef)
+            ? directRef.GetString()
+            : prop.GetProperty("allOf")[0].GetProperty("$ref").GetString();
+        refValue.Should().Be($"#/components/schemas/{expectedTargetSchema}");
     }
 
     private static void AssertStringEnum(JsonElement schemas, string schemaName, string propertyName, string[] expectedValues)

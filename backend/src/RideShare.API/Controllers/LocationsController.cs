@@ -36,10 +36,10 @@ public class LocationsController : ControllerBase
     /// Searches geocoded address and city suggestions for autocomplete.
     /// </summary>
     [HttpGet("geocode")]
+    [AllowAnonymous]
     [EnableRateLimiting("geocode")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(IReadOnlyList<GeocodeSuggestionModel>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<IReadOnlyList<GeocodeSuggestionModel>>> Geocode(
         [FromQuery] string? q,
@@ -60,9 +60,9 @@ public class LocationsController : ControllerBase
     /// </summary>
     [HttpGet]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(PagedResult<CreateUpdateLocationModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PagedResult<LocationModel>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
-    public async Task<ActionResult<PagedResult<CreateUpdateLocationModel>>> GetLocations(
+    public async Task<ActionResult<PagedResult<LocationModel>>> GetLocations(
         [FromQuery] int page = PaginationParams.DefaultPage,
         [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
         CancellationToken cancellationToken = default)
@@ -74,26 +74,21 @@ public class LocationsController : ControllerBase
     /// <summary>
     /// Gets one location owned by the current user.
     /// </summary>
-    [HttpGet("{id}")]
+    [HttpGet("{id:guid}")]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(CreateUpdateLocationModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(LocationModel), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<CreateUpdateLocationModel>> GetLocation(Guid id, CancellationToken cancellationToken)
+    public async Task<ActionResult<LocationModel>> GetLocation(Guid id, CancellationToken cancellationToken)
     {
-        var location = await _locationService.GetByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
-        if (location == null)
-        {
-            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot find this id: " + id);
-        }
-
-        return location;
+        var result = await _locationService.GetByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
     /// Updates a location owned by the current user.
     /// </summary>
-    [HttpPut("{id}")]
+    [HttpPut("{id:guid}")]
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -102,50 +97,36 @@ public class LocationsController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> PutLocation(Guid id, CreateUpdateLocationModel createUpdateLocation, CancellationToken cancellationToken)
     {
-        if (id != createUpdateLocation.Id)
-        {
-            return this.ProblemResponse(StatusCodes.Status400BadRequest, "Route ID does not match payload ID.");
-        }
-
-        var updated = await _locationService.UpdateAsync(id, createUpdateLocation, User.GetUserId()!.Value, cancellationToken);
-        if (!updated)
-        {
-            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot update. Cannot find id: " + id);
-        }
-
-        return NoContent();
+        var result = await _locationService.UpdateAsync(id, createUpdateLocation, User.GetUserId()!.Value, cancellationToken);
+        return this.ToNoContentActionResult(result);
     }
 
     /// <summary>
     /// Creates a new location.
     /// </summary>
     [HttpPost]
+    [Idempotent]
     [Consumes("application/json")]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(CreateUpdateLocationModel), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(LocationModel), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
-    public async Task<ActionResult<CreateUpdateLocationModel>> PostLocation(CreateUpdateLocationModel createUpdateLocation, CancellationToken cancellationToken)
+    public async Task<ActionResult<LocationModel>> PostLocation(CreateUpdateLocationModel createUpdateLocation, CancellationToken cancellationToken)
     {
-        var created = await _locationService.CreateAsync(createUpdateLocation, User.GetUserId()!.Value, cancellationToken);
-        return CreatedAtAction(nameof(GetLocation), new { id = created.Id }, created);
+        var result = await _locationService.CreateAsync(createUpdateLocation, User.GetUserId()!.Value, cancellationToken);
+        return this.ToCreatedActionResult(result, nameof(GetLocation), location => new { id = location.Id });
     }
 
     /// <summary>
     /// Deletes a location owned by the current user.
     /// </summary>
-    [HttpDelete("{id}")]
+    [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteLocation(Guid id, CancellationToken cancellationToken)
     {
-        var deleted = await _locationService.DeleteAsync(id, User.GetUserId()!.Value, cancellationToken);
-        if (!deleted)
-        {
-            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot delete. Cannot find id: " + id);
-        }
-
-        return NoContent();
+        var result = await _locationService.DeleteAsync(id, User.GetUserId()!.Value, cancellationToken);
+        return this.ToNoContentActionResult(result);
     }
 }

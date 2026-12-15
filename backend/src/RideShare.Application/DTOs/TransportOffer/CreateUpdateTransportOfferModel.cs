@@ -5,14 +5,18 @@ using RideShare.Domain.Enums;
 
 namespace RideShare.Application.DTOs.TransportOffer;
 
-public class CreateUpdateTransportOfferModel
+public class CreateUpdateTransportOfferModel : ITransportOfferRequest
 {
     public Guid? StartLocationId { get; set; }
     public Guid? DestinationLocationId { get; set; }
     public Guid? VehicleId { get; set; }
     public CreateUpdateLocationModel? StartLocation { get; set; }
     public CreateUpdateLocationModel? DestinationLocation { get; set; }
+    public List<StopLocationModel>? StopLocations { get; set; }
     public CreateUpdateVehicleModel? Vehicle { get; set; }
+    public bool? SaveStartLocationToProfile { get; set; }
+    public bool? SaveDestinationLocationToProfile { get; set; }
+    public bool? SaveVehicleToProfile { get; set; }
     public int AvailableSeatCount { get; set; }
     public decimal Price { get; set; }
     public bool IsAd { get; set; }
@@ -24,6 +28,9 @@ public class CreateUpdateTransportOfferModel
     public bool? PetsAllowed { get; set; }
     public bool? SmokingAllowed { get; set; }
     public bool? FlexiblePickup { get; set; }
+    public bool InstantBookEnabled { get; set; }
+    public bool InstantBookVerifiedOnly { get; set; }
+    public decimal? InstantBookMinRating { get; set; }
     public List<DateTime>? RecurrenceDates { get; set; }
     public string? ScheduleName { get; set; }
 }

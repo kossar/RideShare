@@ -1,4 +1,4 @@
-import { SwapHoriz as SwapHorizIcon } from "@mui/icons-material";
+import SwapHorizIcon from "@mui/icons-material/SwapHoriz";
 import { Box, Button, Paper, Stack, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { formatLocationLabel, hasLocationInput } from "../../helpers/adWizardHelpers";

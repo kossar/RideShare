@@ -43,8 +43,8 @@ public class CriticalBugRegressionTests : IClassFixture<RideShareWebApplicationF
             Email = $"softdelete-{Guid.NewGuid()}@test.ee",
             Password = "Test1234",
             PasswordConfirmation = "Test1234",
-            Firstname = "Soft",
-            Lastname = "Delete"
+            FirstName = "Soft",
+            LastName = "Delete"
         });
         registerResp.EnsureSuccessStatusCode();
         var jwt = await registerResp.GetResultAsync<JwtResponse>();
@@ -71,14 +71,14 @@ public class CriticalBugRegressionTests : IClassFixture<RideShareWebApplicationF
     }
 
     [Fact]
-    public async Task TransportNeeds_GetById_Anonymous_ShouldReturnUnauthorized()
+    public async Task TransportNeeds_GetById_Anonymous_MissingIdReturnsNotFound()
     {
         using var client = _needFactory
             .WithWebHostBuilder(b => b.UseSetting("test_database_name", Guid.NewGuid().ToString()))
             .CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
         var resp = await client.GetAsync($"api/v1/TransportNeeds/{Guid.NewGuid()}");
-        Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, resp.StatusCode);
     }
 
     [Fact]
@@ -90,15 +90,17 @@ public class CriticalBugRegressionTests : IClassFixture<RideShareWebApplicationF
         using var anonClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
         // Register & create a TransportOffer
+        var offerEmail = $"offer-{Guid.NewGuid()}@test.ee";
         var registerResp = await authClient.PostAsJsonAsync("api/v1/Account/Register", new Register
         {
-            Email = $"offer-{Guid.NewGuid()}@test.ee",
+            Email = offerEmail,
             Password = "Test1234",
             PasswordConfirmation = "Test1234",
-            Firstname = "Offer",
-            Lastname = "Owner"
+            FirstName = "Offer",
+            LastName = "Owner"
         });
         registerResp.EnsureSuccessStatusCode();
+        await factory.ConfirmUserEmailAsync(offerEmail);
         var jwt = await registerResp.GetResultAsync<JwtResponse>();
         authClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt.Token);
 

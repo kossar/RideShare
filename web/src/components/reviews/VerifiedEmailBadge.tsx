@@ -1,4 +1,4 @@
-import { VerifiedOutlined as VerifiedIcon } from "@mui/icons-material";
+import VerifiedIcon from "@mui/icons-material/VerifiedOutlined";
 import { Chip } from "@mui/material";
 import { useTranslation } from "react-i18next";
 

@@ -14,6 +14,7 @@ import {
 } from "@mui/material";
 import { FormEvent, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { ReviewModel } from "../../api/types";
 import { ReviewService } from "../../services/ReviewService";
 
 const MAX_COMMENT_LENGTH = 500;
@@ -25,7 +26,7 @@ export interface ReviewDialogProps {
   routeLabel?: string | null;
   jwt: string;
   onClose: () => void;
-  onSubmitted: (transportId: string) => void;
+  onSubmitted: (transportId: string, review?: ReviewModel) => void;
 }
 
 const ReviewDialog = ({
@@ -74,7 +75,7 @@ const ReviewDialog = ({
     setSubmitting(false);
 
     if (res.ok) {
-      onSubmitted(transportId);
+      onSubmitted(transportId, res.data);
       onClose();
     } else {
       setError(res.messages?.filter(Boolean).join(" ") || t("reviews.submitFailed"));
@@ -109,6 +110,10 @@ const ReviewDialog = ({
             ) : null}
 
             {error ? <Alert severity="error">{error}</Alert> : null}
+
+            <Alert severity="info" variant="outlined">
+              {t("reviews.blindWindowInfo")}
+            </Alert>
 
             <Box>
               <Typography component="legend" variant="body2" fontWeight={600} sx={{ mb: 0.5 }}>

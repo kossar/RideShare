@@ -9,5 +9,6 @@ public interface IUserProfileService
         Guid userId,
         int page = PaginationParams.DefaultPage,
         int pageSize = PaginationParams.DefaultPageSize,
+        Guid? viewerUserId = null,
         CancellationToken cancellationToken = default);
 }

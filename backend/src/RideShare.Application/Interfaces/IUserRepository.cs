@@ -11,4 +11,24 @@ public interface IUserRepository
     Task<PublicUserBasicInfo?> GetPublicProfileInfoAsync(
         Guid userId,
         CancellationToken cancellationToken = default);
+
+    Task<bool> IsActiveAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> IsEmailConfirmedAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(true);
+
+    Task<DateTime?> GetNoShowCooldownUntilAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<DateTime?>(null);
+
+    Task SetNoShowCooldownUntilAsync(
+        Guid userId,
+        DateTime? cooldownUntilUtc,
+        CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
 }

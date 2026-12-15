@@ -1,4 +1,4 @@
-import { Share as ShareIcon } from "@mui/icons-material";
+import ShareIcon from "@mui/icons-material/Share";
 import {
   Alert,
   Box,
@@ -16,32 +16,111 @@ import {
   DialogTitle,
   Skeleton,
   Stack,
+  Typography,
 } from "@mui/material";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type {
   CreateUpdateLocationModel,
+  TransportAdListModel,
   TransportNeedModel,
   TransportOfferModel,
+  UpdateTransportNeedRequest,
+  UpdateTransportOfferRequest,
 } from "../../api/types";
 import AdDetailView from "../../components/ads/AdDetailView";
-import AdEditForm from "../../components/ads/AdEditForm";
+import AdEditForm, { toDateTimeLocalValue } from "../../components/ads/AdEditForm";
+import OppositeSideSuggestionsCard from "../../components/ads/OppositeSideSuggestionsCard";
 import Errors from "../../components/Errors";
 import BlockUserDialog from "../../components/moderation/BlockUserDialog";
 import ReportDialog from "../../components/moderation/ReportDialog";
 import { CTransportNeeds, CTransportOffers } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
 import { useSnackbar } from "../../context/SnackbarContext";
+import { toStopLocationPayloads } from "../../helpers/adWizardHelpers";
+import { getUserIdFromToken } from "../../helpers/authStorage";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { BaseService } from "../../services/BaseService";
+import { TransportService } from "../../services/TransportService";
 import type { EditAdFormValues } from "../../validation/schemas";
 
 export type AdDetailType = "need" | "offer";
 
 export interface AdDetailProps {
   type: AdDetailType;
+}
+
+function hasMaterialChanges(
+  ad: TransportNeedModel | TransportOfferModel,
+  values: EditAdFormValues,
+  isNeed: boolean
+): boolean {
+  const trimOrEmpty = (v?: string | null) => v?.trim() ?? "";
+  if (toDateTimeLocalValue(ad.startAt) !== values.startAt) {
+    return true;
+  }
+
+  if (
+    trimOrEmpty(values.startCountry) !== trimOrEmpty(ad.startLocation?.country) ||
+    trimOrEmpty(values.startProvince) !== trimOrEmpty(ad.startLocation?.province) ||
+    trimOrEmpty(values.startCity) !== trimOrEmpty(ad.startLocation?.city) ||
+    trimOrEmpty(values.startAddress) !== trimOrEmpty(ad.startLocation?.address) ||
+    trimOrEmpty(values.startDescription) !== trimOrEmpty(ad.startLocation?.description) ||
+    (values.startLatitude ?? null) !== (ad.startLocation?.latitude ?? null) ||
+    (values.startLongitude ?? null) !== (ad.startLocation?.longitude ?? null)
+  ) {
+    return true;
+  }
+
+  if (
+    trimOrEmpty(values.destCountry) !== trimOrEmpty(ad.destinationLocation?.country) ||
+    trimOrEmpty(values.destProvince) !== trimOrEmpty(ad.destinationLocation?.province) ||
+    trimOrEmpty(values.destCity) !== trimOrEmpty(ad.destinationLocation?.city) ||
+    trimOrEmpty(values.destAddress) !== trimOrEmpty(ad.destinationLocation?.address) ||
+    trimOrEmpty(values.destDescription) !== trimOrEmpty(ad.destinationLocation?.description) ||
+    (values.destLatitude ?? null) !== (ad.destinationLocation?.latitude ?? null) ||
+    (values.destLongitude ?? null) !== (ad.destinationLocation?.longitude ?? null)
+  ) {
+    return true;
+  }
+
+  if (Number(values.price) !== Number(ad.price ?? 0)) {
+    return true;
+  }
+
+  if (isNeed) {
+    return Number(values.count) !== Number((ad as TransportNeedModel).personCount ?? 0);
+  }
+
+  const offer = ad as TransportOfferModel;
+  const existingStops = [...(offer.stopLocations ?? [])].sort(
+    (a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0)
+  );
+  const incomingStops = values.stopLocations ?? [];
+  const stopsChanged =
+    existingStops.length !== incomingStops.length ||
+    existingStops.some((e, idx) => {
+      const inc = incomingStops[idx];
+      return (
+        trimOrEmpty(inc.city) !== trimOrEmpty(e.city) ||
+        trimOrEmpty(inc.address) !== trimOrEmpty(e.address) ||
+        (inc.latitude ?? null) !== (e.latitude ?? null) ||
+        (inc.longitude ?? null) !== (e.longitude ?? null) ||
+        (inc.estimatedOffsetMinutes ?? null) !== (e.estimatedOffsetMinutes ?? null) ||
+        (inc.priceFromStart ?? null) !== (e.priceFromStart ?? null)
+      );
+    });
+
+  return (
+    stopsChanged ||
+    Number(values.count) !== Number(offer.availableSeatCount ?? 0) ||
+    trimOrEmpty(values.vehicleMake) !== trimOrEmpty(offer.vehicle?.make) ||
+    trimOrEmpty(values.vehicleModel) !== trimOrEmpty(offer.vehicle?.model) ||
+    trimOrEmpty(values.vehicleColor) !== trimOrEmpty(offer.vehicle?.color) ||
+    trimOrEmpty(values.vehicleNumber) !== trimOrEmpty(offer.vehicle?.number)
+  );
 }
 
 const AdDetail = ({ type }: AdDetailProps) => {
@@ -66,17 +145,28 @@ const AdDetail = ({ type }: AdDetailProps) => {
   const [actionErrors, setActionErrors] = useState<string[]>([]);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [pendingEditPayload, setPendingEditPayload] = useState<
+    UpdateTransportNeedRequest | UpdateTransportOfferRequest | null
+  >(null);
+  const [savingConfirmedEdit, setSavingConfirmedEdit] = useState(false);
+  const [liveActiveMatchCount, setLiveActiveMatchCount] = useState<number | null>(null);
   const [reportDialogOpen, setReportDialogOpen] = useState(false);
   const [reportSuccess, setReportSuccess] = useState(false);
   const [blockDialogOpen, setBlockDialogOpen] = useState(false);
   const [blockSuccess, setBlockSuccess] = useState(false);
+  const [blockUpcomingAcceptedWarning, setBlockUpcomingAcceptedWarning] = useState(false);
+  const [suggestions, setSuggestions] = useState<TransportAdListModel[]>([]);
+  const [suggestionsTotalCount, setSuggestionsTotalCount] = useState(0);
   const requestIdRef = useRef(0);
   const loadControllerRef = useRef<AbortController | null>(null);
+  const tokenRef = useRef(appState.auth.token);
+  tokenRef.current = appState.auth.token;
+  const currentUserId = getUserIdFromToken(appState.auth.token);
 
   const loadAd = useCallback(
     async (options?: { silent?: boolean }) => {
-      const token = appState.auth.token;
-      if (!id || !token) {
+      const token = tokenRef.current;
+      if (!id || getUserIdFromToken(token) !== currentUserId) {
         setLoading(false);
         return;
       }
@@ -110,13 +200,17 @@ const AdDetail = ({ type }: AdDetailProps) => {
       }
       setLoading(false);
     },
-    [appState.auth.token, autoEditRequested, endpoint, id]
+    [autoEditRequested, currentUserId, endpoint, id]
   );
 
   useEffect(() => {
     autoEditHandledRef.current = false;
     setIsEditing(false);
     setActionErrors([]);
+    setPendingEditPayload(null);
+    setLiveActiveMatchCount(null);
+    setSuggestions([]);
+    setSuggestionsTotalCount(0);
     void loadAd();
     return () => {
       requestIdRef.current += 1;
@@ -124,8 +218,64 @@ const AdDetail = ({ type }: AdDetailProps) => {
     };
   }, [loadAd]);
 
-  const onSaveEdit = async (values: EditAdFormValues) => {
+  useEffect(() => {
     const token = appState.auth.token;
+    const adId = ad?.id;
+    const isAdPublic = ad?.isAd !== false;
+    const expired = Boolean(
+      ad?.startAt &&
+      !Number.isNaN(new Date(ad.startAt).getTime()) &&
+      new Date(ad.startAt).getTime() <= Date.now()
+    );
+    if (!token || !adId || !isAdPublic || expired) {
+      setSuggestions([]);
+      setSuggestionsTotalCount(0);
+      return;
+    }
+
+    const controller = new AbortController();
+    const loadSuggestions = async () => {
+      const res = await TransportService.getSuggestions(
+        isNeed ? "Need" : "Offer",
+        adId,
+        token,
+        1,
+        5,
+        controller.signal
+      );
+      if (controller.signal.aborted || res?.aborted) {
+        return;
+      }
+      if (res?.ok && res.data) {
+        setSuggestions(res.data.items);
+        setSuggestionsTotalCount(res.data.totalCount);
+      }
+    };
+
+    void loadSuggestions();
+    return () => {
+      controller.abort();
+    };
+  }, [ad?.id, ad?.isAd, ad?.startAt, appState.auth.token, isNeed]);
+
+  const submitEditPayload = async (
+    payload: UpdateTransportNeedRequest | UpdateTransportOfferRequest
+  ) => {
+    const token = tokenRef.current;
+    if (!id || !token) return;
+
+    const result = await BaseService.put(endpoint, id, payload, token);
+    if (result.ok) {
+      setIsEditing(false);
+      showSnackbar(t("ads.detail.updatedSuccess"), "success");
+      await loadAd();
+    } else {
+      setActionErrors(result.messages ?? [t("ads.detail.updateFailed")]);
+    }
+  };
+
+  const onSaveEdit = async (values: EditAdFormValues) => {
+    const token = tokenRef.current;
     if (!id || !token || !ad) return;
 
     setActionErrors([]);
@@ -140,88 +290,107 @@ const AdDetail = ({ type }: AdDetailProps) => {
       return;
     }
 
-    const startAddressUnchanged =
-      values.startCountry.trim() === (ad.startLocation?.country ?? "") &&
-      values.startCity.trim() === (ad.startLocation?.city ?? "") &&
-      values.startAddress.trim() === (ad.startLocation?.address ?? "");
+    const selectedStartLocationId = values.startLocationId?.trim() || null;
+    const selectedDestLocationId = values.destLocationId?.trim() || null;
+    const selectedVehicleId = values.vehicleId?.trim() || null;
 
-    const startLocation: CreateUpdateLocationModel = {
-      id: ad.startLocation?.id,
-      country: values.startCountry.trim(),
-      province: values.startProvince?.trim() || null,
-      city: values.startCity.trim(),
-      address: values.startAddress.trim(),
-      description: values.startDescription?.trim() || null,
-      latitude: startAddressUnchanged ? (ad.startLocation?.latitude ?? null) : null,
-      longitude: startAddressUnchanged ? (ad.startLocation?.longitude ?? null) : null,
-    };
+    const startLocation: CreateUpdateLocationModel | undefined = selectedStartLocationId
+      ? undefined
+      : {
+          id: ad.startLocation?.id,
+          country: values.startCountry.trim(),
+          province: values.startProvince?.trim() || null,
+          city: values.startCity.trim(),
+          address: values.startAddress.trim(),
+          description: values.startDescription?.trim() || null,
+          latitude: values.startLatitude ?? null,
+          longitude: values.startLongitude ?? null,
+        };
 
-    const destAddressUnchanged =
-      values.destCountry.trim() === (ad.destinationLocation?.country ?? "") &&
-      values.destCity.trim() === (ad.destinationLocation?.city ?? "") &&
-      values.destAddress.trim() === (ad.destinationLocation?.address ?? "");
+    const destinationLocation: CreateUpdateLocationModel | undefined = selectedDestLocationId
+      ? undefined
+      : {
+          id: ad.destinationLocation?.id,
+          country: values.destCountry.trim(),
+          province: values.destProvince?.trim() || null,
+          city: values.destCity.trim(),
+          address: values.destAddress.trim(),
+          description: values.destDescription?.trim() || null,
+          latitude: values.destLatitude ?? null,
+          longitude: values.destLongitude ?? null,
+        };
 
-    const destinationLocation: CreateUpdateLocationModel = {
-      id: ad.destinationLocation?.id,
-      country: values.destCountry.trim(),
-      province: values.destProvince?.trim() || null,
-      city: values.destCity.trim(),
-      address: values.destAddress.trim(),
-      description: values.destDescription?.trim() || null,
-      latitude: destAddressUnchanged ? (ad.destinationLocation?.latitude ?? null) : null,
-      longitude: destAddressUnchanged ? (ad.destinationLocation?.longitude ?? null) : null,
-    };
-
-    const payload = isNeed
+    const payload: UpdateTransportNeedRequest | UpdateTransportOfferRequest = isNeed
       ? ({
           id: ad.id,
-          userId: ad.userId,
+          startLocationId: selectedStartLocationId,
+          destinationLocationId: selectedDestLocationId,
           startLocation,
           destinationLocation,
           personCount: values.count,
           price: values.price,
-          isAd: ad.isAd ?? true,
           description: values.description?.trim() || null,
           startAt: parsedDate.toISOString(),
           luggageSize: values.luggageSize ?? null,
           petsAllowed: values.petsAllowed ?? null,
           smokingAllowed: values.smokingAllowed ?? null,
           flexiblePickup: values.flexiblePickup ?? null,
-        } as TransportNeedModel)
+        } satisfies UpdateTransportNeedRequest)
       : ({
           id: ad.id,
-          userId: ad.userId,
+          startLocationId: selectedStartLocationId,
+          destinationLocationId: selectedDestLocationId,
+          vehicleId: selectedVehicleId,
           startLocation,
           destinationLocation,
-          vehicle: {
-            id: (ad as TransportOfferModel).vehicle?.id,
-            make: values.vehicleMake?.trim() || null,
-            model: values.vehicleModel?.trim() || null,
-            number: values.vehicleNumber?.trim() ?? "",
-          },
+          stopLocations: toStopLocationPayloads(values.stopLocations ?? []),
+          vehicle: selectedVehicleId
+            ? undefined
+            : {
+                id: (ad as TransportOfferModel).vehicle?.id,
+                make: values.vehicleMake?.trim() || null,
+                model: values.vehicleModel?.trim() || null,
+                color: values.vehicleColor?.trim() || null,
+                defaultSeatCount: (ad as TransportOfferModel).vehicle?.defaultSeatCount ?? null,
+                number: values.vehicleNumber?.trim() ?? "",
+              },
           availableSeatCount: values.count,
           price: values.price,
-          isAd: ad.isAd ?? true,
           description: values.description?.trim() || null,
           startAt: parsedDate.toISOString(),
           luggageSize: values.luggageSize ?? null,
           petsAllowed: values.petsAllowed ?? null,
           smokingAllowed: values.smokingAllowed ?? null,
           flexiblePickup: values.flexiblePickup ?? null,
-        } as TransportOfferModel);
+          instantBookEnabled: Boolean(values.instantBookEnabled),
+          instantBookVerifiedOnly: Boolean(
+            values.instantBookEnabled && values.instantBookVerifiedOnly
+          ),
+          instantBookMinRating: values.instantBookEnabled
+            ? (values.instantBookMinRating ?? null)
+            : null,
+        } satisfies UpdateTransportOfferRequest);
 
-    const result = await BaseService.put(endpoint, id, payload, token);
-    if (result.ok) {
-      setIsEditing(false);
-      showSnackbar(t("ads.detail.updatedSuccess"), "success");
-      await loadAd();
-    } else {
-      setActionErrors(result.messages ?? [t("ads.detail.updateFailed")]);
+    if (affectedUpcomingMatchCount > 0 && hasMaterialChanges(ad, values, isNeed)) {
+      setPendingEditPayload(payload);
+      return;
     }
+
+    await submitEditPayload(payload);
+  };
+
+  const handleConfirmEdit = async () => {
+    if (!pendingEditPayload) return;
+    const payload = pendingEditPayload;
+    setSavingConfirmedEdit(true);
+    setActionErrors([]);
+    await submitEditPayload(payload);
+    setSavingConfirmedEdit(false);
+    setPendingEditPayload(null);
   };
 
   const handleConfirmDelete = async () => {
-    const token = appState.auth.token;
+    const token = tokenRef.current;
     if (!id || !token) return;
 
     setDeleting(true);
@@ -291,9 +460,13 @@ const AdDetail = ({ type }: AdDetailProps) => {
       ? ((ad as TransportNeedModel).personCount ?? 0)
       : ((ad as TransportOfferModel).availableSeatCount ?? 0)
     : 0;
+  const offerLegRemainingCounts =
+    !isNeed && ad ? (ad as TransportOfferModel).legRemainingSeatCounts : undefined;
   const remainingSeatCount =
     !isNeed && ad && typeof (ad as TransportOfferModel).remainingSeatCount === "number"
-      ? (ad as TransportOfferModel).remainingSeatCount
+      ? offerLegRemainingCounts && offerLegRemainingCounts.length > 0
+        ? Math.max(...offerLegRemainingCounts)
+        : (ad as TransportOfferModel).remainingSeatCount
       : undefined;
   const isFull = typeof remainingSeatCount === "number" && remainingSeatCount <= 0;
   const countLabel = t("common.seat", { count });
@@ -302,6 +475,8 @@ const AdDetail = ({ type }: AdDetailProps) => {
     !Number.isNaN(new Date(ad.startAt).getTime()) &&
     new Date(ad.startAt).getTime() <= Date.now()
   );
+  const activeMatchCount = liveActiveMatchCount ?? ad?.activeMatchCount ?? 0;
+  const affectedUpcomingMatchCount = !isExpired ? activeMatchCount : 0;
 
   return (
     <Container maxWidth="md" sx={{ my: 4 }}>
@@ -426,18 +601,33 @@ const AdDetail = ({ type }: AdDetailProps) => {
                 deleting={deleting}
                 reportSuccess={reportSuccess}
                 blockSuccess={blockSuccess}
+                blockUpcomingAcceptedWarning={blockUpcomingAcceptedWarning}
                 onStartEdit={handleStartEdit}
                 onRequestDelete={() => setDeleteDialogOpen(true)}
                 onOpenReport={() => setReportDialogOpen(true)}
                 onOpenBlock={() => setBlockDialogOpen(true)}
                 onDismissReportSuccess={() => setReportSuccess(false)}
-                onDismissBlockSuccess={() => setBlockSuccess(false)}
+                onDismissBlockSuccess={() => {
+                  setBlockSuccess(false);
+                  setBlockUpcomingAcceptedWarning(false);
+                }}
                 onMatchesChanged={() => void loadAd({ silent: true })}
+                onActiveMatchCountChange={setLiveActiveMatchCount}
               />
             )}
           </CardContent>
         </Card>
       )}
+
+      {ad && !loading && !loadError && suggestionsTotalCount > 0 ? (
+        <OppositeSideSuggestionsCard
+          sourceAdType={isNeed ? "Need" : "Offer"}
+          items={suggestions}
+          totalCount={suggestionsTotalCount}
+          originCity={ad.startLocation?.city}
+          destinationCity={ad.destinationLocation?.city}
+        />
+      ) : null}
 
       <Dialog
         open={deleteDialogOpen}
@@ -447,6 +637,15 @@ const AdDetail = ({ type }: AdDetailProps) => {
         <DialogTitle id="delete-ad-dialog-title">{t("ads.detail.deleteDialogTitle")}</DialogTitle>
         <DialogContent>
           <DialogContentText>{t("ads.detail.deleteDialogDescription")}</DialogContentText>
+          {affectedUpcomingMatchCount > 0 ? (
+            <Alert severity="warning" sx={{ mt: 2 }}>
+              {t("ads.detail.deleteAffectedMatchesWarning", { count: affectedUpcomingMatchCount })}
+            </Alert>
+          ) : (
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
+              {t("ads.detail.affectedMatchesCount", { count: 0 })}
+            </Typography>
+          )}
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setDeleteDialogOpen(false)} disabled={deleting}>
@@ -460,6 +659,34 @@ const AdDetail = ({ type }: AdDetailProps) => {
             startIcon={deleting ? <CircularProgress size={16} color="inherit" /> : null}
           >
             {t("common.delete")}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(pendingEditPayload)}
+        onClose={() => (savingConfirmedEdit ? undefined : setPendingEditPayload(null))}
+        aria-labelledby="edit-ad-dialog-title"
+      >
+        <DialogTitle id="edit-ad-dialog-title">{t("ads.detail.editDialogTitle")}</DialogTitle>
+        <DialogContent>
+          <DialogContentText>{t("ads.detail.editDialogDescription")}</DialogContentText>
+          <Alert severity="warning" sx={{ mt: 2 }}>
+            {t("ads.detail.editAffectedMatchesWarning", { count: affectedUpcomingMatchCount })}
+          </Alert>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setPendingEditPayload(null)} disabled={savingConfirmedEdit}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            onClick={() => void handleConfirmEdit()}
+            color="primary"
+            variant="contained"
+            disabled={savingConfirmedEdit}
+            startIcon={savingConfirmedEdit ? <CircularProgress size={16} color="inherit" /> : null}
+          >
+            {t("common.saveChanges")}
           </Button>
         </DialogActions>
       </Dialog>
@@ -482,7 +709,10 @@ const AdDetail = ({ type }: AdDetailProps) => {
             }
             jwt={appState.auth.token}
             onClose={() => setBlockDialogOpen(false)}
-            onBlocked={() => setBlockSuccess(true)}
+            onBlocked={(blocked) => {
+              setBlockSuccess(true);
+              setBlockUpcomingAcceptedWarning(Boolean(blocked?.hasUpcomingAcceptedRide));
+            }}
           />
         </>
       ) : null}

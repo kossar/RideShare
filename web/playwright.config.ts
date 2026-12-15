@@ -17,6 +17,13 @@ export default defineConfig({
       name: "chromium",
       use: { ...devices["Desktop Chrome"] },
     },
+    {
+      name: "mobile-chromium",
+      use: {
+        ...devices["Pixel 5"],
+        viewport: { width: 375, height: 812 },
+      },
+    },
   ],
   webServer: {
     command: "npm run preview -- --port 4173 --strictPort --host 127.0.0.1",

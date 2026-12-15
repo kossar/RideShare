@@ -1,4 +1,4 @@
-import { StarRounded as StarIcon } from "@mui/icons-material";
+import StarIcon from "@mui/icons-material/StarRounded";
 import { Chip } from "@mui/material";
 import { useTranslation } from "react-i18next";
 

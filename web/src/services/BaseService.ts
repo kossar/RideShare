@@ -7,7 +7,41 @@ import { IMessages } from "../types/IMessages";
 interface IProblemDetails {
   title?: string;
   detail?: string;
+  code?: string;
   errors?: Record<string, string[]>;
+}
+
+export function isEmailVerificationRequiredError(
+  response?: Pick<IFetchResponse<unknown>, "statusCode" | "errorCode"> | null
+): boolean {
+  return response?.statusCode === 403 && response?.errorCode === "email_verification_required";
+}
+
+/**
+ * Outcome of a silent token refresh attempt.
+ * - `refreshed`: a new access token was issued and should be used to retry the failed request.
+ * - `transient_error`: connectivity or server/rate-limit failure; preserve existing auth/refresh token.
+ * - `rejected`: terminal auth failure (e.g. invalid/revoked refresh token); clear local auth state.
+ * - `aborted`: session was cleared or replaced while refresh was in flight; discard without clearing current auth state.
+ */
+export type TokenRefreshResult =
+  | { status: "refreshed"; token: string }
+  | { status: "transient_error" }
+  | { status: "rejected" }
+  | { status: "aborted" };
+
+export type TokenRefreshHandler = () => Promise<TokenRefreshResult | string | null>;
+
+/**
+ * Returns `true` when an Account/Refresh HTTP status represents a terminal auth rejection
+ * (4xx client/auth errors other than transient 408 Request Timeout and 429 Too Many Requests).
+ * Network failures (`0`) and `5xx` responses return `false` so still-valid refresh tokens are preserved.
+ */
+export function isTerminalRefreshFailure(statusCode?: number | null): boolean {
+  if (typeof statusCode !== "number") {
+    return false;
+  }
+  return statusCode >= 400 && statusCode < 500 && statusCode !== 408 && statusCode !== 429;
 }
 
 export interface IPagedResult<T> {
@@ -16,12 +50,13 @@ export interface IPagedResult<T> {
   pageSize: number;
   totalCount: number;
   totalPages: number;
+  hasMore?: boolean;
 }
 
 export abstract class BaseService {
   private static onUnauthorized?: () => void;
-  private static onTokenRefresh?: () => Promise<string | null>;
-  private static refreshPromise: Promise<string | null> | null = null;
+  private static onTokenRefresh?: TokenRefreshHandler;
+  private static refreshPromise: Promise<TokenRefreshResult> | null = null;
   private static onConnectivityChange?: (unreachable: boolean) => void;
 
   protected static axios = (() => {
@@ -40,7 +75,7 @@ export abstract class BaseService {
       async (error: AxiosError) => {
         if (!Axios.isCancel(error) && error?.code !== "ERR_CANCELED") {
           const status = error.response?.status;
-          if (!error.response || (typeof status === "number" && status >= 500)) {
+          if (!error.response) {
             BaseService.onConnectivityChange?.(true);
           } else {
             BaseService.onConnectivityChange?.(false);
@@ -65,14 +100,16 @@ export abstract class BaseService {
             BaseService.onTokenRefresh
           ) {
             originalConfig._retry = true;
-            const newToken = await BaseService.runSingleFlightRefresh();
-            if (newToken) {
+            const refreshResult = await BaseService.runSingleFlightRefresh();
+            if (refreshResult.status === "refreshed") {
               const headers = AxiosHeaders.from(originalConfig.headers as AxiosHeaders);
-              headers.set("Authorization", `Bearer ${newToken}`);
+              headers.set("Authorization", `Bearer ${refreshResult.token}`);
               originalConfig.headers = headers;
               return BaseService.axios.request(originalConfig);
             }
-            BaseService.onUnauthorized?.();
+            if (refreshResult.status === "rejected") {
+              BaseService.onUnauthorized?.();
+            }
             return Promise.reject(error);
           }
 
@@ -98,16 +135,31 @@ export abstract class BaseService {
     return (headers as Record<string, unknown>).Authorization;
   }
 
-  private static async runSingleFlightRefresh(): Promise<string | null> {
+  private static normalizeRefreshResult(
+    result: TokenRefreshResult | string | null | undefined
+  ): TokenRefreshResult {
+    if (typeof result === "string") {
+      return result ? { status: "refreshed", token: result } : { status: "rejected" };
+    }
+    if (!result) {
+      return { status: "rejected" };
+    }
+    if (result.status === "refreshed" && !result.token) {
+      return { status: "rejected" };
+    }
+    return result;
+  }
+
+  private static async runSingleFlightRefresh(): Promise<TokenRefreshResult> {
     if (!this.onTokenRefresh) {
-      return null;
+      return { status: "rejected" };
     }
     if (!this.refreshPromise) {
       this.refreshPromise = (async () => {
         try {
-          return await this.onTokenRefresh!();
+          return BaseService.normalizeRefreshResult(await this.onTokenRefresh!());
         } catch {
-          return null;
+          return { status: "transient_error" };
         } finally {
           this.refreshPromise = null;
         }
@@ -120,7 +172,7 @@ export abstract class BaseService {
     this.onUnauthorized = handler;
   }
 
-  static setTokenRefreshHandler(handler?: () => Promise<string | null>): void {
+  static setTokenRefreshHandler(handler?: TokenRefreshHandler): void {
     this.onTokenRefresh = handler;
     this.refreshPromise = null;
   }
@@ -183,9 +235,13 @@ export abstract class BaseService {
         messages: [],
       };
     }
+    const data = error.response?.data as (Partial<IMessages> & IProblemDetails) | undefined;
+    const errorCode =
+      typeof data?.code === "string" && data.code.trim().length > 0 ? data.code.trim() : undefined;
     return {
       ok: false,
       statusCode: error.response?.status ?? 0,
+      ...(errorCode ? { errorCode } : {}),
       messages: this.extractErrorMessages(error),
     };
   }
@@ -299,7 +355,7 @@ export abstract class BaseService {
   static async get<TEntity>(
     apiEndPoint: string,
     id: string,
-    jwt?: string,
+    jwt?: string | null,
     signal?: AbortSignal
   ): Promise<IFetchResponse<TEntity>> {
     return this.executeRequest(
@@ -325,6 +381,20 @@ export abstract class BaseService {
     );
   }
 
+  static async getText(
+    apiEndPoint: string,
+    jwt?: string | null,
+    signal?: AbortSignal
+  ): Promise<IFetchResponse<string>> {
+    const config = BaseService.getAxiosConfiguration(jwt, signal) ?? {};
+    config.responseType = "text";
+    return this.executeRequest(
+      () => this.axios.get<string>(apiEndPoint, config),
+      "errors.requestFailed",
+      signal
+    );
+  }
+
   static async putResource<TEntity>(
     apiEndPoint: string,
     entity: unknown,
@@ -334,6 +404,24 @@ export abstract class BaseService {
     return this.executeRequest(
       () =>
         this.axios.put<TEntity>(
+          apiEndPoint,
+          entity,
+          BaseService.getAxiosConfiguration(jwt, signal)
+        ),
+      "errors.updateFailed",
+      signal
+    );
+  }
+
+  static async patchResource<TEntity>(
+    apiEndPoint: string,
+    entity: unknown,
+    jwt: string,
+    signal?: AbortSignal
+  ): Promise<IFetchResponse<TEntity>> {
+    return this.executeRequest(
+      () =>
+        this.axios.patch<TEntity>(
           apiEndPoint,
           entity,
           BaseService.getAxiosConfiguration(jwt, signal)

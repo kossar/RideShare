@@ -12,7 +12,7 @@ export class ToTextHelper {
   };
 
   static vehicleToText = (vehicle: VehicleDraft): string => {
-    return [vehicle.number, vehicle.make, vehicle.model]
+    return [vehicle.number, vehicle.color, vehicle.make, vehicle.model]
       .filter((part): part is string => Boolean(part && part.trim()))
       .join(" ");
   };

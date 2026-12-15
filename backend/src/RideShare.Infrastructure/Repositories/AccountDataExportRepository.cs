@@ -42,7 +42,7 @@ public sealed class AccountDataExportRepository : IAccountDataExportRepository
 
         var vehicles = await _dbContext.Vehicle
             .AsNoTracking()
-            .Where(v => !v.IsDeleted && v.UserId == userId)
+            .Where(v => !v.IsDeleted && !v.IsSnapshot && v.UserId == userId)
             .OrderByDescending(v => v.CreatedAt)
             .ThenByDescending(v => v.Id)
             .Take(MaxExportItems)
@@ -51,6 +51,8 @@ public sealed class AccountDataExportRepository : IAccountDataExportRepository
                 Id = v.Id,
                 Make = v.Make,
                 Model = v.Model,
+                Color = v.Color,
+                DefaultSeatCount = v.DefaultSeatCount,
                 Number = v.Number,
                 CreatedAt = v.CreatedAt,
                 ModifiedAt = v.ModifiedAt
@@ -59,7 +61,7 @@ public sealed class AccountDataExportRepository : IAccountDataExportRepository
 
         var locations = await _dbContext.Location
             .AsNoTracking()
-            .Where(l => !l.IsDeleted && l.UserId == userId)
+            .Where(l => !l.IsDeleted && !l.IsSnapshot && l.UserId == userId)
             .OrderByDescending(l => l.CreatedAt)
             .ThenByDescending(l => l.Id)
             .Take(MaxExportItems)
@@ -100,6 +102,9 @@ public sealed class AccountDataExportRepository : IAccountDataExportRepository
                 PetsAllowed = o.PetsAllowed,
                 SmokingAllowed = o.SmokingAllowed,
                 FlexiblePickup = o.FlexiblePickup,
+                InstantBookEnabled = o.InstantBookEnabled,
+                InstantBookVerifiedOnly = o.InstantBookVerifiedOnly,
+                InstantBookMinRating = o.InstantBookMinRating,
                 CreatedAt = o.CreatedAt,
                 ModifiedAt = o.ModifiedAt
             })
@@ -134,8 +139,8 @@ public sealed class AccountDataExportRepository : IAccountDataExportRepository
         var bookings = await _dbContext.Transports
             .AsNoTracking()
             .Where(t => !t.IsDeleted
-                        && t.TransportNeed != null && !t.TransportNeed.IsDeleted
-                        && t.TransportOffer != null && !t.TransportOffer.IsDeleted
+                        && t.TransportNeed != null
+                        && t.TransportOffer != null
                         && (t.UserId == userId || t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId))
             .OrderByDescending(t => t.CreatedAt)
             .ThenByDescending(t => t.Id)
@@ -164,7 +169,7 @@ public sealed class AccountDataExportRepository : IAccountDataExportRepository
 
         var reviews = await _dbContext.Reviews
             .AsNoTracking()
-            .Where(r => !r.IsDeleted && (r.ReviewerId == userId || r.RevieweeId == userId))
+            .Where(r => !r.IsDeleted && (r.ReviewerId == userId || (r.RevieweeId == userId && r.IsPublished)))
             .OrderByDescending(r => r.CreatedAt)
             .ThenByDescending(r => r.Id)
             .Take(MaxExportItems)

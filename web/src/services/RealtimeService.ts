@@ -4,24 +4,24 @@ import {
   HubConnectionState,
   LogLevel,
 } from "@microsoft/signalr";
-import type { ChatMessageModel, NotificationModel } from "../api/types";
+import type {
+  ChatMessageModel,
+  MatchStatusChangedEvent,
+  NotificationModel,
+  RideCheckInUpdatedEvent,
+} from "../api/types";
 import { RealtimeHubUrl } from "../configuration";
 import { getUserIdFromToken } from "../helpers/authStorage";
 
 export type RealtimeConnectionStatus = "disconnected" | "connecting" | "connected" | "reconnecting";
 
-export interface MatchStatusChangedEvent {
-  transportId: string;
-  transportNeedId: string;
-  transportOfferId: string;
-  status: string;
-  occurredAtUtc: string;
-}
+export type { MatchStatusChangedEvent, RideCheckInUpdatedEvent };
 
 export const HUB_EVENTS = {
   ChatMessageReceived: "ChatMessageReceived",
   NotificationCreated: "NotificationCreated",
   MatchStatusChanged: "MatchStatusChanged",
+  RideCheckInUpdated: "RideCheckInUpdated",
 } as const;
 
 const RETRY_DELAY_MS = 15_000;
@@ -33,11 +33,13 @@ class RealtimeServiceImpl {
   private currentUserId: string | null = null;
   private status: RealtimeConnectionStatus = "disconnected";
   private startPromise: Promise<boolean> | null = null;
+  private stopPromise: Promise<void> | null = null;
   private retryTimer: number | null = null;
   private generation = 0;
 
   private readonly notificationHandlers = new Set<(notification: NotificationModel) => void>();
   private readonly matchStatusHandlers = new Set<(event: MatchStatusChangedEvent) => void>();
+  private readonly rideCheckInHandlers = new Set<(event: RideCheckInUpdatedEvent) => void>();
   private readonly chatHandlers = new Map<string, Set<(message: ChatMessageModel) => void>>();
   private readonly rideJoinRefCounts = new Map<string, number>();
   private readonly rideJoinStates = new Map<string, boolean>();
@@ -84,6 +86,18 @@ class RealtimeServiceImpl {
     void this.ensureConnected(jwt);
     return () => {
       this.matchStatusHandlers.delete(handler);
+      this.releaseIfUnused();
+    };
+  }
+
+  subscribeRideCheckInUpdated(
+    jwt: string,
+    handler: (event: RideCheckInUpdatedEvent) => void
+  ): () => void {
+    this.rideCheckInHandlers.add(handler);
+    void this.ensureConnected(jwt);
+    return () => {
+      this.rideCheckInHandlers.delete(handler);
       this.releaseIfUnused();
     };
   }
@@ -161,10 +175,21 @@ class RealtimeServiceImpl {
     this.currentJwt = jwt;
     this.currentUserId = userId;
 
-    if (userChanged && this.connection) {
-      await this.stopConnection();
-      this.currentJwt = jwt;
-      this.currentUserId = userId;
+    let pendingStop: Promise<void> | null = null;
+    if (userChanged && (this.connection || this.stopPromise)) {
+      pendingStop = this.stopConnection();
+    } else if (this.stopPromise) {
+      pendingStop = this.stopPromise;
+    } else if (
+      this.connection &&
+      this.connection.state !== HubConnectionState.Connected &&
+      !this.startPromise
+    ) {
+      pendingStop = this.stopConnection();
+    }
+
+    if (pendingStop && !(await this.awaitStop(pendingStop))) {
+      return this.joinExistingConnection();
     }
 
     if (this.connection?.state === HubConnectionState.Connected) {
@@ -218,6 +243,7 @@ class RealtimeServiceImpl {
   async reset(): Promise<void> {
     this.notificationHandlers.clear();
     this.matchStatusHandlers.clear();
+    this.rideCheckInHandlers.clear();
     this.chatHandlers.clear();
     this.rideJoinRefCounts.clear();
     this.rideJoinStates.clear();
@@ -290,6 +316,7 @@ class RealtimeServiceImpl {
       .build();
 
     connection.on(HUB_EVENTS.ChatMessageReceived, (message: ChatMessageModel) => {
+      if (this.connection !== connection) return;
       if (!message.transportId) return;
       const handlers = this.chatHandlers.get(message.transportId);
       if (!handlers) return;
@@ -299,13 +326,22 @@ class RealtimeServiceImpl {
     });
 
     connection.on(HUB_EVENTS.NotificationCreated, (notification: NotificationModel) => {
+      if (this.connection !== connection) return;
       for (const handler of Array.from(this.notificationHandlers)) {
         handler(notification);
       }
     });
 
     connection.on(HUB_EVENTS.MatchStatusChanged, (event: MatchStatusChangedEvent) => {
+      if (this.connection !== connection) return;
       for (const handler of Array.from(this.matchStatusHandlers)) {
+        handler(event);
+      }
+    });
+
+    connection.on(HUB_EVENTS.RideCheckInUpdated, (event: RideCheckInUpdatedEvent) => {
+      if (this.connection !== connection) return;
+      for (const handler of Array.from(this.rideCheckInHandlers)) {
         handler(event);
       }
     });
@@ -366,6 +402,7 @@ class RealtimeServiceImpl {
     return (
       this.notificationHandlers.size > 0 ||
       this.matchStatusHandlers.size > 0 ||
+      this.rideCheckInHandlers.size > 0 ||
       this.chatHandlers.size > 0
     );
   }
@@ -393,7 +430,6 @@ class RealtimeServiceImpl {
       return;
     }
 
-    const token = this.currentJwt;
     this.retryTimer = window.setTimeout(() => {
       this.retryTimer = null;
       if (
@@ -403,17 +439,37 @@ class RealtimeServiceImpl {
       ) {
         return;
       }
-      void this.ensureConnected(token).then(async (connected) => {
-        if (connected && activeGeneration === this.generation) {
-          if (this.connection) {
-            await this.rejoinActiveRides(this.connection, activeGeneration);
-          }
-          for (const listener of Array.from(this.reconnectedListeners)) {
-            listener();
-          }
+      const connectPromise = this.ensureConnected(this.currentJwt);
+      const retryGeneration = this.generation;
+      void connectPromise.then(async (connected) => {
+        if (!connected || retryGeneration !== this.generation) {
+          return;
+        }
+        if (this.connection) {
+          await this.rejoinActiveRides(this.connection, retryGeneration);
+        }
+        if (retryGeneration !== this.generation) {
+          return;
+        }
+        for (const listener of Array.from(this.reconnectedListeners)) {
+          listener();
         }
       });
     }, RETRY_DELAY_MS);
+  }
+
+  private async awaitStop(stopPromise: Promise<void>): Promise<boolean> {
+    const expectedGeneration = this.generation;
+    await stopPromise;
+    return this.generation === expectedGeneration;
+  }
+
+  private joinExistingConnection(): Promise<boolean> | boolean {
+    if (this.connection?.state === HubConnectionState.Connected) {
+      this.setStatus("connected");
+      return true;
+    }
+    return this.startPromise ?? false;
   }
 
   private async stopConnection(): Promise<void> {
@@ -424,8 +480,23 @@ class RealtimeServiceImpl {
     this.connection = null;
     this.resetAllRideJoinStates();
     this.setStatus("disconnected");
-    if (existing) {
-      await existing.stop().catch(() => {});
+
+    const previousStop = this.stopPromise;
+    const stopWork = (async () => {
+      if (previousStop) {
+        await previousStop.catch(() => {});
+      }
+      if (existing) {
+        await existing.stop().catch(() => {});
+      }
+    })();
+    this.stopPromise = stopWork;
+    try {
+      await stopWork;
+    } finally {
+      if (this.stopPromise === stopWork) {
+        this.stopPromise = null;
+      }
     }
   }
 }

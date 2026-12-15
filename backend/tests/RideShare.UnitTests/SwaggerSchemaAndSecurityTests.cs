@@ -9,6 +9,7 @@ using RideShare.API.Configuration;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
+using RideShare.Application.DTOs.Transport;
 using Swashbuckle.AspNetCore.SwaggerGen;
 using Xunit;
 
@@ -66,7 +67,93 @@ public class SwaggerSchemaAndSecurityTests
         unattributedOp.Security.Should().BeEmpty();
     }
 
-    private static OpenApiOperation ApplyFilter(BearerSecurityOperationFilter filter, Type controllerType, string methodName)
+    [Fact]
+    public void RequiredPropertiesSchemaFilter_MarksNonNullableApplicationPropertiesRequired_AndIgnoresExternalTypes()
+    {
+        var filter = new RequiredPropertiesSchemaFilter();
+        var options = new SchemaGeneratorOptions { SupportNonNullableReferenceTypes = true };
+        var resolver = new JsonSerializerDataContractResolver(new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        var generator = new SchemaGenerator(options, resolver);
+
+        var appContext = new SchemaFilterContext(typeof(Login), null, null, null);
+        var appSchema = new OpenApiSchema
+        {
+            Type = "object",
+            Properties = new Dictionary<string, OpenApiSchema>
+            {
+                ["email"] = new() { Type = "string", Nullable = false },
+                ["password"] = new() { Type = "string", Nullable = false },
+                ["deviceName"] = new() { Type = "string", Nullable = true }
+            }
+        };
+
+        filter.Apply(appSchema, appContext);
+        appSchema.Required.Should().BeEquivalentTo(["email", "password"]);
+
+        var externalContext = new SchemaFilterContext(typeof(Microsoft.AspNetCore.Mvc.ProblemDetails), null, null, null);
+        var externalSchema = new OpenApiSchema
+        {
+            Type = "object",
+            Properties = new Dictionary<string, OpenApiSchema>
+            {
+                ["title"] = new() { Type = "string", Nullable = false }
+            }
+        };
+
+        filter.Apply(externalSchema, externalContext);
+        externalSchema.Required.Should().BeNullOrEmpty();
+    }
+
+    [Fact]
+    public void SignalREventSchemasDocumentFilter_RegistersMatchStatusChangedEventSchema()
+    {
+        var filter = new SignalREventSchemasDocumentFilter();
+        var options = new SchemaGeneratorOptions
+        {
+            SupportNonNullableReferenceTypes = true,
+            SchemaIdSelector = ConfigureSwaggerOptions.FormatSchemaId
+        };
+        var generator = new SchemaGenerator(
+            options,
+            new JsonSerializerDataContractResolver(new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));
+        var repo = new SchemaRepository();
+        var doc = new OpenApiDocument();
+        var context = new DocumentFilterContext(Array.Empty<ApiDescription>(), generator, repo);
+
+        filter.Apply(doc, context);
+
+        var schemaId = ConfigureSwaggerOptions.FormatSchemaId(typeof(MatchStatusChangedEvent));
+        repo.Schemas.Should().ContainKey(schemaId);
+        repo.Schemas[schemaId].Properties.Keys.Should().Contain(["transportId", "transportNeedId", "transportOfferId", "status", "occurredAtUtc"]);
+    }
+
+    [Fact]
+    public void IdempotencyHeaderOperationFilter_DocumentsHeaderForIdempotentAndValidateOnlyActions()
+    {
+        var filter = new IdempotencyHeaderOperationFilter();
+
+        var idempotentOp = ApplyFilter(filter, typeof(IdempotencySampleController), nameof(IdempotencySampleController.FullIdempotent));
+        var fullParam = idempotentOp.Parameters.Should().ContainSingle(p => p.Name == IdempotencyHeaders.Key).Subject;
+        fullParam.In.Should().Be(ParameterLocation.Header);
+        fullParam.Required.Should().BeFalse();
+        fullParam.Schema.Type.Should().Be("string");
+        fullParam.Schema.MaxLength.Should().Be(IdempotencyHeaders.MaxKeyLength);
+        idempotentOp.Responses.Should().ContainKey("409");
+
+        var validateOnlyOp = ApplyFilter(filter, typeof(IdempotencySampleController), nameof(IdempotencySampleController.ValidateOnly));
+        var validateParam = validateOnlyOp.Parameters.Should().ContainSingle(p => p.Name == IdempotencyHeaders.Key).Subject;
+        validateParam.In.Should().Be(ParameterLocation.Header);
+        validateParam.Required.Should().BeFalse();
+        validateParam.Schema.Type.Should().Be("string");
+        validateParam.Schema.MaxLength.Should().Be(IdempotencyHeaders.MaxKeyLength);
+        validateOnlyOp.Responses.Should().NotContainKey("409");
+
+        var plainOp = ApplyFilter(filter, typeof(IdempotencySampleController), nameof(IdempotencySampleController.PlainAction));
+        plainOp.Parameters.Should().BeEmpty();
+        plainOp.Responses.Should().NotContainKey("409");
+    }
+
+    private static OpenApiOperation ApplyFilter(IOperationFilter filter, Type controllerType, string methodName)
     {
         var methodInfo = controllerType.GetMethod(methodName, BindingFlags.Public | BindingFlags.Static)!;
         var metadata = new List<object>();
@@ -112,5 +199,16 @@ public class SwaggerSchemaAndSecurityTests
         public static void ProtectedAction() { }
 
         public static void AnonymousAction() { }
+    }
+
+    private sealed class IdempotencySampleController
+    {
+        [Idempotent]
+        public static void FullIdempotent() { }
+
+        [ValidateIdempotencyKey]
+        public static void ValidateOnly() { }
+
+        public static void PlainAction() { }
     }
 }

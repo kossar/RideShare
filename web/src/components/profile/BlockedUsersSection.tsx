@@ -1,4 +1,5 @@
-import { BlockOutlined as BlockIcon, LockOpenOutlined as UnblockIcon } from "@mui/icons-material";
+import BlockIcon from "@mui/icons-material/BlockOutlined";
+import UnblockIcon from "@mui/icons-material/LockOpenOutlined";
 import {
   Alert,
   Box,
@@ -10,8 +11,6 @@ import {
   DialogContentText,
   DialogTitle,
   List,
-  ListItem,
-  ListItemIcon,
   ListItemText,
   Pagination,
   Skeleton,
@@ -22,10 +21,12 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { BlockedUserModel } from "../../api/types";
 import { AppContext } from "../../context/AppContext";
+import { getUserIdFromToken } from "../../helpers/authStorage";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { AccountService } from "../../services/AccountService";
 import Errors from "../Errors";
+import ResponsiveActionListItem from "./ResponsiveActionListItem";
 
 const PAGE_SIZE = 20;
 
@@ -51,9 +52,14 @@ const BlockedUsersSection = () => {
   const [unblocking, setUnblocking] = useState(false);
 
   const controllerRef = useRef<AbortController | null>(null);
+  const tokenRef = useRef(auth.token);
+  tokenRef.current = auth.token;
+  const hasToken = Boolean(auth.token);
+  const currentUserId = getUserIdFromToken(auth.token);
 
   const loadBlocks = useCallback(async () => {
-    if (!auth.token) {
+    const token = tokenRef.current;
+    if (!hasToken || !token || getUserIdFromToken(token) !== currentUserId) {
       setLoading(false);
       return;
     }
@@ -63,7 +69,7 @@ const BlockedUsersSection = () => {
 
     setLoading(true);
     setLoadError(null);
-    const res = await AccountService.getBlocks(auth.token, page, PAGE_SIZE, controller.signal);
+    const res = await AccountService.getBlocks(token, page, PAGE_SIZE, controller.signal);
     if (controller.signal.aborted || res.aborted) {
       return;
     }
@@ -74,7 +80,7 @@ const BlockedUsersSection = () => {
       setLoadError(res.messages?.filter(Boolean).join(" ") || "");
     }
     setLoading(false);
-  }, [auth.token, page]);
+  }, [currentUserId, hasToken, page]);
 
   useEffect(() => {
     void loadBlocks();
@@ -84,11 +90,12 @@ const BlockedUsersSection = () => {
   }, [loadBlocks, connectivityRetryTick]);
 
   const handleConfirmUnblock = async () => {
-    if (!auth.token || !unblockTarget?.blockedUserId) return;
+    const token = tokenRef.current;
+    if (!token || !unblockTarget?.blockedUserId) return;
     setUnblocking(true);
     setFeedback(null);
     setActionErrors([]);
-    const res = await AccountService.unblockUser(unblockTarget.blockedUserId, auth.token);
+    const res = await AccountService.unblockUser(unblockTarget.blockedUserId, token);
     setUnblocking(false);
     setUnblockTarget(null);
 
@@ -156,10 +163,10 @@ const BlockedUsersSection = () => {
                 ? ToTextHelper.dateToText(block.createdAt, lang)
                 : "";
               return (
-                <ListItem
+                <ResponsiveActionListItem
                   key={block.id ?? block.blockedUserId}
-                  divider
-                  secondaryAction={
+                  icon={<BlockIcon color="error" />}
+                  action={
                     <Button
                       size="small"
                       variant="outlined"
@@ -171,10 +178,8 @@ const BlockedUsersSection = () => {
                     </Button>
                   }
                 >
-                  <ListItemIcon sx={{ minWidth: 40 }}>
-                    <BlockIcon color="error" />
-                  </ListItemIcon>
                   <ListItemText
+                    sx={{ my: 0 }}
                     primary={
                       <Typography variant="body1" fontWeight={600}>
                         {name}
@@ -184,7 +189,7 @@ const BlockedUsersSection = () => {
                       blockedDate ? t("profile.blocks.blockedOn", { date: blockedDate }) : undefined
                     }
                   />
-                </ListItem>
+                </ResponsiveActionListItem>
               );
             })}
           </List>

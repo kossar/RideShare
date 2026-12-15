@@ -54,9 +54,15 @@ public partial class ConfigureSwaggerOptions : IConfigureOptions<SwaggerGenOptio
         options.UseInlineDefinitionsForEnums();
         options.CustomOperationIds(apiDesc =>
         {
-            var controller = apiDesc.ActionDescriptor.RouteValues.TryGetValue("controller", out var ctrl)
-                ? ctrl
-                : null;
+            var groupTag = apiDesc.ActionDescriptor.EndpointMetadata
+                .OfType<Microsoft.AspNetCore.Http.Metadata.ITagsMetadata>()
+                .SelectMany(m => m.Tags)
+                .FirstOrDefault();
+            var controller = !string.IsNullOrWhiteSpace(groupTag)
+                ? groupTag
+                : apiDesc.ActionDescriptor.RouteValues.TryGetValue("controller", out var ctrl)
+                    ? ctrl
+                    : null;
             if (apiDesc.TryGetMethodInfo(out var methodInfo) && !string.IsNullOrWhiteSpace(controller))
             {
                 return $"{controller}_{methodInfo.Name}";
@@ -65,9 +71,23 @@ public partial class ConfigureSwaggerOptions : IConfigureOptions<SwaggerGenOptio
             return null;
         });
         options.SchemaFilter<OpenApiStringEnumFilter>();
+        options.SchemaFilter<RequiredPropertiesSchemaFilter>();
         options.ParameterFilter<OpenApiStringEnumFilter>();
+        options.OperationFilter<IdempotencyHeaderOperationFilter>();
         options.OperationFilter<ProblemDetailsResponseFilter>();
         options.OperationFilter<BearerSecurityOperationFilter>();
+        options.DocumentFilter<SignalREventSchemasDocumentFilter>();
+        options.MapType<RideShare.Application.Common.ApiDateInput>(() => new OpenApiSchema
+        {
+            Type = "string",
+            Format = "date-time"
+        });
+        options.MapType<RideShare.Application.Common.ApiDateInput?>(() => new OpenApiSchema
+        {
+            Type = "string",
+            Format = "date-time",
+            Nullable = true
+        });
 
         options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
         {

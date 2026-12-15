@@ -58,7 +58,34 @@ export default function AddStepper(props: AddStepperProps) {
 
   return (
     <Box sx={{ width: "100%" }}>
-      <Stepper activeStep={props.activeStep} alternativeLabel>
+      <Stepper
+        activeStep={props.activeStep}
+        alternativeLabel
+        sx={{
+          flexWrap: { xs: "wrap", sm: "nowrap" },
+          justifyContent: { xs: "center", sm: "flex-start" },
+          rowGap: { xs: 1.5, sm: 0 },
+          "& .MuiStep-root": {
+            flex: { xs: "0 0 33.333%", sm: 1 },
+            maxWidth: { xs: "33.333%", sm: "none" },
+            minWidth: 0,
+            px: { xs: 0.5, sm: 1 },
+          },
+          "& .MuiStepConnector-root": {
+            display: { xs: "none", sm: "block" },
+          },
+          "& .MuiStepLabel-labelContainer": {
+            width: "100%",
+            minWidth: 0,
+          },
+          "& .MuiStepLabel-label": {
+            fontSize: { xs: "0.75rem", sm: "0.875rem" },
+            lineHeight: 1.3,
+            mt: { xs: 0.75, sm: 2 },
+            overflowWrap: "break-word",
+          },
+        }}
+      >
         {props.steps.map((label, index) => {
           const stepProps: { completed?: boolean } = {};
           if (isStepSkipped(index)) {
@@ -86,6 +113,8 @@ export default function AddStepper(props: AddStepperProps) {
           </Typography>
 
           {props.stepItem}
+
+          {props.feedback}
 
           <Box sx={{ display: "flex", flexDirection: "row", pt: 2 }}>
             <Button

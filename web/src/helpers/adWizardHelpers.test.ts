@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { CreateUpdateLocationModel, TransportAdListModel } from "../api/types";
+import type { LocationModel, TransportAdListModel } from "../api/types";
 import {
+  areWizardLocationsIdentical,
   deduplicateSavedLocations,
   getDeparturePresetDate,
   pickDefaultSavedLocations,
@@ -11,15 +12,75 @@ import {
 
 describe("adWizardHelpers", () => {
   it("ranks saved locations by frequency in recent ads while preserving recency ties", () => {
-    const locations: CreateUpdateLocationModel[] = [
+    const locations: LocationModel[] = [
       { id: "loc-parnu", country: "Eesti", city: "Pärnu", address: "Rüütli 1" },
       { id: "loc-tartu", country: "Eesti", city: "Tartu", address: "Raekoja 1" },
       { id: "loc-tallinn", country: "Eesti", city: "Tallinn", address: "Viru 1" },
     ];
     const recentAds: TransportAdListModel[] = [
-      { id: "1", startLocationCity: "Tallinn", destinationLocationCity: "Tartu" },
-      { id: "2", startLocationCity: "Tartu", destinationLocationCity: "Tallinn" },
-      { id: "3", startLocationCity: "Tallinn", destinationLocationCity: "Narva" },
+      {
+        id: "1",
+        startLocationCity: "Tallinn",
+        destinationLocationCity: "Tartu",
+        personSeatCount: 2,
+        price: 10,
+        isTransportNeed: false,
+        startAt: "2027-01-10T10:00:00Z",
+        createdAt: "2026-12-01T10:00:00Z",
+        userCanView: true,
+        posterEmailConfirmed: true,
+        posterReviewCount: 0,
+        driverCompletedRidesCount: 0,
+        passengerCompletedRidesCount: 0,
+        acceptedCancellationCount: 0,
+        lateCancellationCount: 0,
+        instantBookEnabled: false,
+        instantBookVerifiedOnly: false,
+        pendingRequestCount: 0,
+        unreadMessageCount: 0,
+      },
+      {
+        id: "2",
+        startLocationCity: "Tartu",
+        destinationLocationCity: "Tallinn",
+        personSeatCount: 2,
+        price: 10,
+        isTransportNeed: false,
+        startAt: "2027-01-11T10:00:00Z",
+        createdAt: "2026-12-02T10:00:00Z",
+        userCanView: true,
+        posterEmailConfirmed: true,
+        posterReviewCount: 0,
+        driverCompletedRidesCount: 0,
+        passengerCompletedRidesCount: 0,
+        acceptedCancellationCount: 0,
+        lateCancellationCount: 0,
+        instantBookEnabled: false,
+        instantBookVerifiedOnly: false,
+        pendingRequestCount: 0,
+        unreadMessageCount: 0,
+      },
+      {
+        id: "3",
+        startLocationCity: "Tallinn",
+        destinationLocationCity: "Narva",
+        personSeatCount: 2,
+        price: 15,
+        isTransportNeed: false,
+        startAt: "2027-01-12T10:00:00Z",
+        createdAt: "2026-12-03T10:00:00Z",
+        userCanView: true,
+        posterEmailConfirmed: true,
+        posterReviewCount: 0,
+        driverCompletedRidesCount: 0,
+        passengerCompletedRidesCount: 0,
+        acceptedCancellationCount: 0,
+        lateCancellationCount: 0,
+        instantBookEnabled: false,
+        instantBookVerifiedOnly: false,
+        pendingRequestCount: 0,
+        unreadMessageCount: 0,
+      },
     ];
 
     const ranked = rankSavedLocations(locations, recentAds);
@@ -97,7 +158,7 @@ describe("adWizardHelpers", () => {
   });
 
   it("deduplicates identical saved addresses and avoids picking duplicate defaults", () => {
-    const withDuplicates: CreateUpdateLocationModel[] = [
+    const withDuplicates: LocationModel[] = [
       { id: "loc-1", country: "Eesti", city: "Tallinn", address: "Viru 1" },
       { id: "loc-2", country: "eesti", city: " tallinn ", address: "VIRU 1" },
       { id: "loc-3", country: "Eesti", city: "Tartu", address: "Raekoja 1" },
@@ -134,5 +195,58 @@ describe("adWizardHelpers", () => {
       startLocationId: "nested-dest",
       destinationLocationId: "nested-start",
     });
+  });
+
+  it("detects identical wizard start and destination locations by ID, normalized address, or coordinates", () => {
+    const start = {
+      country: "",
+      province: "",
+      city: "Tallinn",
+      address: "Viru 1",
+      description: "",
+      latitude: null,
+      longitude: null,
+    };
+
+    expect(
+      areWizardLocationsIdentical(
+        start,
+        { ...start, country: "Eesti", city: " tallinn ", address: " VIRU 1 " },
+        null,
+        null,
+        "Eesti"
+      )
+    ).toBe(true);
+
+    expect(
+      areWizardLocationsIdentical(
+        start,
+        { ...start, city: "Tartu", address: "Raekoja 1" },
+        "loc-1",
+        "loc-1",
+        "Eesti"
+      )
+    ).toBe(true);
+
+    expect(
+      areWizardLocationsIdentical(
+        { ...start, latitude: 59.437, longitude: 24.7536 },
+        { ...start, address: "Viru keskus", latitude: 59.437, longitude: 24.7536 },
+        null,
+        null,
+        "Eesti"
+      )
+    ).toBe(true);
+
+    // Same city, different address and coordinates -> valid intra-city trip
+    expect(
+      areWizardLocationsIdentical(
+        { ...start, latitude: 59.437, longitude: 24.7536 },
+        { ...start, address: "Ülemiste tee 1", latitude: 59.4219, longitude: 24.7939 },
+        null,
+        null,
+        "Eesti"
+      )
+    ).toBe(false);
   });
 });

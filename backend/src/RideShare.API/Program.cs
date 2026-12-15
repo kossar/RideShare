@@ -7,13 +7,17 @@ using System.Threading.RateLimiting;
 using Asp.Versioning;
 using Asp.Versioning.ApiExplorer;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Localization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
@@ -26,6 +30,7 @@ using RideShare.API.Hubs;
 using RideShare.API.Middleware;
 using RideShare.API.Services;
 using RideShare.Application;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.Interfaces;
 using RideShare.Application.Services;
 using RideShare.Domain.Identity;
@@ -54,9 +59,17 @@ builder.Host.UseSerilog((context, services, loggerConfig) =>
 
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddApplication();
-builder.Services.AddScoped<IAccountService, AccountService>();
+builder.Services.TryAddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<SignalRConnectionRegistry>();
+builder.Services.AddSingleton<IRealtimeSessionRevoker>(sp => sp.GetRequiredService<SignalRConnectionRegistry>());
+builder.Services.AddSingleton<SignalRSessionValidationFilter>();
+builder.Services.AddScoped<TokenSessionValidator>();
 builder.Services.AddScoped<IRealtimeNotifier, SignalRRealtimeNotifier>();
-builder.Services.AddSignalR()
+builder.Services.AddScoped<IdempotencyFilter>();
+builder.Services.AddSignalR(options =>
+    {
+        options.AddFilter<SignalRSessionValidationFilter>();
+    })
     .AddJsonProtocol(options =>
     {
         options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter());
@@ -137,32 +150,13 @@ builder.Services
             },
             OnTokenValidated = async context =>
             {
-                var userId = context.Principal?.GetUserId();
-                if (!userId.HasValue)
+                var sessionValidator = context.HttpContext.RequestServices.GetRequiredService<TokenSessionValidator>();
+                var validation = await sessionValidator.ValidateAsync(
+                    context.Principal,
+                    context.HttpContext.RequestAborted);
+                if (!validation.IsValid)
                 {
-                    context.Fail("Invalid user token.");
-                    return;
-                }
-
-                var userManager = context.HttpContext.RequestServices.GetRequiredService<UserManager<User>>();
-                var user = await userManager.FindByIdAsync(userId.Value.ToString());
-                if (user == null || user.IsDeleted)
-                {
-                    context.Fail("User account is no longer active.");
-                    return;
-                }
-
-                var tokenSecurityStamp = context.Principal?.FindFirst("AspNet.Identity.SecurityStamp")?.Value;
-                if (!string.IsNullOrEmpty(user.SecurityStamp)
-                    && !string.Equals(tokenSecurityStamp, user.SecurityStamp, StringComparison.Ordinal))
-                {
-                    context.Fail("Token security stamp is no longer valid.");
-                    return;
-                }
-
-                if (await userManager.IsLockedOutAsync(user))
-                {
-                    context.Fail("User account is suspended.");
+                    context.Fail(validation.FailureReason!);
                 }
             },
             OnChallenge = async context =>
@@ -173,18 +167,12 @@ builder.Services
                     return;
                 }
 
-                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 context.Response.Headers.WWWAuthenticate = "Bearer";
-                var problem = new ProblemDetails
-                {
-                    Status = StatusCodes.Status401Unauthorized,
-                    Title = "Authentication is required to access this resource.",
-                    Instance = context.Request.Path
-                };
-                await context.Response.WriteAsJsonAsync(
-                    problem,
-                    options: null,
-                    contentType: "application/problem+json",
+                await ApiProblemDetails.WriteProblemAsync(
+                    context.HttpContext,
+                    StatusCodes.Status401Unauthorized,
+                    "Authentication is required to access this resource.",
+                    ApiErrorCodes.Unauthorized,
                     cancellationToken: context.HttpContext.RequestAborted);
             },
             OnForbidden = async context =>
@@ -194,17 +182,11 @@ builder.Services
                     return;
                 }
 
-                context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                var problem = new ProblemDetails
-                {
-                    Status = StatusCodes.Status403Forbidden,
-                    Title = "You do not have permission to access this resource.",
-                    Instance = context.Request.Path
-                };
-                await context.Response.WriteAsJsonAsync(
-                    problem,
-                    options: null,
-                    contentType: "application/problem+json",
+                await ApiProblemDetails.WriteProblemAsync(
+                    context.HttpContext,
+                    StatusCodes.Status403Forbidden,
+                    "You do not have permission to access this resource.",
+                    ApiErrorCodes.Forbidden,
                     cancellationToken: context.HttpContext.RequestAborted);
             }
         };
@@ -255,19 +237,13 @@ builder.Services.AddRateLimiter(options =>
             ? Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
             : 60;
 
-        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
         context.HttpContext.Response.Headers.RetryAfter = retryAfterSeconds.ToString(CultureInfo.InvariantCulture);
 
-        var problem = new ProblemDetails
-        {
-            Status = StatusCodes.Status429TooManyRequests,
-            Title = "Too many requests. Please try again later.",
-            Instance = context.HttpContext.Request.Path
-        };
-        await context.HttpContext.Response.WriteAsJsonAsync(
-            problem,
-            options: null,
-            contentType: "application/problem+json",
+        await ApiProblemDetails.WriteProblemAsync(
+            context.HttpContext,
+            StatusCodes.Status429TooManyRequests,
+            "Too many requests. Please try again later.",
+            ApiErrorCodes.RateLimitExceeded,
             cancellationToken: cancellationToken);
     };
 
@@ -280,11 +256,21 @@ builder.Services.AddRateLimiter(options =>
                 return RateLimitPartition.GetNoLimiter("disabled");
             }
 
-            var userId = httpContext.User.GetUserId();
+            var endpoint = httpContext.GetEndpoint();
+            // UseAuthentication runs before UseRateLimiter and populates User even on anonymous routes;
+            // force IP partitioning for the auth policy and anonymous endpoints so Bearer tokens cannot rotate buckets.
+            var isAnonymousEndpoint =
+                endpoint?.Metadata.GetMetadata<IAllowAnonymous>() != null
+                || endpoint?.Metadata.GetMetadata<IAuthorizeData>() == null;
+            var useIpPartition =
+                string.Equals(policyName, "auth", StringComparison.Ordinal)
+                || isAnonymousEndpoint;
+
+            var userId = useIpPartition ? null : httpContext.User.GetUserId();
             var principalKey = userId.HasValue
                 ? $"user:{userId.Value:N}"
                 : $"ip:{httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
-            var actionName = httpContext.GetEndpoint()?.DisplayName ?? policyName;
+            var actionName = endpoint?.DisplayName ?? policyName;
             return RateLimitPartition.GetFixedWindowLimiter(
                 partitionKey: $"{principalKey}:{actionName}",
                 factory: _ => new FixedWindowRateLimiterOptions
@@ -298,9 +284,34 @@ builder.Services.AddRateLimiter(options =>
     }
 });
 
+builder.Services.AddProblemDetails(options =>
+{
+    options.CustomizeProblemDetails = context =>
+    {
+        ApiProblemDetails.Enrich(context.ProblemDetails, context.HttpContext);
+    };
+});
+builder.Services.AddSingleton<ProblemDetailsFactory, RideShareProblemDetailsFactory>();
+
 builder.Services.AddControllers(options =>
 {
+    options.ModelMetadataDetailsProviders.Add(new QueryParamNameMetadataProvider());
+    options.ModelBinderProviders.Insert(0, new ApiDateInputModelBinderProvider());
     options.Filters.Add<FluentValidationActionFilter>();
+    options.Filters.Add<RouteBodyIdMatchFilter>();
+}).ConfigureApiBehaviorOptions(options =>
+{
+    options.InvalidModelStateResponseFactory = context =>
+    {
+        var factory = context.HttpContext.RequestServices.GetRequiredService<ProblemDetailsFactory>();
+        var problemDetails = factory.CreateValidationProblemDetails(
+            context.HttpContext,
+            context.ModelState,
+            statusCode: StatusCodes.Status400BadRequest,
+            title: "One or more validation errors occurred.");
+
+        return ApiProblemDetails.ToActionResult(problemDetails);
+    };
 }).AddJsonOptions(options =>
 {
     options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
@@ -393,7 +404,9 @@ builder.Services.Configure<RequestLocalizationOptions>(options =>
     var appSupportedCultures = new[]
     {
         new CultureInfo("et"),
-        new CultureInfo("en-GB")
+        new CultureInfo("et-EE"),
+        new CultureInfo("en-GB"),
+        new CultureInfo("en")
     };
     options.SupportedCultures = appSupportedCultures;
     options.SupportedUICultures = appSupportedCultures;
@@ -402,7 +415,8 @@ builder.Services.Configure<RequestLocalizationOptions>(options =>
     options.RequestCultureProviders = new List<IRequestCultureProvider>
     {
         new QueryStringRequestCultureProvider(),
-        new CookieRequestCultureProvider()
+        new CookieRequestCultureProvider(),
+        new AcceptLanguageHeaderRequestCultureProvider()
     };
 });
 
@@ -473,19 +487,34 @@ app.UseExceptionHandler(exceptionApp =>
 {
     exceptionApp.Run(async context =>
     {
-        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
-        context.Response.ContentType = "application/problem+json";
-
-        var problem = new ProblemDetails
-        {
-            Status = StatusCodes.Status500InternalServerError,
-            Title = "An unexpected error occurred.",
-            Instance = context.Request.Path
-        };
-        problem.Extensions["traceId"] = context.TraceIdentifier;
-
-        await context.Response.WriteAsJsonAsync(problem);
+        await ApiProblemDetails.WriteProblemAsync(
+            context,
+            StatusCodes.Status500InternalServerError,
+            "An unexpected error occurred.",
+            ApiErrorCodes.InternalError,
+            cancellationToken: context.RequestAborted);
     });
+});
+
+app.UseStatusCodePages(async statusCodeContext =>
+{
+    var httpContext = statusCodeContext.HttpContext;
+    var problemDetailsService = httpContext.RequestServices.GetService<IProblemDetailsService>();
+    var problem = ApiProblemDetails.Create(httpContext, httpContext.Response.StatusCode);
+
+    if (problemDetailsService != null)
+    {
+        await problemDetailsService.TryWriteAsync(new ProblemDetailsContext
+        {
+            HttpContext = httpContext,
+            ProblemDetails = problem
+        });
+    }
+
+    if (!httpContext.Response.HasStarted)
+    {
+        await ApiProblemDetails.WriteProblemAsync(httpContext, problem, httpContext.RequestAborted);
+    }
 });
 
 if (app.Environment.IsDevelopment())

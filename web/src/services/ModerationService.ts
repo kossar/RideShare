@@ -8,7 +8,7 @@ import type {
 } from "../api/types";
 import { CAdmin, CFaq, CReports } from "../configuration";
 import { IFetchResponse } from "../types/IFetchResponse";
-import { BaseService } from "./BaseService";
+import { BaseService, type IPagedResult } from "./BaseService";
 
 export abstract class ModerationService {
   static async createReport(
@@ -21,13 +21,21 @@ export abstract class ModerationService {
   static async getReports(
     jwt: string,
     status?: string,
-    limit = 50
-  ): Promise<IFetchResponse<ReportModel[]>> {
-    const params = new URLSearchParams({ limit: String(limit) });
+    page = 1,
+    pageSize = 50,
+    category?: string
+  ): Promise<IFetchResponse<IPagedResult<ReportModel>>> {
+    const params = new URLSearchParams({
+      page: String(page),
+      pageSize: String(pageSize),
+    });
     if (status && status !== "All") {
       params.set("status", status);
     }
-    return BaseService.getResource<ReportModel[]>(`${CAdmin}/reports?${params.toString()}`, jwt);
+    if (category && category !== "All") {
+      params.set("category", category);
+    }
+    return BaseService.getPaged<ReportModel>(`${CAdmin}/reports?${params.toString()}`, jwt);
   }
 
   static async resolveReport(
@@ -46,16 +54,31 @@ export abstract class ModerationService {
     return BaseService.delete(`${CAdmin}/ads/${adType.toLowerCase()}`, adId, jwt);
   }
 
+  static async deleteReview(id: string, jwt: string): Promise<IFetchResponse<unknown>> {
+    return BaseService.delete(`${CAdmin}/reviews`, id, jwt);
+  }
+
+  static async clearNoShowCooldown(
+    id: string,
+    jwt: string
+  ): Promise<IFetchResponse<AdminUserModel>> {
+    return BaseService.post<AdminUserModel>({}, `${CAdmin}/users/${id}/clear-cooldown`, jwt);
+  }
+
   static async getUsers(
     jwt: string,
     search?: string,
-    limit = 50
-  ): Promise<IFetchResponse<AdminUserModel[]>> {
-    const params = new URLSearchParams({ limit: String(limit) });
+    page = 1,
+    pageSize = 50
+  ): Promise<IFetchResponse<IPagedResult<AdminUserModel>>> {
+    const params = new URLSearchParams({
+      page: String(page),
+      pageSize: String(pageSize),
+    });
     if (search?.trim()) {
       params.set("search", search.trim());
     }
-    return BaseService.getResource<AdminUserModel[]>(`${CAdmin}/users?${params.toString()}`, jwt);
+    return BaseService.getPaged<AdminUserModel>(`${CAdmin}/users?${params.toString()}`, jwt);
   }
 
   static async lockUser(id: string, jwt: string): Promise<IFetchResponse<AdminUserModel>> {

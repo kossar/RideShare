@@ -31,6 +31,7 @@ public class ApplicationData
             PhoneNumber = "123",
             FirstName = "user",
             LastName = "user",
+            EmailConfirmed = true,
             IsDeleted = false,
             CreatedAt = DateTime.UtcNow
 
@@ -52,7 +53,6 @@ public class ApplicationData
         var location1 = new Location
         {
             Id = Guid.NewGuid(),
-            IsDeleted = false,
             CreatedAt = DateTime.UtcNow,
             UserId = userId,
             User = null,
@@ -65,7 +65,6 @@ public class ApplicationData
         var location2 = new Location
         {
             Id = Guid.NewGuid(),
-            IsDeleted = true,
             CreatedAt = DateTime.UtcNow,
             UserId = userId,
             User = null,
@@ -73,12 +72,12 @@ public class ApplicationData
             City = "Tallinn",
             Address = "xxx"
         };
+        location2.SoftDelete(DateTime.UtcNow);
         _ctx.Add(location2);
 
         var location3 = new Location
         {
             Id = TestConstants.TransportNeedStartLocationId,
-            IsDeleted = false,
             CreatedAt = DateTime.UtcNow,
             UserId = userId,
             User = null,
@@ -91,7 +90,6 @@ public class ApplicationData
         var location4 = new Location
         {
             Id = TestConstants.TransportNeedDestinationLocationId,
-            IsDeleted = false,
             CreatedAt = DateTime.UtcNow,
             UserId = userId,
             User = null,
@@ -104,7 +102,6 @@ public class ApplicationData
         var location5 = new Location
         {
             Id = TestConstants.TransportOfferStartLocationId,
-            IsDeleted = false,
             CreatedAt = DateTime.UtcNow,
             UserId = userId,
             User = null,
@@ -118,7 +115,6 @@ public class ApplicationData
         var location6 = new Location
         {
             Id = TestConstants.TransportOfferDestinationLocationId,
-            IsDeleted = false,
             CreatedAt = DateTime.UtcNow,
             UserId = userId,
             User = null,

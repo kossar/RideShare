@@ -1,9 +1,7 @@
-import {
-  Circle as CircleIcon,
-  DoneAllRounded as DoneAllIcon,
-  NotificationsNoneRounded as NotificationsIcon,
-  StarRounded as StarIcon,
-} from "@mui/icons-material";
+import CircleIcon from "@mui/icons-material/Circle";
+import DoneAllIcon from "@mui/icons-material/DoneAllRounded";
+import NotificationsIcon from "@mui/icons-material/NotificationsNoneRounded";
+import StarIcon from "@mui/icons-material/StarRounded";
 import {
   Alert,
   Badge,
@@ -52,6 +50,20 @@ function getNotificationTargetUrl(notification: NotificationModel): string | nul
     return `/my-schedule?reviewTransportId=${encodeURIComponent(notification.relatedTransportId)}`;
   }
 
+  if (notification.type === "ChatMessageReceived" && notification.relatedTransportId) {
+    if (isSafeInternalPath(notification.linkUrl)) {
+      if (
+        notification.linkUrl.includes("openChat=") ||
+        notification.linkUrl.includes("transportId=")
+      ) {
+        return notification.linkUrl;
+      }
+      const separator = notification.linkUrl.includes("?") ? "&" : "?";
+      return `${notification.linkUrl}${separator}openChat=${encodeURIComponent(notification.relatedTransportId)}`;
+    }
+    return `/messages?transportId=${encodeURIComponent(notification.relatedTransportId)}`;
+  }
+
   return isSafeInternalPath(notification.linkUrl) ? notification.linkUrl : null;
 }
 
@@ -85,7 +97,7 @@ const NotificationBell = ({ jwt }: NotificationBellProps) => {
         setLoadError(null);
       }
 
-      const res = await NotificationService.getAll(jwt, 30);
+      const res = await NotificationService.getAll(jwt, 1, 30);
       if (reqId !== requestIdRef.current) return;
 
       if (res.ok && res.data) {

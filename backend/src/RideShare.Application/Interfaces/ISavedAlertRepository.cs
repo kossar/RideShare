@@ -13,7 +13,15 @@ public sealed record SavedAlertMatchCandidate(
     string? OriginCity,
     string? DestinationCity,
     DateTime? FromDate,
-    DateTime? ToDate);
+    DateTime? ToDate,
+    bool IsToDateWholeDay = false,
+    string? PreferredLocale = null,
+    ELuggageSize? LuggageSize = null,
+    bool? PetsAllowed = null,
+    bool? SmokingAllowed = null,
+    bool? FlexiblePickup = null);
+
+public sealed record SavedAlertSnapshot(SavedAlertModel Model, bool IsToDateWholeDay);
 
 public interface ISavedAlertRepository
 {
@@ -23,7 +31,23 @@ public interface ISavedAlertRepository
         int pageSize,
         CancellationToken cancellationToken = default);
 
+    Task<PagedResult<SavedAlertSnapshot>> GetPagedSnapshotsByUserAsync(
+        Guid userId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default);
+
     Task<SavedAlertModel?> GetDtoByIdAsync(
+        Guid id,
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
+    Task<SavedAlertSnapshot?> GetSnapshotByIdAsync(
+        Guid id,
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
+    Task<SavedAlert?> GetByIdForUpdateAsync(
         Guid id,
         Guid userId,
         CancellationToken cancellationToken = default);
@@ -46,6 +70,10 @@ public interface ISavedAlertRepository
         int seatOrPersonCount,
         DateTime minStartAtUtc,
         DateTime maxStartAtUtc,
+        ELuggageSize? luggageSize = null,
+        bool? petsAllowed = null,
+        bool? smokingAllowed = null,
+        bool? flexiblePickup = null,
         CancellationToken cancellationToken = default);
 
     Task<int> SoftDeleteByUserIdAsync(

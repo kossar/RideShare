@@ -1,6 +1,7 @@
 using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
+using RideShare.Application.DTOs.Common;
 
 namespace RideShare.API.Configuration;
 
@@ -38,19 +39,16 @@ public class FluentValidationActionFilter : IAsyncActionFilter
                         g => g.Key,
                         g => g.Select(e => e.ErrorMessage).Distinct().ToArray());
 
-                var problemDetails = new ValidationProblemDetails(errors)
-                {
-                    Status = StatusCodes.Status400BadRequest,
-                    Title = "One or more validation errors occurred.",
-                    Instance = context.HttpContext.Request.Path
-                };
+                var problemDetails = ApiProblemDetails.CreateValidation(
+                    context.HttpContext,
+                    errors,
+                    title: "One or more validation errors occurred.",
+                    errorCode: ApiErrorCodes.ValidationFailed);
 
-                context.HttpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
-                await context.HttpContext.Response.WriteAsJsonAsync(
+                await ApiProblemDetails.WriteProblemAsync(
+                    context.HttpContext,
                     problemDetails,
-                    options: null,
-                    contentType: "application/problem+json",
-                    cancellationToken: cancellationToken);
+                    cancellationToken);
                 context.Result = new EmptyResult();
                 return;
             }

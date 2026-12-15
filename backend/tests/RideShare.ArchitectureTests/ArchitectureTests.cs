@@ -15,6 +15,22 @@ public class ArchitectureTests
     private const string InfrastructureNamespace = "RideShare.Infrastructure";
     private const string ApiNamespace = "RideShare.API";
 
+    // Ratchet allowlists for pre-existing controller/hub boundary violations.
+    // New offenders fail immediately; remove entries here as follow-up refactors land.
+    private static readonly string[] IdentityRatchetAllowlist = [];
+
+    private static readonly string[] ApplicationInterfacesRatchetAllowlist =
+    [
+        // Injects IGeocodingService directly instead of an Application service.
+        $"{ApiNamespace}.Controllers.LocationsController",
+        // Implements IRealtimeSessionRevoker inside RideShare.API.Hubs.
+        $"{ApiNamespace}.Hubs.SignalRConnectionRegistry"
+    ];
+
+    private static readonly string[] ConfigurationRatchetAllowlist = [];
+
+    private static readonly string[] DomainEntitiesRatchetAllowlist = [];
+
     [Fact]
     public void Domain_Should_Not_Depend_On_Outer_Layers_Or_EfCore()
     {
@@ -69,6 +85,8 @@ public class ArchitectureTests
             .InAssembly(typeof(LocationsController).Assembly)
             .That()
             .ResideInNamespaceStartingWith($"{ApiNamespace}.Controllers")
+            .Or()
+            .ResideInNamespaceStartingWith($"{ApiNamespace}.Hubs")
             .ShouldNot()
             .HaveDependencyOnAny(
                 InfrastructureNamespace,
@@ -76,7 +94,43 @@ public class ArchitectureTests
             .GetResult();
 
         result.IsSuccessful.Should().BeTrue(
-            $"API controllers must go through Application services rather than accessing Infrastructure or EF Core directly. Failing types: {string.Join(", ", result.FailingTypeNames ?? Array.Empty<string>())}");
+            $"API controllers and hubs must go through Application services rather than accessing Infrastructure or EF Core directly. Failing types: {string.Join(", ", result.FailingTypeNames ?? Array.Empty<string>())}");
+    }
+
+    [Fact]
+    public void Api_Controllers_And_Hubs_Should_Not_Depend_On_Identity()
+    {
+        AssertControllersAndHubsDoNotDependOn(
+            "Microsoft.AspNetCore.Identity",
+            IdentityRatchetAllowlist,
+            "API controllers and hubs must delegate identity operations to Application services rather than injecting UserManager/SignInManager.");
+    }
+
+    [Fact]
+    public void Api_Controllers_And_Hubs_Should_Not_Depend_On_Application_Interfaces()
+    {
+        AssertControllersAndHubsDoNotDependOn(
+            $"{ApplicationNamespace}.Interfaces",
+            ApplicationInterfacesRatchetAllowlist,
+            "API controllers and hubs must invoke Application services rather than injecting repositories or IUnitOfWork directly.");
+    }
+
+    [Fact]
+    public void Api_Controllers_And_Hubs_Should_Not_Depend_On_Configuration()
+    {
+        AssertControllersAndHubsDoNotDependOn(
+            "Microsoft.Extensions.Configuration",
+            ConfigurationRatchetAllowlist,
+            "API controllers and hubs must receive typed options or Application service results rather than reading IConfiguration directly.");
+    }
+
+    [Fact]
+    public void Api_Controllers_And_Hubs_Should_Not_Depend_On_Domain_Entities()
+    {
+        AssertControllersAndHubsDoNotDependOn(
+            $"{DomainNamespace}.Entities",
+            DomainEntitiesRatchetAllowlist,
+            "API controllers and hubs must work with Application DTOs rather than constructing or mutating Domain entities directly.");
     }
 
     [Fact]
@@ -101,5 +155,41 @@ public class ArchitectureTests
             result.IsSuccessful.Should().BeTrue(
                 $"{assembly.GetName().Name} should not depend on AutoMapper.");
         }
+    }
+
+    private static void AssertControllersAndHubsDoNotDependOn(
+        string forbiddenNamespace,
+        IReadOnlyCollection<string> ratchetAllowlist,
+        string ruleDescription)
+    {
+        var result = Types
+            .InAssembly(typeof(LocationsController).Assembly)
+            .That()
+            .ResideInNamespaceStartingWith($"{ApiNamespace}.Controllers")
+            .Or()
+            .ResideInNamespaceStartingWith($"{ApiNamespace}.Hubs")
+            .ShouldNot()
+            .HaveDependencyOn(forbiddenNamespace)
+            .GetResult();
+
+        var failingTypes = (result.FailingTypeNames ?? Array.Empty<string>())
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+
+        var unexpectedViolations = failingTypes
+            .Except(ratchetAllowlist, StringComparer.Ordinal)
+            .ToArray();
+
+        unexpectedViolations.Should().BeEmpty(
+            $"{ruleDescription} Forbidden dependency: {forbiddenNamespace}. " +
+            $"New violations: {string.Join(", ", unexpectedViolations)}.");
+
+        var staleAllowlistEntries = ratchetAllowlist
+            .Except(failingTypes, StringComparer.Ordinal)
+            .ToArray();
+
+        staleAllowlistEntries.Should().BeEmpty(
+            $"Ratchet allowlist entries for {forbiddenNamespace} no longer violate the rule and must be removed: " +
+            $"{string.Join(", ", staleAllowlistEntries)}.");
     }
 }

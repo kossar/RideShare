@@ -6,5 +6,7 @@ public enum ETransportStatus
     Accepted = 20,
     Denied = 30,
     Completed = 40,
-    Cancelled = 50
+    Cancelled = 50,
+    NoShow = 60,
+    Expired = 70
 }

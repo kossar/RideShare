@@ -9,5 +9,7 @@ public enum ENotificationType
     MatchCancelled = 4,
     ChatMessageReceived = 5,
     AlertMatched = 6,
-    ReviewReminder = 7
+    ReviewReminder = 7,
+    RideUpdated = 8,
+    DepartureReminder = 9
 }

@@ -6,6 +6,7 @@ import {
   CardContent,
   Chip,
   Container,
+  Pagination,
   Paper,
   Skeleton,
   Stack,
@@ -23,12 +24,13 @@ import {
 import { FormEvent, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
-import type { AdminUserModel, FaqItemModel, ReportModel } from "../../api/types";
+import type { AdminUserModel, FaqItemModel, ReportCategory, ReportModel } from "../../api/types";
 import { AppContext } from "../../context/AppContext";
 import { isAdminToken } from "../../helpers/authStorage";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { ModerationService } from "../../services/ModerationService";
+import { REPORT_CATEGORIES } from "../../validation/schemas";
 
 const AdminDashboard = () => {
   const { t, i18n } = useTranslation();
@@ -44,12 +46,18 @@ const AdminDashboard = () => {
 
   // Reports tab
   const [reportFilter, setReportFilter] = useState<string>("Open");
+  const [reportCategoryFilter, setReportCategoryFilter] = useState<string>("All");
   const [reports, setReports] = useState<ReportModel[]>([]);
+  const [reportsPage, setReportsPage] = useState(1);
+  const [reportsTotalPages, setReportsTotalPages] = useState(1);
   const [reportsLoading, setReportsLoading] = useState(false);
 
   // Users tab
   const [userSearch, setUserSearch] = useState("");
+  const [submittedUserSearch, setSubmittedUserSearch] = useState("");
   const [users, setUsers] = useState<AdminUserModel[]>([]);
+  const [usersPage, setUsersPage] = useState(1);
+  const [usersTotalPages, setUsersTotalPages] = useState(1);
   const [usersLoading, setUsersLoading] = useState(false);
 
   // FAQ tab
@@ -75,12 +83,49 @@ const AdminDashboard = () => {
     }
   };
 
+  const reportCategoryInfo = (
+    category?: ReportCategory | string | null
+  ): {
+    label: string;
+    color: "default" | "error" | "warning" | "info";
+  } => {
+    switch (category) {
+      case "Harassment":
+        return { label: t("moderation.categories.Harassment"), color: "error" };
+      case "UnsafeBehavior":
+        return { label: t("moderation.categories.UnsafeBehavior"), color: "error" };
+      case "SpamScam":
+        return { label: t("moderation.categories.SpamScam"), color: "warning" };
+      case "NoShow":
+        return { label: t("moderation.categories.NoShow"), color: "info" };
+      case "Other":
+        return { label: t("moderation.categories.Other"), color: "default" };
+      default:
+        return { label: category ?? "-", color: "default" };
+    }
+  };
+
   const loadReports = useCallback(async () => {
     if (!jwt || !isAdmin) return;
     setReportsLoading(true);
-    const res = await ModerationService.getReports(jwt, reportFilter);
+    const res =
+      reportCategoryFilter === "All"
+        ? await ModerationService.getReports(jwt, reportFilter, reportsPage)
+        : await ModerationService.getReports(
+            jwt,
+            reportFilter,
+            reportsPage,
+            50,
+            reportCategoryFilter
+          );
     if (res.ok && res.data) {
-      setReports(res.data);
+      const nextTotalPages = Math.max(1, res.data.totalPages ?? 1);
+      setReportsTotalPages(nextTotalPages);
+      if (reportsPage > nextTotalPages) {
+        setReportsPage(nextTotalPages);
+      } else {
+        setReports(res.data.items ?? []);
+      }
     } else {
       setFeedback({
         type: "error",
@@ -88,27 +133,30 @@ const AdminDashboard = () => {
       });
     }
     setReportsLoading(false);
-  }, [isAdmin, jwt, reportFilter, t]);
+  }, [isAdmin, jwt, reportCategoryFilter, reportFilter, reportsPage, t]);
 
-  const loadUsers = useCallback(
-    async (searchTerm = "") => {
-      if (!jwt || !isAdmin) return;
-      const reqId = ++usersReqIdRef.current;
-      setUsersLoading(true);
-      const res = await ModerationService.getUsers(jwt, searchTerm);
-      if (reqId !== usersReqIdRef.current) return;
-      if (res.ok && res.data) {
-        setUsers(res.data);
+  const loadUsers = useCallback(async () => {
+    if (!jwt || !isAdmin) return;
+    const reqId = ++usersReqIdRef.current;
+    setUsersLoading(true);
+    const res = await ModerationService.getUsers(jwt, submittedUserSearch, usersPage);
+    if (reqId !== usersReqIdRef.current) return;
+    if (res.ok && res.data) {
+      const nextTotalPages = Math.max(1, res.data.totalPages ?? 1);
+      setUsersTotalPages(nextTotalPages);
+      if (usersPage > nextTotalPages) {
+        setUsersPage(nextTotalPages);
       } else {
-        setFeedback({
-          type: "error",
-          text: res.messages?.filter(Boolean).join(" ") || t("admin.actionFailed"),
-        });
+        setUsers(res.data.items ?? []);
       }
-      setUsersLoading(false);
-    },
-    [isAdmin, jwt, t]
-  );
+    } else {
+      setFeedback({
+        type: "error",
+        text: res.messages?.filter(Boolean).join(" ") || t("admin.actionFailed"),
+      });
+    }
+    setUsersLoading(false);
+  }, [isAdmin, jwt, submittedUserSearch, t, usersPage]);
 
   const loadFaqs = useCallback(async () => {
     setFaqsLoading(true);
@@ -172,6 +220,39 @@ const AdminDashboard = () => {
     }
   };
 
+  const handleDeleteReview = async (report: ReportModel) => {
+    if (!report.targetReviewId) return;
+    setBusyId(report.id ?? report.targetReviewId);
+    setFeedback(null);
+    const res = await ModerationService.deleteReview(report.targetReviewId, jwt);
+    setBusyId(null);
+    if (res.ok) {
+      setFeedback({ type: "success", text: t("admin.actionSuccess") });
+      await loadReports();
+    } else {
+      setFeedback({
+        type: "error",
+        text: res.messages?.filter(Boolean).join(" ") || t("admin.actionFailed"),
+      });
+    }
+  };
+
+  const handleClearCooldown = async (userId: string) => {
+    setBusyId(userId);
+    setFeedback(null);
+    const res = await ModerationService.clearNoShowCooldown(userId, jwt);
+    setBusyId(null);
+    if (res.ok) {
+      setFeedback({ type: "success", text: t("admin.actionSuccess") });
+      await loadUsers();
+    } else {
+      setFeedback({
+        type: "error",
+        text: res.messages?.filter(Boolean).join(" ") || t("admin.actionFailed"),
+      });
+    }
+  };
+
   const handleToggleLock = async (userId: string, currentlyLocked: boolean) => {
     setBusyId(userId);
     setFeedback(null);
@@ -182,7 +263,7 @@ const AdminDashboard = () => {
     if (res.ok) {
       setFeedback({ type: "success", text: t("admin.actionSuccess") });
       if (tab === 1) {
-        await loadUsers(userSearch);
+        await loadUsers();
       }
     } else {
       setFeedback({
@@ -256,7 +337,7 @@ const AdminDashboard = () => {
 
       {tab === 0 ? (
         <Box>
-          <Stack direction="row" spacing={1} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
+          <Stack direction="row" spacing={1} sx={{ mb: 1.5 }} flexWrap="wrap" useFlexGap>
             {[
               { value: "Open", label: t("admin.filterOpen") },
               { value: "Resolved", label: t("admin.filterResolved") },
@@ -268,7 +349,32 @@ const AdminDashboard = () => {
                 label={opt.label}
                 color={reportFilter === opt.value ? "primary" : "default"}
                 variant={reportFilter === opt.value ? "filled" : "outlined"}
-                onClick={() => setReportFilter(opt.value)}
+                onClick={() => {
+                  setReportsPage(1);
+                  setReportFilter(opt.value);
+                }}
+              />
+            ))}
+          </Stack>
+
+          <Stack direction="row" spacing={1} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
+            {[
+              { value: "All", label: t("admin.filterCategoryAll") },
+              ...REPORT_CATEGORIES.map((category) => ({
+                value: category,
+                label: t(`moderation.categories.${category}`),
+              })),
+            ].map((opt) => (
+              <Chip
+                key={opt.value}
+                size="small"
+                label={opt.label}
+                color={reportCategoryFilter === opt.value ? "secondary" : "default"}
+                variant={reportCategoryFilter === opt.value ? "filled" : "outlined"}
+                onClick={() => {
+                  setReportsPage(1);
+                  setReportCategoryFilter(opt.value);
+                }}
               />
             ))}
           </Stack>
@@ -289,6 +395,7 @@ const AdminDashboard = () => {
                   <TableRow>
                     <TableCell>{t("admin.reporter")}</TableCell>
                     <TableCell>{t("admin.targetUser")}</TableCell>
+                    <TableCell>{t("admin.category")}</TableCell>
                     <TableCell>{t("admin.reason")}</TableCell>
                     <TableCell>{t("admin.status")}</TableCell>
                     <TableCell align="right">{t("admin.actions")}</TableCell>
@@ -328,13 +435,81 @@ const AdminDashboard = () => {
                             </Button>
                           ) : null}
                         </TableCell>
+                        <TableCell>
+                          {(() => {
+                            const cat = reportCategoryInfo(report.category);
+                            return (
+                              <Chip
+                                size="small"
+                                label={cat.label}
+                                color={cat.color}
+                                variant={
+                                  reportCategoryFilter === report.category ? "filled" : "outlined"
+                                }
+                                onClick={() => {
+                                  if (!report.category) return;
+                                  setReportsPage(1);
+                                  setReportCategoryFilter((prev) =>
+                                    prev === report.category ? "All" : report.category
+                                  );
+                                }}
+                              />
+                            );
+                          })()}
+                        </TableCell>
                         <TableCell sx={{ maxWidth: 320 }}>
-                          <Typography
-                            variant="body2"
-                            sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}
-                          >
-                            {report.reason}
-                          </Typography>
+                          <Stack spacing={0.5}>
+                            <Typography
+                              variant="body2"
+                              sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}
+                            >
+                              {report.reason}
+                            </Typography>
+                            {report.isDisputed ? (
+                              <Stack spacing={0.25}>
+                                <Box>
+                                  <Chip
+                                    size="small"
+                                    color="warning"
+                                    label={t("admin.disputedBadge")}
+                                  />
+                                </Box>
+                                {report.disputeReason ? (
+                                  <Typography
+                                    variant="caption"
+                                    color="text.secondary"
+                                    sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}
+                                  >
+                                    <strong>{t("admin.disputeReasonLabel")}</strong>{" "}
+                                    {report.disputeReason}
+                                  </Typography>
+                                ) : null}
+                              </Stack>
+                            ) : null}
+                            {report.targetReviewId ? (
+                              <Box>
+                                {report.targetReviewIsDeleted ? (
+                                  <Chip
+                                    size="small"
+                                    variant="outlined"
+                                    label={t("admin.reviewDeleted")}
+                                  />
+                                ) : (
+                                  <Typography
+                                    variant="caption"
+                                    color="text.secondary"
+                                    sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}
+                                  >
+                                    <strong>{t("admin.reportedReviewLabel")}</strong>{" "}
+                                    {report.targetReviewRating != null
+                                      ? `${report.targetReviewRating}★ `
+                                      : ""}
+                                    {report.targetReviewComment || ""}
+                                  </Typography>
+                                )}
+                              </Box>
+                            ) : null}
+                          </Stack>
                         </TableCell>
                         <TableCell>
                           <Chip
@@ -366,6 +541,17 @@ const AdminDashboard = () => {
                                 onClick={() => void handleHideAd(report)}
                               >
                                 {t("admin.hideAd")}
+                              </Button>
+                            ) : null}
+                            {report.targetReviewId && !report.targetReviewIsDeleted ? (
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                color="error"
+                                disabled={isBusy}
+                                onClick={() => void handleDeleteReview(report)}
+                              >
+                                {t("admin.deleteReview")}
                               </Button>
                             ) : null}
                             {report.targetUserId ? (
@@ -409,6 +595,16 @@ const AdminDashboard = () => {
               </Table>
             </TableContainer>
           )}
+          {!reportsLoading && reportsTotalPages > 1 ? (
+            <Box sx={{ display: "flex", justifyContent: "center", mt: 2 }}>
+              <Pagination
+                count={reportsTotalPages}
+                page={reportsPage}
+                onChange={(_e, nextPage) => setReportsPage(nextPage)}
+                color="primary"
+              />
+            </Box>
+          ) : null}
         </Box>
       ) : tab === 1 ? (
         <Box>
@@ -419,7 +615,12 @@ const AdminDashboard = () => {
             sx={{ mb: 2 }}
             onSubmit={(e) => {
               e.preventDefault();
-              void loadUsers(userSearch);
+              if (usersPage === 1 && submittedUserSearch === userSearch) {
+                void loadUsers();
+              } else {
+                setUsersPage(1);
+                setSubmittedUserSearch(userSearch);
+              }
             }}
           >
             <TextField
@@ -458,12 +659,37 @@ const AdminDashboard = () => {
                   {users.map((u) => (
                     <TableRow key={u.id}>
                       <TableCell>
-                        <Stack direction="row" spacing={1} alignItems="center">
+                        <Stack
+                          direction="row"
+                          spacing={1}
+                          alignItems="center"
+                          flexWrap="wrap"
+                          useFlexGap
+                        >
                           <Typography variant="body2" fontWeight={600}>
                             {[u.firstName, u.lastName].filter(Boolean).join(" ")}
                           </Typography>
                           {u.isAdmin ? (
                             <Chip size="small" color="info" label={t("admin.roleAdmin")} />
+                          ) : null}
+                          {(u.noShowCount ?? 0) > 0 ? (
+                            <Chip
+                              size="small"
+                              color="error"
+                              variant="outlined"
+                              label={t("publicProfile.noShowsBadge", { count: u.noShowCount })}
+                            />
+                          ) : null}
+                          {u.noShowCooldownUntilUtc &&
+                          new Date(u.noShowCooldownUntilUtc).getTime() > Date.now() ? (
+                            <Chip
+                              size="small"
+                              color="warning"
+                              variant="outlined"
+                              label={t("admin.cooldownActive", {
+                                date: ToTextHelper.dateToText(u.noShowCooldownUntilUtc, lang),
+                              })}
+                            />
                           ) : null}
                         </Stack>
                       </TableCell>
@@ -476,17 +702,32 @@ const AdminDashboard = () => {
                         />
                       </TableCell>
                       <TableCell align="right">
-                        {!u.isAdmin && u.id ? (
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            color={u.isLockedOut ? "success" : "error"}
-                            disabled={busyId === u.id}
-                            onClick={() => void handleToggleLock(u.id!, Boolean(u.isLockedOut))}
-                          >
-                            {u.isLockedOut ? t("admin.unlockUser") : t("admin.lockUser")}
-                          </Button>
-                        ) : null}
+                        <Stack direction="row" spacing={1} justifyContent="flex-end">
+                          {u.id &&
+                          u.noShowCooldownUntilUtc &&
+                          new Date(u.noShowCooldownUntilUtc).getTime() > Date.now() ? (
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              color="warning"
+                              disabled={busyId === u.id}
+                              onClick={() => void handleClearCooldown(u.id!)}
+                            >
+                              {t("admin.clearCooldown")}
+                            </Button>
+                          ) : null}
+                          {!u.isAdmin && u.id ? (
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              color={u.isLockedOut ? "success" : "error"}
+                              disabled={busyId === u.id}
+                              onClick={() => void handleToggleLock(u.id!, Boolean(u.isLockedOut))}
+                            >
+                              {u.isLockedOut ? t("admin.unlockUser") : t("admin.lockUser")}
+                            </Button>
+                          ) : null}
+                        </Stack>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -494,6 +735,16 @@ const AdminDashboard = () => {
               </Table>
             </TableContainer>
           )}
+          {!usersLoading && usersTotalPages > 1 ? (
+            <Box sx={{ display: "flex", justifyContent: "center", mt: 2 }}>
+              <Pagination
+                count={usersTotalPages}
+                page={usersPage}
+                onChange={(_e, nextPage) => setUsersPage(nextPage)}
+                color="primary"
+              />
+            </Box>
+          ) : null}
         </Box>
       ) : (
         <Stack spacing={3}>

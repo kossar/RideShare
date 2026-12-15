@@ -13,7 +13,7 @@ import ProtectedRoute from "./components/ProtectedRoute";
 import ServerStatusBanner from "./components/ServerStatusBanner";
 import { EMPTY_AUTH, loadAuthState, saveAuthState } from "./helpers/authStorage";
 import { AccountService } from "./services/AccountService";
-import { BaseService } from "./services/BaseService";
+import { BaseService, isTerminalRefreshFailure } from "./services/BaseService";
 
 const HomeIndex = lazy(() => import("./containers/home/HomeIndex"));
 const Login = lazy(() => import("./containers/identity/Login"));
@@ -39,8 +39,10 @@ const FaqIndex = lazy(() => import("./containers/faq/FaqIndex"));
 const PrivacyPolicy = lazy(() => import("./containers/legal/PrivacyPolicy"));
 const TermsOfUse = lazy(() => import("./containers/legal/TermsOfUse"));
 const MySchedule = lazy(() => import("./containers/schedule/MySchedule"));
+const MessagesIndex = lazy(() => import("./containers/messages/MessagesIndex"));
 const AdminDashboard = lazy(() => import("./containers/admin/AdminDashboard"));
 const PublicProfile = lazy(() => import("./containers/users/PublicProfile"));
+const PublicTripShare = lazy(() => import("./containers/trips/PublicTripShare"));
 
 function App() {
   const { t } = useTranslation();
@@ -56,6 +58,8 @@ function App() {
     saveAuthState(nextAuth, rememberMe);
   }, []);
 
+  const getAuth = useCallback((): IAuth => authRef.current, []);
+
   useEffect(() => {
     BaseService.setUnauthorizedHandler(() => {
       authRef.current = EMPTY_AUTH;
@@ -64,21 +68,28 @@ function App() {
     });
     BaseService.setTokenRefreshHandler(async () => {
       const currentAuth = authRef.current;
-      if (!currentAuth.refreshToken) {
-        return null;
+      if (!currentAuth.token || !currentAuth.refreshToken) {
+        return { status: "rejected" };
       }
       const result = await AccountService.refreshToken(currentAuth.refreshToken);
+      const latestAuth = authRef.current;
+      if (!latestAuth.token || latestAuth.refreshToken !== currentAuth.refreshToken) {
+        return { status: "aborted" };
+      }
       if (result.ok && result.data?.token) {
         const nextAuth: IAuth = {
           token: result.data.token,
           refreshToken: result.data.refreshToken ?? currentAuth.refreshToken,
-          firstname: result.data.firstname ?? currentAuth.firstname,
-          lastname: result.data.lastname ?? currentAuth.lastname,
+          firstname: result.data.firstName ?? currentAuth.firstname,
+          lastname: result.data.lastName ?? currentAuth.lastname,
         };
         setState(nextAuth);
-        return result.data.token;
+        return { status: "refreshed", token: result.data.token };
       }
-      return null;
+      if (isTerminalRefreshFailure(result.statusCode)) {
+        return { status: "rejected" };
+      }
+      return { status: "transient_error" };
     });
     BaseService.setConnectivityHandler((unreachable) => {
       setServerUnreachable(unreachable);
@@ -91,8 +102,8 @@ function App() {
   }, [setState]);
 
   const appState = useMemo(
-    () => ({ auth, setState, serverUnreachable, connectivityRetryTick }),
-    [auth, setState, serverUnreachable, connectivityRetryTick]
+    () => ({ auth, setState, getAuth, serverUnreachable, connectivityRetryTick }),
+    [auth, setState, getAuth, serverUnreachable, connectivityRetryTick]
   );
 
   return (
@@ -143,6 +154,14 @@ function App() {
                     }
                   />
                   <Route
+                    path="/messages"
+                    element={
+                      <ProtectedRoute>
+                        <MessagesIndex />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
                     path="/my-ads"
                     element={
                       <ProtectedRoute>
@@ -158,14 +177,7 @@ function App() {
                       </ProtectedRoute>
                     }
                   />
-                  <Route
-                    path="/users/:id"
-                    element={
-                      <ProtectedRoute>
-                        <PublicProfile />
-                      </ProtectedRoute>
-                    }
-                  />
+                  <Route path="/users/:id" element={<PublicProfile />} />
 
                   <Route
                     path="/transportneeds/create"
@@ -175,14 +187,7 @@ function App() {
                       </ProtectedRoute>
                     }
                   />
-                  <Route
-                    path="/transportneeds/:id"
-                    element={
-                      <ProtectedRoute>
-                        <AdDetail type="need" />
-                      </ProtectedRoute>
-                    }
-                  />
+                  <Route path="/transportneeds/:id" element={<AdDetail type="need" />} />
                   <Route path="/transportneeds" element={<TransportNeedsIndex />} />
 
                   <Route
@@ -193,15 +198,10 @@ function App() {
                       </ProtectedRoute>
                     }
                   />
-                  <Route
-                    path="/transportoffers/:id"
-                    element={
-                      <ProtectedRoute>
-                        <AdDetail type="offer" />
-                      </ProtectedRoute>
-                    }
-                  />
+                  <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
                   <Route path="/transportoffers" element={<TransportOffersIndex />} />
+
+                  <Route path="/trip/:token" element={<PublicTripShare />} />
 
                   <Route path="*" element={<Page404 />} />
                 </Routes>

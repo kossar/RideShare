@@ -1,7 +1,9 @@
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Location;
+using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Application.Mappings;
+using RideShare.Domain.Entities;
 
 namespace RideShare.Application.Services;
 
@@ -14,7 +16,7 @@ public class LocationService : ILocationService
         _unitOfWork = unitOfWork;
     }
 
-    public Task<PagedResult<CreateUpdateLocationModel>> GetAllByUserAsync(
+    public Task<PagedResult<LocationModel>> GetAllByUserAsync(
         Guid userId,
         int page = PaginationParams.DefaultPage,
         int pageSize = PaginationParams.DefaultPageSize,
@@ -24,27 +26,99 @@ public class LocationService : ILocationService
         return _unitOfWork.Locations.GetPagedByUserAsync(userId, normalizedPage, normalizedPageSize, cancellationToken);
     }
 
-    public Task<CreateUpdateLocationModel?> GetByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult<LocationModel>> GetByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        return _unitOfWork.Locations.GetDtoByIdAsync(id, userId, cancellationToken);
+        var location = await _unitOfWork.Locations.GetDtoByIdAsync(id, userId, cancellationToken);
+        return location == null
+            ? ServiceResult.NotFound<LocationModel>("Location not found.")
+            : ServiceResult.Ok(location);
     }
 
-    public async Task<CreateUpdateLocationModel> CreateAsync(CreateUpdateLocationModel model, Guid userId, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult<LocationModel>> CreateAsync(CreateUpdateLocationModel model, Guid userId, CancellationToken cancellationToken = default)
     {
         var entity = model.ToEntity(userId);
         var added = _unitOfWork.Locations.Add(entity);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return added.ToDto();
+        return ServiceResult.Ok(added.ToDto());
     }
 
-    public async Task<bool> UpdateAsync(Guid id, CreateUpdateLocationModel model, Guid userId, CancellationToken cancellationToken = default)
+    public Task<ServiceResult> UpdateAsync(Guid id, CreateUpdateLocationModel model, Guid userId, CancellationToken cancellationToken = default)
     {
-        var existing = await _unitOfWork.Locations.GetByIdForUpdateAsync(id, userId, cancellationToken);
-        if (existing == null)
+        return _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            return false;
-        }
+            var existing = await _unitOfWork.Locations.GetByIdForUpdateAsync(id, userId, ct);
+            if (existing == null)
+            {
+                return ServiceResult.NotFound("Location not found.");
+            }
 
+            await _unitOfWork.Locations.LockForUpdateAsync(existing, ct);
+            if (existing.IsDeleted || existing.IsSnapshot)
+            {
+                return ServiceResult.NotFound("Location not found.");
+            }
+
+            var isReferenced = await _unitOfWork.Locations.IsReferencedByAdOrBookingAsync(existing.Id, ct);
+            if (isReferenced && EntityComparisonHelper.HasLocationChanged(existing, model))
+            {
+                var snapshot = new Location
+                {
+                    UserId = existing.UserId,
+                    Country = existing.Country,
+                    Province = existing.Province,
+                    City = existing.City,
+                    Address = existing.Address,
+                    Description = existing.Description,
+                    Latitude = existing.Latitude,
+                    Longitude = existing.Longitude,
+                    IsSnapshot = true
+                };
+                _unitOfWork.Locations.Add(snapshot);
+
+                ApplyUpdate(existing, model);
+                await _unitOfWork.SaveChangesAsync(ct);
+                await _unitOfWork.Locations.ReassignReferencesAsync(existing.Id, snapshot.Id, ct);
+                return ServiceResult.Ok();
+            }
+
+            ApplyUpdate(existing, model);
+            await _unitOfWork.SaveChangesAsync(ct);
+            return ServiceResult.Ok();
+        }, cancellationToken);
+    }
+
+    public Task<ServiceResult> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    {
+        return _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var location = await _unitOfWork.Locations.GetByIdForDeleteAsync(id, userId, ct);
+            if (location == null)
+            {
+                return ServiceResult.NotFound("Location not found.");
+            }
+
+            await _unitOfWork.Locations.LockForUpdateAsync(location, ct);
+            if (location.IsDeleted || location.IsSnapshot)
+            {
+                return ServiceResult.NotFound("Location not found.");
+            }
+
+            if (await _unitOfWork.Locations.IsReferencedByAdOrBookingAsync(location.Id, ct))
+            {
+                location.IsSnapshot = true;
+            }
+            else
+            {
+                _unitOfWork.Locations.Remove(location);
+            }
+
+            await _unitOfWork.SaveChangesAsync(ct);
+            return ServiceResult.Ok();
+        }, cancellationToken);
+    }
+
+    private static void ApplyUpdate(Location existing, CreateUpdateLocationModel model)
+    {
         existing.Country = model.Country;
         existing.Province = model.Province;
         existing.City = model.City;
@@ -52,21 +126,5 @@ public class LocationService : ILocationService
         existing.Description = model.Description;
         existing.Latitude = model.Latitude;
         existing.Longitude = model.Longitude;
-
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return true;
-    }
-
-    public async Task<bool> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
-    {
-        var location = await _unitOfWork.Locations.GetByIdForDeleteAsync(id, userId, cancellationToken);
-        if (location == null)
-        {
-            return false;
-        }
-
-        _unitOfWork.Locations.Remove(location);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return true;
     }
 }

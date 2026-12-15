@@ -1,11 +1,13 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { AxiosAdapter, AxiosError, AxiosHeaders } from "axios";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { vi } from "vitest";
 import { AppContextProvider } from "../../context/AppContext";
 import { EMPTY_AUTH } from "../../helpers/authStorage";
 import { AccountService } from "../../services/AccountService";
+import { BaseService } from "../../services/BaseService";
 import { NotificationService } from "../../services/NotificationService";
 import { IAuth } from "../../types/IAuth";
 import Profile from "./Profile";
@@ -29,6 +31,7 @@ describe("Profile page", () => {
             inAppEnabled: true,
           },
         ],
+        departureReminderMinutes: [1440, 60],
       },
     });
   });
@@ -45,10 +48,16 @@ describe("Profile page", () => {
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
         phoneNumber: "+372 5551 2345",
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+        roles: [],
       },
     });
 
@@ -56,10 +65,16 @@ describe("Profile page", () => {
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari-Liis",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
         phoneNumber: "+372 5559 9999",
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+        roles: [],
       },
     });
 
@@ -108,6 +123,117 @@ describe("Profile page", () => {
     expect(await screen.findByText(/Profiili andmed on salvestatud/i)).toBeInTheDocument();
   });
 
+  it("persists refreshed jwt and refreshToken when updating email without losing profile state", async () => {
+    const user = userEvent.setup();
+    const setStateSpy = vi.fn();
+
+    vi.spyOn(AccountService, "getProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        id: "user-1",
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        phoneNumber: "+372 5551 2345",
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+        roles: [],
+      },
+    });
+    const updateSpy = vi.spyOn(AccountService, "updateProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        id: "user-1",
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari-new@rideshare.ee",
+        phoneNumber: "+372 5551 2345",
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: false,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+        roles: [],
+        jwtResponse: {
+          token: "jwt-refreshed-email",
+          refreshToken: "rt-refreshed-email",
+          expiresAt: "2026-12-08T00:15:00Z",
+          userId: "user-1",
+          firstName: "Mari",
+          lastName: "Tamm",
+          roles: [],
+        },
+      },
+    });
+    const resendSpy = vi.spyOn(AccountService, "resendConfirmationEmail").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { messages: ["Verification email sent."] },
+    });
+
+    const StatefulHarness = () => {
+      const [auth, setAuth] = useState<IAuth>({
+        token: "jwt-old",
+        refreshToken: "rt-old",
+        firstname: "Mari",
+        lastname: "Tamm",
+      });
+      return (
+        <MemoryRouter>
+          <AppContextProvider
+            value={{
+              auth,
+              setState: (next) => {
+                setStateSpy(next);
+                setAuth(next);
+              },
+            }}
+          >
+            <Profile />
+          </AppContextProvider>
+        </MemoryRouter>
+      );
+    };
+
+    render(<StatefulHarness />);
+
+    await screen.findByLabelText(/Eesnimi/i);
+    const emailInput = screen.getByRole("textbox", { name: /^E-mail/i });
+    await user.clear(emailInput);
+    await user.type(emailInput, "mari-new@rideshare.ee");
+    await user.click(screen.getByRole("button", { name: /Salvesta muudatused/i }));
+
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith(
+        {
+          firstName: "Mari",
+          lastName: "Tamm",
+          email: "mari-new@rideshare.ee",
+          phoneNumber: "+372 5551 2345",
+        },
+        "jwt-old"
+      );
+      expect(setStateSpy).toHaveBeenCalledWith({
+        token: "jwt-refreshed-email",
+        refreshToken: "rt-refreshed-email",
+        firstname: "Mari",
+        lastname: "Tamm",
+      });
+    });
+
+    expect(await screen.findByText(/Profiili andmed on salvestatud/i)).toBeInTheDocument();
+
+    // Follow-up action on the same page uses the refreshed JWT rather than the stale pre-change token
+    const resendBtn = await screen.findByRole("button", { name: /Saada kinnituskiri uuesti/i });
+    await user.click(resendBtn);
+    await waitFor(() => {
+      expect(resendSpy).toHaveBeenCalledWith("jwt-refreshed-email");
+    });
+  });
+
   it("confirms account deletion and clears auth state", async () => {
     const user = userEvent.setup();
     const setState = vi.fn();
@@ -116,10 +242,16 @@ describe("Profile page", () => {
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
         phoneNumber: "+372 5551 2345",
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+        roles: [],
       },
     });
     const deleteSpy = vi.spyOn(AccountService, "deleteProfile").mockResolvedValue({
@@ -158,9 +290,15 @@ describe("Profile page", () => {
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+        roles: [],
       },
     });
     const changePwdSpy = vi
@@ -175,8 +313,12 @@ describe("Profile page", () => {
         statusCode: 200,
         data: {
           token: "jwt-refreshed-456",
-          firstname: "Mari",
-          lastname: "Tamm",
+          refreshToken: "rt-refreshed-456",
+          expiresAt: "2026-12-08T00:15:00Z",
+          userId: "user-1",
+          firstName: "Mari",
+          lastName: "Tamm",
+          roles: [],
         },
       });
 
@@ -230,6 +372,7 @@ describe("Profile page", () => {
       );
       expect(setStateSpy).toHaveBeenCalledWith({
         token: "jwt-refreshed-456",
+        refreshToken: "rt-refreshed-456",
         firstname: "Mari",
         lastname: "Tamm",
       });
@@ -244,10 +387,15 @@ describe("Profile page", () => {
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
+        createdAt: "2026-01-01T00:00:00Z",
         emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+        roles: [],
       },
     });
 
@@ -276,10 +424,15 @@ describe("Profile page", () => {
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
         emailConfirmed: false,
+        createdAt: "2026-01-01T00:00:00Z",
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+        roles: [],
       },
     });
     const resendSpy = vi
@@ -326,10 +479,15 @@ describe("Profile page", () => {
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
+        createdAt: "2026-01-01T00:00:00Z",
         emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+        roles: [],
       },
     });
     const getBlocksSpy = vi.spyOn(AccountService, "getBlocks").mockResolvedValue({
@@ -343,6 +501,7 @@ describe("Profile page", () => {
             firstName: "Peeter",
             lastName: "Paju",
             createdAt: "2026-12-07T09:00:00Z",
+            hasUpcomingAcceptedRide: false,
           },
         ],
         page: 1,
@@ -380,10 +539,15 @@ describe("Profile page", () => {
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
+        createdAt: "2026-01-01T00:00:00Z",
         emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+        roles: [],
       },
     });
 
@@ -394,6 +558,8 @@ describe("Profile page", () => {
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
+        emailConfirmed: true,
+        createdAt: "2026-01-01T00:00:00Z",
       },
       vehicles: [],
       locations: [],
@@ -480,10 +646,15 @@ describe("Profile page", () => {
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
+        createdAt: "2026-01-01T00:00:00Z",
         emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+        roles: [],
       },
     });
     vi.spyOn(AccountService, "getSessions")
@@ -572,10 +743,15 @@ describe("Profile page", () => {
       ok: true,
       statusCode: 200,
       data: {
+        id: "user-1",
         firstName: "Mari",
         lastName: "Tamm",
         email: "mari@rideshare.ee",
+        createdAt: "2026-01-01T00:00:00Z",
         emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+        roles: [],
       },
     });
     const updatePrefsSpy = vi.spyOn(NotificationService, "updatePreferences").mockResolvedValue({
@@ -590,6 +766,7 @@ describe("Profile page", () => {
             inAppEnabled: true,
           },
         ],
+        departureReminderMinutes: [1440, 60],
       },
     });
 
@@ -628,5 +805,211 @@ describe("Profile page", () => {
       );
     });
     expect(await screen.findByText(/Teavituste eelistused on salvestatud/i)).toBeInTheDocument();
+  });
+
+  it("displays affected upcoming match count in Delete Account confirmation dialog", async () => {
+    const user = userEvent.setup();
+
+    vi.spyOn(AccountService, "getProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        id: "user-1",
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 2,
+        roles: [],
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <Profile />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByLabelText(/Eesnimi/i);
+    await user.click(screen.getByRole("button", { name: /^Kustuta konto$/i }));
+
+    expect(
+      await screen.findByText(/Sul on 2 eelseisvat aktiivset sõidubroneeringut, mis tühistatakse/i)
+    ).toBeInTheDocument();
+  });
+
+  it("preserves silently refreshed token and rotated refreshToken after 401 retry during profile update when jwtResponse is null", async () => {
+    const user = userEvent.setup();
+    const setStateSpy = vi.fn();
+
+    const axiosInstance = (
+      BaseService as unknown as { axios: { defaults: { adapter?: AxiosAdapter } } }
+    ).axios;
+    const originalAdapter = axiosInstance.defaults.adapter;
+
+    vi.spyOn(AccountService, "getProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        id: "user-1",
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        phoneNumber: "+372 5551 2345",
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+        roles: [],
+      },
+    });
+
+    axiosInstance.defaults.adapter = async (config) => {
+      if (config.url?.includes("Account/Refresh")) {
+        return {
+          data: {
+            token: "jwt-refreshed",
+            refreshToken: "rt-rotated",
+            expiresAt: "2026-12-14T18:00:00Z",
+            userId: "user-1",
+            firstName: "Mari",
+            lastName: "Tamm",
+            roles: [],
+          },
+          status: 200,
+          statusText: "OK",
+          headers: new AxiosHeaders(),
+          config,
+        };
+      }
+
+      const authHeader =
+        typeof config.headers?.get === "function"
+          ? config.headers.get("Authorization")
+          : (config.headers as Record<string, unknown> | undefined)?.Authorization;
+
+      if (config.url?.includes("Account/Profile") && config.method?.toLowerCase() === "put") {
+        if (authHeader === "Bearer jwt-expired") {
+          throw new AxiosError("Unauthorized", "ERR_BAD_REQUEST", config, undefined, {
+            status: 401,
+            statusText: "Unauthorized",
+            headers: new AxiosHeaders(),
+            config,
+            data: {},
+          });
+        }
+        expect(authHeader).toBe("Bearer jwt-refreshed");
+        return {
+          data: {
+            id: "user-1",
+            firstName: "Mari-Liis",
+            lastName: "Tamm",
+            email: "mari@rideshare.ee",
+            phoneNumber: "+372 5551 2345",
+            createdAt: "2026-01-01T00:00:00Z",
+            emailConfirmed: true,
+            reviewCount: 0,
+            upcomingMatchCount: 0,
+            roles: [],
+            jwtResponse: null,
+          },
+          status: 200,
+          statusText: "OK",
+          headers: new AxiosHeaders(),
+          config,
+        };
+      }
+
+      throw new Error(`Unexpected request: ${config.method} ${config.url}`);
+    };
+
+    const StatefulHarness = () => {
+      const [auth, setAuth] = useState<IAuth>({
+        token: "jwt-expired",
+        refreshToken: "rt-old",
+        firstname: "Mari",
+        lastname: "Tamm",
+      });
+      const authRef = useRef(auth);
+      authRef.current = auth;
+
+      const handleSetState = useCallback((next: IAuth) => {
+        authRef.current = next;
+        setStateSpy(next);
+        setAuth(next);
+      }, []);
+
+      const getAuth = useCallback(() => authRef.current, []);
+
+      useEffect(() => {
+        BaseService.setTokenRefreshHandler(async () => {
+          const currentAuth = authRef.current;
+          if (!currentAuth.refreshToken) {
+            return { status: "rejected" };
+          }
+          const result = await AccountService.refreshToken(currentAuth.refreshToken);
+          if (result.ok && result.data?.token) {
+            handleSetState({
+              token: result.data.token,
+              refreshToken: result.data.refreshToken ?? currentAuth.refreshToken,
+              firstname: result.data.firstName ?? currentAuth.firstname,
+              lastname: result.data.lastName ?? currentAuth.lastname,
+            });
+            return { status: "refreshed", token: result.data.token };
+          }
+          return { status: "rejected" };
+        });
+        return () => {
+          BaseService.setTokenRefreshHandler(undefined);
+        };
+      }, [handleSetState]);
+
+      return (
+        <MemoryRouter>
+          <AppContextProvider
+            value={{
+              auth,
+              setState: handleSetState,
+              getAuth,
+            }}
+          >
+            <Profile />
+            <div data-testid="ctx-token">{auth.token}</div>
+            <div data-testid="ctx-refresh-token">{auth.refreshToken}</div>
+          </AppContextProvider>
+        </MemoryRouter>
+      );
+    };
+
+    try {
+      render(<StatefulHarness />);
+
+      const firstNameInput = await screen.findByLabelText(/Eesnimi/i);
+      await user.clear(firstNameInput);
+      await user.type(firstNameInput, "Mari-Liis");
+      await user.click(screen.getByRole("button", { name: /Salvesta muudatused/i }));
+
+      expect(await screen.findByText(/Profiili andmed on salvestatud/i)).toBeInTheDocument();
+      expect(screen.getByTestId("ctx-token")).toHaveTextContent("jwt-refreshed");
+      expect(screen.getByTestId("ctx-refresh-token")).toHaveTextContent("rt-rotated");
+      expect(setStateSpy).toHaveBeenLastCalledWith({
+        token: "jwt-refreshed",
+        refreshToken: "rt-rotated",
+        firstname: "Mari-Liis",
+        lastname: "Tamm",
+      });
+    } finally {
+      axiosInstance.defaults.adapter = originalAdapter;
+      BaseService.setTokenRefreshHandler(undefined);
+    }
   });
 });

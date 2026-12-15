@@ -1,13 +1,20 @@
 import Axios, { AxiosAdapter, AxiosError, AxiosHeaders } from "axios";
 import { afterEach, vi } from "vitest";
+import { clearAuthState, EMPTY_AUTH, loadAuthState, saveAuthState } from "../helpers/authStorage";
 import { setAppLanguage } from "../i18n";
-import { BaseService } from "./BaseService";
+import { AccountService } from "./AccountService";
+import {
+  BaseService,
+  isEmailVerificationRequiredError,
+  isTerminalRefreshFailure,
+} from "./BaseService";
 
 describe("BaseService error handling", () => {
   afterEach(async () => {
     BaseService.setConnectivityHandler(undefined);
     BaseService.setTokenRefreshHandler(undefined);
     BaseService.setUnauthorizedHandler(undefined);
+    clearAuthState();
     await setAppLanguage("et");
   });
 
@@ -62,6 +69,36 @@ describe("BaseService error handling", () => {
     getSpy.mockRestore();
   });
 
+  it("extracts ProblemDetails error code for 403 email_verification_required", async () => {
+    const postSpy = vi
+      .spyOn(
+        (BaseService as unknown as { axios: { post: (...args: unknown[]) => Promise<unknown> } })
+          .axios,
+        "post"
+      )
+      .mockRejectedValueOnce({
+        response: {
+          status: 403,
+          statusText: "Forbidden",
+          data: {
+            title: "You must verify your email address before posting a ride offer.",
+            code: "email_verification_required",
+          },
+        },
+      });
+
+    const result = await BaseService.post({}, "TransportOffers", "jwt-123");
+
+    expect(result.ok).toBe(false);
+    expect(result.statusCode).toBe(403);
+    expect(result.errorCode).toBe("email_verification_required");
+    expect(isEmailVerificationRequiredError(result)).toBe(true);
+    expect(isEmailVerificationRequiredError({ statusCode: 403, errorCode: "forbidden" })).toBe(
+      false
+    );
+    postSpy.mockRestore();
+  });
+
   it("forwards AbortSignal and returns aborted response on canceled requests", async () => {
     const controller = new AbortController();
     const getSpy = vi
@@ -88,7 +125,7 @@ describe("BaseService error handling", () => {
     getSpy.mockRestore();
   });
 
-  it("notifies connectivity handler on network/5xx errors, ignores cancellations, and clears on response", async () => {
+  it("notifies connectivity handler only on network errors, ignores cancellations, and clears on HTTP responses including 5xx", async () => {
     const axiosInstance = (
       BaseService as unknown as { axios: { defaults: { adapter?: AxiosAdapter } } }
     ).axios;
@@ -101,7 +138,9 @@ describe("BaseService error handling", () => {
       axiosInstance.defaults.adapter = async (config) => {
         throw new AxiosError("Network Error", "ERR_NETWORK", config);
       };
-      await BaseService.getAll("TransportOffers");
+      const networkResult = await BaseService.getAll("TransportOffers");
+      expect(networkResult.ok).toBe(false);
+      expect(networkResult.statusCode).toBe(0);
       expect(connectivityHandler).toHaveBeenLastCalledWith(true);
 
       // 2. Canceled request -> should not invoke handler
@@ -112,7 +151,23 @@ describe("BaseService error handling", () => {
       await BaseService.getAll("TransportOffers");
       expect(connectivityHandler).not.toHaveBeenCalled();
 
-      // 3. 503 Service Unavailable -> unreachable = true
+      // 3. 500 Internal Server Error -> server is reachable -> unreachable = false
+      axiosInstance.defaults.adapter = async (config) => {
+        throw new AxiosError("Internal Server Error", "ERR_BAD_RESPONSE", config, undefined, {
+          status: 500,
+          statusText: "Internal Server Error",
+          headers: new AxiosHeaders(),
+          config,
+          data: { title: "An unexpected error occurred." },
+        });
+      };
+      const serverErrorResult = await BaseService.getAll("TransportOffers");
+      expect(serverErrorResult.ok).toBe(false);
+      expect(serverErrorResult.statusCode).toBe(500);
+      expect(connectivityHandler).toHaveBeenLastCalledWith(false);
+
+      // 4. 503 Service Unavailable -> server is reachable -> unreachable = false
+      connectivityHandler.mockClear();
       axiosInstance.defaults.adapter = async (config) => {
         throw new AxiosError("Service Unavailable", "ERR_BAD_RESPONSE", config, undefined, {
           status: 503,
@@ -122,10 +177,13 @@ describe("BaseService error handling", () => {
           data: {},
         });
       };
-      await BaseService.getAll("TransportOffers");
-      expect(connectivityHandler).toHaveBeenLastCalledWith(true);
+      const unavailableResult = await BaseService.getAll("TransportOffers");
+      expect(unavailableResult.ok).toBe(false);
+      expect(unavailableResult.statusCode).toBe(503);
+      expect(connectivityHandler).toHaveBeenLastCalledWith(false);
 
-      // 4. 404 Not Found -> server is reachable -> unreachable = false
+      // 5. 404 Not Found -> server is reachable -> unreachable = false
+      connectivityHandler.mockClear();
       axiosInstance.defaults.adapter = async (config) => {
         throw new AxiosError("Not Found", "ERR_BAD_REQUEST", config, undefined, {
           status: 404,
@@ -138,7 +196,7 @@ describe("BaseService error handling", () => {
       await BaseService.getAll("TransportOffers");
       expect(connectivityHandler).toHaveBeenLastCalledWith(false);
 
-      // 5. 401 Unauthorized with Authorization header -> server reachable (false) AND triggers unauthorized handler
+      // 6. 401 Unauthorized with Authorization header -> server reachable (false) AND triggers unauthorized handler
       const unauthorizedHandler = vi.fn();
       BaseService.setUnauthorizedHandler(unauthorizedHandler);
       connectivityHandler.mockClear();
@@ -155,7 +213,7 @@ describe("BaseService error handling", () => {
       expect(connectivityHandler).toHaveBeenLastCalledWith(false);
       expect(unauthorizedHandler).toHaveBeenCalledTimes(1);
 
-      // 6. 200 OK -> server is reachable -> unreachable = false
+      // 7. 200 OK -> server is reachable -> unreachable = false
       connectivityHandler.mockClear();
       axiosInstance.defaults.adapter = async (config) => ({
         data: [],
@@ -387,6 +445,293 @@ describe("BaseService error handling", () => {
       expect(repeated401Res.statusCode).toBe(401);
       expect(refreshHandler).toHaveBeenCalledTimes(2);
       expect(unauthorizedHandler).toHaveBeenCalledTimes(2);
+    } finally {
+      axiosInstance.defaults.adapter = originalAdapter;
+    }
+  });
+
+  it("classifies terminal 4xx refresh rejections separately from transient network, 408/429, and 5xx failures", () => {
+    expect(isTerminalRefreshFailure(0)).toBe(false);
+    expect(isTerminalRefreshFailure(null)).toBe(false);
+    expect(isTerminalRefreshFailure(undefined)).toBe(false);
+    expect(isTerminalRefreshFailure(408)).toBe(false);
+    expect(isTerminalRefreshFailure(429)).toBe(false);
+    expect(isTerminalRefreshFailure(500)).toBe(false);
+    expect(isTerminalRefreshFailure(502)).toBe(false);
+    expect(isTerminalRefreshFailure(503)).toBe(false);
+
+    expect(isTerminalRefreshFailure(400)).toBe(true);
+    expect(isTerminalRefreshFailure(401)).toBe(true);
+    expect(isTerminalRefreshFailure(403)).toBe(true);
+    expect(isTerminalRefreshFailure(404)).toBe(true);
+  });
+
+  it("preserves stored auth and skips onUnauthorized when Account/Refresh fails due to network error or 5xx, then recovers", async () => {
+    const axiosInstance = (
+      BaseService as unknown as { axios: { defaults: { adapter?: AxiosAdapter } } }
+    ).axios;
+    const originalAdapter = axiosInstance.defaults.adapter;
+
+    saveAuthState(
+      {
+        token: "expired-jwt",
+        refreshToken: "valid-rt",
+        firstname: "Mari",
+        lastname: "Tamm",
+      },
+      true
+    );
+
+    const unauthorizedHandler = vi.fn(() => {
+      clearAuthState();
+    });
+    const connectivityHandler = vi.fn();
+
+    BaseService.setUnauthorizedHandler(unauthorizedHandler);
+    BaseService.setConnectivityHandler(connectivityHandler);
+    BaseService.setTokenRefreshHandler(async () => {
+      const current = loadAuthState();
+      if (!current.refreshToken) {
+        return { status: "rejected" };
+      }
+      const res = await AccountService.refreshToken(current.refreshToken);
+      if (res.ok && res.data?.token) {
+        saveAuthState(
+          {
+            token: res.data.token,
+            refreshToken: res.data.refreshToken ?? current.refreshToken,
+            firstname: res.data.firstName ?? current.firstname,
+            lastname: res.data.lastName ?? current.lastname,
+          },
+          true
+        );
+        return { status: "refreshed", token: res.data.token };
+      }
+      return isTerminalRefreshFailure(res.statusCode)
+        ? { status: "rejected" }
+        : { status: "transient_error" };
+    });
+
+    let refreshMode: "network" | "500" | "503" | "429" | "success" = "network";
+    axiosInstance.defaults.adapter = async (config) => {
+      if (config.url?.includes("Account/Refresh")) {
+        if (refreshMode === "network") {
+          throw new AxiosError("Network Error", "ERR_NETWORK", config);
+        }
+        if (refreshMode === "500" || refreshMode === "503" || refreshMode === "429") {
+          const code = Number(refreshMode);
+          throw new AxiosError(`HTTP ${code}`, "ERR_BAD_RESPONSE", config, undefined, {
+            status: code,
+            statusText: `Error ${code}`,
+            headers: new AxiosHeaders(),
+            config,
+            data: {},
+          });
+        }
+        return {
+          data: {
+            token: "fresh-jwt",
+            refreshToken: "rotated-rt",
+            firstName: "Mari",
+            lastName: "Tamm",
+          },
+          status: 200,
+          statusText: "OK",
+          headers: new AxiosHeaders(),
+          config,
+        };
+      }
+
+      const auth =
+        typeof config.headers?.get === "function"
+          ? config.headers.get("Authorization")
+          : (config.headers as Record<string, unknown> | undefined)?.Authorization;
+      if (auth === "Bearer expired-jwt") {
+        throw new AxiosError("Unauthorized", "ERR_BAD_REQUEST", config, undefined, {
+          status: 401,
+          statusText: "Unauthorized",
+          headers: new AxiosHeaders(),
+          config,
+          data: {},
+        });
+      }
+      return {
+        data: { email: "mari@example.com" },
+        status: 200,
+        statusText: "OK",
+        headers: new AxiosHeaders(),
+        config,
+      };
+    };
+
+    try {
+      // 1. Network error (statusCode 0) on Account/Refresh -> session preserved
+      refreshMode = "network";
+      const [networkRes1, networkRes2] = await Promise.all([
+        BaseService.getResource("Account/Profile", "expired-jwt"),
+        BaseService.getAll("TransportOffers", "expired-jwt"),
+      ]);
+      expect(networkRes1.ok).toBe(false);
+      expect(networkRes1.statusCode).toBe(401);
+      expect(networkRes2.ok).toBe(false);
+      expect(networkRes2.statusCode).toBe(401);
+      expect(unauthorizedHandler).not.toHaveBeenCalled();
+      expect(connectivityHandler).toHaveBeenLastCalledWith(true);
+      expect(loadAuthState().refreshToken).toBe("valid-rt");
+
+      // 2. 500 Internal Server Error on Account/Refresh -> session preserved
+      refreshMode = "500";
+      const err500Res = await BaseService.getResource("Account/Profile", "expired-jwt");
+      expect(err500Res.ok).toBe(false);
+      expect(err500Res.statusCode).toBe(401);
+      expect(unauthorizedHandler).not.toHaveBeenCalled();
+      expect(loadAuthState().refreshToken).toBe("valid-rt");
+
+      // 3. 503 Service Unavailable on Account/Refresh -> session preserved
+      refreshMode = "503";
+      const err503Res = await BaseService.getResource("Account/Profile", "expired-jwt");
+      expect(err503Res.ok).toBe(false);
+      expect(err503Res.statusCode).toBe(401);
+      expect(unauthorizedHandler).not.toHaveBeenCalled();
+      expect(loadAuthState().refreshToken).toBe("valid-rt");
+
+      // 4. 429 Too Many Requests on Account/Refresh -> session preserved
+      refreshMode = "429";
+      const err429Res = await BaseService.getResource("Account/Profile", "expired-jwt");
+      expect(err429Res.ok).toBe(false);
+      expect(err429Res.statusCode).toBe(401);
+      expect(unauthorizedHandler).not.toHaveBeenCalled();
+      expect(loadAuthState().refreshToken).toBe("valid-rt");
+
+      // 5. Recovery: subsequent request refreshes with preserved refreshToken and succeeds
+      refreshMode = "success";
+      const recoveredRes = await BaseService.getResource<{ email: string }>(
+        "Account/Profile",
+        "expired-jwt"
+      );
+      expect(recoveredRes.ok).toBe(true);
+      expect(recoveredRes.data).toEqual({ email: "mari@example.com" });
+      expect(unauthorizedHandler).not.toHaveBeenCalled();
+      expect(loadAuthState().token).toBe("fresh-jwt");
+      expect(loadAuthState().refreshToken).toBe("rotated-rt");
+    } finally {
+      axiosInstance.defaults.adapter = originalAdapter;
+    }
+  });
+
+  it.each([400, 401, 403])(
+    "calls onUnauthorized and clears stored auth when Account/Refresh returns terminal %i",
+    async (terminalStatus) => {
+      const axiosInstance = (
+        BaseService as unknown as { axios: { defaults: { adapter?: AxiosAdapter } } }
+      ).axios;
+      const originalAdapter = axiosInstance.defaults.adapter;
+
+      saveAuthState(
+        {
+          token: "expired-jwt",
+          refreshToken: "revoked-rt",
+          firstname: "Mari",
+          lastname: "Tamm",
+        },
+        true
+      );
+
+      const unauthorizedHandler = vi.fn(() => {
+        clearAuthState();
+      });
+      BaseService.setUnauthorizedHandler(unauthorizedHandler);
+      BaseService.setTokenRefreshHandler(async () => {
+        const current = loadAuthState();
+        if (!current.refreshToken) {
+          return { status: "rejected" };
+        }
+        const res = await AccountService.refreshToken(current.refreshToken);
+        if (res.ok && res.data?.token) {
+          return { status: "refreshed", token: res.data.token };
+        }
+        return isTerminalRefreshFailure(res.statusCode)
+          ? { status: "rejected" }
+          : { status: "transient_error" };
+      });
+
+      axiosInstance.defaults.adapter = async (config) => {
+        if (config.url?.includes("Account/Refresh")) {
+          throw new AxiosError(`HTTP ${terminalStatus}`, "ERR_BAD_REQUEST", config, undefined, {
+            status: terminalStatus,
+            statusText: "Rejected",
+            headers: new AxiosHeaders(),
+            config,
+            data: {},
+          });
+        }
+        throw new AxiosError("Unauthorized", "ERR_BAD_REQUEST", config, undefined, {
+          status: 401,
+          statusText: "Unauthorized",
+          headers: new AxiosHeaders(),
+          config,
+          data: {},
+        });
+      };
+
+      try {
+        const res = await BaseService.getResource("Account/Profile", "expired-jwt");
+        expect(res.ok).toBe(false);
+        expect(res.statusCode).toBe(401);
+        expect(unauthorizedHandler).toHaveBeenCalledTimes(1);
+        expect(loadAuthState()).toEqual(EMPTY_AUTH);
+      } finally {
+        axiosInstance.defaults.adapter = originalAdapter;
+      }
+    }
+  );
+
+  it("does not retry or call onUnauthorized when token refresh handler returns aborted", async () => {
+    const axiosInstance = (
+      BaseService as unknown as { axios: { defaults: { adapter?: AxiosAdapter } } }
+    ).axios;
+    const originalAdapter = axiosInstance.defaults.adapter;
+
+    saveAuthState(
+      {
+        token: "new-user-jwt",
+        refreshToken: "new-user-rt",
+        firstname: "Jüri",
+        lastname: "Kask",
+      },
+      true
+    );
+
+    const unauthorizedHandler = vi.fn(() => {
+      clearAuthState();
+    });
+    const refreshHandler = vi.fn().mockResolvedValue({ status: "aborted" });
+    BaseService.setUnauthorizedHandler(unauthorizedHandler);
+    BaseService.setTokenRefreshHandler(refreshHandler);
+
+    let requestCount = 0;
+    axiosInstance.defaults.adapter = async (config) => {
+      requestCount += 1;
+      throw new AxiosError("Unauthorized", "ERR_BAD_REQUEST", config, undefined, {
+        status: 401,
+        statusText: "Unauthorized",
+        headers: new AxiosHeaders(),
+        config,
+        data: {},
+      });
+    };
+
+    try {
+      const res = await BaseService.getResource("Account/Profile", "stale-user-jwt");
+      expect(res.ok).toBe(false);
+      expect(res.statusCode).toBe(401);
+      expect(requestCount).toBe(1);
+      expect(refreshHandler).toHaveBeenCalledTimes(1);
+      expect(unauthorizedHandler).not.toHaveBeenCalled();
+      expect(loadAuthState()).toMatchObject({
+        token: "new-user-jwt",
+        refreshToken: "new-user-rt",
+      });
     } finally {
       axiosInstance.defaults.adapter = originalAdapter;
     }

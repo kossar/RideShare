@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NotificationModel } from "../../api/types";
 import { NotificationService } from "../../services/NotificationService";
@@ -71,6 +71,11 @@ describe("NotificationBell", () => {
       statusCode: 200,
       data: {
         unreadCount: 2,
+        page: 1,
+        pageSize: 30,
+        totalCount: 2,
+        totalPages: 1,
+        hasMore: false,
         items: [
           {
             id: "n-1",
@@ -100,7 +105,17 @@ describe("NotificationBell", () => {
     vi.mocked(NotificationService.markAsRead).mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: { id: "n-1", isRead: true },
+      data: {
+        id: "n-1",
+        type: "OfferReceived",
+        title: "New ride offer received",
+        body: "A driver submitted a ride offer.",
+        linkUrl: "/transportneeds/need-123",
+        relatedTransportId: "tr-1",
+        isRead: true,
+        readAt: "2026-12-06T09:01:00Z",
+        createdAt: "2026-12-06T09:00:00Z",
+      },
     });
 
     const user = userEvent.setup();
@@ -132,6 +147,11 @@ describe("NotificationBell", () => {
       statusCode: 200,
       data: {
         unreadCount: 1,
+        page: 1,
+        pageSize: 30,
+        totalCount: 1,
+        totalPages: 1,
+        hasMore: false,
         items: [
           {
             id: "n-1",
@@ -185,7 +205,15 @@ describe("NotificationBell", () => {
       .mockResolvedValueOnce({
         ok: true,
         statusCode: 200,
-        data: { unreadCount: 0, items: [] },
+        data: {
+          unreadCount: 0,
+          page: 1,
+          pageSize: 30,
+          totalCount: 0,
+          totalPages: 0,
+          hasMore: false,
+          items: [],
+        },
       });
 
     const user = userEvent.setup();
@@ -209,6 +237,11 @@ describe("NotificationBell", () => {
       statusCode: 200,
       data: {
         unreadCount: 1,
+        page: 1,
+        pageSize: 30,
+        totalCount: 1,
+        totalPages: 1,
+        hasMore: false,
         items: [
           {
             id: "n-review-1",
@@ -227,7 +260,17 @@ describe("NotificationBell", () => {
     vi.mocked(NotificationService.markAsRead).mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: { id: "n-review-1", isRead: true },
+      data: {
+        id: "n-review-1",
+        type: "ReviewReminder",
+        title: "Rate your ride: Tallinn → Tartu",
+        body: "Your ride is complete. Leave a rating and review.",
+        linkUrl: null,
+        relatedTransportId: "tr-done-42",
+        isRead: true,
+        readAt: "2026-12-07T18:01:00Z",
+        createdAt: "2026-12-07T18:00:00Z",
+      },
     });
 
     const user = userEvent.setup();
@@ -262,7 +305,15 @@ describe("NotificationBell", () => {
     vi.mocked(NotificationService.getAll).mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: { unreadCount: 0, items: [] },
+      data: {
+        unreadCount: 0,
+        page: 1,
+        pageSize: 30,
+        totalCount: 0,
+        totalPages: 0,
+        hasMore: false,
+        items: [],
+      },
     });
 
     render(
@@ -305,7 +356,15 @@ describe("NotificationBell", () => {
     vi.mocked(NotificationService.getAll).mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: { unreadCount: 0, items: [] },
+      data: {
+        unreadCount: 0,
+        page: 1,
+        pageSize: 30,
+        totalCount: 0,
+        totalPages: 0,
+        hasMore: false,
+        items: [],
+      },
     });
 
     render(
@@ -324,5 +383,70 @@ describe("NotificationBell", () => {
       await Promise.resolve();
     });
     expect(NotificationService.getAll).toHaveBeenCalledTimes(2);
+  });
+
+  it("deep-links ChatMessageReceived notifications with ?openChat={transportId}", async () => {
+    vi.mocked(NotificationService.getAll).mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        unreadCount: 1,
+        page: 1,
+        pageSize: 30,
+        totalCount: 1,
+        totalPages: 1,
+        hasMore: false,
+        items: [
+          {
+            id: "n-chat-1",
+            type: "ChatMessageReceived",
+            title: "New message from Kalle",
+            body: "Kohtume kell 8",
+            linkUrl: "/transportoffers/offer-42",
+            relatedTransportId: "tr-42",
+            isRead: false,
+            readAt: null,
+            createdAt: "2026-12-09T10:00:00Z",
+          },
+        ],
+      },
+    });
+    vi.mocked(NotificationService.markAsRead).mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        id: "n-chat-1",
+        type: "ChatMessageReceived",
+        title: "New message from Kalle",
+        body: "Kohtume kell 8",
+        linkUrl: "/transportoffers/offer-42",
+        relatedTransportId: "tr-42",
+        isRead: true,
+        readAt: "2026-12-09T10:01:00Z",
+        createdAt: "2026-12-09T10:00:00Z",
+      },
+    });
+
+    const user = userEvent.setup();
+    const OfferRouteCapture = () => {
+      const location = useLocation();
+      return <div>Offer Chat Target {location.search}</div>;
+    };
+
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <NotificationBell jwt="fake-jwt" />
+        <Routes>
+          <Route path="/" element={<div>Home</div>} />
+          <Route path="/transportoffers/offer-42" element={<OfferRouteCapture />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole("button", { name: /Teavitused \(1 lugemata\)/i }));
+    await user.click(await screen.findByText("New message from Kalle"));
+
+    expect(await screen.findByText("Offer Chat Target ?openChat=tr-42")).toBeInTheDocument();
+    expect(NotificationService.markAsRead).toHaveBeenCalledWith("n-chat-1", "fake-jwt");
   });
 });

@@ -1,8 +1,10 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Alert;
 using RideShare.Application.DTOs.Common;
+using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
@@ -27,22 +29,95 @@ public class SavedAlertService : ISavedAlertService
         _logger = logger;
     }
 
-    public Task<PagedResult<SavedAlertModel>> GetAllByUserAsync(
+    public async Task<PagedResult<SavedAlertModel>> GetAllByUserAsync(
         Guid userId,
         int page = PaginationParams.DefaultPage,
         int pageSize = PaginationParams.DefaultPageSize,
         CancellationToken cancellationToken = default)
     {
         var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
-        return _unitOfWork.SavedAlerts.GetPagedByUserAsync(userId, normalizedPage, normalizedPageSize, cancellationToken);
+        var snapshots = await _unitOfWork.SavedAlerts.GetPagedSnapshotsByUserAsync(
+            userId,
+            normalizedPage,
+            normalizedPageSize,
+            cancellationToken);
+
+        if (snapshots.Items.Count == 0)
+        {
+            return new PagedResult<SavedAlertModel>
+            {
+                Items = [],
+                Page = snapshots.Page,
+                PageSize = snapshots.PageSize,
+                TotalCount = snapshots.TotalCount
+            };
+        }
+
+        var offerAlertIds = new List<Guid>(snapshots.Items.Count);
+        var needAlertIds = new List<Guid>(snapshots.Items.Count);
+        foreach (var snapshot in snapshots.Items)
+        {
+            var adType = ParseAdType(snapshot.Model.AdType);
+            if (adType is EAlertAdType.Offer or EAlertAdType.Any)
+            {
+                offerAlertIds.Add(snapshot.Model.Id);
+            }
+
+            if (adType is EAlertAdType.Need or EAlertAdType.Any)
+            {
+                needAlertIds.Add(snapshot.Model.Id);
+            }
+        }
+
+        var offerCounts = offerAlertIds.Count > 0
+            ? await _unitOfWork.TransportOffers.CountActiveAdsByAlertIdsAsync(userId, offerAlertIds, cancellationToken)
+            : null;
+        var needCounts = needAlertIds.Count > 0
+            ? await _unitOfWork.TransportNeeds.CountActiveAdsByAlertIdsAsync(userId, needAlertIds, cancellationToken)
+            : null;
+
+        var items = new List<SavedAlertModel>(snapshots.Items.Count);
+        foreach (var snapshot in snapshots.Items)
+        {
+            var model = snapshot.Model;
+            var count = 0;
+            if (offerCounts != null && offerCounts.TryGetValue(model.Id, out var offerCount))
+            {
+                count += offerCount;
+            }
+
+            if (needCounts != null && needCounts.TryGetValue(model.Id, out var needCount))
+            {
+                count += needCount;
+            }
+
+            model.MatchingActiveCount = count;
+            items.Add(model);
+        }
+
+        return new PagedResult<SavedAlertModel>
+        {
+            Items = items,
+            Page = snapshots.Page,
+            PageSize = snapshots.PageSize,
+            TotalCount = snapshots.TotalCount
+        };
     }
 
-    public Task<SavedAlertModel?> GetByIdAsync(
+    public async Task<ServiceResult<SavedAlertModel>> GetByIdAsync(
         Guid id,
         Guid userId,
         CancellationToken cancellationToken = default)
     {
-        return _unitOfWork.SavedAlerts.GetDtoByIdAsync(id, userId, cancellationToken);
+        var snapshot = await _unitOfWork.SavedAlerts.GetSnapshotByIdAsync(id, userId, cancellationToken);
+        if (snapshot == null)
+        {
+            return ServiceResult.NotFound<SavedAlertModel>("Saved alert not found.");
+        }
+
+        var model = snapshot.Model;
+        model.MatchingActiveCount = await CountMatchingAdsAsync(model, snapshot.IsToDateWholeDay, userId, cancellationToken);
+        return ServiceResult.Ok(model);
     }
 
     public async Task<ServiceResult<SavedAlertModel>> CreateAsync(
@@ -57,30 +132,168 @@ public class SavedAlertService : ISavedAlertService
                 $"You can have at most {MaxAlertsPerUser} saved alerts.");
         }
 
-        var adType = ParseAdType(request.AdType);
-        var originCity = NormalizeCity(request.OriginCity);
-        var destinationCity = NormalizeCity(request.DestinationCity);
-
         var entity = new SavedAlert
         {
             UserId = userId,
-            AdType = adType,
-            OriginCity = originCity,
-            DestinationCity = destinationCity,
-            FromDate = request.FromDate.HasValue ? AdFilterParams.ToUtc(request.FromDate.Value) : null,
-            ToDate = request.ToDate.HasValue ? AdFilterParams.ToUtc(request.ToDate.Value) : null,
-            MaxPrice = request.MaxPrice,
-            MinSeats = request.MinSeats,
             IsActive = true
         };
+        ApplyRequestToEntity(entity, request);
 
         _unitOfWork.SavedAlerts.Add(entity);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return ServiceResult.Ok(ToModel(entity));
+        var model = ToModel(entity);
+        model.MatchingActiveCount = await CountMatchingAdsAsync(model, entity.IsToDateWholeDay, userId, cancellationToken);
+        return ServiceResult.Ok(model);
     }
 
-    public async Task<bool> DeleteAsync(
+    public async Task<ServiceResult<SavedAlertModel>> UpdateAsync(
+        Guid id,
+        UpdateSavedAlertRequest request,
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var existing = await _unitOfWork.SavedAlerts.GetByIdForUpdateAsync(id, userId, cancellationToken);
+        if (existing == null)
+        {
+            return ServiceResult.NotFound<SavedAlertModel>("Saved alert not found.");
+        }
+
+        ApplyRequestToEntity(existing, request);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        var model = ToModel(existing);
+        model.MatchingActiveCount = await CountMatchingAdsAsync(model, existing.IsToDateWholeDay, userId, cancellationToken);
+        return ServiceResult.Ok(model);
+    }
+
+    public async Task<ServiceResult<SavedAlertModel>> SetActiveAsync(
+        Guid id,
+        bool isActive,
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var existing = await _unitOfWork.SavedAlerts.GetByIdForUpdateAsync(id, userId, cancellationToken);
+        if (existing == null)
+        {
+            return ServiceResult.NotFound<SavedAlertModel>("Saved alert not found.");
+        }
+
+        if (!existing.IsActive && isActive)
+        {
+            var existingCount = await _unitOfWork.SavedAlerts.CountActiveByUserAsync(userId, cancellationToken);
+            if (existingCount >= MaxAlertsPerUser)
+            {
+                return ServiceResult.BadRequest<SavedAlertModel>(
+                    $"You can have at most {MaxAlertsPerUser} saved alerts.");
+            }
+        }
+
+        existing.IsActive = isActive;
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        var model = ToModel(existing);
+        model.MatchingActiveCount = await CountMatchingAdsAsync(model, existing.IsToDateWholeDay, userId, cancellationToken);
+        return ServiceResult.Ok(model);
+    }
+
+    public async Task<ServiceResult<PagedResult<TransportAdListModel>>> GetMatchesAsync(
+        Guid id,
+        Guid userId,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var snapshot = await _unitOfWork.SavedAlerts.GetSnapshotByIdAsync(id, userId, cancellationToken);
+        if (snapshot == null)
+        {
+            return ServiceResult.NotFound<PagedResult<TransportAdListModel>>("Saved alert not found.");
+        }
+
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+        var adType = ParseAdType(snapshot.Model.AdType);
+        var filter = ToAdFilterParams(snapshot.Model, snapshot.IsToDateWholeDay);
+
+        if (adType == EAlertAdType.Offer)
+        {
+            var offers = await _unitOfWork.TransportOffers.GetPagedActiveAdsAsync(
+                filterUserId: null,
+                viewerUserId: userId,
+                normalizedPage,
+                normalizedPageSize,
+                filter,
+                excludeUserId: userId,
+                cancellationToken);
+            return ServiceResult.Ok(offers);
+        }
+
+        if (adType == EAlertAdType.Need)
+        {
+            var needs = await _unitOfWork.TransportNeeds.GetPagedActiveAdsAsync(
+                filterUserId: null,
+                viewerUserId: userId,
+                normalizedPage,
+                normalizedPageSize,
+                filter,
+                excludeUserId: userId,
+                maxPersonCount: null,
+                cancellationToken);
+            return ServiceResult.Ok(needs);
+        }
+
+        var offerCount = await _unitOfWork.TransportOffers.CountActiveAdsAsync(
+            filterUserId: null,
+            viewerUserId: userId,
+            filter,
+            excludeUserId: userId,
+            cancellationToken);
+        var needCount = await _unitOfWork.TransportNeeds.CountActiveAdsAsync(
+            filterUserId: null,
+            viewerUserId: userId,
+            filter,
+            excludeUserId: userId,
+            maxPersonCount: null,
+            cancellationToken);
+
+        var totalCount = offerCount + needCount;
+        var skip = PaginationParams.CalculateSkip(normalizedPage, normalizedPageSize);
+        if (totalCount == 0 || skip >= totalCount)
+        {
+            return ServiceResult.Ok(PaginationParams.EmptyResult<TransportAdListModel>(normalizedPage, normalizedPageSize, totalCount));
+        }
+
+        var neededCount = skip + normalizedPageSize;
+        var offerItems = offerCount > 0
+            ? await FetchLeadingAdsAsync(
+                (p, ps, ct) => _unitOfWork.TransportOffers.GetPagedActiveAdsAsync(null, userId, p, ps, filter, excludeUserId: userId, ct),
+                Math.Min(offerCount, neededCount),
+                cancellationToken)
+            : [];
+        var needItems = needCount > 0
+            ? await FetchLeadingAdsAsync(
+                (p, ps, ct) => _unitOfWork.TransportNeeds.GetPagedActiveAdsAsync(null, userId, p, ps, filter, excludeUserId: userId, maxPersonCount: null, ct),
+                Math.Min(needCount, neededCount),
+                cancellationToken)
+            : [];
+
+        var merged = offerItems
+            .Concat(needItems)
+            .OrderBy(a => a.StartAt)
+            .ThenByDescending(a => a.CreatedAt)
+            .Skip(skip)
+            .Take(normalizedPageSize)
+            .ToList();
+
+        return ServiceResult.Ok(new PagedResult<TransportAdListModel>
+        {
+            Items = merged,
+            Page = normalizedPage,
+            PageSize = normalizedPageSize,
+            TotalCount = totalCount
+        });
+    }
+
+    public async Task<ServiceResult> DeleteAsync(
         Guid id,
         Guid userId,
         CancellationToken cancellationToken = default)
@@ -88,12 +301,12 @@ public class SavedAlertService : ISavedAlertService
         var existing = await _unitOfWork.SavedAlerts.GetByIdForDeleteAsync(id, userId, cancellationToken);
         if (existing == null)
         {
-            return false;
+            return ServiceResult.NotFound("Saved alert not found.");
         }
 
         _unitOfWork.SavedAlerts.Remove(existing);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return true;
+        return ServiceResult.Ok();
     }
 
     public async Task NotifyMatchingAlertsAsync(
@@ -129,6 +342,10 @@ public class SavedAlertService : ISavedAlertService
             context.SeatOrPersonCount,
             minStart,
             maxStart,
+            context.LuggageSize,
+            context.PetsAllowed,
+            context.SmokingAllowed,
+            context.FlexiblePickup,
             cancellationToken);
 
         if (candidates.Count == 0)
@@ -150,8 +367,22 @@ public class SavedAlertService : ISavedAlertService
                 continue;
             }
 
+            if (!MatchesPreferences(
+                    context.AdType,
+                    context.LuggageSize,
+                    context.PetsAllowed,
+                    context.SmokingAllowed,
+                    context.FlexiblePickup,
+                    candidate.LuggageSize,
+                    candidate.PetsAllowed,
+                    candidate.SmokingAllowed,
+                    candidate.FlexiblePickup))
+            {
+                continue;
+            }
+
             var matchingOccurrence = futureOccurrences.FirstOrDefault(o =>
-                MatchesDateRange(o.StartAtUtc, candidate.FromDate, candidate.ToDate));
+                MatchesDateRange(o.StartAtUtc, candidate.FromDate, candidate.ToDate, candidate.IsToDateWholeDay));
             if (matchingOccurrence == null)
             {
                 continue;
@@ -165,31 +396,39 @@ public class SavedAlertService : ISavedAlertService
             return;
         }
 
-        var adLabel = context.AdType == EAlertAdType.Offer ? "ride offer" : "ride request";
         var routePrefix = context.AdType == EAlertAdType.Offer ? "/transportoffers" : "/transportneeds";
-        var unitLabel = context.AdType == EAlertAdType.Offer ? "seats" : "passengers";
-        var routeLabel = $"{originCity} → {destinationCity}";
-        var title = context.AdType == EAlertAdType.Offer
-            ? $"New ride offer: {routeLabel}"
-            : $"New ride request: {routeLabel}";
+        var contentKey = context.AdType == EAlertAdType.Offer
+            ? NotificationContentKey.AlertMatchedOffer
+            : NotificationContentKey.AlertMatchedNeed;
 
         var notifications = new List<NotificationRecipientPayload>(matchedByUser.Count);
         foreach (var (_, (candidate, occurrence)) in matchedByUser)
         {
-            var body = string.Create(
-                CultureInfo.InvariantCulture,
-                $"A new {adLabel} from {originCity} to {destinationCity} on {occurrence.StartAtUtc:yyyy-MM-dd HH:mm} UTC (€{context.Price:0.##}, {context.SeatOrPersonCount} {unitLabel}) matched your saved alert.");
+            var template = new NotificationTemplate(
+                contentKey,
+                new Dictionary<string, string>
+                {
+                    ["originCity"] = originCity,
+                    ["destinationCity"] = destinationCity,
+                    ["startAtUtc"] = DateTime.SpecifyKind(occurrence.StartAtUtc, DateTimeKind.Utc).ToString("O", CultureInfo.InvariantCulture),
+                    ["price"] = context.Price.ToString("0.##", CultureInfo.InvariantCulture),
+                    ["count"] = context.SeatOrPersonCount.ToString(CultureInfo.InvariantCulture),
+                    ["adType"] = context.AdType.ToString()
+                });
+            var rendered = NotificationLocalizer.Render(template, candidate.PreferredLocale);
 
             notifications.Add(new NotificationRecipientPayload(
                 candidate.UserId,
                 candidate.Email,
                 candidate.FullName,
-                title,
-                body,
-                $"{routePrefix}/{occurrence.AdId}"));
+                rendered.Title,
+                rendered.Body,
+                $"{routePrefix}/{occurrence.AdId}",
+                Template: template,
+                PreferredLocale: candidate.PreferredLocale));
         }
 
-        await _notificationService.NotifyManyAsync(
+        await _notificationService.NotifyManyTemplatedAsync(
             ENotificationType.AlertMatched,
             notifications,
             cancellationToken);
@@ -212,24 +451,22 @@ public class SavedAlertService : ISavedAlertService
         return adCity.Contains(alertCity.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
-    public static bool MatchesDateRange(DateTime startAtUtc, DateTime? fromDateUtc, DateTime? toDateUtc)
+    public static bool MatchesDateRange(
+        DateTime startAtUtc,
+        DateTimeOffset? fromDate,
+        DateTimeOffset? toDate,
+        bool isToDateOnly = false)
     {
-        if (fromDateUtc.HasValue && startAtUtc < AdFilterParams.ToUtc(fromDateUtc.Value))
+        var normalizedStart = AdFilterParams.ToUtc(startAtUtc);
+        if (fromDate.HasValue && normalizedStart < fromDate.Value.UtcDateTime)
         {
             return false;
         }
 
-        if (toDateUtc.HasValue)
+        if (toDate.HasValue)
         {
-            var toUtc = AdFilterParams.ToUtc(toDateUtc.Value);
-            if (toUtc.TimeOfDay == TimeSpan.Zero && toUtc.Date < DateTime.MaxValue.Date)
-            {
-                if (startAtUtc >= toUtc.AddDays(1))
-                {
-                    return false;
-                }
-            }
-            else if (startAtUtc > toUtc)
+            var (endBound, isExclusive) = ApiDateInput.GetToDateBound(toDate.Value, isToDateOnly);
+            if (isExclusive ? normalizedStart >= endBound : normalizedStart > endBound)
             {
                 return false;
             }
@@ -237,6 +474,170 @@ public class SavedAlertService : ISavedAlertService
 
         return true;
     }
+
+    public static bool MatchesDateRange(
+        DateTime startAtUtc,
+        DateTime? fromDateUtc,
+        DateTime? toDateUtc,
+        bool isToDateWholeDay = false)
+    {
+        DateTimeOffset? fromOffset = fromDateUtc.HasValue
+            ? new DateTimeOffset(AdFilterParams.ToUtc(fromDateUtc.Value), TimeSpan.Zero)
+            : null;
+        DateTimeOffset? toOffset = toDateUtc.HasValue
+            ? new DateTimeOffset(AdFilterParams.ToUtc(toDateUtc.Value), TimeSpan.Zero)
+            : null;
+
+        return MatchesDateRange(startAtUtc, fromOffset, toOffset, isToDateWholeDay);
+    }
+
+    public static bool MatchesPreferences(
+        EAlertAdType adType,
+        ELuggageSize? adLuggage,
+        bool? adPets,
+        bool? adSmoking,
+        bool? adFlexible,
+        ELuggageSize? alertLuggage,
+        bool? alertPets,
+        bool? alertSmoking,
+        bool? alertFlexible)
+    {
+        if (alertLuggage.HasValue)
+        {
+            if (!adLuggage.HasValue)
+            {
+                return false;
+            }
+
+            if (adType == EAlertAdType.Offer)
+            {
+                if (adLuggage.Value < alertLuggage.Value)
+                {
+                    return false;
+                }
+            }
+            else if (adLuggage.Value != alertLuggage.Value)
+            {
+                return false;
+            }
+        }
+
+        if (alertPets.HasValue && adPets != alertPets.Value)
+        {
+            return false;
+        }
+
+        if (alertSmoking.HasValue && adSmoking != alertSmoking.Value)
+        {
+            return false;
+        }
+
+        if (alertFlexible.HasValue && adFlexible != alertFlexible.Value)
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static void ApplyRequestToEntity(SavedAlert entity, ISavedAlertRequest request)
+    {
+        entity.AdType = ParseAdType(request.AdType);
+        entity.OriginCity = NormalizeCity(request.OriginCity);
+        entity.DestinationCity = NormalizeCity(request.DestinationCity);
+        entity.FromDate = request.FromDate?.UtcDateTime;
+        entity.ToDate = request.ToDate?.UtcDateTime;
+        entity.IsToDateWholeDay = request.ToDate.HasValue && ApiDateInput.IsWholeDayToDate(
+            request.ToDate.Value.Value,
+            request.ToDate.Value.IsDateOnly);
+        entity.MaxPrice = request.MaxPrice;
+        entity.MinSeats = request.MinSeats;
+        entity.LuggageSize = RidePreferenceHelper.ParseNullableLuggageSize(request.LuggageSize);
+        entity.PetsAllowed = request.PetsAllowed;
+        entity.SmokingAllowed = request.SmokingAllowed;
+        entity.FlexiblePickup = request.FlexiblePickup;
+    }
+
+    private async Task<int> CountMatchingAdsAsync(
+        SavedAlertModel model,
+        bool isToDateWholeDay,
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        var adType = ParseAdType(model.AdType);
+        var filter = ToAdFilterParams(model, isToDateWholeDay);
+
+        var count = 0;
+        if (adType is EAlertAdType.Offer or EAlertAdType.Any)
+        {
+            count += await _unitOfWork.TransportOffers.CountActiveAdsAsync(
+                filterUserId: null,
+                viewerUserId: userId,
+                filter,
+                excludeUserId: userId,
+                cancellationToken);
+        }
+
+        if (adType is EAlertAdType.Need or EAlertAdType.Any)
+        {
+            count += await _unitOfWork.TransportNeeds.CountActiveAdsAsync(
+                filterUserId: null,
+                viewerUserId: userId,
+                filter,
+                excludeUserId: userId,
+                maxPersonCount: null,
+                cancellationToken);
+        }
+
+        return count;
+    }
+
+    private static async Task<List<TransportAdListModel>> FetchLeadingAdsAsync(
+        Func<int, int, CancellationToken, Task<PagedResult<TransportAdListModel>>> fetchPage,
+        int targetCount,
+        CancellationToken cancellationToken)
+    {
+        var results = new List<TransportAdListModel>(targetCount);
+        var page = 1;
+        while (results.Count < targetCount)
+        {
+            var chunkSize = Math.Min(PaginationParams.MaxPageSize, targetCount - results.Count);
+            var batch = await fetchPage(page, chunkSize, cancellationToken);
+            if (batch.Items.Count == 0)
+            {
+                break;
+            }
+
+            results.AddRange(batch.Items);
+            if (batch.Items.Count < chunkSize || results.Count >= batch.TotalCount)
+            {
+                break;
+            }
+
+            page++;
+        }
+
+        return results;
+    }
+
+    private static AdFilterParams ToAdFilterParams(SavedAlertModel alert, bool isToDateWholeDay) => new()
+    {
+        OriginCity = alert.OriginCity,
+        DestinationCity = alert.DestinationCity,
+        FromDate = alert.FromDate.HasValue
+            ? new ApiDateInput(new DateTimeOffset(AdFilterParams.ToUtc(alert.FromDate.Value), TimeSpan.Zero), isDateOnly: false)
+            : null,
+        ToDate = alert.ToDate.HasValue
+            ? new ApiDateInput(new DateTimeOffset(AdFilterParams.ToUtc(alert.ToDate.Value), TimeSpan.Zero), isDateOnly: isToDateWholeDay)
+            : null,
+        MaxPrice = alert.MaxPrice,
+        MinSeats = alert.MinSeats,
+        LuggageSize = alert.LuggageSize,
+        PetsAllowed = alert.PetsAllowed,
+        SmokingAllowed = alert.SmokingAllowed,
+        FlexiblePickup = alert.FlexiblePickup,
+        SortBy = "startAtAsc"
+    };
 
     private static EAlertAdType ParseAdType(string? raw)
     {
@@ -266,6 +667,10 @@ public class SavedAlertService : ISavedAlertService
         ToDate = entity.ToDate,
         MaxPrice = entity.MaxPrice,
         MinSeats = entity.MinSeats,
+        LuggageSize = entity.LuggageSize?.ToString(),
+        PetsAllowed = entity.PetsAllowed,
+        SmokingAllowed = entity.SmokingAllowed,
+        FlexiblePickup = entity.FlexiblePickup,
         IsActive = entity.IsActive,
         CreatedAt = entity.CreatedAt
     };

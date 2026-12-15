@@ -3,6 +3,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
 using RideShare.Application.DTOs.Review;
@@ -10,7 +12,9 @@ using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
+using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
+using RideShare.IntegrationTests.Helpers;
 using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
@@ -27,7 +31,16 @@ public class AccountDataExportTests : IClassFixture<RideShareWebApplicationFacto
     private HttpClient CreateClient() =>
         _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
+    private Task<string> RegisterUserAsync(
+        HttpClient client,
+        string email,
+        string firstName,
+        string lastName,
+        string phoneNumber) =>
+        RegisterUserAsync(_factory, client, email, firstName, lastName, phoneNumber);
+
     private static async Task<string> RegisterUserAsync(
+        WebApplicationFactory<Program> factory,
         HttpClient client,
         string email,
         string firstName,
@@ -39,13 +52,14 @@ public class AccountDataExportTests : IClassFixture<RideShareWebApplicationFacto
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = firstName,
-            Lastname = lastName,
+            FirstName = firstName,
+            LastName = lastName,
             PhoneNumber = phoneNumber
         });
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var jwt = await response.Content.ReadFromJsonAsync<JwtResponse>();
         jwt.Should().NotBeNull();
+        await factory.ConfirmUserEmailAsync(email);
         return jwt!.Token;
     }
 
@@ -132,13 +146,17 @@ public class AccountDataExportTests : IClassFixture<RideShareWebApplicationFacto
         requestResp.StatusCode.Should().Be(HttpStatusCode.Created);
         var matchAB = await requestResp.Content.ReadFromJsonAsync<TransportMatchModel>();
 
-        // Move offerA departure into the past before accepting so User A can review the ride
-        offerA.StartAt = DateTime.UtcNow.AddHours(-3);
-        (await userAClient.PutAsJsonAsync($"api/v1/TransportOffers/{offerA.Id}", offerA))
-            .StatusCode.Should().Be(HttpStatusCode.NoContent);
-
+        // Accept before departure, then backdate offerA departure in DB so User A can review the ride
         (await userAClient.PostAsync($"api/v1/Transports/{matchAB!.Id}/accept", null))
             .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var entity = await db.TransportOffer.SingleAsync(o => o.Id == offerA.Id);
+            entity.StartAt = DateTime.UtcNow.AddHours(-3);
+            await db.SaveChangesAsync();
+        }
 
         var reviewResp = await userAClient.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest
         {
@@ -241,6 +259,7 @@ public class AccountDataExportTests : IClassFixture<RideShareWebApplicationFacto
         });
 
         var token = await RegisterUserAsync(
+            rateLimitedFactory,
             client,
             $"export-rl-{Guid.NewGuid():N}@rideshare.ee",
             "Rate",

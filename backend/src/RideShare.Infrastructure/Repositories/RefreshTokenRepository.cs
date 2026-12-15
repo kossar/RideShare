@@ -18,6 +18,11 @@ public class RefreshTokenRepository : BaseRepository<RefreshToken>, IRefreshToke
         return Queryable.FirstOrDefaultAsync(t => t.TokenHash == tokenHash, cancellationToken);
     }
 
+    public Task<RefreshToken?> GetByTokenHashReadOnlyAsync(string tokenHash, CancellationToken cancellationToken = default)
+    {
+        return ReadOnlyQueryable.FirstOrDefaultAsync(t => t.TokenHash == tokenHash, cancellationToken);
+    }
+
     public async Task<bool> TryMarkRotatedAsync(
         Guid id,
         DateTime revokedAtUtc,
@@ -62,6 +67,20 @@ public class RefreshTokenRepository : BaseRepository<RefreshToken>, IRefreshToke
             cancellationToken);
     }
 
+    public Task<bool> IsSessionActiveAsync(
+        Guid userId,
+        Guid familyId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default)
+    {
+        return ReadOnlyQueryable.AnyAsync(
+            t => t.UserId == userId
+                 && t.FamilyId == familyId
+                 && t.RevokedAt == null
+                 && t.ExpiresAt > utcNow,
+            cancellationToken);
+    }
+
     public async Task<PagedResult<SessionModel>> GetActiveSessionsAsync(
         Guid userId,
         Guid? currentSessionId,
@@ -71,14 +90,20 @@ public class RefreshTokenRepository : BaseRepository<RefreshToken>, IRefreshToke
         CancellationToken cancellationToken = default)
     {
         var normalized = PaginationParams.Normalize(page, pageSize);
+        var skip = PaginationParams.CalculateSkip(normalized.Page, normalized.PageSize);
         var query = ReadOnlyQueryable
             .Where(t => t.UserId == userId && t.RevokedAt == null && t.ExpiresAt > utcNow);
 
         var totalCount = await query.CountAsync(cancellationToken);
+        if (totalCount == 0 || skip >= totalCount)
+        {
+            return PaginationParams.EmptyResult<SessionModel>(normalized.Page, normalized.PageSize, totalCount);
+        }
+
         var items = await query
             .OrderByDescending(t => t.CreatedAt)
             .ThenByDescending(t => t.Id)
-            .Skip((normalized.Page - 1) * normalized.PageSize)
+            .Skip(skip)
             .Take(normalized.PageSize)
             .Select(t => new SessionModel
             {

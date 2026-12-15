@@ -13,10 +13,11 @@ export abstract class ReviewService {
 
   static async getForUser(
     userId: string,
-    limit = 20
+    page = 1,
+    pageSize = 20
   ): Promise<IFetchResponse<UserRatingSummaryModel>> {
     return BaseService.getResource<UserRatingSummaryModel>(
-      `${CReviews}/user/${userId}?limit=${limit}`
+      `${CReviews}/user/${userId}?page=${page}&pageSize=${pageSize}`
     );
   }
 }

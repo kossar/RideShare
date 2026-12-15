@@ -1,21 +1,27 @@
-import {
-  ArrowForwardRounded as ArrowForwardRoundedIcon,
-  DirectionsCarRounded as DirectionsCarRoundedIcon,
-  PersonSearchRounded as PersonSearchRoundedIcon,
-  ScheduleRounded as ScheduleRoundedIcon,
-} from "@mui/icons-material";
+import ArrowForwardRoundedIcon from "@mui/icons-material/ArrowForwardRounded";
+import DirectionsCarRoundedIcon from "@mui/icons-material/DirectionsCarRounded";
+import PersonOutlineRoundedIcon from "@mui/icons-material/PersonOutlineRounded";
+import PersonSearchRoundedIcon from "@mui/icons-material/PersonSearchRounded";
+import RouteRoundedIcon from "@mui/icons-material/RouteRounded";
+import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
 import { Box, Button, Card, CardContent, Chip, Divider, Stack, Typography } from "@mui/material";
-import { useContext } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
 import type { TransportAdListModel } from "../../api/types";
-import { AppContext } from "../../context/AppContext";
+import { formatVehicleTitle } from "../../helpers/adWizardHelpers";
+import {
+  estimateRouteMetrics,
+  formatDistanceKm,
+  formatRouteDuration,
+  hasValidRouteCoordinates,
+} from "../../helpers/routeMetrics";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import RatingBadge from "../reviews/RatingBadge";
+import ReliabilityBadges from "../reviews/ReliabilityBadges";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
+import InstantBookBadge from "../ads/InstantBookBadge";
 import RidePreferenceChips, { hasRidePreferences } from "../ads/RidePreferenceChips";
-import CardLogin from "./CardLogin";
 
 export type ITransportAdCardProps = {
   transportAd: TransportAdListModel;
@@ -29,12 +35,14 @@ export type ITransportAdCardProps = {
 const CardContainer = (props: ITransportAdCardProps) => {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
-  const appState = useContext(AppContext);
   const isNeed = Boolean(props.transportAd.isTransportNeed);
   const seatCount = props.transportAd.personSeatCount ?? 0;
   const remainingSeatCount = props.transportAd.remainingSeatCount;
-  const hasRemaining = !isNeed && typeof remainingSeatCount === "number";
-  const isFull = hasRemaining && remainingSeatCount <= 0;
+  const legRemainingSeatCount = props.transportAd.legRemainingSeatCount;
+  const effectiveRemainingSeats =
+    typeof legRemainingSeatCount === "number" ? legRemainingSeatCount : remainingSeatCount;
+  const hasRemaining = !isNeed && typeof effectiveRemainingSeats === "number";
+  const isFull = hasRemaining && effectiveRemainingSeats <= 0;
   const accentColor = isNeed ? "primary.main" : "info.main";
   const accentContrast = isNeed ? "primary.contrastText" : "info.contrastText";
 
@@ -42,14 +50,67 @@ const CardContainer = (props: ITransportAdCardProps) => {
   const adTitle = isNeed
     ? t("ads.card.needTitle", { count: seatCount, unit })
     : hasRemaining
-      ? t("ads.card.offerRemainingTitle", { remaining: remainingSeatCount, total: seatCount })
+      ? t("ads.card.offerRemainingTitle", { remaining: effectiveRemainingSeats, total: seatCount })
       : t("ads.card.offerTitle", { count: seatCount, unit });
+
+  const matchedPickupCity = props.transportAd.matchedPickupStop?.city?.trim() || null;
+  const matchedDropoffCity = props.transportAd.matchedDropoffStop?.city?.trim() || null;
+  const hasMatchedSegment = !isNeed && Boolean(matchedPickupCity && matchedDropoffCity);
+  const hasSegmentPrice =
+    !isNeed &&
+    typeof props.transportAd.segmentPrice === "number" &&
+    props.transportAd.segmentPrice !== props.transportAd.price;
+  const displayPrice =
+    !isNeed && typeof props.transportAd.segmentPrice === "number"
+      ? props.transportAd.segmentPrice
+      : (props.transportAd.price ?? 0);
 
   const createdAtText = t("ads.card.createdAt", {
     date: props.transportAd.createdAt
       ? ToTextHelper.dateToText(props.transportAd.createdAt, lang)
       : "-",
   });
+
+  const hasRouteCoords = hasValidRouteCoordinates(
+    props.transportAd.startLatitude,
+    props.transportAd.startLongitude,
+    props.transportAd.destinationLatitude,
+    props.transportAd.destinationLongitude
+  );
+  const routeEstimateText = hasRouteCoords
+    ? (() => {
+        const waypoints = [...(props.transportAd.stopLocations ?? [])]
+          .sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0))
+          .filter(
+            (s) =>
+              typeof s.latitude === "number" &&
+              typeof s.longitude === "number" &&
+              Number.isFinite(s.latitude) &&
+              Number.isFinite(s.longitude)
+          )
+          .map((s) => ({ latitude: s.latitude as number, longitude: s.longitude as number }));
+        const metrics = estimateRouteMetrics(
+          props.transportAd.startLatitude!,
+          props.transportAd.startLongitude!,
+          props.transportAd.destinationLatitude!,
+          props.transportAd.destinationLongitude!,
+          waypoints
+        );
+        return t("ads.card.routeEstimate", {
+          distance: formatDistanceKm(metrics.estimatedDrivingKm),
+          duration: formatRouteDuration(metrics.estimatedMinutes, t),
+        });
+      })()
+    : null;
+
+  const posterFirstName = props.transportAd.posterFirstName?.trim() || null;
+  const vehicleLabel = !isNeed
+    ? formatVehicleTitle({
+        color: props.transportAd.vehicleColor,
+        make: props.transportAd.vehicleMake,
+        model: props.transportAd.vehicleModel,
+      }) || null
+    : null;
 
   return (
     <Card
@@ -94,6 +155,9 @@ const CardContainer = (props: ITransportAdCardProps) => {
                 "& .MuiChip-icon": { color: "inherit" },
               }}
             />
+            {!isNeed && props.transportAd.instantBookEnabled ? (
+              <InstantBookBadge size="small" />
+            ) : null}
             {isFull ? <Chip label={t("ads.card.full")} size="small" color="error" /> : null}
             <RatingBadge
               averageRating={props.transportAd.posterAverageRating}
@@ -133,11 +197,106 @@ const CardContainer = (props: ITransportAdCardProps) => {
               </Typography>
             </Stack>
 
+            {routeEstimateText ? (
+              <Stack
+                direction="row"
+                alignItems="center"
+                spacing={0.75}
+                color="text.secondary"
+                sx={{ mt: 0.5 }}
+              >
+                <RouteRoundedIcon fontSize="small" aria-hidden="true" />
+                <Typography variant="body2" color="text.secondary">
+                  {routeEstimateText}
+                </Typography>
+              </Stack>
+            ) : null}
+
+            {hasMatchedSegment ? (
+              <Stack
+                direction="row"
+                spacing={1}
+                alignItems="center"
+                flexWrap="wrap"
+                useFlexGap
+                sx={{ mt: 0.75 }}
+              >
+                <Chip
+                  size="small"
+                  color="info"
+                  variant="outlined"
+                  label={t("ads.card.matchedSegment", {
+                    from: matchedPickupCity,
+                    to: matchedDropoffCity,
+                  })}
+                />
+                {props.transportAd.estimatedPickupAt ? (
+                  <Typography variant="caption" color="text.secondary">
+                    {t("ads.card.estimatedPickup", {
+                      time: ToTextHelper.dateToText(props.transportAd.estimatedPickupAt, lang),
+                    })}
+                  </Typography>
+                ) : null}
+                {typeof legRemainingSeatCount === "number" &&
+                legRemainingSeatCount !== remainingSeatCount ? (
+                  <Chip
+                    size="small"
+                    variant="outlined"
+                    color={legRemainingSeatCount > 0 ? "success" : "error"}
+                    label={t("ads.card.legSeatsRemaining", {
+                      remaining: legRemainingSeatCount,
+                      total: seatCount,
+                    })}
+                  />
+                ) : null}
+              </Stack>
+            ) : null}
+
+            {posterFirstName || vehicleLabel ? (
+              <Stack
+                direction="row"
+                alignItems="center"
+                spacing={1.5}
+                flexWrap="wrap"
+                useFlexGap
+                color="text.secondary"
+                sx={{ mt: 0.75 }}
+              >
+                {posterFirstName ? (
+                  <Stack direction="row" alignItems="center" spacing={0.5}>
+                    <PersonOutlineRoundedIcon fontSize="small" aria-hidden="true" />
+                    <Typography variant="body2" color="text.secondary">
+                      {posterFirstName}
+                    </Typography>
+                  </Stack>
+                ) : null}
+                {vehicleLabel ? (
+                  <Stack direction="row" alignItems="center" spacing={0.5}>
+                    <DirectionsCarRoundedIcon fontSize="small" aria-hidden="true" />
+                    <Typography variant="body2" color="text.secondary">
+                      {vehicleLabel}
+                    </Typography>
+                  </Stack>
+                ) : null}
+              </Stack>
+            ) : null}
+
             {hasRidePreferences(props.transportAd) ? (
               <Box sx={{ mt: 1 }}>
                 <RidePreferenceChips preferences={props.transportAd} size="small" />
               </Box>
             ) : null}
+
+            <Box sx={{ mt: 0.75 }}>
+              <ReliabilityBadges
+                driverCompletedRidesCount={props.transportAd.driverCompletedRidesCount}
+                passengerCompletedRidesCount={props.transportAd.passengerCompletedRidesCount}
+                acceptedCancellationCount={props.transportAd.acceptedCancellationCount}
+                lateCancellationCount={props.transportAd.lateCancellationCount}
+                reliableCompletionRatePercent={props.transportAd.reliableCompletionRatePercent}
+                medianResponseMinutes={props.transportAd.medianResponseMinutes}
+              />
+            </Box>
           </Box>
 
           <Divider flexItem orientation="vertical" sx={{ display: { xs: "none", sm: "block" } }} />
@@ -151,32 +310,34 @@ const CardContainer = (props: ITransportAdCardProps) => {
           >
             <Box textAlign={{ xs: "left", sm: "right" }}>
               <Typography variant="caption" color="text.secondary" display="block">
-                {t("ads.card.price")}
+                {isNeed ? t("ads.card.price") : t("ads.card.pricePerSeat")}
               </Typography>
               <Typography variant="h5" component="p" fontWeight={800} color={accentColor}>
-                {props.transportAd.price ?? 0} €
+                {displayPrice} €
               </Typography>
+              {hasSegmentPrice ? (
+                <Typography variant="caption" color="text.secondary" display="block">
+                  {t("ads.card.fullRoutePriceHint", { price: props.transportAd.price ?? 0 })}
+                </Typography>
+              ) : null}
             </Box>
 
-            {appState.auth.token === null ? (
-              <CardLogin name={t("ads.card.loginToView")} />
-            ) : (
-              <Button
-                title={t("common.view")}
-                variant="contained"
-                color={isNeed ? "primary" : "info"}
-                size="medium"
-                component={RouterLink}
-                to={
-                  isNeed
-                    ? `/transportneeds/${props.transportAd.id}`
-                    : `/transportoffers/${props.transportAd.id}`
-                }
-                sx={{ px: 3 }}
-              >
-                {t("common.view")}
-              </Button>
-            )}
+            <Button
+              title={t("common.view")}
+              variant="contained"
+              color={isNeed ? "primary" : "info"}
+              size="medium"
+              component={RouterLink}
+              to={
+                isNeed
+                  ? `/transportneeds/${props.transportAd.id}`
+                  : `/transportoffers/${props.transportAd.id}`
+              }
+              onClick={(e) => e.stopPropagation()}
+              sx={{ px: 3 }}
+            >
+              {t("common.view")}
+            </Button>
           </Stack>
         </Stack>
       </CardContent>

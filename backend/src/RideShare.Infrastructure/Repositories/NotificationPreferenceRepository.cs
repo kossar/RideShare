@@ -89,10 +89,47 @@ public class NotificationPreferenceRepository
 
         foreach (var item in items)
         {
-            item.IsDeleted = true;
-            item.DeletedAt = deletedAtUtc;
+            item.SoftDelete(deletedAtUtc);
         }
 
         return items.Count;
+    }
+
+    public Task<string?> GetDepartureReminderMinutesRawAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        return DbContext.Users
+            .AsNoTracking()
+            .Where(u => u.Id == userId && !u.IsDeleted)
+            .Select(u => u.DepartureReminderMinutes)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task UpdateDepartureReminderMinutesRawAsync(
+        Guid userId,
+        string serializedMinutes,
+        DateTime modifiedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (DbContext.Database.IsRelational())
+        {
+            await DbContext.Users
+                .Where(u => u.Id == userId && !u.IsDeleted)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(u => u.DepartureReminderMinutes, serializedMinutes)
+                        .SetProperty(u => u.ModifiedAt, modifiedAtUtc),
+                    cancellationToken);
+            return;
+        }
+
+        var user = await DbContext.Users
+            .FirstOrDefaultAsync(u => u.Id == userId && !u.IsDeleted, cancellationToken);
+        if (user != null)
+        {
+            user.DepartureReminderMinutes = serializedMinutes;
+            user.ModifiedAt = modifiedAtUtc;
+        }
     }
 }

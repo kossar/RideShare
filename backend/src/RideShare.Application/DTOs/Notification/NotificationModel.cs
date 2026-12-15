@@ -11,6 +11,8 @@ public class NotificationModel
     public string Type { get; set; } = default!;
     public string Title { get; set; } = default!;
     public string Body { get; set; } = default!;
+    public string? TemplateKey { get; set; }
+    public Dictionary<string, string>? TemplateParams { get; set; }
     public string? LinkUrl { get; set; }
     public Guid? RelatedTransportId { get; set; }
     public bool IsRead { get; set; }

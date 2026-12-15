@@ -1,4 +1,4 @@
-import { RouteRounded as RouteRoundedIcon } from "@mui/icons-material";
+import RouteRoundedIcon from "@mui/icons-material/RouteRounded";
 import { Box, Button, Paper, Stack, Typography } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import L from "leaflet";
@@ -23,10 +23,10 @@ import {
 } from "./leafletHelpers";
 
 export interface CorridorLine {
-  originLat: number;
-  originLng: number;
-  destLat: number;
-  destLng: number;
+  originLat?: number | null;
+  originLng?: number | null;
+  destLat?: number | null;
+  destLng?: number | null;
 }
 
 export interface RideMapViewProps {
@@ -36,7 +36,6 @@ export interface RideMapViewProps {
   focusTick?: number;
   onSelectAd: (id: string) => void;
   onOpenAd?: (item: TransportAdListModel) => void;
-  isAuthenticated?: boolean;
   corridor?: CorridorLine | null;
   visible?: boolean;
 }
@@ -54,7 +53,6 @@ const RideMapView = ({
   focusTick = 0,
   onSelectAd,
   onOpenAd,
-  isAuthenticated = false,
   corridor = null,
   visible = true,
 }: RideMapViewProps) => {
@@ -105,13 +103,26 @@ const RideMapView = ({
     return null;
   }, [hoveredAdId, plottedItems, selectedAdId]);
 
+  const getValidWaypoints = (item: TransportAdListModel) =>
+    [...(item.stopLocations ?? [])]
+      .sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0))
+      .filter(
+        (s) =>
+          typeof s.latitude === "number" &&
+          typeof s.longitude === "number" &&
+          Number.isFinite(s.latitude) &&
+          Number.isFinite(s.longitude)
+      )
+      .map((s) => ({ latitude: s.latitude as number, longitude: s.longitude as number }));
+
   const highlightedSummary = useMemo(() => {
     if (!highlightedItem) return null;
     const metrics = estimateRouteMetrics(
       highlightedItem.startLatitude!,
       highlightedItem.startLongitude!,
       highlightedItem.destinationLatitude!,
-      highlightedItem.destinationLongitude!
+      highlightedItem.destinationLongitude!,
+      getValidWaypoints(highlightedItem)
     );
     return formatRouteSummary(metrics, t);
   }, [highlightedItem, t]);
@@ -175,17 +186,31 @@ const RideMapView = ({
     const canRenderVectors = canRenderLeafletVectors();
 
     if (corridor) {
-      const corridorPoints: [number, number][] = [
-        [corridor.originLat, corridor.originLng],
-        [corridor.destLat, corridor.destLng],
-      ];
+      const hasOriginPt =
+        typeof corridor.originLat === "number" && typeof corridor.originLng === "number";
+      const hasDestPt =
+        typeof corridor.destLat === "number" && typeof corridor.destLng === "number";
+      const corridorPoints: [number, number][] = [];
+      if (hasOriginPt) corridorPoints.push([corridor.originLat!, corridor.originLng!]);
+      if (hasDestPt) corridorPoints.push([corridor.destLat!, corridor.destLng!]);
+
       if (canRenderVectors) {
-        L.polyline(corridorPoints, {
-          color: theme.palette.warning.main,
-          weight: 4,
-          dashArray: "8 8",
-          opacity: 0.85,
-        }).addTo(group);
+        if (hasOriginPt && hasDestPt) {
+          L.polyline(corridorPoints, {
+            color: theme.palette.warning.main,
+            weight: 4,
+            dashArray: "8 8",
+            opacity: 0.85,
+          }).addTo(group);
+        } else if (corridorPoints.length === 1) {
+          L.circleMarker(corridorPoints[0], {
+            radius: 10,
+            color: theme.palette.warning.main,
+            fillColor: theme.palette.warning.main,
+            fillOpacity: 0.35,
+            weight: 3,
+          }).addTo(group);
+        }
       }
       boundsPoints.push(...corridorPoints);
     }
@@ -199,17 +224,23 @@ const RideMapView = ({
     for (const item of plottedItems) {
       const start: [number, number] = [item.startLatitude!, item.startLongitude!];
       const dest: [number, number] = [item.destinationLatitude!, item.destinationLongitude!];
+      const waypoints = getValidWaypoints(item);
+      const routePath: Array<[number, number]> = [
+        start,
+        ...waypoints.map((w): [number, number] => [w.latitude, w.longitude]),
+        dest,
+      ];
       const isSelected = item.id === selectedAdIdRef.current;
       const isHovered = !isSelected && item.id === hoveredAdIdRef.current;
       const color = item.isTransportNeed ? needColor : offerColor;
       const contrastText = item.isTransportNeed ? needContrast : offerContrast;
-      const routeBounds = L.latLngBounds([start, dest]);
+      const routeBounds = L.latLngBounds(routePath);
       if (item.id) {
         adBoundsRef.current.set(item.id, routeBounds);
       }
 
       if (canRenderVectors) {
-        const metrics = estimateRouteMetrics(start[0], start[1], dest[0], dest[1]);
+        const metrics = estimateRouteMetrics(start[0], start[1], dest[0], dest[1], waypoints);
         const routeSummaryText = formatRouteSummary(metrics, t);
 
         const buildPopupContent = (): HTMLElement => {
@@ -241,7 +272,7 @@ const RideMapView = ({
           priceEl.textContent = `${item.price ?? 0} €`;
           root.appendChild(priceEl);
 
-          if (isAuthenticated && onOpenRef.current) {
+          if (onOpenRef.current) {
             const btn = document.createElement("button");
             btn.type = "button";
             btn.textContent = t("common.view");
@@ -265,7 +296,7 @@ const RideMapView = ({
           onSelectRef.current(item.id);
         };
 
-        const line = L.polyline([start, dest], {
+        const line = L.polyline(routePath, {
           color,
           weight: isSelected ? 6 : isHovered ? 5 : 3,
           opacity: isSelected ? 1 : isHovered ? 0.9 : 0.6,
@@ -306,7 +337,7 @@ const RideMapView = ({
         }
       }
 
-      boundsPoints.push(start, dest);
+      boundsPoints.push(...routePath);
     }
 
     if (boundsPoints.length > 0) {
@@ -319,7 +350,6 @@ const RideMapView = ({
     }
   }, [
     corridor,
-    isAuthenticated,
     lang,
     plottedItems,
     t,
@@ -449,9 +479,9 @@ const RideMapView = ({
                 </Typography>
               </Stack>
 
-              {isHighlightedSelected && ((isAuthenticated && onOpenAd) || canFitAll) ? (
+              {isHighlightedSelected && (onOpenAd || canFitAll) ? (
                 <Stack direction="row" spacing={1} alignItems="center">
-                  {isAuthenticated && onOpenAd ? (
+                  {onOpenAd ? (
                     <Button
                       size="small"
                       variant="contained"

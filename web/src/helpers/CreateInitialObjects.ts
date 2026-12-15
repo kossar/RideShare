@@ -38,6 +38,7 @@ export class CreateInitialObjects {
       id: "",
       startLocation: this.initLocation(),
       destinationLocation: this.initLocation(),
+      stopLocations: [],
       vehicle: this.initVehicle(),
       description: undefined,
       startAt: null,
@@ -48,6 +49,9 @@ export class CreateInitialObjects {
       petsAllowed: null,
       smokingAllowed: null,
       flexiblePickup: null,
+      instantBookEnabled: false,
+      instantBookVerifiedOnly: false,
+      instantBookMinRating: null,
     };
   }
 
@@ -55,6 +59,8 @@ export class CreateInitialObjects {
     return {
       make: undefined,
       model: undefined,
+      color: undefined,
+      defaultSeatCount: null,
       number: "",
     };
   }

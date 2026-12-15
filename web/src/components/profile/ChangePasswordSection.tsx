@@ -64,8 +64,8 @@ const ChangePasswordSection = () => {
       appState.setState({
         token: result.data.token,
         ...(nextRefreshToken ? { refreshToken: nextRefreshToken } : {}),
-        firstname: result.data.firstname ?? appState.auth.firstname,
-        lastname: result.data.lastname ?? appState.auth.lastname,
+        firstname: result.data.firstName ?? appState.auth.firstname,
+        lastname: result.data.lastName ?? appState.auth.lastname,
       });
       reset();
       setChangeSuccess(true);

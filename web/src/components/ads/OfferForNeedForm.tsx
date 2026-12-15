@@ -1,9 +1,20 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Box, Button, CircularProgress, Grid, MenuItem, Stack, TextField } from "@mui/material";
+import {
+  Box,
+  Button,
+  Checkbox,
+  CircularProgress,
+  FormControlLabel,
+  Grid,
+  MenuItem,
+  Stack,
+  TextField,
+} from "@mui/material";
 import { useEffect, useMemo, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import type { VehicleModel } from "../../api/types";
+import { formatVehicleTitle } from "../../helpers/adWizardHelpers";
 import { createOfferFormSchema, type OfferFormValues } from "../../validation/schemas";
 
 export interface OfferForNeedFormProps {
@@ -44,7 +55,9 @@ const OfferForNeedForm = ({
     defaultValues: {
       vehicleMake: "",
       vehicleModel: "",
+      vehicleColor: "",
       vehicleNumber: "",
+      saveVehicleToProfile: false,
       availableSeatCount: Math.max(1, defaultCount),
       price: defaultPrice,
       description: "",
@@ -64,7 +77,9 @@ const OfferForNeedForm = ({
     reset({
       vehicleMake: "",
       vehicleModel: "",
+      vehicleColor: "",
       vehicleNumber: "",
+      saveVehicleToProfile: false,
       availableSeatCount: Math.max(1, defaultCount),
       price: defaultPrice,
       description: "",
@@ -87,14 +102,14 @@ const OfferForNeedForm = ({
               value={selectedVehicleId}
               onChange={(e) => {
                 onSelectVehicle(e.target.value);
-                clearErrors(["vehicleMake", "vehicleModel", "vehicleNumber"]);
+                clearErrors(["vehicleMake", "vehicleModel", "vehicleColor", "vehicleNumber"]);
               }}
               fullWidth
               size="small"
             >
               <MenuItem value="">{t("wizard.enterNewVehicle")}</MenuItem>
               {savedVehicles.map((v) => {
-                const label = [v.make, v.model].filter(Boolean).join(" ") || t("common.vehicle");
+                const label = formatVehicleTitle(v) || t("common.vehicle");
                 return (
                   <MenuItem key={v.id} value={v.id ?? ""}>
                     {v.number ? `${label} (${v.number})` : label}
@@ -107,7 +122,7 @@ const OfferForNeedForm = ({
 
         {!selectedVehicleId ? (
           <>
-            <Grid item xs={12} sm={4}>
+            <Grid item xs={12} sm={3}>
               <TextField
                 label={t("ads.fields.vehicleMake")}
                 fullWidth
@@ -117,7 +132,7 @@ const OfferForNeedForm = ({
                 {...register("vehicleMake")}
               />
             </Grid>
-            <Grid item xs={12} sm={4}>
+            <Grid item xs={12} sm={3}>
               <TextField
                 label={t("ads.fields.vehicleModel")}
                 fullWidth
@@ -127,7 +142,18 @@ const OfferForNeedForm = ({
                 {...register("vehicleModel")}
               />
             </Grid>
-            <Grid item xs={12} sm={4}>
+            <Grid item xs={12} sm={3}>
+              <TextField
+                label={t("ads.fields.vehicleColor")}
+                fullWidth
+                size="small"
+                error={Boolean(errors.vehicleColor)}
+                helperText={errors.vehicleColor?.message}
+                inputProps={{ maxLength: 64 }}
+                {...register("vehicleColor")}
+              />
+            </Grid>
+            <Grid item xs={12} sm={3}>
               <TextField
                 required
                 label={t("ads.fields.vehicleNumber")}
@@ -136,6 +162,12 @@ const OfferForNeedForm = ({
                 error={Boolean(errors.vehicleNumber)}
                 helperText={errors.vehicleNumber?.message}
                 {...register("vehicleNumber")}
+              />
+            </Grid>
+            <Grid item xs={12}>
+              <FormControlLabel
+                control={<Checkbox {...register("saveVehicleToProfile")} />}
+                label={t("wizard.saveVehicleToProfile")}
               />
             </Grid>
           </>

@@ -37,4 +37,14 @@ public interface INotificationPreferenceRepository
         Guid userId,
         DateTime deletedAtUtc,
         CancellationToken cancellationToken = default);
+
+    Task<string?> GetDepartureReminderMinutesRawAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
+    Task UpdateDepartureReminderMinutesRawAsync(
+        Guid userId,
+        string serializedMinutes,
+        DateTime modifiedAtUtc,
+        CancellationToken cancellationToken = default);
 }

@@ -29,12 +29,12 @@ public class UsersController : ControllerBase
     }
 
     /// <summary>
-    /// Gets a non-PII public trust profile and paginated reviews for an active user.
+    /// Gets a non-PII public trust profile and paginated reviews for an active user (reviewer last names are omitted for anonymous callers).
     /// </summary>
     [HttpGet("{id:guid}/public-profile")]
+    [AllowAnonymous]
     [Produces("application/json")]
     [ProducesResponseType(typeof(PublicUserProfileModel), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<PublicUserProfileModel>> GetPublicProfile(
         Guid id,
@@ -42,9 +42,12 @@ public class UsersController : ControllerBase
         [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
         CancellationToken cancellationToken = default)
     {
-        var result = await _userProfileService.GetPublicProfileAsync(id, page, pageSize, cancellationToken);
-        return result.Outcome == ServiceOutcome.Success
-            ? Ok(result.Data)
-            : this.ToProblemActionResult(result);
+        var result = await _userProfileService.GetPublicProfileAsync(
+            id,
+            page,
+            pageSize,
+            User.GetUserId(),
+            cancellationToken);
+        return this.ToActionResult(result);
     }
 }

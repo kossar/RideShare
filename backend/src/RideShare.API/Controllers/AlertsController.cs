@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using RideShare.API.Configuration;
+using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Alert;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.Services;
@@ -60,19 +61,15 @@ public class AlertsController : ControllerBase
         Guid id,
         CancellationToken cancellationToken = default)
     {
-        var alert = await _savedAlertService.GetByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
-        if (alert == null)
-        {
-            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot find this id: " + id);
-        }
-
-        return Ok(alert);
+        var result = await _savedAlertService.GetByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
     /// Creates a new saved route alert for the authenticated user.
     /// </summary>
     [HttpPost]
+    [Idempotent]
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(SavedAlertModel), StatusCodes.Status201Created)]
@@ -83,12 +80,63 @@ public class AlertsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _savedAlertService.CreateAsync(request, User.GetUserId()!.Value, cancellationToken);
-        if (result.Outcome != ServiceOutcome.Success || result.Data == null)
-        {
-            return this.ProblemResponse(StatusCodes.Status400BadRequest, result.ErrorMessage ?? "Unable to create alert.");
-        }
+        return this.ToCreatedActionResult(result, nameof(GetAlert), alert => new { id = alert.Id });
+    }
 
-        return CreatedAtAction(nameof(GetAlert), new { id = result.Data.Id }, result.Data);
+    /// <summary>
+    /// Updates criteria on an existing saved route alert owned by the authenticated user.
+    /// </summary>
+    [HttpPut("{id:guid}")]
+    [Consumes("application/json")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(SavedAlertModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<SavedAlertModel>> PutAlert(
+        Guid id,
+        [FromBody] UpdateSavedAlertRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _savedAlertService.UpdateAsync(id, request, User.GetUserId()!.Value, cancellationToken);
+        return this.ToActionResult(result);
+    }
+
+    /// <summary>
+    /// Pauses or resumes a saved route alert owned by the authenticated user.
+    /// </summary>
+    [HttpPatch("{id:guid}/active")]
+    [Consumes("application/json")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(SavedAlertModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<SavedAlertModel>> PatchAlertActive(
+        Guid id,
+        [FromBody] SetSavedAlertActiveRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _savedAlertService.SetActiveAsync(id, request.IsActive, User.GetUserId()!.Value, cancellationToken);
+        return this.ToActionResult(result);
+    }
+
+    /// <summary>
+    /// Gets paginated active listings currently matching a saved route alert owned by the authenticated user.
+    /// </summary>
+    [HttpGet("{id:guid}/matches")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(PagedResult<TransportAdListModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<PagedResult<TransportAdListModel>>> GetAlertMatches(
+        Guid id,
+        [FromQuery] int page = PaginationParams.DefaultPage,
+        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _savedAlertService.GetMatchesAsync(id, User.GetUserId()!.Value, page, pageSize, cancellationToken);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -102,12 +150,7 @@ public class AlertsController : ControllerBase
         Guid id,
         CancellationToken cancellationToken = default)
     {
-        var deleted = await _savedAlertService.DeleteAsync(id, User.GetUserId()!.Value, cancellationToken);
-        if (!deleted)
-        {
-            return this.ProblemResponse(StatusCodes.Status404NotFound, "Cannot delete. Cannot find id: " + id);
-        }
-
-        return NoContent();
+        var result = await _savedAlertService.DeleteAsync(id, User.GetUserId()!.Value, cancellationToken);
+        return this.ToNoContentActionResult(result);
     }
 }

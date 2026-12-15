@@ -22,9 +22,9 @@ Every rule lives in **one** file. Do not copy rules into prompts or duplicate th
 
 ## 3. Autonomous Issue-to-PR Loop
 When triggered (manually or on a recurring schedule):
-1. **Check open PRs first** (`gh pr list --state open` excluding `app/dependabot`):
-   - If an open PR has **failing CI checks** or **unaddressed review comments**, fix them on that PR branch, re-run `scripts/verify.ps1`, and push.
-   - If an open PR is **green and awaiting human review/merge**, stop and do nothing (do not start a second overlapping PR unless explicitly asked to work in parallel).
+1. **Check open PRs first** (`gh pr list --state open --json number,title,headRefName,baseRefName,author,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup` excluding `app/dependabot`, or run `.\scripts\next-issue.ps1`):
+   - If an open PR has **merge conflicts (`CONFLICTING`/`DIRTY`)**, **failing CI checks**, or **unaddressed review comments (`CHANGES_REQUESTED`)**, fix them on that PR branch (rebase onto `origin/<base>` if needed), re-run `scripts/verify.ps1`, and push.
+   - If an open PR targeting `master` is **green and awaiting human review/merge**, stop and do nothing (do not start a second overlapping PR unless explicitly asked to work in parallel).
 2. **Pick the next ready issue** using `.\scripts\next-issue.ps1` (selects the highest-priority `status:ready` issue in the lowest open milestone: `P0-critical` > `P1-high` > `P2-medium`).
 3. **Claim & branch**:
    - Swap label: `status:ready` → `status:in-progress`.
@@ -40,15 +40,21 @@ When triggered (manually or on a recurring schedule):
 6. **Run independent pre-PR code review**:
    - Follow `.agents/skills/code-review/SKILL.md` against `.agents/review/checklist.md` using a fresh read-only reviewer (subagent or alternate model).
    - Fix all `Blocker` and `Major` findings and re-run `scripts/verify.ps1` before pushing.
-7. **Open PR & verify**:
+7. **Open PR, verify mergeability, & merge into `develop`**:
    - Push branch and open a PR targeting `develop` with `Closes #<N>` in the body.
-   - Note: GitHub Actions CI is intentionally scoped to PRs targeting `master` (milestone promotions) to conserve Actions minutes; normal ticket PRs into `develop` rely on local `.\scripts\verify.ps1` + independent code review. If the PR targets `master`, watch GitHub Actions checks (`gh pr checks <PR> --watch`) and fix any CI failure immediately.
-   - Once ready, swap label: `status:in-progress` → `status:in-review`.
-8. **Never push directly to `master` or `develop`** and **never self-merge** unless the human explicitly authorized auto-merge.
+   - Note: GitHub Actions CI is intentionally scoped to PRs targeting `master` (milestone promotions) to conserve Actions minutes; normal ticket PRs into `develop` rely on local `.\scripts\verify.ps1` + independent code review.
+   - **Do not stop before a `develop` ticket PR is cleanly merged**:
+     1. Check `gh pr view <PR> --json mergeable,mergeStateStatus`. If `develop` advanced and caused conflicts (`CONFLICTING`/`DIRTY`), rebase onto `origin/develop`, resolve conflicts, re-run `.\scripts\verify.ps1`, and push with `--force-with-lease`.
+     2. Once `.\scripts\verify.ps1` exits `0` on the pushed commit, independent code review is `APPROVED FOR PR` (0 Blocker / 0 Major), and the PR is `MERGEABLE`, squash-merge it into `develop`: `gh pr merge <PR> --squash --delete-branch`.
+     3. Immediately close the issue (`gh issue close <N> --comment "Closed: merged into develop via #<PR>."`) and remove `status:in-progress` / `status:in-review` labels.
+   - If the PR targets **`master`** (milestone promotion), watch GitHub Actions checks (`gh pr checks <PR> --watch`), fix any CI failure immediately, swap label to `status:in-review`, and **stop for human review/merge**.
+8. **Branch protection & attribution**:
+   - **Never commit or push directly to `master`, `main`, or `develop`** (enforced locally by `.husky/pre-commit` and `.husky/pre-push`).
+   - **Never auto-merge into `master`** — `master` merges are strictly human-gated.
    - Never include AI attribution in commit messages or PR descriptions.
 
 ## 4. Merge & Milestone Promotion Strategy
-- **Day-to-day tickets (`issue-*` → `develop`)**: Use **Squash and merge** (`1 issue = 1 clean commit on develop`). Because GitHub only auto-closes `Closes #<N>` on merge into the default branch (`master`), close the issue or wait for the milestone merge into `master` as preferred.
-- **Milestone promotion (`develop` → `master`)**: When a milestone is complete, open a PR from `develop` → `master` (regular merge commit, not squash, so `develop` stays in sync with `master`). This triggers the full GitHub Actions CI suite once for the milestone.
+- **Day-to-day tickets (`issue-*` → `develop`)**: The implementing agent completes **Squash and merge** (`1 issue = 1 clean commit on develop`) after `.\scripts\verify.ps1` + independent code review pass, then closes the issue and strips `status:*` labels.
+- **Milestone promotion (`develop` → `master`)**: When a milestone is complete, open a PR from `develop` → `master` (regular merge commit, not squash, so `develop` stays in sync with `master`). This triggers the full GitHub Actions CI suite once for the milestone and awaits human merge.
 - **Docker image releases (`ghcr.io`)**: Push a semver tag (`v*.*.*`) on `master` or trigger `release.yml` manually via `workflow_dispatch`.
 - After a merge to `master`, GitHub Actions (`issue-queue.yml`) cleans up `status:in-review` on closed issues and logs the next ready issue in the queue.

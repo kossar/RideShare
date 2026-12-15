@@ -15,6 +15,7 @@ using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
+using RideShare.IntegrationTests.Helpers;
 using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
@@ -31,17 +32,18 @@ public class SavedPickersAndRecurrenceTests : IClassFixture<RideShareWebApplicat
     private HttpClient CreateClient() =>
         _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
-    private static async Task<string> RegisterAsync(HttpClient client, string email)
+    private async Task<string> RegisterAsync(HttpClient client, string email)
     {
         var resp = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
         {
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Recur",
-            Lastname = "User"
+            FirstName = "Recur",
+            LastName = "User"
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        await _factory.ConfirmUserEmailAsync(email);
         return (await resp.Content.ReadFromJsonAsync<JwtResponse>())!.Token;
     }
 
@@ -62,14 +64,14 @@ public class SavedPickersAndRecurrenceTests : IClassFixture<RideShareWebApplicat
             Country = "Estonia",
             City = "Tallinn",
             Address = "Viru 1"
-        })).Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+        })).Content.ReadFromJsonAsync<LocationModel>();
 
         var loc2 = await (await ownerClient.PostAsJsonAsync("api/v1/Locations", new CreateUpdateLocationModel
         {
             Country = "Estonia",
             City = "Tartu",
             Address = "Raekoja 1"
-        })).Content.ReadFromJsonAsync<CreateUpdateLocationModel>();
+        })).Content.ReadFromJsonAsync<LocationModel>();
 
         var veh = await (await ownerClient.PostAsJsonAsync("api/v1/Vehicles", new CreateUpdateVehicleModel
         {
@@ -96,7 +98,7 @@ public class SavedPickersAndRecurrenceTests : IClassFixture<RideShareWebApplicat
         created.VehicleId.Should().Be(veh.Id);
 
         var ownerLocations = await (await ownerClient.GetAsync("api/v1/Locations"))
-            .Content.ReadFromJsonAsync<PagedResult<CreateUpdateLocationModel>>();
+            .Content.ReadFromJsonAsync<PagedResult<LocationModel>>();
         ownerLocations!.TotalCount.Should().Be(2);
 
         var ownerVehicles = await (await ownerClient.GetAsync("api/v1/Vehicles"))
@@ -174,13 +176,25 @@ public class SavedPickersAndRecurrenceTests : IClassFixture<RideShareWebApplicat
         searchRes!.TotalCount.Should().Be(3);
 
         var scheduleRes = await (await client.GetAsync("api/v1/Transports/schedule"))
-            .Content.ReadFromJsonAsync<List<ScheduleItemModel>>();
-        scheduleRes.Should().HaveCount(3);
+            .Content.ReadFromJsonAsync<PagedResult<ScheduleItemModel>>();
+        scheduleRes!.Items.Should().HaveCount(3);
 
-        // Locations were shared, not duplicated across the 3 occurrences
+        // Inline locations default to snapshots (uncluttered GET /Locations) and are shared across all 3 occurrences
         var locRes = await (await client.GetAsync("api/v1/Locations"))
-            .Content.ReadFromJsonAsync<PagedResult<CreateUpdateLocationModel>>();
-        locRes!.TotalCount.Should().Be(2);
+            .Content.ReadFromJsonAsync<PagedResult<LocationModel>>();
+        locRes!.TotalCount.Should().Be(0);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var sharedIds = await db.TransportNeed
+                .AsNoTracking()
+                .Where(n => n.ScheduleId == primary.ScheduleId)
+                .Select(n => new { n.StartLocationId, n.DestinationLocationId })
+                .ToListAsync();
+            sharedIds.Select(x => x.StartLocationId).Distinct().Should().HaveCount(1);
+            sharedIds.Select(x => x.DestinationLocationId).Distinct().Should().HaveCount(1);
+        }
 
         // Exceeding 12 total occurrences returns 400
         var tooManyResp = await client.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
@@ -304,8 +318,8 @@ public class SavedPickersAndRecurrenceTests : IClassFixture<RideShareWebApplicat
         var publicSearch = await ownerClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>($"api/v1/TransportNeeds?originCity=Tallinn-{tag}");
         publicSearch!.TotalCount.Should().Be(0);
 
-        var scheduleItems = await ownerClient.GetFromJsonAsync<List<ScheduleItemModel>>("api/v1/Transports/schedule");
-        scheduleItems.Should().ContainSingle(x => x.TargetAdId == singleNeed.Id);
+        var scheduleItems = await ownerClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>("api/v1/Transports/schedule");
+        scheduleItems!.Items.Should().ContainSingle(x => x.TargetAdId == singleNeed.Id);
 
         // Other user's series is completely unaffected
         var otherMine = await otherClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportNeeds/mine?status=active");

@@ -1,4 +1,5 @@
 using FluentValidation;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Notification;
 using RideShare.Domain.Enums;
 
@@ -21,7 +22,24 @@ public class UpdateNotificationPreferencesRequestValidator : AbstractValidator<U
 
         RuleForEach(x => x.Preferences)
             .SetValidator(new NotificationPreferenceItemRequestValidator());
+
+        When(x => x.DepartureReminderMinutes != null, () =>
+        {
+            RuleFor(x => x.DepartureReminderMinutes!)
+                .Must(items => items.Count <= DepartureReminderSchedule.MaxLeadTimesCount)
+                .WithMessage($"At most {DepartureReminderSchedule.MaxLeadTimesCount} pre-departure reminder times are allowed.")
+                .Must(HaveUniqueMinutes)
+                .WithMessage("Duplicate pre-departure reminder times are not allowed.");
+
+            RuleForEach(x => x.DepartureReminderMinutes!)
+                .InclusiveBetween(DepartureReminderSchedule.MinLeadMinutes, DepartureReminderSchedule.MaxLeadMinutes)
+                .WithMessage(
+                    $"Each pre-departure reminder lead time must be between {DepartureReminderSchedule.MinLeadMinutes} and {DepartureReminderSchedule.MaxLeadMinutes} minutes.");
+        });
     }
+
+    private static bool HaveUniqueMinutes(IReadOnlyList<int> items) =>
+        items.Distinct().Count() == items.Count;
 
     private static bool HaveUniqueTypes(IReadOnlyList<NotificationPreferenceItemRequest> items)
     {

@@ -13,8 +13,10 @@ The machine-readable OpenAPI contract lives at [`contracts/openapi.json`](../con
 - **Timestamps:** All `date-time` fields are serialized as ISO-8601 UTC strings (`Z`). Send UTC timestamps in requests.
 - **UUIDs:** All entity IDs are GUID/UUID strings (`format: uuid`).
 - **Operation IDs:** Every OpenAPI operation defines a unique `operationId` formatted as `<Controller>_<Action>` (for example, `Account_Login`, `Devices_RegisterDevice`, `Transports_Accept`).
-- **Nullability:** Non-nullable C# reference and value types omit `nullable: true`; genuinely optional properties are annotated with `nullable: true`.
-- **Enum Serialization:** All enum values serialize and deserialize as strings (case-insensitive on input where parsed by backend validators; canonical PascalCase/camelCase strings in OpenAPI `enum` lists), never integers.
+- **Nullability & Required Properties:** Non-nullable C# reference and value types omit `nullable: true` and are listed in OpenAPI `required` arrays; genuinely optional properties are annotated with `nullable: true`.
+- **Enum Serialization:** All enum values serialize and deserialize as strings (case-insensitive on input where parsed by backend validators; canonical PascalCase/camelCase strings in OpenAPI `enum` lists), never integers. Invalid enum query values (such as `sortBy` on public listings or `status` on `/mine` endpoints) return `400 ValidationProblemDetails`.
+- **Name Field Casing:** All DTOs (`Register`, `JwtResponse`, `UserProfile`, `PosterContactModel`, `PublicUserProfileModel`, `BlockedUserModel`) use camelCase `firstName` and `lastName`. For backwards compatibility, `POST /api/v1/Account/Register` accepts `firstname`/`lastname` case-insensitively on input.
+- **PUT Update Payloads:** `PUT /api/v1/TransportNeeds/{id}`, `PUT /api/v1/TransportOffers/{id}`, and `PUT /api/v1/Vehicles/{id}` accept dedicated request schemas (`UpdateTransportNeedRequest`, `UpdateTransportOfferRequest`, `UpdateVehicleRequest`) that exclude server-owned read-only fields (`userId`, `scheduleId`, `createdAt`, `isOwner`, `remainingSeatCount`, `poster`). Omitting `id` in the JSON body is allowed; if supplied, it must match the route `id`.
 - **Correlation IDs:** Clients may send `X-Correlation-ID` (max 64 characters matching `[A-Za-z0-9._-]`). The server echoes `X-Correlation-ID` on every HTTP response.
 
 ### Error Responses (RFC 7807 `ProblemDetails`)
@@ -148,12 +150,12 @@ Payload (`NotificationModel`):
 }
 ```
 Allowed `type` values (`ENotificationType`):
-`OfferReceived`, `RequestReceived`, `MatchAccepted`, `MatchDeclined`, `MatchCancelled`, `ChatMessageReceived`, `AlertMatched`, `ReviewReminder`.
+`OfferReceived`, `RequestReceived`, `MatchAccepted`, `MatchDeclined`, `MatchCancelled`, `ChatMessageReceived`, `AlertMatched`, `ReviewReminder`, `RideUpdated`, `DepartureReminder`.
 
 #### 3. `MatchStatusChanged`
 Broadcast to `user:<passengerUserId>` and `user:<driverUserId>` whenever a match is created, accepted, declined, cancelled, or completed.
 
-Payload (`MatchStatusChangedEvent`):
+Payload (`MatchStatusChangedEvent`, exposed in OpenAPI `components/schemas/RideShare.Application.DTOs.Transport.MatchStatusChangedEvent`):
 ```json
 {
   "transportId": "3f9a1b2c-1111-2222-3333-444455556666",
@@ -164,7 +166,28 @@ Payload (`MatchStatusChangedEvent`):
 }
 ```
 Allowed `status` values (`ETransportStatus`):
-`Submitted`, `Accepted`, `Denied`, `Completed`, `Cancelled`.
+`Submitted`, `Accepted`, `Denied`, `Completed`, `Cancelled`, `NoShow`, `Expired`.
+
+#### 4. `RideCheckInUpdated`
+Broadcast to `user:<passengerUserId>` and `user:<driverUserId>` when either participant updates their ride-day check-in status via `POST /api/v1/Transports/{id}/check-in` (accepted matches within `[StartAt - 2h, StartAt + 6h]`; supports `Idempotency-Key`).
+
+Payload (`RideCheckInUpdatedEvent`, exposed in OpenAPI `components/schemas/RideShare.Application.DTOs.Transport.RideCheckInUpdatedEvent`):
+```json
+{
+  "transportId": "3f9a1b2c-1111-2222-3333-444455556666",
+  "transportNeedId": "11111111-1111-1111-1111-111111111111",
+  "transportOfferId": "22222222-2222-2222-2222-222222222222",
+  "participantRole": "Driver",
+  "actorUserId": "a1b2c3d4-0000-1111-2222-333344445555",
+  "status": "RunningLate",
+  "delayMinutes": 15,
+  "updatedAtUtc": "2026-12-09T08:45:00Z"
+}
+```
+- `participantRole`: `"Driver"` or `"Passenger"`.
+- `status` (`ECheckInStatus`): `"None"`, `"OnTheWay"`, `"ArrivedAtPickup"`, `"RunningLate"` (requests to `POST /api/v1/Transports/{id}/check-in` accept `"OnTheWay"`, `"ArrivedAtPickup"`, or `"RunningLate"`).
+- `delayMinutes`: Optional integer (`5`..`60`), only valid when `status` is `"RunningLate"`.
+- Also dispatches a localized `RideUpdated` notification (`templateKey: "notification.rideCheckInUpdated"`) and push notification to the counterpart's registered `UserDevice`s when the status or delay changes.
 
 ---
 

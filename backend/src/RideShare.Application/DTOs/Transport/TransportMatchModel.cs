@@ -18,11 +18,31 @@ public class TransportMatchModel
     public int PersonCount { get; set; }
     public int AvailableSeatCount { get; set; }
     public decimal Price { get; set; }
+    public MatchedStopModel? MatchedPickupStop { get; set; }
+    public MatchedStopModel? MatchedDropoffStop { get; set; }
+    public DateTime? EstimatedPickupAt { get; set; }
+    public decimal? SegmentPrice { get; set; }
+    public int? LegRemainingSeatCount { get; set; }
     public string? Description { get; set; }
     public string? CancellationReason { get; set; }
-    public CreateUpdateVehicleModel? Vehicle { get; set; }
+    public string? NoShowReason { get; set; }
+    public MaskedVehicleModel? Vehicle { get; set; }
     public PosterContactModel? Submitter { get; set; }
+    public bool ContactUnlocked { get; set; }
     public bool CanDecide { get; set; }
     public bool CanCancel { get; set; }
+    public bool CanComplete { get; set; }
+    public bool CanReportNoShow { get; set; }
+    public bool CanDisputeNoShow { get; set; }
+    public bool HasDisputedNoShow { get; set; }
+    public bool CanReview { get; set; }
+    public bool HasReviewed { get; set; }
+    public bool CanCheckIn { get; set; }
+    public RideCheckInModel? DriverCheckIn { get; set; }
+    public RideCheckInModel? PassengerCheckIn { get; set; }
     public int UnreadMessageCount { get; set; }
+    public bool InstantBookFallback { get; set; }
+
+    [OpenApiStringEnum("EmailNotVerified", "MinRatingNotMet", "EmailNotVerifiedAndMinRatingNotMet", "PriceBelowListedFare")]
+    public string? InstantBookFallbackReason { get; set; }
 }

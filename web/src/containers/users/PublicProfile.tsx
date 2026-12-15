@@ -1,9 +1,11 @@
-import {
-  ArrowBack as ArrowBackIcon,
-  CalendarMonth as CalendarIcon,
-  DirectionsCar as RidesIcon,
-  StarRounded as StarIcon,
-} from "@mui/icons-material";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import CalendarIcon from "@mui/icons-material/CalendarMonth";
+import CancelIcon from "@mui/icons-material/EventBusyOutlined";
+import FlagIcon from "@mui/icons-material/FlagOutlined";
+import RidesIcon from "@mui/icons-material/DirectionsCar";
+import ScheduleIcon from "@mui/icons-material/ScheduleRounded";
+import StarIcon from "@mui/icons-material/StarRounded";
+import VerifiedUserIcon from "@mui/icons-material/VerifiedUserOutlined";
 import {
   Alert,
   Avatar,
@@ -11,11 +13,11 @@ import {
   Button,
   Card,
   CardContent,
+  Chip,
   Container,
   Divider,
   Grid,
   Pagination,
-  Rating,
   Skeleton,
   Stack,
   Typography,
@@ -24,9 +26,16 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
 import type { PublicUserProfileModel } from "../../api/types";
+import ReportDialog from "../../components/moderation/ReportDialog";
 import RatingBadge from "../../components/reviews/RatingBadge";
+import ReviewCard from "../../components/reviews/ReviewCard";
+import {
+  formatCompletionRate,
+  formatResponseSpeedValue,
+} from "../../components/reviews/ReliabilityBadges";
 import VerifiedEmailBadge from "../../components/reviews/VerifiedEmailBadge";
 import { AppContext } from "../../context/AppContext";
+import { getUserIdFromToken } from "../../helpers/authStorage";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { UserService } from "../../services/UserService";
@@ -45,15 +54,19 @@ const PublicProfile = () => {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [reportReviewId, setReportReviewId] = useState<string | null>(null);
+  const [reportSuccess, setReportSuccess] = useState(false);
   const controllerRef = useRef<AbortController | null>(null);
+  const currentUserId = getUserIdFromToken(auth.token);
 
   useEffect(() => {
     setPage(1);
   }, [id]);
 
   const loadProfile = useCallback(async () => {
-    if (!id || !auth.token) {
+    if (!id) {
       setLoading(false);
+      setNotFound(true);
       return;
     }
 
@@ -180,6 +193,14 @@ const PublicProfile = () => {
                       showNoReviews
                     />
                     <VerifiedEmailBadge verified={profile.emailConfirmed} />
+                    {(profile.noShowCount ?? 0) > 0 ? (
+                      <Chip
+                        size="small"
+                        color="error"
+                        variant="outlined"
+                        label={t("publicProfile.noShowsBadge", { count: profile.noShowCount })}
+                      />
+                    ) : null}
                   </Stack>
                 </Box>
               </Stack>
@@ -213,6 +234,12 @@ const PublicProfile = () => {
                       <Typography variant="body1" fontWeight={600}>
                         {profile.completedRidesCount ?? 0}
                       </Typography>
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        {t("reliability.roleSplitSummary", {
+                          driver: profile.driverCompletedRidesCount ?? 0,
+                          passenger: profile.passengerCompletedRidesCount ?? 0,
+                        })}
+                      </Typography>
                     </Box>
                   </Stack>
                 </Grid>
@@ -230,6 +257,66 @@ const PublicProfile = () => {
                     </Box>
                   </Stack>
                 </Grid>
+
+                <Grid item xs={12} sm={4}>
+                  <Stack direction="row" spacing={1.25} alignItems="center">
+                    <VerifiedUserIcon
+                      color={
+                        profile.reliableCompletionRatePercent != null &&
+                        profile.reliableCompletionRatePercent >= 90
+                          ? "success"
+                          : "action"
+                      }
+                    />
+                    <Box>
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        {t("reliability.completionRateLabel")}
+                      </Typography>
+                      <Typography variant="body1" fontWeight={600}>
+                        {profile.reliableCompletionRatePercent != null
+                          ? `${formatCompletionRate(profile.reliableCompletionRatePercent)}%`
+                          : t("reliability.completionRateNew")}
+                      </Typography>
+                    </Box>
+                  </Stack>
+                </Grid>
+
+                <Grid item xs={12} sm={4}>
+                  <Stack direction="row" spacing={1.25} alignItems="center">
+                    <ScheduleIcon color="action" />
+                    <Box>
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        {t("reliability.responseTimeLabel")}
+                      </Typography>
+                      <Typography variant="body1" fontWeight={600}>
+                        {profile.medianResponseMinutes != null
+                          ? formatResponseSpeedValue(profile.medianResponseMinutes, t)
+                          : t("reliability.responseTimeNoData")}
+                      </Typography>
+                    </Box>
+                  </Stack>
+                </Grid>
+
+                <Grid item xs={12} sm={4}>
+                  <Stack direction="row" spacing={1.25} alignItems="center">
+                    <CancelIcon
+                      color={(profile.lateCancellationCount ?? 0) > 0 ? "error" : "action"}
+                    />
+                    <Box>
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        {t("reliability.cancellations90dLabel")}
+                      </Typography>
+                      <Typography variant="body1" fontWeight={600}>
+                        {(profile.lateCancellationCount ?? 0) > 0
+                          ? t("reliability.cancellationsWithLate", {
+                              total: profile.acceptedCancellationCount ?? 0,
+                              late: profile.lateCancellationCount ?? 0,
+                            })
+                          : (profile.acceptedCancellationCount ?? 0)}
+                      </Typography>
+                    </Box>
+                  </Stack>
+                </Grid>
               </Grid>
             </CardContent>
           </Card>
@@ -240,6 +327,12 @@ const PublicProfile = () => {
                 {t("publicProfile.reviewsTitle", { count: totalReviews })}
               </Typography>
 
+              {reportSuccess ? (
+                <Alert severity="success" onClose={() => setReportSuccess(false)} sx={{ mb: 2 }}>
+                  {t("moderation.submitSuccess")}
+                </Alert>
+              ) : null}
+
               {reviews.length === 0 ? (
                 <Typography variant="body2" color="text.secondary">
                   {t("publicProfile.noReviews")}
@@ -247,34 +340,27 @@ const PublicProfile = () => {
               ) : (
                 <Stack spacing={2}>
                   {reviews.map((review) => (
-                    <Card key={review.id} variant="outlined">
-                      <CardContent>
-                        <Stack
-                          direction={{ xs: "column", sm: "row" }}
-                          justifyContent="space-between"
-                          alignItems={{ xs: "flex-start", sm: "center" }}
-                          spacing={1}
-                          sx={{ mb: review.comment ? 1 : 0 }}
-                        >
-                          <Stack direction="row" spacing={1.5} alignItems="center">
-                            <Rating value={review.rating ?? 0} readOnly size="small" />
-                            <Typography variant="subtitle2" fontWeight={600}>
-                              {review.reviewerName || t("common.user")}
-                            </Typography>
-                          </Stack>
-                          <Typography variant="caption" color="text.secondary">
-                            {review.createdAt
-                              ? ToTextHelper.dateToText(review.createdAt, lang)
-                              : ""}
-                          </Typography>
-                        </Stack>
-                        {review.comment ? (
-                          <Typography variant="body2" sx={{ whiteSpace: "pre-line" }}>
-                            {review.comment}
-                          </Typography>
-                        ) : null}
-                      </CardContent>
-                    </Card>
+                    <ReviewCard
+                      key={review.id}
+                      review={review}
+                      lang={lang}
+                      action={
+                        auth.token && review.id && review.reviewerId !== currentUserId ? (
+                          <Button
+                            size="small"
+                            color="error"
+                            variant="text"
+                            startIcon={<FlagIcon fontSize="small" />}
+                            onClick={() => {
+                              setReportSuccess(false);
+                              setReportReviewId(review.id!);
+                            }}
+                          >
+                            {t("moderation.reportReviewButton")}
+                          </Button>
+                        ) : undefined
+                      }
+                    />
                   ))}
 
                   {totalPages > 1 ? (
@@ -294,6 +380,15 @@ const PublicProfile = () => {
           </Card>
         </Stack>
       )}
+      {auth.token ? (
+        <ReportDialog
+          open={Boolean(reportReviewId)}
+          targetReviewId={reportReviewId}
+          jwt={auth.token}
+          onClose={() => setReportReviewId(null)}
+          onSubmitted={() => setReportSuccess(true)}
+        />
+      ) : null}
     </Container>
   );
 };

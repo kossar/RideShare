@@ -7,7 +7,8 @@ namespace RideShare.Application.Interfaces;
 public sealed record UserPushTarget(
     Guid UserId,
     string Platform,
-    string PushToken);
+    string PushToken,
+    string? Locale = null);
 
 public interface IUserDeviceRepository
 {
@@ -42,6 +43,18 @@ public interface IUserDeviceRepository
 
     Task<int> SoftDeleteByUserIdAsync(
         Guid userId,
+        DateTime deletedAtUtc,
+        CancellationToken cancellationToken = default);
+
+    Task<int> SoftDeleteBySessionFamilyAsync(
+        Guid userId,
+        Guid sessionFamilyId,
+        DateTime deletedAtUtc,
+        CancellationToken cancellationToken = default);
+
+    Task<int> SoftDeleteOtherSessionFamiliesAsync(
+        Guid userId,
+        Guid currentSessionFamilyId,
         DateTime deletedAtUtc,
         CancellationToken cancellationToken = default);
 }

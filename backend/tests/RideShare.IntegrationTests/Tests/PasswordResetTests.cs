@@ -80,8 +80,8 @@ public partial class PasswordResetTests : IClassFixture<RideShareWebApplicationF
             Email = existingEmail,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Reset",
-            Lastname = "Tester"
+            FirstName = "Reset",
+            LastName = "Tester"
         });
         regResp.StatusCode.Should().Be(HttpStatusCode.OK);
 
@@ -123,19 +123,28 @@ public partial class PasswordResetTests : IClassFixture<RideShareWebApplicationF
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Reset",
-            Lastname = "User"
+            FirstName = "Reset",
+            LastName = "User"
         });
         regResp.StatusCode.Should().Be(HttpStatusCode.OK);
         var initialAuth = (await regResp.Content.ReadFromJsonAsync<JwtResponse>())!;
         var initialJwt = initialAuth.Token;
+
+        using var anonClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var secondLoginResp = await anonClient.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = email,
+            Password = "Password1!",
+            DeviceName = "Second Device"
+        });
+        secondLoginResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var secondSessionAuth = (await secondLoginResp.Content.ReadFromJsonAsync<JwtResponse>())!;
 
         // Initial JWT works before password reset
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", initialJwt);
         (await client.GetAsync("api/v1/Account/Profile")).StatusCode.Should().Be(HttpStatusCode.OK);
 
         // Request reset email
-        using var anonClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         var forgotResp = await anonClient.PostAsJsonAsync("api/v1/Account/ForgotPassword", new ForgotPasswordRequest
         {
             Email = email
@@ -168,12 +177,18 @@ public partial class PasswordResetTests : IClassFixture<RideShareWebApplicationF
         // Old JWT is immediately invalidated due to rotated SecurityStamp
         (await client.GetAsync("api/v1/Account/Profile")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 
-        // Old refresh token is also revoked on password reset
+        // Old refresh tokens across all sessions are also revoked on password reset
         var oldRefreshResp = await anonClient.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
         {
             RefreshToken = initialAuth.RefreshToken
         });
         oldRefreshResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        var secondSessionRefreshResp = await anonClient.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = secondSessionAuth.RefreshToken
+        });
+        secondSessionRefreshResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 
         // Old password no longer works
         var oldLoginResp = await anonClient.PostAsJsonAsync("api/v1/Account/Login", new Login
@@ -218,8 +233,8 @@ public partial class PasswordResetTests : IClassFixture<RideShareWebApplicationF
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Invalid",
-            Lastname = "Token"
+            FirstName = "Invalid",
+            LastName = "Token"
         });
         regResp.StatusCode.Should().Be(HttpStatusCode.OK);
 

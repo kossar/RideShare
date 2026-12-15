@@ -1,4 +1,4 @@
-import { Download as DownloadIcon } from "@mui/icons-material";
+import DownloadIcon from "@mui/icons-material/Download";
 import {
   Alert,
   Box,
@@ -69,6 +69,7 @@ const Profile = () => {
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [upcomingMatchCount, setUpcomingMatchCount] = useState(0);
   const [emailConfirmed, setEmailConfirmed] = useState(false);
   const [resendingVerification, setResendingVerification] = useState(false);
   const [resendSuccess, setResendSuccess] = useState(false);
@@ -109,12 +110,12 @@ const Profile = () => {
   }, [i18n.language, trigger]);
 
   const loadControllerRef = useRef<AbortController | null>(null);
-  const tokenRef = useRef(appState.auth.token);
-  tokenRef.current = appState.auth.token;
+  const authRef = useRef(appState.auth);
+  authRef.current = appState.auth;
   const hasToken = Boolean(appState.auth.token);
 
   const loadProfile = useCallback(async () => {
-    const token = tokenRef.current;
+    const token = authRef.current.token;
     if (!hasToken || !token) {
       return;
     }
@@ -130,6 +131,7 @@ const Profile = () => {
     }
     if (result.ok && result.data) {
       setEmailConfirmed(Boolean(result.data.emailConfirmed));
+      setUpcomingMatchCount(result.data.upcomingMatchCount ?? 0);
       setRatingSummary({
         averageRating: result.data.averageRating,
         reviewCount: result.data.reviewCount,
@@ -154,7 +156,8 @@ const Profile = () => {
   }, [loadProfile]);
 
   const onSubmit = async (values: ProfileFormValues) => {
-    const token = appState.auth.token;
+    const currentAuth = appState.getAuth?.() ?? authRef.current;
+    const token = currentAuth.token;
     if (!token) {
       return;
     }
@@ -174,8 +177,14 @@ const Profile = () => {
     if (result.ok && result.data) {
       const updatedFirstName = result.data.firstName ?? values.firstName.trim();
       const updatedLastName = result.data.lastName ?? values.lastName.trim();
+      const latestAuth = appState.getAuth?.() ?? authRef.current;
+      const refreshedJwt = result.data.jwtResponse;
+      const nextToken = refreshedJwt?.token || latestAuth.token;
+      const nextRefreshToken = refreshedJwt?.refreshToken || latestAuth.refreshToken;
       appState.setState({
-        ...appState.auth,
+        ...latestAuth,
+        token: nextToken,
+        ...(nextRefreshToken ? { refreshToken: nextRefreshToken } : {}),
         firstname: updatedFirstName,
         lastname: updatedLastName,
       });
@@ -532,6 +541,15 @@ const Profile = () => {
         <DialogTitle id="delete-account-dialog-title">{t("profile.deleteDialogTitle")}</DialogTitle>
         <DialogContent>
           <DialogContentText>{t("profile.deleteDialogDescription")}</DialogContentText>
+          {upcomingMatchCount > 0 ? (
+            <Alert severity="warning" sx={{ mt: 2 }}>
+              {t("profile.deleteAffectedMatchesWarning", { count: upcomingMatchCount })}
+            </Alert>
+          ) : (
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
+              {t("profile.deleteAffectedMatchesCount", { count: 0 })}
+            </Typography>
+          )}
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setDeleteDialogOpen(false)} disabled={deleting}>

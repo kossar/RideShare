@@ -1,9 +1,7 @@
-import {
-  Add as AddIcon,
-  DeleteOutline as DeleteIcon,
-  Edit as EditIcon,
-  LocationOn as LocationOnIcon,
-} from "@mui/icons-material";
+import AddIcon from "@mui/icons-material/Add";
+import DeleteIcon from "@mui/icons-material/DeleteOutline";
+import EditIcon from "@mui/icons-material/Edit";
+import LocationOnIcon from "@mui/icons-material/LocationOn";
 import {
   Alert,
   Box,
@@ -16,8 +14,6 @@ import {
   DialogTitle,
   IconButton,
   List,
-  ListItem,
-  ListItemIcon,
   ListItemText,
   Skeleton,
   Stack,
@@ -29,19 +25,25 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
-import type { CreateUpdateLocationModel, GeocodeSuggestionModel } from "../../api/types";
+import type {
+  CreateUpdateLocationModel,
+  GeocodeSuggestionModel,
+  LocationModel,
+} from "../../api/types";
 import { CLocations } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
+import { getUserIdFromToken } from "../../helpers/authStorage";
 import { BaseService } from "../../services/BaseService";
 import { createLocationSchema, type LocationFormValues } from "../../validation/schemas";
 import Errors from "../Errors";
 import LocationAutocomplete from "../LocationAutocomplete";
+import ResponsiveActionListItem from "./ResponsiveActionListItem";
 
 const SavedLocationsSection = () => {
   const { t, i18n } = useTranslation();
   const { auth, serverUnreachable = false, connectivityRetryTick = 0 } = useContext(AppContext);
 
-  const [locations, setLocations] = useState<CreateUpdateLocationModel[]>([]);
+  const [locations, setLocations] = useState<LocationModel[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -51,10 +53,14 @@ const SavedLocationsSection = () => {
   const [editingId, setEditingId] = useState<string | undefined>(undefined);
   const [dialogErrors, setDialogErrors] = useState<string[]>([]);
 
-  const [deleteTarget, setDeleteTarget] = useState<CreateUpdateLocationModel | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<LocationModel | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const controllerRef = useRef<AbortController | null>(null);
+  const tokenRef = useRef(auth.token);
+  tokenRef.current = auth.token;
+  const hasToken = Boolean(auth.token);
+  const currentUserId = getUserIdFromToken(auth.token);
 
   const schema = useMemo(() => createLocationSchema(t), [t]);
   const {
@@ -88,7 +94,8 @@ const SavedLocationsSection = () => {
   }, [i18n.language, trigger]);
 
   const loadLocations = useCallback(async () => {
-    if (!auth.token) {
+    const token = tokenRef.current;
+    if (!hasToken || !token || getUserIdFromToken(token) !== currentUserId) {
       setLoading(false);
       return;
     }
@@ -98,9 +105,9 @@ const SavedLocationsSection = () => {
 
     setLoading(true);
     setLoadError(null);
-    const res = await BaseService.getPaged<CreateUpdateLocationModel>(
+    const res = await BaseService.getPaged<LocationModel>(
       `${CLocations}?page=1&pageSize=50`,
-      auth.token,
+      token,
       controller.signal
     );
     if (controller.signal.aborted || res.aborted) {
@@ -112,7 +119,7 @@ const SavedLocationsSection = () => {
       setLoadError(res.messages?.filter(Boolean).join(" ") || "");
     }
     setLoading(false);
-  }, [auth.token]);
+  }, [currentUserId, hasToken]);
 
   useEffect(() => {
     void loadLocations();
@@ -138,7 +145,7 @@ const SavedLocationsSection = () => {
     setDialogOpen(true);
   };
 
-  const openEditDialog = (location: CreateUpdateLocationModel) => {
+  const openEditDialog = (location: LocationModel) => {
     setEditingId(location.id ?? undefined);
     reset({
       country: location.country?.trim() || t("common.defaultCountry"),
@@ -171,7 +178,8 @@ const SavedLocationsSection = () => {
   };
 
   const onSave = async (values: LocationFormValues) => {
-    if (!auth.token) return;
+    const token = tokenRef.current;
+    if (!token) return;
     setDialogErrors([]);
 
     const payload: CreateUpdateLocationModel = {
@@ -186,8 +194,8 @@ const SavedLocationsSection = () => {
     };
 
     const res = editingId
-      ? await BaseService.put(CLocations, editingId, payload, auth.token)
-      : await BaseService.post<CreateUpdateLocationModel>(payload, CLocations, auth.token);
+      ? await BaseService.put(CLocations, editingId, payload, token)
+      : await BaseService.post<LocationModel>(payload, CLocations, token);
 
     if (res.ok) {
       setDialogOpen(false);
@@ -201,11 +209,12 @@ const SavedLocationsSection = () => {
   };
 
   const handleConfirmDelete = async () => {
-    if (!auth.token || !deleteTarget?.id) return;
+    const token = tokenRef.current;
+    if (!token || !deleteTarget?.id) return;
     setDeleting(true);
     setFeedback(null);
     setActionErrors([]);
-    const res = await BaseService.delete(CLocations, deleteTarget.id, auth.token);
+    const res = await BaseService.delete(CLocations, deleteTarget.id, token);
     setDeleting(false);
     setDeleteTarget(null);
 
@@ -284,14 +293,13 @@ const SavedLocationsSection = () => {
               .filter(Boolean)
               .join(" · ");
             return (
-              <ListItem
+              <ResponsiveActionListItem
                 key={loc.id}
-                divider
-                secondaryAction={
+                icon={<LocationOnIcon color="action" />}
+                action={
                   <Stack direction="row" spacing={0.5}>
                     <Tooltip title={t("common.edit")}>
                       <IconButton
-                        edge="end"
                         aria-label={`${t("common.edit")} ${primary}`}
                         onClick={() => openEditDialog(loc)}
                       >
@@ -300,7 +308,6 @@ const SavedLocationsSection = () => {
                     </Tooltip>
                     <Tooltip title={t("common.delete")}>
                       <IconButton
-                        edge="end"
                         color="error"
                         aria-label={`${t("common.delete")} ${primary}`}
                         onClick={() => setDeleteTarget(loc)}
@@ -311,11 +318,8 @@ const SavedLocationsSection = () => {
                   </Stack>
                 }
               >
-                <ListItemIcon sx={{ minWidth: 40 }}>
-                  <LocationOnIcon color="action" />
-                </ListItemIcon>
-                <ListItemText primary={primary} secondary={secondary || undefined} />
-              </ListItem>
+                <ListItemText sx={{ my: 0 }} primary={primary} secondary={secondary || undefined} />
+              </ResponsiveActionListItem>
             );
           })}
         </List>

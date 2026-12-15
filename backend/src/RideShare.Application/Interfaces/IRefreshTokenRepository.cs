@@ -10,6 +10,8 @@ public interface IRefreshTokenRepository
 
     Task<RefreshToken?> GetByTokenHashAsync(string tokenHash, CancellationToken cancellationToken = default);
 
+    Task<RefreshToken?> GetByTokenHashReadOnlyAsync(string tokenHash, CancellationToken cancellationToken = default);
+
     Task<bool> TryMarkRotatedAsync(
         Guid id,
         DateTime revokedAtUtc,
@@ -19,6 +21,12 @@ public interface IRefreshTokenRepository
     Task<RefreshToken?> GetActiveSessionByIdOrFamilyAsync(
         Guid id,
         Guid userId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> IsSessionActiveAsync(
+        Guid userId,
+        Guid familyId,
         DateTime utcNow,
         CancellationToken cancellationToken = default);
 

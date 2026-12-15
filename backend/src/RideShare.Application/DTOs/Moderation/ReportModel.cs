@@ -14,7 +14,18 @@ public class ReportModel
 
     [OpenApiStringEnum("Need", "Offer")]
     public string? TargetAdType { get; set; }
+    public Guid? TransportId { get; set; }
+    public Guid? TargetReviewId { get; set; }
+    public int? TargetReviewRating { get; set; }
+    public string? TargetReviewComment { get; set; }
+    public bool TargetReviewIsDeleted { get; set; }
+
+    [OpenApiStringEnum(typeof(EReportCategory))]
+    public string Category { get; set; } = default!;
     public string Reason { get; set; } = default!;
+    public bool IsDisputed { get; set; }
+    public string? DisputeReason { get; set; }
+    public DateTime? DisputedAt { get; set; }
 
     [OpenApiStringEnum(typeof(EReportStatus))]
     public string Status { get; set; } = default!;

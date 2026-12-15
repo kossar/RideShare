@@ -60,6 +60,10 @@ export abstract class ValidationInitializer {
       anyError: false,
       numberError: false,
       numberErrorText: i18n.t("validation.vehicleNumberRequired"),
+      colorError: false,
+      colorErrorText: undefined,
+      defaultSeatCountError: false,
+      defaultSeatCountErrorText: undefined,
     };
   }
 

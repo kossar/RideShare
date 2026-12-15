@@ -32,6 +32,8 @@ public class ExportedVehicleModel
     public Guid Id { get; set; }
     public string? Make { get; set; }
     public string? Model { get; set; }
+    public string? Color { get; set; }
+    public int? DefaultSeatCount { get; set; }
     public string Number { get; set; } = string.Empty;
     public DateTime CreatedAt { get; set; }
     public DateTime? ModifiedAt { get; set; }
@@ -74,6 +76,9 @@ public class ExportedTransportOfferModel
     public bool? PetsAllowed { get; set; }
     public bool? SmokingAllowed { get; set; }
     public bool? FlexiblePickup { get; set; }
+    public bool InstantBookEnabled { get; set; }
+    public bool InstantBookVerifiedOnly { get; set; }
+    public decimal? InstantBookMinRating { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? ModifiedAt { get; set; }
 }

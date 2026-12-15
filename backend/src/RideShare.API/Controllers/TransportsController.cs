@@ -13,7 +13,7 @@ using RideShare.Application.Services;
 namespace RideShare.API.Controllers;
 
 /// <summary>
-/// Controller for combined latest ads and ride-matching workflow.
+/// Controller for combined latest ads and ride-matching lifecycle operations.
 /// </summary>
 [ApiVersion("1.0")]
 [Route("api/v{version:apiVersion}/[controller]")]
@@ -23,19 +23,16 @@ public class TransportsController : ControllerBase
 {
     private readonly ITransportAdService _transportAdService;
     private readonly ITransportService _transportService;
-    private readonly IChatService _chatService;
 
     /// <summary>
     /// Initializes a new instance of <see cref="TransportsController"/>.
     /// </summary>
     public TransportsController(
         ITransportAdService transportAdService,
-        ITransportService transportService,
-        IChatService chatService)
+        ITransportService transportService)
     {
         _transportAdService = transportAdService;
         _transportService = transportService;
-        _chatService = chatService;
     }
 
     /// <summary>
@@ -54,9 +51,34 @@ public class TransportsController : ControllerBase
     }
 
     /// <summary>
+    /// Gets paginated active opposite-side ride listings compatible with a given Need or Offer (matching route, +/-12h window, and capacity).
+    /// </summary>
+    [HttpGet("suggestions")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(PagedResult<TransportAdListModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<PagedResult<TransportAdListModel>>> GetSuggestions(
+        [FromQuery] TransportSuggestionsQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _transportService.GetSuggestionsAsync(
+            query.ParseAdType(),
+            query.AdId,
+            User.GetUserId()!.Value,
+            query.Page,
+            query.PageSize,
+            cancellationToken);
+        return this.ToActionResult(result);
+    }
+
+    /// <summary>
     /// Driver submits a ride offer for a passenger's TransportNeed listing.
     /// </summary>
     [HttpPost("offer-for-need/{needId:guid}")]
+    [Idempotent]
+    [EnableRateLimiting("write")]
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status201Created)]
@@ -65,19 +87,22 @@ public class TransportsController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<TransportMatchModel>> OfferForNeed(
         Guid needId,
         [FromBody] OfferForNeedRequest request,
         CancellationToken cancellationToken = default)
     {
         var result = await _transportService.OfferForNeedAsync(needId, request, User.GetUserId()!.Value, cancellationToken);
-        return ToCreatedOrError(result);
+        return this.ToCreatedActionResult(result);
     }
 
     /// <summary>
     /// Passenger requests seats on a driver's TransportOffer listing.
     /// </summary>
     [HttpPost("request-for-offer/{offerId:guid}")]
+    [Idempotent]
+    [EnableRateLimiting("write")]
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status201Created)]
@@ -86,19 +111,45 @@ public class TransportsController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<TransportMatchModel>> RequestForOffer(
         Guid offerId,
         [FromBody] RequestForOfferRequest request,
         CancellationToken cancellationToken = default)
     {
         var result = await _transportService.RequestForOfferAsync(offerId, request, User.GetUserId()!.Value, cancellationToken);
-        return ToCreatedOrError(result);
+        return this.ToCreatedActionResult(result);
+    }
+
+    /// <summary>
+    /// Passenger updates a pending (Submitted) seat request in place without cancelling the match or chat thread.
+    /// </summary>
+    [HttpPut("{id:guid}")]
+    [Idempotent]
+    [EnableRateLimiting("write")]
+    [Consumes("application/json")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<TransportMatchModel>> UpdateRequest(
+        Guid id,
+        [FromBody] UpdateTransportRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _transportService.UpdateRequestAsync(id, request, User.GetUserId()!.Value, cancellationToken);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
     /// Listing owner accepts a submitted ride match.
     /// </summary>
     [HttpPost("{id:guid}/accept")]
+    [Idempotent]
     [Produces("application/json")]
     [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
@@ -108,13 +159,14 @@ public class TransportsController : ControllerBase
     public async Task<ActionResult<TransportMatchModel>> Accept(Guid id, CancellationToken cancellationToken = default)
     {
         var result = await _transportService.AcceptAsync(id, User.GetUserId()!.Value, cancellationToken);
-        return ToOkOrError(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
     /// Listing owner declines a submitted ride match.
     /// </summary>
     [HttpPost("{id:guid}/decline")]
+    [Idempotent]
     [Produces("application/json")]
     [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
@@ -124,13 +176,14 @@ public class TransportsController : ControllerBase
     public async Task<ActionResult<TransportMatchModel>> Decline(Guid id, CancellationToken cancellationToken = default)
     {
         var result = await _transportService.DeclineAsync(id, User.GetUserId()!.Value, cancellationToken);
-        return ToOkOrError(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
     /// Submitter or listing owner cancels a submitted or accepted ride match.
     /// </summary>
     [HttpPost("{id:guid}/cancel")]
+    [Idempotent]
     [Produces("application/json")]
     [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
@@ -144,127 +197,157 @@ public class TransportsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _transportService.CancelAsync(id, request, User.GetUserId()!.Value, cancellationToken);
-        return ToOkOrError(result);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
-    /// Lists ride offers submitted for a TransportNeed (all for owner, own only for non-owners).
+    /// Participant confirms completion of an accepted ride after its departure time has passed.
     /// </summary>
-    [HttpGet("for-need/{needId:guid}")]
+    [HttpPost("{id:guid}/complete")]
+    [Idempotent]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(IReadOnlyList<TransportMatchModel>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<IReadOnlyList<TransportMatchModel>>> GetForNeed(
-        Guid needId,
-        CancellationToken cancellationToken = default)
-    {
-        var result = await _transportService.GetForNeedAsync(needId, User.GetUserId()!.Value, cancellationToken);
-        return ToOkOrError(result);
-    }
-
-    /// <summary>
-    /// Gets the authenticated user's schedule (own open listings and matched rides; pass includePast=true to include past accepted/completed matches).
-    /// </summary>
-    [HttpGet("schedule")]
-    [Produces("application/json")]
-    [ProducesResponseType(typeof(IReadOnlyList<ScheduleItemModel>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
-    public async Task<ActionResult<IReadOnlyList<ScheduleItemModel>>> GetSchedule(
-        [FromQuery] int limit = 50,
-        [FromQuery] bool includePast = false,
-        CancellationToken cancellationToken = default)
-    {
-        var items = await _transportService.GetScheduleAsync(User.GetUserId()!.Value, limit, includePast, cancellationToken);
-        return Ok(items);
-    }
-
-    /// <summary>
-    /// Gets a paginated view of the authenticated user's schedule (upcoming listings/matches followed by past rides when includePast=true).
-    /// </summary>
-    [HttpGet("schedule/paged")]
-    [Produces("application/json")]
-    [ProducesResponseType(typeof(PagedResult<ScheduleItemModel>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
-    public async Task<ActionResult<PagedResult<ScheduleItemModel>>> GetSchedulePaged(
-        [FromQuery] int page = PaginationParams.DefaultPage,
-        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
-        [FromQuery] bool includePast = false,
-        CancellationToken cancellationToken = default)
-    {
-        var items = await _transportService.GetSchedulePagedAsync(
-            User.GetUserId()!.Value,
-            page,
-            pageSize,
-            includePast,
-            cancellationToken);
-        return Ok(items);
-    }
-
-    /// <summary>
-    /// Lists seat requests submitted for a TransportOffer (all for owner, own only for non-owners).
-    /// </summary>
-    [HttpGet("for-offer/{offerId:guid}")]
-    [Produces("application/json")]
-    [ProducesResponseType(typeof(IReadOnlyList<TransportMatchModel>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<IReadOnlyList<TransportMatchModel>>> GetForOffer(
-        Guid offerId,
-        CancellationToken cancellationToken = default)
-    {
-        var result = await _transportService.GetForOfferAsync(offerId, User.GetUserId()!.Value, cancellationToken);
-        return ToOkOrError(result);
-    }
-
-    /// <summary>
-    /// Gets chat messages for a ride match (strictly scoped to the two participants) and marks incoming messages as read.
-    /// </summary>
-    [HttpGet("{id:guid}/messages")]
-    [Produces("application/json")]
-    [ProducesResponseType(typeof(IReadOnlyList<ChatMessageModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<IReadOnlyList<ChatMessageModel>>> GetMessages(
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<TransportMatchModel>> Complete(
         Guid id,
-        [FromQuery] int limit = 100,
         CancellationToken cancellationToken = default)
     {
-        var result = await _chatService.GetMessagesAsync(id, User.GetUserId()!.Value, limit, cancellationToken);
-        return ToOkOrError(result);
+        var result = await _transportService.CompleteAsync(id, User.GetUserId()!.Value, cancellationToken);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
-    /// Sends a chat message on a ride match (strictly scoped to the two participants).
+    /// Participant reports a counterpart no-show within the post-departure reporting window.
     /// </summary>
-    [HttpPost("{id:guid}/messages")]
-    [EnableRateLimiting("chat")]
+    [HttpPost("{id:guid}/no-show")]
+    [Idempotent]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<TransportMatchModel>> ReportNoShow(
+        Guid id,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ReportNoShowRequest? request = null,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _transportService.ReportNoShowAsync(id, request, User.GetUserId()!.Value, cancellationToken);
+        return this.ToActionResult(result);
+    }
+
+    /// <summary>
+    /// Reported counterpart disputes a no-show report within 48 hours of submission.
+    /// </summary>
+    [HttpPost("{id:guid}/dispute-no-show")]
+    [Idempotent]
     [Consumes("application/json")]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(ChatMessageModel), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<TransportMatchModel>> DisputeNoShow(
+        Guid id,
+        [FromBody] DisputeNoShowRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _transportService.DisputeNoShowAsync(id, request, User.GetUserId()!.Value, cancellationToken);
+        return this.ToActionResult(result);
+    }
+
+    /// <summary>
+    /// Driver or passenger updates their ride-day check-in status on an accepted match within the active ride-day window.
+    /// </summary>
+    [HttpPost("{id:guid}/check-in")]
+    [Idempotent]
+    [EnableRateLimiting("write")]
+    [Consumes("application/json")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
-    public async Task<ActionResult<ChatMessageModel>> SendMessage(
+    public async Task<ActionResult<TransportMatchModel>> CheckIn(
         Guid id,
-        [FromBody] SendChatMessageRequest request,
+        [FromBody] CheckInTransportRequest request,
         CancellationToken cancellationToken = default)
     {
-        var result = await _chatService.SendMessageAsync(id, request, User.GetUserId()!.Value, cancellationToken);
-        return ToCreatedOrError(result);
+        var result = await _transportService.CheckInAsync(id, request, User.GetUserId()!.Value, cancellationToken);
+        return this.ToActionResult(result);
     }
 
-    private ActionResult<T> ToCreatedOrError<T>(ServiceResult<T> result) =>
-        result.Outcome == ServiceOutcome.Success
-            ? StatusCode(StatusCodes.Status201Created, result.Data)
-            : this.ToProblemActionResult(result);
+    /// <summary>
+    /// Gets a single ride match by ID (strictly scoped to the two participants).
+    /// </summary>
+    [HttpGet("{id:guid}")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(TransportMatchModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<TransportMatchModel>> GetById(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _transportService.GetByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
+        return this.ToActionResult(result);
+    }
 
-    private ActionResult<T> ToOkOrError<T>(ServiceResult<T> result) =>
-        result.Outcome == ServiceOutcome.Success
-            ? Ok(result.Data)
-            : this.ToProblemActionResult(result);
+    /// <summary>
+    /// Lists paginated ride offers submitted for a TransportNeed (all for owner, own only for non-owners; supports optional status filter).
+    /// </summary>
+    [HttpGet("for-need/{needId:guid}")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(PagedResult<TransportMatchModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<PagedResult<TransportMatchModel>>> GetForNeed(
+        Guid needId,
+        [FromQuery] TransportMatchFilterQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _transportService.GetForNeedAsync(
+            needId,
+            User.GetUserId()!.Value,
+            query.Page,
+            query.PageSize,
+            query.ParseStatus(),
+            cancellationToken);
+        return this.ToActionResult(result);
+    }
+
+    /// <summary>
+    /// Lists paginated seat requests submitted for a TransportOffer (all for owner, own only for non-owners; supports optional status filter).
+    /// </summary>
+    [HttpGet("for-offer/{offerId:guid}")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(PagedResult<TransportMatchModel>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<PagedResult<TransportMatchModel>>> GetForOffer(
+        Guid offerId,
+        [FromQuery] TransportMatchFilterQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _transportService.GetForOfferAsync(
+            offerId,
+            User.GetUserId()!.Value,
+            query.Page,
+            query.PageSize,
+            query.ParseStatus(),
+            cancellationToken);
+        return this.ToActionResult(result);
+    }
 }

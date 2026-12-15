@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ToTextHelper } from "../helpers/ToTextHelper";
 import { normalizeLanguage } from "../i18n";
 import type { TransportOfferDraft } from "../types/adWizardTypes";
+import { formatInstantBookGuardrailsSummary } from "./ads/InstantBookBadge";
 import RidePreferenceChips, { hasRidePreferences } from "./ads/RidePreferenceChips";
 import SummaryLine from "./SummaryLine";
 
@@ -15,6 +16,11 @@ const TransportOfferCreateEditSummary = (props: {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
   const extraDates = props.recurrenceDates ?? [];
+  const instantBookRules = formatInstantBookGuardrailsSummary(
+    Boolean(props.transportOffer.instantBookVerifiedOnly),
+    props.transportOffer.instantBookMinRating,
+    t
+  );
 
   return (
     <List
@@ -28,6 +34,24 @@ const TransportOfferCreateEditSummary = (props: {
         mainText={ToTextHelper.locationToText(props.transportOffer.startLocation)}
         subText={props.transportOffer.startLocation.description}
       />
+      {props.transportOffer.stopLocations.length > 0 ? (
+        <SummaryLine
+          itemName={`${t("ads.stops.detailTitle")}:`}
+          mainText={props.transportOffer.stopLocations
+            .map((s) => {
+              const label = [s.city, s.address].filter(Boolean).join(", ");
+              const extras: string[] = [];
+              if (typeof s.estimatedOffsetMinutes === "number") {
+                extras.push(t("ads.stops.offsetShort", { minutes: s.estimatedOffsetMinutes }));
+              }
+              if (typeof s.priceFromStart === "number") {
+                extras.push(t("ads.stops.priceFromStartValue", { price: s.priceFromStart }));
+              }
+              return extras.length > 0 ? `${label} (${extras.join(", ")})` : label;
+            })
+            .join(" → ")}
+        />
+      ) : null}
       <SummaryLine
         itemName={`${t("ads.fields.destinationLocation")}:`}
         mainText={ToTextHelper.locationToText(props.transportOffer.destinationLocation)}
@@ -57,7 +81,7 @@ const TransportOfferCreateEditSummary = (props: {
       ) : null}
       <SummaryLine
         itemName={`${t("ads.fields.availableSeatsShort")}:`}
-        mainText={props.transportOffer.availableSeatCount.toString()}
+        mainText={props.transportOffer.availableSeatCount?.toString()}
       />
       <SummaryLine
         itemName={`${t("ads.fields.price")}:`}
@@ -66,6 +90,21 @@ const TransportOfferCreateEditSummary = (props: {
       <SummaryLine
         itemName={`${t("ads.fields.comment")}:`}
         mainText={props.transportOffer.description}
+      />
+      <SummaryLine
+        itemName={`${t("ads.instantBook.sectionTitle")}:`}
+        mainText={
+          props.transportOffer.instantBookEnabled
+            ? t("ads.instantBook.summaryEnabled")
+            : t("ads.instantBook.summaryDisabled")
+        }
+        subText={
+          props.transportOffer.instantBookEnabled
+            ? instantBookRules
+              ? t("ads.instantBook.guardrailsSummary", { rules: instantBookRules })
+              : t("ads.instantBook.guardrailNoRequirements")
+            : undefined
+        }
       />
       {hasRidePreferences(props.transportOffer) ? (
         <ListItem>

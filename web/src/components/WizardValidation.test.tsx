@@ -1,7 +1,15 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { vi } from "vitest";
+import { useState } from "react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, vi } from "vitest";
+import { AppContextProvider } from "../context/AppContext";
+import TransportNeedCreateEdit from "../containers/transport-needs/TransportNeedCreateEdit";
+import TransportOfferCreateEdit from "../containers/transport-offers/TransportOfferCreateEdit";
 import { CreateInitialObjects } from "../helpers/CreateInitialObjects";
+import { setAppLanguage } from "../i18n";
+import { BaseService } from "../services/BaseService";
+import type { TransportNeedDraft, TransportOfferDraft } from "../types/adWizardTypes";
 import {
   locationValidation,
   transportNeedValidation,
@@ -172,5 +180,302 @@ describe("Wizard Step 3 validation display & AddStepper double-submit guard", ()
         smokingAllowed: false,
       })
     );
+  });
+
+  it("allows toggling Instant Booking and guardrails in TransportOfferMainCreateEdit", async () => {
+    const user = userEvent.setup();
+    let currentOffer = CreateInitialObjects.initTransportOffer();
+    const setOffer = vi.fn((next) => {
+      currentOffer = next;
+    });
+
+    const { rerender } = render(
+      <TransportOfferMainCreateEdit
+        transportOffer={currentOffer}
+        setTransportOffer={setOffer}
+        errors={{
+          availableSeatCountError: false,
+          availableSeatCountErrorText: "",
+          startAtError: false,
+          startAtErrorText: "",
+          anyError: false,
+        }}
+      />
+    );
+
+    await user.click(screen.getByRole("switch", { name: /Luba kiirbroneerimine/i }));
+    expect(setOffer).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        instantBookEnabled: true,
+        instantBookVerifiedOnly: false,
+        instantBookMinRating: null,
+      })
+    );
+
+    rerender(
+      <TransportOfferMainCreateEdit
+        transportOffer={currentOffer}
+        setTransportOffer={setOffer}
+        errors={{
+          availableSeatCountError: false,
+          availableSeatCountErrorText: "",
+          startAtError: false,
+          startAtErrorText: "",
+          anyError: false,
+        }}
+      />
+    );
+
+    await user.click(screen.getByRole("checkbox", { name: /Nõua kinnitatud e-posti/i }));
+    expect(setOffer).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        instantBookEnabled: true,
+        instantBookVerifiedOnly: true,
+      })
+    );
+
+    await user.click(screen.getByRole("combobox", { name: /Reisija minimaalne hinne/i }));
+    await user.click(await screen.findByRole("option", { name: "4.5+ tähte" }));
+    expect(setOffer).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        instantBookEnabled: true,
+        instantBookMinRating: 4.5,
+      })
+    );
+  });
+
+  it("keeps personCount and price empty instead of coercing cleared values to 0 in TransportNeedMainCreateEdit", async () => {
+    const user = userEvent.setup();
+    const initialNeed: TransportNeedDraft = {
+      ...CreateInitialObjects.initTransportNeed(),
+      personCount: 2,
+      price: 15,
+      startAt: new Date(Date.now() + 86_400_000),
+    };
+    const onDraftChange = vi.fn();
+    let latestNeed = initialNeed;
+
+    function ControlledNeedHarness() {
+      const [need, setNeed] = useState<TransportNeedDraft>(initialNeed);
+      return (
+        <TransportNeedMainCreateEdit
+          transportNeed={need}
+          setTransportNeed={(next) => {
+            latestNeed = next;
+            onDraftChange(next);
+            setNeed(next);
+          }}
+          errors={transportNeedValidation(need)}
+        />
+      );
+    }
+
+    render(<ControlledNeedHarness />);
+
+    const personCountInput = screen.getByRole("spinbutton", {
+      name: /Inimeste arv/i,
+    }) as HTMLInputElement;
+    const priceInput = screen.getByRole("spinbutton", { name: /^Hind$/i }) as HTMLInputElement;
+
+    await user.clear(personCountInput);
+    expect(personCountInput.value).toBe("");
+    expect(onDraftChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ personCount: undefined })
+    );
+    const clearedErrors = transportNeedValidation(latestNeed);
+    expect(clearedErrors.personCountError).toBe(true);
+    expect(clearedErrors.personCountErrorText).toBe("Inimeste arv on kohustuslik");
+
+    await user.type(personCountInput, "3");
+    expect(personCountInput.value).toBe("3");
+    expect(onDraftChange).toHaveBeenLastCalledWith(expect.objectContaining({ personCount: 3 }));
+
+    await user.clear(priceInput);
+    expect(priceInput.value).toBe("");
+    expect(onDraftChange).toHaveBeenLastCalledWith(expect.objectContaining({ price: undefined }));
+    const clearedPriceErrors = transportNeedValidation(latestNeed);
+    expect(clearedPriceErrors.anyError).toBe(false);
+    expect(clearedPriceErrors.priceError).toBeFalsy();
+
+    await user.type(priceInput, "0");
+    expect(priceInput.value).toBe("0");
+    expect(onDraftChange).toHaveBeenLastCalledWith(expect.objectContaining({ price: 0 }));
+  });
+
+  it("keeps availableSeatCount and price empty instead of coercing cleared values to 0 in TransportOfferMainCreateEdit", async () => {
+    const user = userEvent.setup();
+    const initialOffer: TransportOfferDraft = {
+      ...CreateInitialObjects.initTransportOffer(),
+      availableSeatCount: 4,
+      price: 20,
+      startAt: new Date(Date.now() + 86_400_000),
+    };
+    const onDraftChange = vi.fn();
+    let latestOffer = initialOffer;
+
+    function ControlledOfferHarness() {
+      const [offer, setOffer] = useState<TransportOfferDraft>(initialOffer);
+      return (
+        <TransportOfferMainCreateEdit
+          transportOffer={offer}
+          setTransportOffer={(next) => {
+            latestOffer = next;
+            onDraftChange(next);
+            setOffer(next);
+          }}
+          errors={transportOfferValidation(offer)}
+        />
+      );
+    }
+
+    render(<ControlledOfferHarness />);
+
+    const seatCountInput = screen.getByRole("spinbutton", {
+      name: /Vabu kohti/i,
+    }) as HTMLInputElement;
+    const priceInput = screen.getByRole("spinbutton", { name: /^Hind$/i }) as HTMLInputElement;
+
+    await user.clear(seatCountInput);
+    expect(seatCountInput.value).toBe("");
+    expect(onDraftChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ availableSeatCount: undefined })
+    );
+    const clearedErrors = transportOfferValidation(latestOffer);
+    expect(clearedErrors.availableSeatCountError).toBe(true);
+    expect(clearedErrors.availableSeatCountErrorText).toBe("Kohtade arv on kohustuslik");
+
+    await user.type(seatCountInput, "3");
+    expect(seatCountInput.value).toBe("3");
+    expect(onDraftChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ availableSeatCount: 3 })
+    );
+
+    await user.clear(priceInput);
+    expect(priceInput.value).toBe("");
+    expect(onDraftChange).toHaveBeenLastCalledWith(expect.objectContaining({ price: undefined }));
+    const clearedPriceErrors = transportOfferValidation(latestOffer);
+    expect(clearedPriceErrors.anyError).toBe(false);
+    expect(clearedPriceErrors.priceError).toBeFalsy();
+
+    await user.type(priceInput, "0");
+    expect(priceInput.value).toBe("0");
+    expect(onDraftChange).toHaveBeenLastCalledWith(expect.objectContaining({ price: 0 }));
+  });
+});
+
+describe("Wizard identical start and destination validation", () => {
+  afterEach(async () => {
+    cleanup();
+    vi.restoreAllMocks();
+    await setAppLanguage("et");
+  });
+
+  it("blocks advancing past destination step in TransportOfferCreateEdit with localized et and en messages", async () => {
+    vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+    });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-1", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <TransportOfferCreateEdit />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await user.type(await screen.findByLabelText(/^Linn/i), "Tallinn");
+    await user.type(screen.getByLabelText(/^Aadress/i), "Viru 1");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    // Step 2: Enter matching destination (with different case/whitespace)
+    await user.type(await screen.findByLabelText(/^Linn/i), " tallinn ");
+    await user.type(screen.getByLabelText(/^Aadress/i), " viru 1 ");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    expect(await screen.findByText("Sihtkoht peab erinema alguskohast")).toBeInTheDocument();
+    // Still on destination step (vehicle field not rendered)
+    expect(screen.queryByLabelText(/Reg number/i)).not.toBeInTheDocument();
+
+    // Verify English localization as well
+    await act(async () => {
+      await setAppLanguage("en");
+    });
+    expect(
+      await screen.findByText("Destination location must be different from the start location")
+    ).toBeInTheDocument();
+
+    // Changing address clears the error and allows advancing
+    const addressInput = screen.getByLabelText(/^Address/i);
+    await user.clear(addressInput);
+    await user.type(addressInput, "Narva mnt 5");
+    expect(
+      screen.queryByText("Destination location must be different from the start location")
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Next/i }));
+    expect(await screen.findByLabelText(/License plate/i)).toBeInTheDocument();
+  });
+
+  it("blocks advancing past destination step in TransportNeedCreateEdit when saved location IDs match", async () => {
+    vi.spyOn(BaseService, "getPaged").mockImplementation(async (endpoint) => {
+      if (endpoint.startsWith("Locations")) {
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: [
+              { id: "loc-1", country: "Eesti", city: "Tallinn", address: "Viru 1" },
+              { id: "loc-2", country: "Eesti", city: "Tartu", address: "Raekoja 1" },
+            ],
+            page: 1,
+            pageSize: 50,
+            totalCount: 2,
+            totalPages: 1,
+          },
+        };
+      }
+      return {
+        ok: true,
+        statusCode: 200,
+        data: { items: [], page: 1, pageSize: 20, totalCount: 0, totalPages: 0 },
+      };
+    });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-1", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <TransportNeedCreateEdit />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByDisplayValue("Tallinn");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    // Step 2: Pick the exact same saved location chip as start ("Tallinn, Viru 1")
+    await user.click(await screen.findByRole("button", { name: "Tallinn, Viru 1" }));
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    expect(await screen.findByText("Sihtkoht peab erinema alguskohast")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Inimeste arv/i)).not.toBeInTheDocument();
+
+    // Pick Tartu instead and advance
+    await user.click(screen.getByRole("button", { name: "Tartu, Raekoja 1" }));
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+    expect(await screen.findByLabelText(/Inimeste arv/i)).toBeInTheDocument();
   });
 });

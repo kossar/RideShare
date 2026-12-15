@@ -8,4 +8,6 @@ export type ILocationValidationProps = {
   addressErrorText: string;
   coordinatesError?: boolean;
   coordinatesErrorText?: string;
+  sameAsStartError?: boolean;
+  sameAsStartErrorText?: string;
 };

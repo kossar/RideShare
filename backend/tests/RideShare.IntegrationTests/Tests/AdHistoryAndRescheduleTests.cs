@@ -9,11 +9,13 @@ using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
+using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
+using RideShare.IntegrationTests.Helpers;
 using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
@@ -35,10 +37,11 @@ public class AdHistoryAndRescheduleTests : IClassFixture<RideShareWebApplication
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "History",
-            Lastname = "Tester"
+            FirstName = "History",
+            LastName = "Tester"
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        await _factory.ConfirmUserEmailAsync(email);
         var jwt = await resp.Content.ReadFromJsonAsync<JwtResponse>();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt!.Token);
         return client;
@@ -128,16 +131,21 @@ public class AdHistoryAndRescheduleTests : IClassFixture<RideShareWebApplication
         publicList!.Items.Select(x => x.Id).Should().NotContain(expiredNeed.Id);
         publicList.Items.Select(x => x.Id).Should().NotContain(otherExpiredNeed.Id);
 
-        // Reschedule expired need to a future StartAt -> moves from past back to active + public
+        // Editing an already-departed need is rejected with 409 Conflict; rescheduling an active need succeeds
         expiredNeed.StartAt = DateTime.UtcNow.AddDays(6);
-        var putResp = await owner.PutAsJsonAsync($"api/v1/TransportNeeds/{expiredNeed.Id}", expiredNeed);
-        putResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var departedPutResp = await owner.PutAsJsonAsync($"api/v1/TransportNeeds/{expiredNeed.Id}", expiredNeed);
+        departedPutResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
 
         var pastAfter = await owner.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportNeeds/mine?status=past");
-        pastAfter!.Items.Select(x => x.Id).Should().NotContain(expiredNeed.Id);
+        pastAfter!.Items.Select(x => x.Id).Should().Contain(expiredNeed.Id);
+
+        var activeDetail = await owner.GetFromJsonAsync<TransportNeedModel>($"api/v1/TransportNeeds/{activeNeed.Id}");
+        activeDetail!.StartAt = DateTime.UtcNow.AddDays(6);
+        (await owner.PutAsJsonAsync($"api/v1/TransportNeeds/{activeNeed.Id}", activeDetail))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         var activeAfter = await owner.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportNeeds/mine?status=active");
-        activeAfter!.Items.Select(x => x.Id).Should().Contain(expiredNeed.Id);
+        activeAfter!.Items.Select(x => x.Id).Should().Contain(activeNeed.Id);
     }
 
     [Fact]
@@ -180,10 +188,10 @@ public class AdHistoryAndRescheduleTests : IClassFixture<RideShareWebApplication
         var activeOffersBefore = await owner.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportOffers/mine?status=active");
         activeOffersBefore!.Items.Select(x => x.Id).Should().NotContain(offer.Id);
 
-        // Reschedule to future -> reactivated and preserves CreatedAt
+        // Updating an already-departed offer is rejected with 409 Conflict
         offer.StartAt = DateTime.UtcNow.AddDays(7);
         var putResp = await owner.PutAsJsonAsync($"api/v1/TransportOffers/{offer.Id}", offer);
-        putResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        putResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
 
         using (var scope = _factory.Services.CreateScope())
         {
@@ -193,9 +201,97 @@ public class AdHistoryAndRescheduleTests : IClassFixture<RideShareWebApplication
         }
 
         var pastAfter = await owner.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportOffers/mine?status=past");
-        pastAfter!.Items.Select(x => x.Id).Should().NotContain(offer.Id);
+        pastAfter!.Items.Select(x => x.Id).Should().Contain(offer.Id);
 
         var activeAfter = await owner.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportOffers/mine?status=active");
-        activeAfter!.Items.Select(x => x.Id).Should().Contain(offer.Id);
+        activeAfter!.Items.Select(x => x.Id).Should().NotContain(offer.Id);
+
+        // Invalid status query parameter on /mine returns 400 ValidationProblemDetails
+        var invalidNeedStatusResp = await owner.GetAsync("api/v1/TransportNeeds/mine?status=invalid");
+        invalidNeedStatusResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        invalidNeedStatusResp.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
+        var invalidNeedStatusProblem = await invalidNeedStatusResp.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ValidationProblemDetails>();
+        invalidNeedStatusProblem!.Errors.Should().ContainKey("status");
+
+        var invalidOfferStatusResp = await owner.GetAsync("api/v1/TransportOffers/mine?status=bogus");
+        invalidOfferStatusResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        invalidOfferStatusResp.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
+        var invalidOfferStatusProblem = await invalidOfferStatusResp.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ValidationProblemDetails>();
+        invalidOfferStatusProblem!.Errors.Should().ContainKey("status");
+    }
+
+    [Fact]
+    public async Task MyAds_PopulatesPendingRequestCountAndUnreadMessageCount_WithoutLeakingToPublicAds()
+    {
+        var driver = await CreateAuthenticatedClientAsync($"myads_drv_{Guid.NewGuid():N}@test.com");
+        var passenger = await CreateAuthenticatedClientAsync($"myads_pas_{Guid.NewGuid():N}@test.com");
+
+        var offerResp = await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            AvailableSeatCount = 3,
+            Price = 15,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3),
+            StartLocation = MakeLocation("Tallinn", "Viru 1"),
+            DestinationLocation = MakeLocation("Tartu", "Raekoja 1"),
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111MYA" }
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var needResp = await passenger.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            PersonCount = 1,
+            Price = 12,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(4),
+            StartLocation = MakeLocation("Pärnu", "Rüütli 1"),
+            DestinationLocation = MakeLocation("Tallinn", "Viru 2")
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need = (await needResp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+
+        // Passenger requests driver's offer and sends 2 unread messages
+        var reqMatch = (await (await passenger.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await passenger.PostAsJsonAsync($"api/v1/Transports/{reqMatch.Id}/messages", new SendChatMessageRequest { Content = "Tere 1" }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        (await passenger.PostAsJsonAsync($"api/v1/Transports/{reqMatch.Id}/messages", new SendChatMessageRequest { Content = "Tere 2" }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Driver offers on passenger's need and sends 1 unread message
+        var offerMatch = (await (await driver.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{need.Id}",
+            new OfferForNeedRequest
+            {
+                AvailableSeatCount = 2,
+                Price = 12,
+                Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111MYA" }
+            })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driver.PostAsJsonAsync($"api/v1/Transports/{offerMatch.Id}/messages", new SendChatMessageRequest { Content = "Saabun" }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Owner /mine endpoints include accurate counts
+        var myOffers = await driver.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportOffers/mine");
+        var myOfferItem = myOffers!.Items.Single(i => i.Id == offer.Id);
+        myOfferItem.PendingRequestCount.Should().Be(1);
+        myOfferItem.UnreadMessageCount.Should().Be(2);
+
+        var myNeeds = await passenger.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportNeeds/mine");
+        var myNeedItem = myNeeds!.Items.Single(i => i.Id == need.Id);
+        myNeedItem.PendingRequestCount.Should().Be(1);
+        myNeedItem.UnreadMessageCount.Should().Be(1);
+
+        // Public endpoints never expose pending/unread counts
+        var publicOffers = await passenger.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportOffers?page=1&pageSize=50");
+        var pubOffer = publicOffers!.Items.Single(i => i.Id == offer.Id);
+        pubOffer.PendingRequestCount.Should().Be(0);
+        pubOffer.UnreadMessageCount.Should().Be(0);
+
+        var publicNeeds = await driver.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportNeeds?page=1&pageSize=50");
+        var pubNeed = publicNeeds!.Items.Single(i => i.Id == need.Id);
+        pubNeed.PendingRequestCount.Should().Be(0);
+        pubNeed.UnreadMessageCount.Should().Be(0);
     }
 }

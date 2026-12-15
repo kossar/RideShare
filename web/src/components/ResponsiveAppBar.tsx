@@ -1,14 +1,13 @@
 import * as React from "react";
 import { useContext } from "react";
-import {
-  DarkModeRounded as DarkModeRoundedIcon,
-  DirectionsCarRounded as DirectionsCarRoundedIcon,
-  LightModeRounded as LightModeRoundedIcon,
-  Menu as MenuIcon,
-} from "@mui/icons-material";
+import DarkModeRoundedIcon from "@mui/icons-material/DarkModeRounded";
+import DirectionsCarRoundedIcon from "@mui/icons-material/DirectionsCarRounded";
+import LightModeRoundedIcon from "@mui/icons-material/LightModeRounded";
+import MenuIcon from "@mui/icons-material/Menu";
 import {
   AppBar,
   Avatar,
+  Badge,
   Box,
   Button,
   ButtonGroup,
@@ -33,8 +32,11 @@ import { useTranslation } from "react-i18next";
 import { AppContext } from "../context/AppContext";
 import { useThemeMode } from "../context/ThemeContext";
 import { EMPTY_AUTH, isAdminToken } from "../helpers/authStorage";
+import { subscribeUnreadMessagesChanged } from "../helpers/chatEvents";
 import { normalizeLanguage, setAppLanguage, SupportedLanguage } from "../i18n";
 import { AccountService } from "../services/AccountService";
+import { RealtimeService } from "../services/RealtimeService";
+import { TransportService } from "../services/TransportService";
 import NotificationBell from "./notifications/NotificationBell";
 
 const ResponsiveAppBar = () => {
@@ -43,12 +45,52 @@ const ResponsiveAppBar = () => {
   const { mode, toggleColorMode } = useThemeMode();
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [anchorElUser, setAnchorElUser] = React.useState<null | HTMLElement>(null);
+  const [unreadMessagesCount, setUnreadMessagesCount] = React.useState(0);
   const appState = useContext(AppContext);
   const navigate = useNavigate();
 
   const currentLang = normalizeLanguage(i18n.language);
   const isDark = mode === "dark";
   const isAdmin = isAdminToken(appState.auth.token);
+  const authToken = appState.auth.token;
+
+  const fetchUnreadMessagesCount = React.useCallback(async () => {
+    if (!authToken) {
+      setUnreadMessagesCount(0);
+      return;
+    }
+    const res = await TransportService.getConversations(authToken, 1, 1);
+    if (res.ok && res.data) {
+      setUnreadMessagesCount(res.data.totalUnreadCount ?? 0);
+    }
+  }, [authToken]);
+
+  React.useEffect(() => {
+    if (!authToken) {
+      setUnreadMessagesCount(0);
+      return;
+    }
+
+    void fetchUnreadMessagesCount();
+
+    const unsubNotifs = RealtimeService.subscribeNotifications(authToken, (notification) => {
+      if (notification.type === "ChatMessageReceived") {
+        void fetchUnreadMessagesCount();
+      }
+    });
+    const unsubReconnect = RealtimeService.onReconnected(() => {
+      void fetchUnreadMessagesCount();
+    });
+    const unsubLocalRead = subscribeUnreadMessagesChanged(() => {
+      void fetchUnreadMessagesCount();
+    });
+
+    return () => {
+      unsubNotifs();
+      unsubReconnect();
+      unsubLocalRead();
+    };
+  }, [authToken, fetchUnreadMessagesCount]);
 
   const handleLanguageChange = (lang: SupportedLanguage) => {
     void setAppLanguage(lang);
@@ -167,9 +209,9 @@ const ResponsiveAppBar = () => {
   return (
     <AppBar position="sticky" color="default">
       <Container maxWidth="xl">
-        <Toolbar disableGutters sx={{ minHeight: { xs: 60, md: 68 }, gap: 1 }}>
+        <Toolbar disableGutters sx={{ minHeight: { xs: 60, md: 68 }, gap: { xs: 0.5, sm: 1 } }}>
           {/* Mobile menu button */}
-          <Box sx={{ display: { xs: "flex", md: "none" } }}>
+          <Box sx={{ display: { xs: "flex", md: "none" }, flexShrink: 0 }}>
             <IconButton
               size="medium"
               aria-label={t("nav.openNavMenu")}
@@ -195,6 +237,8 @@ const ResponsiveAppBar = () => {
               color: "text.primary",
               mr: { md: 3 },
               flexGrow: { xs: 1, md: 0 },
+              minWidth: 0,
+              overflow: "hidden",
             }}
           >
             <Box
@@ -202,6 +246,7 @@ const ResponsiveAppBar = () => {
                 display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",
+                flexShrink: 0,
                 width: 34,
                 height: 34,
                 borderRadius: 2,
@@ -211,7 +256,13 @@ const ResponsiveAppBar = () => {
             >
               <DirectionsCarRoundedIcon fontSize="small" />
             </Box>
-            <Typography variant="h6" noWrap component="span" fontWeight={800}>
+            <Typography
+              variant="h6"
+              noWrap
+              component="span"
+              fontWeight={800}
+              sx={{ minWidth: 0, fontSize: { xs: "1rem", sm: "1.25rem" } }}
+            >
               {t("common.brand")}
             </Typography>
           </Box>
@@ -270,6 +321,27 @@ const ResponsiveAppBar = () => {
                     <ListItem disablePadding>
                       <ListItemButton component={NavLink} to="/my-schedule">
                         <ListItemText primary={t("nav.mySchedule")} />
+                      </ListItemButton>
+                    </ListItem>
+                    <ListItem disablePadding>
+                      <ListItemButton
+                        component={NavLink}
+                        to="/messages"
+                        aria-label={
+                          unreadMessagesCount > 0
+                            ? t("nav.messagesUnreadAria", { count: unreadMessagesCount })
+                            : undefined
+                        }
+                      >
+                        <ListItemText primary={t("nav.messages")} />
+                        {unreadMessagesCount > 0 ? (
+                          <Badge
+                            badgeContent={unreadMessagesCount}
+                            color="error"
+                            max={99}
+                            sx={{ "& .MuiBadge-badge": { position: "static", transform: "none" } }}
+                          />
+                        ) : null}
                       </ListItemButton>
                     </ListItem>
                     <ListItem disablePadding>
@@ -394,14 +466,36 @@ const ResponsiveAppBar = () => {
               {t("nav.offers")}
             </Button>
             {appState.auth.token !== null ? (
-              <Button
-                component={NavLink}
-                to="/my-schedule"
-                onClick={handleCloseNavMenu}
-                sx={navLinkSx}
-              >
-                {t("nav.mySchedule")}
-              </Button>
+              <>
+                <Button
+                  component={NavLink}
+                  to="/my-schedule"
+                  onClick={handleCloseNavMenu}
+                  sx={navLinkSx}
+                >
+                  {t("nav.mySchedule")}
+                </Button>
+                <Button
+                  component={NavLink}
+                  to="/messages"
+                  onClick={handleCloseNavMenu}
+                  sx={navLinkSx}
+                  aria-label={
+                    unreadMessagesCount > 0
+                      ? t("nav.messagesUnreadAria", { count: unreadMessagesCount })
+                      : undefined
+                  }
+                >
+                  <Badge
+                    badgeContent={unreadMessagesCount}
+                    color="error"
+                    max={99}
+                    sx={{ "& .MuiBadge-badge": { right: -6, top: 2 } }}
+                  >
+                    {t("nav.messages")}
+                  </Badge>
+                </Button>
+              </>
             ) : null}
             {isAdmin ? (
               <Button component={NavLink} to="/admin" onClick={handleCloseNavMenu} sx={navLinkSx}>
@@ -414,7 +508,12 @@ const ResponsiveAppBar = () => {
           </Stack>
 
           {/* Right-side controls: notifications, theme toggle, language switcher, auth/user menu */}
-          <Stack direction="row" spacing={1} alignItems="center">
+          <Stack
+            direction="row"
+            spacing={{ xs: 0.75, sm: 1 }}
+            alignItems="center"
+            sx={{ flexShrink: 0 }}
+          >
             {appState.auth.token !== null ? <NotificationBell jwt={appState.auth.token} /> : null}
             <Tooltip title={themeToggleLabel}>
               <IconButton

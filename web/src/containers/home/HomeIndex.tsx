@@ -12,8 +12,10 @@ import {
 import { useTheme } from "@mui/material/styles";
 import { useTranslation } from "react-i18next";
 import { AppContext } from "../../context/AppContext";
+import HomeSearchBar from "../../components/home/HomeSearchBar";
 import Welcome from "../../components/home/Welcome";
 import CardContainer from "../../components/card/CardContainer";
+import MobileNextRideCard from "../../components/schedule/MobileNextRideCard";
 import UpcomingRidesSidebar from "../../components/schedule/UpcomingRidesSidebar";
 import type { TransportAdListModel } from "../../api/types";
 import { BaseService } from "../../services/BaseService";
@@ -57,11 +59,14 @@ const HomeIndex = () => {
   }, [auth.token, reloadTick, connectivityRetryTick]);
 
   const showSidebar = Boolean(auth.token) && isDesktop;
+  const showMobileNextRide = Boolean(auth.token) && !isDesktop;
 
   return (
     <>
       {auth.token === null ? <Welcome /> : null}
       <Container maxWidth={auth.token ? "lg" : "md"} component="div" sx={{ my: 3 }}>
+        <HomeSearchBar />
+        {showMobileNextRide ? <MobileNextRideCard /> : null}
         <Grid container spacing={3}>
           <Grid item xs={12} lg={showSidebar ? 8 : 12}>
             <Typography variant="h4" component={auth.token ? "h1" : "h2"} mt={1}>
@@ -87,7 +92,7 @@ const HomeIndex = () => {
                     </Button>
                   }
                 >
-                  {loadError || t("errors.serverUnreachable")}
+                  {loadError || t("errors.requestFailed")}
                 </Alert>
               )
             ) : items.length === 0 ? (

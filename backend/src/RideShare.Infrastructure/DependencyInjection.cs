@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using RideShare.Application.Common;
 using RideShare.Application.Interfaces;
 using RideShare.Infrastructure.Persistence;
 using RideShare.Infrastructure.Repositories;
@@ -16,8 +17,25 @@ public static class DependencyInjection
             options.UseNpgsql(configuration.GetConnectionString("Connection")));
 
         services.AddSingleton<NominatimGeocodingCache>();
+        services.AddSingleton<IIdempotencyStore, IdempotencyStore>();
+        services.AddScoped<IIdempotencyMutationState, IdempotencyMutationState>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IAccountDataExportRepository, AccountDataExportRepository>();
+        services.AddScoped<IIdentityAdminGateway, IdentityAdminGateway>();
+        services.AddScoped<IIdentityAccountGateway, IdentityAccountGateway>();
+        services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
+        services.AddScoped<IJwtTokenService, JwtTokenService>();
+        services.AddSingleton<RefreshTokenGraceCache>();
+        services.AddSingleton<IRefreshTokenGraceCache>(sp => sp.GetRequiredService<RefreshTokenGraceCache>());
+        services.Configure<FrontendOptions>(options =>
+        {
+            configuration.GetSection(FrontendOptions.SectionName).Bind(options);
+            if (string.IsNullOrWhiteSpace(options.BaseUrl))
+            {
+                options.BaseUrl = configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()?.FirstOrDefault();
+            }
+        });
+        services.AddSingleton<IFrontendUrlProvider, FrontendUrlProvider>();
 
         services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
         var emailProvider = configuration[$"{EmailOptions.SectionName}:Provider"];
@@ -38,6 +56,10 @@ public static class DependencyInjection
         services.AddHostedService<EmailBackgroundService>();
         services.Configure<RideCompletionOptions>(configuration.GetSection(RideCompletionOptions.SectionName));
         services.AddHostedService<RideCompletionBackgroundService>();
+        services.Configure<DepartureReminderOptions>(configuration.GetSection(DepartureReminderOptions.SectionName));
+        services.AddHostedService<DepartureReminderBackgroundService>();
+        services.Configure<IdempotencyCleanupOptions>(configuration.GetSection(IdempotencyCleanupOptions.SectionName));
+        services.AddHostedService<IdempotencyCleanupBackgroundService>();
         services.AddHostedService<FaqSeedingHostedService>();
 
         var nominatimBaseUrl = configuration["Geocoding:BaseUrl"];

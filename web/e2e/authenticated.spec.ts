@@ -1,5 +1,11 @@
 import { expect, Page, test } from "@playwright/test";
-import { attachErrorTrackers, createMockJwt, mockExternalAssets } from "./helpers";
+import {
+  attachErrorTrackers,
+  createMockJwt,
+  expectFitsViewportWidth,
+  expectNoHorizontalOverflow,
+  mockExternalAssets,
+} from "./helpers";
 
 interface MockVehicle {
   id: string;
@@ -282,8 +288,9 @@ async function setupAuthenticatedMockApi(page: Page) {
       return json(200, {
         token: MOCK_JWT,
         refreshToken: "mock-refresh-token",
-        firstname: "Mari",
-        lastname: "Tamm",
+        expiresAt: "2027-01-01T00:00:00Z",
+        firstName: "Mari",
+        lastName: "Tamm",
       });
     }
 
@@ -359,7 +366,20 @@ async function setupAuthenticatedMockApi(page: Page) {
 
     if (path === "/Transports/Latest" && method === "GET") {
       const active = state.needs.filter((n) => new Date(n.startAt).getTime() > Date.now());
-      return json(200, active.map((n) => toListModel(n, true)));
+      return json(
+        200,
+        active.map((n) => toListModel(n, true))
+      );
+    }
+
+    if (path === "/Transports/schedule" && method === "GET") {
+      return json(200, {
+        items: [],
+        page: 1,
+        pageSize: 5,
+        totalCount: 0,
+        totalPages: 1,
+      });
     }
 
     if (path === "/TransportNeeds/mine" && method === "GET") {
@@ -404,8 +424,8 @@ async function setupAuthenticatedMockApi(page: Page) {
       const body = request.postDataJSON() as Record<string, unknown>;
       const findLocation = (id: unknown) =>
         typeof id === "string"
-          ? state.locations.find((l) => l.id === id) ??
-            state.createdLocations.find((l) => l.id === id)
+          ? (state.locations.find((l) => l.id === id) ??
+            state.createdLocations.find((l) => l.id === id))
           : undefined;
       const startLoc = findLocation(body.startLocationId) ?? (body.startLocation as MockLocation);
       const destLoc =
@@ -465,8 +485,8 @@ async function setupAuthenticatedMockApi(page: Page) {
       const body = request.postDataJSON() as Record<string, unknown>;
       const findLocation = (id: unknown) =>
         typeof id === "string"
-          ? state.locations.find((l) => l.id === id) ??
-            state.createdLocations.find((l) => l.id === id)
+          ? (state.locations.find((l) => l.id === id) ??
+            state.createdLocations.find((l) => l.id === id))
           : undefined;
       const startLoc = findLocation(body.startLocationId) ?? (body.startLocation as MockLocation);
       const destLoc =
@@ -543,7 +563,15 @@ async function setupAuthenticatedMockApi(page: Page) {
     const getMatchesForNeed = path.match(/^\/Transports\/for-need\/([^/]+)$/);
     if (getMatchesForNeed && method === "GET") {
       const needId = getMatchesForNeed[1];
-      return json(200, state.matchesByNeed[needId] ?? []);
+      const matches = state.matchesByNeed[needId] ?? [];
+      return json(200, {
+        items: matches,
+        page: 1,
+        pageSize: 50,
+        totalCount: matches.length,
+        totalPages: 1,
+        hasMore: false,
+      });
     }
 
     const offerForNeed = path.match(/^\/Transports\/offer-for-need\/([^/]+)$/);
@@ -680,19 +708,33 @@ async function seedAuthInBrowser(page: Page) {
 }
 
 test.describe("Authenticated RideShare user journeys", () => {
-  test("login persists auth session and displays authenticated navigation", async ({ page }) => {
+  test("login persists auth session and displays authenticated navigation", async ({
+    page,
+    isMobile,
+  }) => {
     const { pageErrors, consoleErrors } = attachErrorTrackers(page);
     await setupAuthenticatedMockApi(page);
 
     await page.goto("/identity/login");
+    await expectNoHorizontalOverflow(page, "Login page");
     await page.locator("#login-email").fill("mari@rideshare.ee");
     await page.locator("#login-password").fill("Password1!");
     await page.getByRole("button", { name: "Logi sisse" }).click();
 
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByRole("button", { name: "Kasutaja menüü" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Kasutaja menüü" })).toContainText("Mari");
-    await expect(page.getByRole("link", { name: "Minu plaan" })).toBeVisible();
+    await expectNoHorizontalOverflow(page, "Authenticated home");
+    if (isMobile) {
+      await page.getByRole("button", { name: "Ava navigeerimismenüü" }).click();
+      await expect(page.getByRole("link", { name: "Minu plaan" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Sõnumid" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Minu kuulutused" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Minu profiil" })).toBeVisible();
+      await page.keyboard.press("Escape");
+    } else {
+      await expect(page.getByRole("button", { name: "Kasutaja menüü" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Kasutaja menüü" })).toContainText("Mari");
+      await expect(page.getByRole("link", { name: "Minu plaan" })).toBeVisible();
+    }
 
     const storedAuth = await page.evaluate(() => window.localStorage.getItem("rideshare_auth"));
     expect(storedAuth).toContain(MOCK_JWT);
@@ -701,7 +743,10 @@ test.describe("Authenticated RideShare user journeys", () => {
     expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);
   });
 
-  test("create ride need through multi-step wizard and see it in listings", async ({ page }) => {
+  test("create ride need through multi-step wizard and see it in listings", async ({
+    page,
+    isMobile,
+  }) => {
     const { pageErrors, consoleErrors } = attachErrorTrackers(page);
     await setupAuthenticatedMockApi(page);
     await seedAuthInBrowser(page);
@@ -709,33 +754,59 @@ test.describe("Authenticated RideShare user journeys", () => {
     await page.goto("/transportneeds/create");
 
     // Step 1: Start location
+    await expectNoHorizontalOverflow(page, "Need wizard Step 1");
+    await expectFitsViewportWidth(
+      page.getByRole("button", { name: "Järgmine" }),
+      page,
+      "Need wizard Step 1 Next CTA"
+    );
     await page.locator("#city").fill("Kuressaare");
     await page.locator("#address").fill("Lossi 1");
     await page.getByRole("button", { name: "Järgmine" }).click();
 
     // Step 2: Destination location
+    await expectNoHorizontalOverflow(page, "Need wizard Step 2");
+    await expectFitsViewportWidth(
+      page.getByRole("button", { name: "Järgmine" }),
+      page,
+      "Need wizard Step 2 Next CTA"
+    );
     await page.locator("#city").fill("Haapsalu");
     await page.locator("#address").fill("Posti 10");
     await page.getByRole("button", { name: "Järgmine" }).click();
 
     // Step 3: Ride details + DateTimePicker + preferences
+    await expectNoHorizontalOverflow(page, "Need wizard Step 3");
     await page.locator("#person-count").fill("2");
     await page.locator("#price").fill("14");
     await page.locator("#comment").fill("Mugav reis");
 
-    const dateInput = page.getByLabel(/Algusaeg/i);
-    await dateInput.click();
-    await dateInput.pressSequentially("200520271030");
+    if (isMobile) {
+      await page.getByRole("button", { name: "Homme hommikul" }).click();
+    } else {
+      const dateInput = page.getByLabel(/Algusaeg/i);
+      await dateInput.click();
+      await dateInput.pressSequentially("200520271030");
+    }
 
     await page.getByRole("button", { name: "Väike pagas" }).click();
+    await expectFitsViewportWidth(
+      page.getByRole("button", { name: "Järgmine" }),
+      page,
+      "Need wizard Step 3 Next CTA"
+    );
     await page.getByRole("button", { name: "Järgmine" }).click();
 
     // Step 4: Review & submit
+    await expectNoHorizontalOverflow(page, "Need wizard Step 4");
     await expect(page.getByText(/Kuressaare/)).toBeVisible();
     await expect(page.getByText(/Haapsalu/)).toBeVisible();
-    await page.getByRole("button", { name: "Lõpeta ja salvesta" }).click();
+    const finishBtn = page.getByRole("button", { name: "Lõpeta ja salvesta" });
+    await expectFitsViewportWidth(finishBtn, page, "Need wizard Step 4 Finish CTA");
+    await finishBtn.click();
 
     await expect(page).toHaveURL(/\/transportneeds$/);
+    await expectNoHorizontalOverflow(page, "Need listings after create");
     await expect(page.getByText("Kuressaare")).toBeVisible();
     await expect(page.getByText("Haapsalu")).toBeVisible();
 
@@ -793,6 +864,7 @@ test.describe("Authenticated RideShare user journeys", () => {
     await seedAuthInBrowser(page);
 
     await page.goto("/my-ads");
+    await expectNoHorizontalOverflow(page, "My Ads");
     await page.getByRole("tab", { name: "Ajalugu / Aegunud" }).click();
     await expect(page.getByText("Rakvere → Narva")).toBeVisible();
 
@@ -800,7 +872,7 @@ test.describe("Authenticated RideShare user journeys", () => {
     await expect(page).toHaveURL(new RegExp(`/transportneeds/${state.expiredNeedId}\\?edit=1$`));
     await expect(page.getByText(/See kuulutus on aegunud/i)).toBeVisible();
 
-    await page.getByLabel(/Algusaeg/i).fill("2027-07-20T14:30");
+    await page.getByRole("button", { name: "Homme hommikul" }).click();
     await page.getByRole("button", { name: "Salvesta" }).click();
 
     await expect(page.getByText("Kuulutus on uuendatud.")).toBeVisible();
@@ -854,6 +926,7 @@ test.describe("Authenticated RideShare user journeys", () => {
 
   test("faster ride offer posting with saved location chips, route swap, time preset, and return trip", async ({
     page,
+    isMobile,
   }) => {
     const { pageErrors, consoleErrors } = attachErrorTrackers(page);
     const state = await setupAuthenticatedMockApi(page);
@@ -907,9 +980,20 @@ test.describe("Authenticated RideShare user journeys", () => {
     await page.getByRole("button", { name: "Homme hommikul" }).click();
     await page.getByRole("checkbox", { name: "Lisa ka tagasisõidu kuulutus" }).check();
 
-    const returnDateInput = page.getByLabel(/Tagasisõidu algusaeg/i);
-    await returnDateInput.click();
-    await returnDateInput.pressSequentially("200520281830");
+    if (isMobile) {
+      await page.locator("#return-start-at").click();
+      const pickerDialog = page.getByRole("dialog");
+      await expect(pickerDialog).toBeVisible();
+      await pickerDialog.getByRole("button", { name: "Next month" }).click();
+      const day15 = pickerDialog.getByRole("gridcell", { name: "15", exact: true });
+      await expect(day15).toHaveCount(1);
+      await day15.click();
+      await pickerDialog.getByRole("button", { name: "OK" }).click();
+    } else {
+      const returnDateInput = page.getByLabel(/Tagasisõidu algusaeg/i);
+      await returnDateInput.click();
+      await returnDateInput.pressSequentially("200520281830");
+    }
 
     await page.getByRole("button", { name: "Järgmine" }).click();
 
@@ -919,8 +1003,16 @@ test.describe("Authenticated RideShare user journeys", () => {
 
     await expect(page).toHaveURL(/\/transportoffers$/);
     expect(state.offers).toHaveLength(2);
-    expect(state.offers.some((o) => o.startLocation.city === "Tartu" && o.destinationLocation.city === "Tallinn")).toBe(true);
-    expect(state.offers.some((o) => o.startLocation.city === "Tallinn" && o.destinationLocation.city === "Tartu")).toBe(true);
+    expect(
+      state.offers.some(
+        (o) => o.startLocation.city === "Tartu" && o.destinationLocation.city === "Tallinn"
+      )
+    ).toBe(true);
+    expect(
+      state.offers.some(
+        (o) => o.startLocation.city === "Tallinn" && o.destinationLocation.city === "Tartu"
+      )
+    ).toBe(true);
 
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
     expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);
@@ -942,6 +1034,512 @@ test.describe("Authenticated RideShare user journeys", () => {
     await expect(page.getByText("5", { exact: true })).toBeVisible();
     await expect(page.getByText("Väga usaldusväärne kaasreisija.")).toBeVisible();
     await expect(page.getByText("ott@rideshare.ee")).toHaveCount(0);
+
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
+    expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);
+  });
+
+  test("email verification warning and stacked resend CTA stay visible in mobile viewport after wizard submit", async ({
+    page,
+  }) => {
+    const { pageErrors, consoleErrors } = attachErrorTrackers(page);
+    const state = await setupAuthenticatedMockApi(page);
+    state.locations.push(
+      {
+        id: "saved-loc-1",
+        country: "Eesti",
+        city: "Tallinn",
+        address: "Viru väljak 4",
+        latitude: 59.437,
+        longitude: 24.7536,
+      },
+      {
+        id: "saved-loc-2",
+        country: "Eesti",
+        city: "Tartu",
+        address: "Raekoja plats 1",
+        latitude: 58.378,
+        longitude: 26.729,
+      }
+    );
+    state.vehicles.push({
+      id: "saved-veh-1",
+      make: "Volvo",
+      model: "V60",
+      number: "123ABC",
+    });
+
+    await page.route("**/api/v1/TransportOffers", async (route) => {
+      if (route.request().method().toUpperCase() === "POST") {
+        await route.fulfill({
+          status: 403,
+          contentType: "application/json",
+          body: JSON.stringify({
+            code: "email_verification_required",
+            messages: ["Verify your email first."],
+          }),
+        });
+        return;
+      }
+      await route.fallback();
+    });
+
+    await page.route("**/api/v1/TransportNeeds", async (route) => {
+      if (route.request().method().toUpperCase() === "POST") {
+        await route.fulfill({
+          status: 403,
+          contentType: "application/json",
+          body: JSON.stringify({
+            code: "email_verification_required",
+            messages: ["Verify your email first."],
+          }),
+        });
+        return;
+      }
+      await route.fallback();
+    });
+
+    await seedAuthInBrowser(page);
+
+    // 1. Offer wizard on 375x667 mobile viewport
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.goto("/transportoffers/create");
+
+    await expect(page.locator("#city")).toHaveValue("Tallinn");
+    await page.getByRole("button", { name: "Järgmine" }).click();
+    await expect(page.locator("#city")).toHaveValue("Tartu");
+    await page.getByRole("button", { name: "Järgmine" }).click();
+    await expect(page.locator("#car-number")).toHaveValue("123ABC");
+    await page.getByRole("button", { name: "Järgmine" }).click();
+
+    await page.locator("#seat-count").fill("3");
+    await page.locator("#price").fill("12");
+    await page.getByRole("button", { name: "Homme hommikul" }).click();
+    await page.getByRole("button", { name: "Järgmine" }).click();
+
+    const finishOfferBtn = page.getByRole("button", { name: "Lõpeta ja salvesta" });
+    await finishOfferBtn.scrollIntoViewIfNeeded();
+    await finishOfferBtn.click();
+
+    const offerBannerText = page.getByText(
+      /Palun kinnita enne sõitude lisamist või broneerimist oma e-posti/i
+    );
+    const offerResendBtn = page.getByRole("button", { name: "Saada kinnituskiri uuesti" });
+    await expect(offerBannerText).toBeVisible();
+    await expect(offerResendBtn).toBeVisible();
+
+    const offerTextBox = await offerBannerText.boundingBox();
+    const offerBtnBox = await offerResendBtn.boundingBox();
+    expect(offerTextBox).not.toBeNull();
+    expect(offerBtnBox).not.toBeNull();
+    // Both warning text and resend button are within the 375x667 viewport (below sticky 60px header)
+    expect(offerTextBox!.y).toBeGreaterThanOrEqual(60);
+    expect(offerBtnBox!.y + offerBtnBox!.height).toBeLessThanOrEqual(667);
+    // Resend button stacks cleanly below the warning text without cramped multi-line wrapping
+    expect(offerBtnBox!.y).toBeGreaterThanOrEqual(offerTextBox!.y + offerTextBox!.height - 1);
+    expect(offerBtnBox!.height).toBeLessThanOrEqual(44);
+    const offerOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+    );
+    expect(offerOverflow).toBe(false);
+
+    // 2. Need wizard on 360x740 narrow mobile viewport
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.goto("/transportneeds/create");
+
+    await expect(page.locator("#city")).toHaveValue("Tallinn");
+    await page.getByRole("button", { name: "Järgmine" }).click();
+    await expect(page.locator("#city")).toHaveValue("Tartu");
+    await page.getByRole("button", { name: "Järgmine" }).click();
+
+    await page.locator("#person-count").fill("1");
+    await page.locator("#price").fill("10");
+    await page.getByRole("button", { name: "Homme hommikul" }).click();
+    await page.getByRole("button", { name: "Järgmine" }).click();
+
+    const finishNeedBtn = page.getByRole("button", { name: "Lõpeta ja salvesta" });
+    await finishNeedBtn.scrollIntoViewIfNeeded();
+    await finishNeedBtn.click();
+
+    const needBannerText = page.getByText(
+      /Palun kinnita enne sõitude lisamist või broneerimist oma e-posti/i
+    );
+    const needResendBtn = page.getByRole("button", { name: "Saada kinnituskiri uuesti" });
+    await expect(needBannerText).toBeVisible();
+    await expect(needResendBtn).toBeVisible();
+
+    const needTextBox = await needBannerText.boundingBox();
+    const needBtnBox = await needResendBtn.boundingBox();
+    expect(needTextBox).not.toBeNull();
+    expect(needBtnBox).not.toBeNull();
+    expect(needTextBox!.y).toBeGreaterThanOrEqual(60);
+    expect(needBtnBox!.y + needBtnBox!.height).toBeLessThanOrEqual(740);
+    expect(needBtnBox!.y).toBeGreaterThanOrEqual(needTextBox!.y + needTextBox!.height - 1);
+    expect(needBtnBox!.height).toBeLessThanOrEqual(44);
+    const needOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+    );
+    expect(needOverflow).toBe(false);
+
+    const unexpectedConsoleErrors = consoleErrors.filter((msg) => !msg.includes("403 (Forbidden)"));
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
+    expect(
+      unexpectedConsoleErrors,
+      `Console errors: ${unexpectedConsoleErrors.join("\n")}`
+    ).toEqual([]);
+  });
+
+  test("mobile Offer and Need creation wizards verify no horizontal overflow, visible CTAs, and validation/error banners across steps", async ({
+    page,
+  }) => {
+    const { pageErrors, consoleErrors } = attachErrorTrackers(page);
+    await setupAuthenticatedMockApi(page);
+    await seedAuthInBrowser(page);
+
+    await page.route("**/api/v1/TransportOffers", async (route) => {
+      if (route.request().method().toUpperCase() === "POST") {
+        await route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ messages: ["Serveri viga pakkumise salvestamisel."] }),
+        });
+        return;
+      }
+      await route.fallback();
+    });
+
+    await page.route("**/api/v1/TransportNeeds", async (route) => {
+      if (route.request().method().toUpperCase() === "POST") {
+        await route.fulfill({
+          status: 400,
+          contentType: "application/json",
+          body: JSON.stringify({ messages: ["Vigane sõidusoovi sisend."] }),
+        });
+        return;
+      }
+      await route.fallback();
+    });
+
+    // 1. Offer creation wizard on 375x812 viewport (all 5 steps + field validation + submit error banner)
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto("/transportoffers/create");
+
+    // Step 1: empty validation + layout + CTA check
+    await expectNoHorizontalOverflow(page, "Mobile Offer Step 1");
+    const offerNextBtn = page.getByRole("button", { name: "Järgmine" });
+    await expectFitsViewportWidth(offerNextBtn, page, "Mobile Offer Step 1 Next CTA");
+    await offerNextBtn.click();
+    await expect(page.locator("#city-helper-text")).toBeVisible();
+    await expectNoHorizontalOverflow(page, "Mobile Offer Step 1 validation");
+
+    await page.locator("#city").fill("Tallinn");
+    await page.locator("#address").fill("Viru väljak 1");
+    await offerNextBtn.click();
+
+    // Step 2: identical destination validation + layout + Back/Next CTAs
+    await expectNoHorizontalOverflow(page, "Mobile Offer Step 2");
+    await expectFitsViewportWidth(
+      page.getByRole("button", { name: "Tagasi" }),
+      page,
+      "Mobile Offer Step 2 Back CTA"
+    );
+    await expectFitsViewportWidth(offerNextBtn, page, "Mobile Offer Step 2 Next CTA");
+    await page.locator("#city").fill("Tallinn");
+    await page.locator("#address").fill("Viru väljak 1");
+    await offerNextBtn.click();
+    await expect(page.getByText("Sihtkoht peab erinema alguskohast")).toBeVisible();
+    await expectNoHorizontalOverflow(page, "Mobile Offer Step 2 identical-route error");
+
+    await page.locator("#city").fill("Tartu");
+    await page.locator("#address").fill("Raekoja plats 1");
+    await offerNextBtn.click();
+
+    // Step 3: vehicle validation + layout + CTAs
+    await expectNoHorizontalOverflow(page, "Mobile Offer Step 3");
+    await expectFitsViewportWidth(offerNextBtn, page, "Mobile Offer Step 3 Next CTA");
+    await offerNextBtn.click();
+    await expect(page.locator("#car-number-helper-text")).toBeVisible();
+    await expectNoHorizontalOverflow(page, "Mobile Offer Step 3 validation");
+
+    await page.locator("#car-number").fill("123ABC");
+    await offerNextBtn.click();
+
+    // Step 4: details validation + layout + CTAs
+    await expectNoHorizontalOverflow(page, "Mobile Offer Step 4");
+    await page.locator("#seat-count").fill("3");
+    await offerNextBtn.click();
+    await expect(page.getByText(/Vali algusaeg|Algusaeg on kohustuslik/i)).toBeVisible();
+    await expectNoHorizontalOverflow(page, "Mobile Offer Step 4 validation");
+
+    await page.getByRole("button", { name: "Homme hommikul" }).click();
+    await expectFitsViewportWidth(offerNextBtn, page, "Mobile Offer Step 4 Next CTA");
+    await offerNextBtn.click();
+
+    // Step 5: review + submit error banner visibility on mobile
+    await expectNoHorizontalOverflow(page, "Mobile Offer Step 5");
+    const offerFinishBtn = page.getByRole("button", { name: "Lõpeta ja salvesta" });
+    await offerFinishBtn.scrollIntoViewIfNeeded();
+    await expectFitsViewportWidth(offerFinishBtn, page, "Mobile Offer Step 5 Finish CTA");
+    await offerFinishBtn.click();
+
+    const offerFeedback = page.getByTestId("wizard-submit-feedback");
+    await expect(offerFeedback).toBeVisible();
+    await expect(offerFeedback.getByRole("alert")).toContainText(
+      "Serveri viga pakkumise salvestamisel."
+    );
+    await expectFitsViewportWidth(offerFeedback, page, "Mobile Offer error banner");
+    await expectNoHorizontalOverflow(page, "Mobile Offer Step 5 error banner");
+
+    // 2. Need creation wizard on 360x800 narrow viewport (all 4 steps + submit error banner)
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto("/transportneeds/create");
+
+    // Step 1
+    await expectNoHorizontalOverflow(page, "Mobile Need Step 1");
+    const needNextBtn = page.getByRole("button", { name: "Järgmine" });
+    await expectFitsViewportWidth(needNextBtn, page, "Mobile Need Step 1 Next CTA");
+    await needNextBtn.click();
+    await expect(page.locator("#city-helper-text")).toBeVisible();
+    await page.locator("#city").fill("Pärnu");
+    await page.locator("#address").fill("Rüütli 14");
+    await needNextBtn.click();
+
+    // Step 2
+    await expectNoHorizontalOverflow(page, "Mobile Need Step 2");
+    await expectFitsViewportWidth(needNextBtn, page, "Mobile Need Step 2 Next CTA");
+    await page.locator("#city").fill("Viljandi");
+    await page.locator("#address").fill("Lossi 5");
+    await needNextBtn.click();
+
+    // Step 3
+    await expectNoHorizontalOverflow(page, "Mobile Need Step 3");
+    await page.locator("#person-count").fill("2");
+    await needNextBtn.click();
+    await expect(page.getByText(/Vali algusaeg|Algusaeg on kohustuslik/i)).toBeVisible();
+    await page.getByRole("button", { name: "Homme hommikul" }).click();
+    await expectFitsViewportWidth(needNextBtn, page, "Mobile Need Step 3 Next CTA");
+    await needNextBtn.click();
+
+    // Step 4: review + submit error banner visibility
+    await expectNoHorizontalOverflow(page, "Mobile Need Step 4");
+    const needFinishBtn = page.getByRole("button", { name: "Lõpeta ja salvesta" });
+    await needFinishBtn.scrollIntoViewIfNeeded();
+    await expectFitsViewportWidth(needFinishBtn, page, "Mobile Need Step 4 Finish CTA");
+    await needFinishBtn.click();
+
+    const needFeedback = page.getByTestId("wizard-submit-feedback");
+    await expect(needFeedback).toBeVisible();
+    await expect(needFeedback.getByRole("alert")).toContainText("Vigane sõidusoovi sisend.");
+    await expectFitsViewportWidth(needFeedback, page, "Mobile Need error banner");
+    await expectNoHorizontalOverflow(page, "Mobile Need Step 4 error banner");
+
+    const unexpectedConsoleErrors = consoleErrors.filter(
+      (msg) => !msg.includes("500 (Internal Server Error)") && !msg.includes("400 (Bad Request)")
+    );
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
+    expect(
+      unexpectedConsoleErrors,
+      `Console errors: ${unexpectedConsoleErrors.join("\n")}`
+    ).toEqual([]);
+  });
+
+  test("profile list rows do not overlap action buttons or overflow on 320px mobile viewport", async ({
+    page,
+  }) => {
+    const expectDisjointBoxes = async (
+      first: ReturnType<Page["locator"]>,
+      second: ReturnType<Page["locator"]>,
+      label: string
+    ) => {
+      await expect(first, `${label}: first element missing`).toBeVisible();
+      await expect(second, `${label}: second element missing`).toBeVisible();
+      const boxA = await first.boundingBox();
+      const boxB = await second.boundingBox();
+      expect(boxA, `${label}: missing first bounding box`).not.toBeNull();
+      expect(boxB, `${label}: missing second bounding box`).not.toBeNull();
+      const separatedHorizontally =
+        boxA!.x + boxA!.width <= boxB!.x + 1 || boxB!.x + boxB!.width <= boxA!.x + 1;
+      const separatedVertically =
+        boxA!.y + boxA!.height <= boxB!.y + 1 || boxB!.y + boxB!.height <= boxA!.y + 1;
+      expect(
+        separatedHorizontally || separatedVertically,
+        `${label}: elements overlap (${JSON.stringify(boxA)} vs ${JSON.stringify(boxB)})`
+      ).toBe(true);
+    };
+
+    const { pageErrors, consoleErrors } = attachErrorTrackers(page);
+    const state = await setupAuthenticatedMockApi(page);
+    state.vehicles.push({
+      id: "veh-mobile-1",
+      make: "Škoda",
+      model: "Octavia Combi Style Plus",
+      number: "999EST",
+    });
+    state.locations.push({
+      id: "loc-mobile-1",
+      country: "Eesti",
+      province: "Harju maakond",
+      city: "Tallinn",
+      address: "A. H. Tammsaare tee 135a",
+      description: "Kaubanduskeskuse peasissepääsu juures",
+    });
+
+    await page.route("**/api/v1/Account/Sessions**", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          items: [
+            {
+              id: "sess-1",
+              deviceName: "Chrome Mobile on Samsung Galaxy S24 Ultra",
+              createdAt: "2026-12-08T01:00:00Z",
+              expiresAt: "2027-03-08T01:00:00Z",
+              isCurrent: false,
+            },
+          ],
+          page: 1,
+          pageSize: 20,
+          totalCount: 1,
+          totalPages: 1,
+        }),
+      });
+    });
+
+    await page.route("**/api/v1/Account/Blocks**", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          items: [
+            {
+              id: "blk-1",
+              blockedUserId: "user-blocked-1",
+              firstName: "Kristjan-Johannes",
+              lastName: "Õunapuu-Võhma",
+              createdAt: "2026-12-07T10:00:00Z",
+              hasUpcomingAcceptedRide: false,
+            },
+          ],
+          page: 1,
+          pageSize: 20,
+          totalCount: 1,
+          totalPages: 1,
+        }),
+      });
+    });
+
+    await page.route("**/api/v1/Alerts/*/matches**", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          items: [
+            {
+              id: "offer-match-mobile-1",
+              startLocationCity: "Kuressaare",
+              destinationLocationCity: "Kohtla-Järve",
+              personSeatCount: 3,
+              remainingSeatCount: 2,
+              price: 18,
+              isTransportNeed: false,
+              startAt: "2027-05-10T10:00:00Z",
+              createdAt: "2026-12-09T00:00:00Z",
+              userCanView: true,
+            },
+          ],
+          page: 1,
+          pageSize: 20,
+          totalCount: 1,
+          totalPages: 1,
+        }),
+      });
+    });
+
+    await page.route("**/api/v1/Alerts?**", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          items: [
+            {
+              id: "alert-mobile-1",
+              adType: "Offer",
+              originCity: "Kuressaare",
+              destinationCity: "Kohtla-Järve",
+              matchingActiveCount: 1,
+              isActive: true,
+              createdAt: "2026-12-08T00:00:00Z",
+            },
+          ],
+          page: 1,
+          pageSize: 50,
+          totalCount: 1,
+          totalPages: 1,
+        }),
+      });
+    });
+
+    await seedAuthInBrowser(page);
+    await page.setViewportSize({ width: 320, height: 740 });
+
+    // 1. ActiveSessionsSection on account tab
+    await page.goto("/account/profile");
+    const sessionTitle = page.getByText("Chrome Mobile on Samsung Galaxy S24 Ultra");
+    const revokeBtn = page.getByRole("button", { name: /^Tühista seanss$/i });
+    await expectDisjointBoxes(sessionTitle, revokeBtn, "ActiveSessions row");
+    await expectFitsViewportWidth(revokeBtn, page, "ActiveSessions revoke CTA");
+    await expectNoHorizontalOverflow(page, "Profile account tab (320px)");
+
+    // 2. SavedVehiclesSection
+    await page.goto("/account/profile?tab=vehicles");
+    const vehicleTitle = page.getByText("Škoda Octavia Combi Style Plus");
+    const editVehicleBtn = page.getByRole("button", { name: /Muuda Škoda Octavia Combi Style Plus/i });
+    const deleteVehicleBtn = page.getByRole("button", {
+      name: /Kustuta Škoda Octavia Combi Style Plus/i,
+    });
+    await expectDisjointBoxes(vehicleTitle, editVehicleBtn, "SavedVehicles edit icon");
+    await expectDisjointBoxes(vehicleTitle, deleteVehicleBtn, "SavedVehicles delete icon");
+    await expectDisjointBoxes(editVehicleBtn, deleteVehicleBtn, "SavedVehicles icon pair");
+    await expectFitsViewportWidth(deleteVehicleBtn, page, "SavedVehicles delete CTA");
+    await expectNoHorizontalOverflow(page, "Profile vehicles tab (320px)");
+
+    // 3. SavedLocationsSection
+    await page.goto("/account/profile?tab=locations");
+    const locationTitle = page.getByText("Tallinn, A. H. Tammsaare tee 135a");
+    const editLocationBtn = page.getByRole("button", {
+      name: /Muuda Tallinn, A\. H\. Tammsaare tee 135a/i,
+    });
+    const deleteLocationBtn = page.getByRole("button", {
+      name: /Kustuta Tallinn, A\. H\. Tammsaare tee 135a/i,
+    });
+    await expectDisjointBoxes(locationTitle, editLocationBtn, "SavedLocations edit icon");
+    await expectDisjointBoxes(locationTitle, deleteLocationBtn, "SavedLocations delete icon");
+    await expectDisjointBoxes(editLocationBtn, deleteLocationBtn, "SavedLocations icon pair");
+    await expectFitsViewportWidth(deleteLocationBtn, page, "SavedLocations delete CTA");
+    await expectNoHorizontalOverflow(page, "Profile locations tab (320px)");
+
+    // 4. BlockedUsersSection
+    await page.goto("/account/profile?tab=blocks");
+    const blockedTitle = page.getByText("Kristjan-Johannes Õunapuu-Võhma");
+    const unblockBtn = page.getByRole("button", { name: /Eemalda blokeering/i });
+    await expectDisjointBoxes(blockedTitle, unblockBtn, "BlockedUsers row");
+    await expectFitsViewportWidth(unblockBtn, page, "BlockedUsers unblock CTA");
+    await expectNoHorizontalOverflow(page, "Profile blocks tab (320px)");
+
+    // 5. SavedAlertsSection matches dialog
+    await page.goto("/account/profile?tab=alerts");
+    await page.getByRole("button", { name: /Vaata sobivaid vasteid \(1\)/i }).click();
+    const matchesDialog = page.getByRole("dialog");
+    const matchRoute = matchesDialog
+      .getByRole("listitem")
+      .getByText("Kuressaare → Kohtla-Järve", { exact: true });
+    const matchDetails = matchesDialog.getByRole("listitem").getByText(/18 € · 2 kohta/i);
+    const viewMatchLink = matchesDialog.getByRole("link", { name: /^Vaata$/i });
+    await expectDisjointBoxes(matchRoute, viewMatchLink, "SavedAlerts matches dialog route");
+    await expectDisjointBoxes(matchDetails, viewMatchLink, "SavedAlerts matches dialog details");
+    await expectFitsViewportWidth(viewMatchLink, page, "SavedAlerts matches view CTA");
+    await expectNoHorizontalOverflow(page, "Profile alerts matches dialog (320px)");
 
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
     expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);

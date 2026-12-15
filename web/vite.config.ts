@@ -3,47 +3,55 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig({
   plugins: [react()],
+  resolve: {
+    alias: [
+      {
+        find: /^@mui\/icons-material\/([A-Z][^/]*)$/,
+        replacement: "@mui/icons-material/esm/$1",
+      },
+    ],
+  },
   server: {
     port: 3000,
   },
   build: {
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (!id.includes("node_modules")) {
-            return undefined;
-          }
-          if (id.includes("/leaflet/") || id.includes("\\leaflet\\")) {
-            return "leaflet";
-          }
-          if (
-            id.includes("@mui/x-date-pickers") ||
-            id.includes("/date-fns/") ||
-            id.includes("\\date-fns\\")
-          ) {
-            return "date-pickers";
-          }
-          if (id.includes("@mui/") || id.includes("@emotion/") || id.includes("@popperjs/")) {
-            return "mui";
-          }
-          if (
-            id.includes("react-hook-form") ||
-            id.includes("@hookform/") ||
-            id.includes("/zod/") ||
-            id.includes("\\zod\\")
-          ) {
-            return "forms";
-          }
-          if (
-            id.includes("/react/") ||
-            id.includes("\\react\\") ||
-            id.includes("/react-dom/") ||
-            id.includes("\\react-dom\\") ||
-            id.includes("react-router")
-          ) {
-            return "react-vendor";
-          }
-          return undefined;
+        codeSplitting: {
+          groups: [
+            {
+              name: "react-vendor",
+              test: /[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/,
+              priority: 20,
+            },
+            {
+              name: "mui",
+              test: /[\\/]node_modules[\\/](?:@mui[\\/](?!x-date-pickers)|@emotion[\\/]|@popperjs[\\/])/,
+              priority: 15,
+            },
+            {
+              name: "date-fns",
+              test: /[\\/]node_modules[\\/]date-fns[\\/]/,
+              priority: 15,
+            },
+            {
+              name: "date-pickers",
+              test: /[\\/]node_modules[\\/]@mui[\\/]x-date-pickers[\\/]/,
+              priority: 10,
+              maxSize: 450_000,
+              minSize: 20_000,
+            },
+            {
+              name: "leaflet",
+              test: /[\\/]node_modules[\\/]leaflet[\\/]/,
+              priority: 10,
+            },
+            {
+              name: "forms",
+              test: /[\\/]node_modules[\\/](react-hook-form|@hookform|zod)[\\/]/,
+              priority: 10,
+            },
+          ],
         },
       },
     },
@@ -51,8 +59,9 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "jsdom",
+    pool: "vmThreads",
     setupFiles: "./src/setupTests.ts",
     testTimeout: 15000,
-    exclude: ["**/node_modules/**", "**/dist/**", "**/e2e/**"],
+    exclude: ["**/node_modules/**", "**/dist/**", "**/e2e/**", "**/e2e-fullstack/**"],
   },
 });

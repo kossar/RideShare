@@ -4,12 +4,14 @@ using RideShare.Domain.Enums;
 
 namespace RideShare.Application.DTOs.TransportNeed;
 
-public class CreateUpdateTransportNeedModel
+public class CreateUpdateTransportNeedModel : ITransportNeedRequest
 {
     public Guid? StartLocationId { get; set; }
     public Guid? DestinationLocationId { get; set; }
     public CreateUpdateLocationModel? StartLocation { get; set; }
     public CreateUpdateLocationModel? DestinationLocation { get; set; }
+    public bool? SaveStartLocationToProfile { get; set; }
+    public bool? SaveDestinationLocationToProfile { get; set; }
     public int PersonCount { get; set; }
     public decimal Price { get; set; }
     public bool IsAd { get; set; }

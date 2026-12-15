@@ -3,9 +3,9 @@ using RideShare.Application.DTOs.Vehicle;
 
 namespace RideShare.Application.Validators;
 
-public class CreateUpdateVehicleModelValidator : AbstractValidator<CreateUpdateVehicleModel>
+public abstract class VehicleRequestValidatorBase<T> : AbstractValidator<T> where T : IVehicleRequest
 {
-    public CreateUpdateVehicleModelValidator()
+    protected VehicleRequestValidatorBase()
     {
         RuleFor(x => x.Make)
             .MaximumLength(128)
@@ -15,26 +15,20 @@ public class CreateUpdateVehicleModelValidator : AbstractValidator<CreateUpdateV
             .MaximumLength(128)
             .When(x => x.Model != null);
 
-        RuleFor(x => x.Number)
-            .NotEmpty()
-            .MaximumLength(32);
-    }
-}
+        RuleFor(x => x.Color)
+            .MaximumLength(64)
+            .When(x => x.Color != null);
 
-public class VehicleModelValidator : AbstractValidator<VehicleModel>
-{
-    public VehicleModelValidator()
-    {
-        RuleFor(x => x.Make)
-            .MaximumLength(128)
-            .When(x => x.Make != null);
-
-        RuleFor(x => x.Model)
-            .MaximumLength(128)
-            .When(x => x.Model != null);
+        RuleFor(x => x.DefaultSeatCount)
+            .InclusiveBetween(1, 50)
+            .When(x => x.DefaultSeatCount.HasValue);
 
         RuleFor(x => x.Number)
             .NotEmpty()
             .MaximumLength(32);
     }
 }
+
+public class CreateUpdateVehicleModelValidator : VehicleRequestValidatorBase<CreateUpdateVehicleModel>;
+
+public class UpdateVehicleRequestValidator : VehicleRequestValidatorBase<UpdateVehicleRequest>;

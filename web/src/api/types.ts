@@ -31,36 +31,79 @@ export type AccountDataExportModel =
 export type MessageResponse = ApiSchemas["RideShare.Application.DTOs.Common.Message"];
 
 export type PosterContactModel = ApiSchemas["RideShare.Application.DTOs.Ad.PosterContactModel"];
+export type MatchedStopModel = ApiSchemas["RideShare.Application.DTOs.Ad.MatchedStopModel"];
 export type TransportAdListModel = ApiSchemas["RideShare.Application.DTOs.Ad.TransportAdListModel"];
 export type TransportNeedModel =
   ApiSchemas["RideShare.Application.DTOs.TransportNeed.TransportNeedModel"];
 export type CreateUpdateTransportNeedModel =
   ApiSchemas["RideShare.Application.DTOs.TransportNeed.CreateUpdateTransportNeedModel"];
+export type UpdateTransportNeedRequest =
+  ApiSchemas["RideShare.Application.DTOs.TransportNeed.UpdateTransportNeedRequest"];
 export type TransportOfferModel =
   ApiSchemas["RideShare.Application.DTOs.TransportOffer.TransportOfferModel"];
 export type CreateUpdateTransportOfferModel =
   ApiSchemas["RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel"];
+export type UpdateTransportOfferRequest =
+  ApiSchemas["RideShare.Application.DTOs.TransportOffer.UpdateTransportOfferRequest"];
+export type StopLocationModel =
+  ApiSchemas["RideShare.Application.DTOs.TransportOffer.StopLocationModel"];
 export type CreateUpdateLocationModel =
   ApiSchemas["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
+export type LocationModel = ApiSchemas["RideShare.Application.DTOs.Location.LocationModel"];
+export type MaskedLocationModel =
+  ApiSchemas["RideShare.Application.DTOs.Location.MaskedLocationModel"];
 export type GeocodeSuggestionModel =
   ApiSchemas["RideShare.Application.DTOs.Location.GeocodeSuggestionModel"];
 export type VehicleModel = ApiSchemas["RideShare.Application.DTOs.Vehicle.VehicleModel"];
+export type MaskedVehicleModel =
+  ApiSchemas["RideShare.Application.DTOs.Vehicle.MaskedVehicleModel"];
 export type CreateUpdateVehicleModel =
   ApiSchemas["RideShare.Application.DTOs.Vehicle.CreateUpdateVehicleModel"];
+export type UpdateVehicleRequest =
+  ApiSchemas["RideShare.Application.DTOs.Vehicle.UpdateVehicleRequest"];
 
 export type TransportMatchModel =
   ApiSchemas["RideShare.Application.DTOs.Transport.TransportMatchModel"];
+export type RideCheckInModel = ApiSchemas["RideShare.Application.DTOs.Transport.RideCheckInModel"];
+export type CheckInTransportRequest =
+  ApiSchemas["RideShare.Application.DTOs.Transport.CheckInTransportRequest"];
+export type RideCheckInUpdatedEvent =
+  ApiSchemas["RideShare.Application.DTOs.Transport.RideCheckInUpdatedEvent"];
 export type CancelTransportRequest =
   ApiSchemas["RideShare.Application.DTOs.Transport.CancelTransportRequest"];
+export type ReportNoShowRequest =
+  ApiSchemas["RideShare.Application.DTOs.Transport.ReportNoShowRequest"];
+export type DisputeNoShowRequest =
+  ApiSchemas["RideShare.Application.DTOs.Transport.DisputeNoShowRequest"];
 export type ScheduleItemModel =
   ApiSchemas["RideShare.Application.DTOs.Transport.ScheduleItemModel"];
+export type ScheduleNeedsActionCountModel =
+  ApiSchemas["RideShare.Application.DTOs.Transport.ScheduleNeedsActionCountModel"];
 export type OfferForNeedRequest =
   ApiSchemas["RideShare.Application.DTOs.Transport.OfferForNeedRequest"];
 export type RequestForOfferRequest =
   ApiSchemas["RideShare.Application.DTOs.Transport.RequestForOfferRequest"];
+export type UpdateTransportRequest =
+  ApiSchemas["RideShare.Application.DTOs.Transport.UpdateTransportRequest"];
 export type ChatMessageModel = ApiSchemas["RideShare.Application.DTOs.Transport.ChatMessageModel"];
+export type ChatMessagesResponse =
+  ApiSchemas["RideShare.Application.DTOs.Transport.ChatMessagesResponse"];
+export type ConversationSummaryModel =
+  ApiSchemas["RideShare.Application.DTOs.Transport.ConversationSummaryModel"];
+export type ConversationsResponse =
+  ApiSchemas["RideShare.Application.DTOs.Transport.ConversationsResponse"];
+export type BroadcastOfferMessageResponse =
+  ApiSchemas["RideShare.Application.DTOs.Transport.BroadcastOfferMessageResponse"];
+export type MarkChatMessagesReadResponse =
+  ApiSchemas["RideShare.Application.DTOs.Transport.MarkChatMessagesReadResponse"];
 export type SendChatMessageRequest =
   ApiSchemas["RideShare.Application.DTOs.Transport.SendChatMessageRequest"];
+export type MatchStatusChangedEvent =
+  ApiSchemas["RideShare.Application.DTOs.Transport.MatchStatusChangedEvent"];
+export type TripShareLinkModel =
+  ApiSchemas["RideShare.Application.DTOs.Transport.TripShareLinkModel"];
+export type PublicTripShareModel =
+  ApiSchemas["RideShare.Application.DTOs.Transport.PublicTripShareModel"];
 
 export type FaqItemModel = ApiSchemas["RideShare.Application.DTOs.Faq.FaqItemModel"];
 export type CreateUpdateFaqRequest =
@@ -87,6 +130,10 @@ export type RegisterDeviceRequest =
 export type SavedAlertModel = ApiSchemas["RideShare.Application.DTOs.Alert.SavedAlertModel"];
 export type CreateSavedAlertRequest =
   ApiSchemas["RideShare.Application.DTOs.Alert.CreateSavedAlertRequest"];
+export type UpdateSavedAlertRequest =
+  ApiSchemas["RideShare.Application.DTOs.Alert.UpdateSavedAlertRequest"];
+export type SetSavedAlertActiveRequest =
+  ApiSchemas["RideShare.Application.DTOs.Alert.SetSavedAlertActiveRequest"];
 
 export type CreateReviewRequest =
   ApiSchemas["RideShare.Application.DTOs.Review.CreateReviewRequest"];
@@ -96,6 +143,7 @@ export type UserRatingSummaryModel =
 
 export type CreateReportRequest =
   ApiSchemas["RideShare.Application.DTOs.Moderation.CreateReportRequest"];
+export type ReportCategory = CreateReportRequest["category"];
 export type ResolveReportRequest =
   ApiSchemas["RideShare.Application.DTOs.Moderation.ResolveReportRequest"];
 export type ReportModel = ApiSchemas["RideShare.Application.DTOs.Moderation.ReportModel"];

@@ -103,7 +103,7 @@ describe("ActiveSessionsSection", () => {
       statusCode: 204,
     });
 
-    render(
+    const { container } = render(
       <AppContextProvider
         value={{
           auth: { token: "jwt-123", refreshToken: "rt-123", firstname: "Mari", lastname: "Tamm" },
@@ -115,6 +115,7 @@ describe("ActiveSessionsSection", () => {
     );
 
     expect(await screen.findByText("Chrome on Windows")).toBeInTheDocument();
+    expect(container.querySelector(".MuiListItemSecondaryAction-root")).toBeNull();
     expect(screen.getByText(/Praegune seade/i)).toBeInTheDocument();
     expect(screen.getByText("Safari on iPhone")).toBeInTheDocument();
     expect(screen.getByText("Firefox on Linux")).toBeInTheDocument();

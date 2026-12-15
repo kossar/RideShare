@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Notification;
 using RideShare.Application.Interfaces;
@@ -9,8 +10,6 @@ namespace RideShare.Application.Services;
 
 public class NotificationService : INotificationService
 {
-    private const int DefaultLimit = 30;
-    private const int MaxLimit = 100;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IEmailSender _emailSender;
     private readonly ILogger<NotificationService> _logger;
@@ -33,17 +32,29 @@ public class NotificationService : INotificationService
 
     public async Task<NotificationsResponse> GetForUserAsync(
         Guid userId,
-        int limit = DefaultLimit,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        bool unreadOnly = false,
         CancellationToken cancellationToken = default)
     {
-        var clampedLimit = limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
-        var items = await _unitOfWork.Notifications.GetForUserAsync(userId, clampedLimit, cancellationToken);
-        var unreadCount = await _unitOfWork.Notifications.GetUnreadCountAsync(userId, cancellationToken);
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+        var paged = await _unitOfWork.Notifications.GetForUserAsync(
+            userId,
+            normalizedPage,
+            normalizedPageSize,
+            unreadOnly,
+            cancellationToken);
+        var unreadCount = unreadOnly
+            ? paged.TotalCount
+            : await _unitOfWork.Notifications.GetUnreadCountAsync(userId, cancellationToken);
 
         return new NotificationsResponse
         {
-            Items = items,
-            UnreadCount = unreadCount
+            Items = paged.Items,
+            UnreadCount = unreadCount,
+            Page = paged.Page,
+            PageSize = paged.PageSize,
+            TotalCount = paged.TotalCount
         };
     }
 
@@ -94,7 +105,12 @@ public class NotificationService : INotificationService
         CancellationToken cancellationToken = default)
     {
         var stored = await _unitOfWork.NotificationPreferences.GetAllForUserReadOnlyAsync(userId, cancellationToken);
-        return BuildPreferencesResponse(stored.ToDictionary(p => p.NotificationType));
+        var rawLeadMinutes = await _unitOfWork.NotificationPreferences.GetDepartureReminderMinutesRawAsync(
+            userId,
+            cancellationToken);
+        return BuildPreferencesResponse(
+            stored.ToDictionary(p => p.NotificationType),
+            DepartureReminderSchedule.Parse(rawLeadMinutes));
     }
 
     public async Task<NotificationPreferencesResponse> UpdatePreferencesAsync(
@@ -102,39 +118,84 @@ public class NotificationService : INotificationService
         UpdateNotificationPreferencesRequest request,
         CancellationToken cancellationToken = default)
     {
-        var existing = await _unitOfWork.NotificationPreferences.GetAllForUserForUpdateAsync(userId, cancellationToken);
-        var byType = existing.ToDictionary(p => p.NotificationType);
+        const int maxAttempts = 3;
+        Dictionary<ENotificationType, UserNotificationPreference> savedByType;
 
-        foreach (var item in request.Preferences)
+        for (var attempt = 1; ; attempt++)
         {
-            var type = Enum.Parse<ENotificationType>(item.Type.Trim(), ignoreCase: true);
-            if (byType.TryGetValue(type, out var pref))
+            var existing = await _unitOfWork.NotificationPreferences.GetAllForUserForUpdateAsync(userId, cancellationToken);
+            var byType = existing.ToDictionary(p => p.NotificationType);
+
+            foreach (var item in request.Preferences)
             {
-                pref.EmailEnabled = item.EmailEnabled;
-                pref.PushEnabled = item.PushEnabled;
-                pref.InAppEnabled = item.InAppEnabled;
-            }
-            else
-            {
-                pref = new UserNotificationPreference
+                var type = Enum.Parse<ENotificationType>(item.Type.Trim(), ignoreCase: true);
+                if (byType.TryGetValue(type, out var pref))
                 {
-                    Id = Guid.NewGuid(),
-                    UserId = userId,
-                    NotificationType = type,
-                    EmailEnabled = item.EmailEnabled,
-                    PushEnabled = item.PushEnabled,
-                    InAppEnabled = item.InAppEnabled
-                };
-                _unitOfWork.NotificationPreferences.Add(pref);
-                byType[type] = pref;
+                    pref.EmailEnabled = item.EmailEnabled;
+                    pref.PushEnabled = item.PushEnabled;
+                    pref.InAppEnabled = item.InAppEnabled;
+                }
+                else
+                {
+                    pref = new UserNotificationPreference
+                    {
+                        Id = Guid.NewGuid(),
+                        UserId = userId,
+                        NotificationType = type,
+                        EmailEnabled = item.EmailEnabled,
+                        PushEnabled = item.PushEnabled,
+                        InAppEnabled = item.InAppEnabled
+                    };
+                    _unitOfWork.NotificationPreferences.Add(pref);
+                    byType[type] = pref;
+                }
+            }
+
+            try
+            {
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+                savedByType = byType;
+                break;
+            }
+            catch (UniqueConstraintViolationException)
+            {
+                // Detach both failed inserts and any stale tracked rows before reloading committed preferences.
+                foreach (var entity in byType.Values)
+                {
+                    _unitOfWork.Detach(entity);
+                }
+
+                if (attempt >= maxAttempts)
+                {
+                    throw;
+                }
             }
         }
 
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return BuildPreferencesResponse(byType);
+        IReadOnlyList<int> effectiveLeadMinutes;
+        if (request.DepartureReminderMinutes != null)
+        {
+            var serialized = DepartureReminderSchedule.Serialize(request.DepartureReminderMinutes);
+            await _unitOfWork.NotificationPreferences.UpdateDepartureReminderMinutesRawAsync(
+                userId,
+                serialized,
+                DateTime.UtcNow,
+                cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            effectiveLeadMinutes = DepartureReminderSchedule.Normalize(request.DepartureReminderMinutes);
+        }
+        else
+        {
+            var rawLeadMinutes = await _unitOfWork.NotificationPreferences.GetDepartureReminderMinutesRawAsync(
+                userId,
+                cancellationToken);
+            effectiveLeadMinutes = DepartureReminderSchedule.Parse(rawLeadMinutes);
+        }
+
+        return BuildPreferencesResponse(savedByType, effectiveLeadMinutes);
     }
 
-    public async Task NotifyAsync(
+    public Task NotifyAsync(
         Guid recipientUserId,
         ENotificationType type,
         string title,
@@ -143,14 +204,70 @@ public class NotificationService : INotificationService
         Guid? relatedTransportId = null,
         CancellationToken cancellationToken = default)
     {
-        var safeTitle = Truncate(title.Trim(), 160);
-        var safeBody = Truncate(body.Trim(), 512);
+        return NotifyInternalAsync(
+            recipientUserId,
+            type,
+            title,
+            body,
+            template: null,
+            linkUrl,
+            relatedTransportId,
+            cancellationToken);
+    }
+
+    public Task NotifyTemplatedAsync(
+        Guid recipientUserId,
+        ENotificationType type,
+        NotificationTemplate notificationTemplate,
+        string? linkUrl = null,
+        Guid? relatedTransportId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var fallback = NotificationLocalizer.Render(notificationTemplate, SupportedLocales.DefaultLocale);
+        return NotifyInternalAsync(
+            recipientUserId,
+            type,
+            fallback.Title,
+            fallback.Body,
+            notificationTemplate,
+            linkUrl,
+            relatedTransportId,
+            cancellationToken);
+    }
+
+    private async Task NotifyInternalAsync(
+        Guid recipientUserId,
+        ENotificationType type,
+        string fallbackTitle,
+        string fallbackBody,
+        NotificationTemplate? template,
+        string? linkUrl,
+        Guid? relatedTransportId,
+        CancellationToken cancellationToken)
+    {
         var safeLink = string.IsNullOrWhiteSpace(linkUrl) ? null : Truncate(linkUrl.Trim(), 256);
 
         var pref = await _unitOfWork.NotificationPreferences.GetEffectivePreferenceAsync(
             recipientUserId,
             type,
             cancellationToken);
+
+        NotificationRecipientInfo? recipient = null;
+        if (template != null || pref.EmailEnabled)
+        {
+            recipient = await _unitOfWork.Notifications.GetRecipientInfoAsync(recipientUserId, cancellationToken);
+        }
+
+        var recipientLocale = recipient?.PreferredLocale;
+        var rendered = template != null
+            ? NotificationLocalizer.Render(template, recipientLocale)
+            : null;
+        var safeTitle = Truncate((rendered?.Title ?? fallbackTitle).Trim(), 160);
+        var safeBody = Truncate((rendered?.Body ?? fallbackBody).Trim(), 512);
+        var templateKey = template?.TemplateKey;
+        var templateParamsJson = template != null
+            ? NotificationTemplate.SerializeParams(template.Params)
+            : null;
 
         if (pref.InAppEnabled)
         {
@@ -160,35 +277,41 @@ public class NotificationService : INotificationService
                 Type = type,
                 Title = safeTitle,
                 Body = safeBody,
+                TemplateKey = templateKey,
+                TemplateParamsJson = templateParamsJson,
                 LinkUrl = safeLink,
                 RelatedTransportId = relatedTransportId
             };
 
             _unitOfWork.Notifications.Add(entity);
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            try
+            {
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+            catch
+            {
+                _unitOfWork.Detach(entity);
+                throw;
+            }
 
-            await _realtimeNotifier.NotifyNotificationCreatedAsync(
+            await SendRealtimeNotificationSafelyAsync(
                 recipientUserId,
                 ToModel(entity),
                 cancellationToken);
         }
 
-        if (pref.EmailEnabled)
+        if (pref.EmailEnabled
+            && recipient != null
+            && !string.IsNullOrWhiteSpace(recipient.Email))
         {
             await SendEmailSafelyAsync(
                 type,
                 recipientUserId,
-                async ct =>
-                {
-                    var recipient = await _unitOfWork.Notifications.GetRecipientInfoAsync(recipientUserId, ct);
-                    return recipient == null || string.IsNullOrWhiteSpace(recipient.Email)
-                        ? null
-                        : new EmailMessage(
-                            recipient.Email,
-                            recipient.FullName,
-                            $"[Tahan Küüti] {safeTitle}",
-                            safeBody);
-                },
+                _ => Task.FromResult<EmailMessage?>(new EmailMessage(
+                    recipient.Email,
+                    recipient.FullName,
+                    $"[Tahan Küüti] {safeTitle}",
+                    safeBody)),
                 cancellationToken);
         }
 
@@ -197,26 +320,48 @@ public class NotificationService : INotificationService
             var targets = await _unitOfWork.UserDevices.GetPushTargetsForUserAsync(recipientUserId, cancellationToken);
             foreach (var target in targets)
             {
+                var pushRendered = template != null
+                    ? NotificationLocalizer.Render(
+                        template,
+                        SupportedLocales.ResolveEffectiveLocale(target.Locale, recipientLocale))
+                    : null;
+                var pushTitle = Truncate((pushRendered?.Title ?? safeTitle).Trim(), 160);
+                var pushBody = Truncate((pushRendered?.Body ?? safeBody).Trim(), 512);
+
                 await SendPushSafelyAsync(
                     type,
                     new PushNotificationMessage(
                         target.UserId,
                         target.Platform,
                         target.PushToken,
-                        safeTitle,
-                        safeBody,
+                        pushTitle,
+                        pushBody,
                         safeLink,
                         relatedTransportId,
-                        type.ToString()),
+                        type.ToString(),
+                        templateKey,
+                        template?.Params),
                     cancellationToken);
             }
         }
     }
 
-    public async Task NotifyManyAsync(
+    public Task NotifyManyAsync(
         ENotificationType type,
         IReadOnlyList<NotificationRecipientPayload> recipients,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        NotifyManyInternalAsync(type, recipients, cancellationToken);
+
+    public Task NotifyManyTemplatedAsync(
+        ENotificationType type,
+        IReadOnlyList<NotificationRecipientPayload> recipients,
+        CancellationToken cancellationToken = default) =>
+        NotifyManyInternalAsync(type, recipients, cancellationToken);
+
+    private async Task NotifyManyInternalAsync(
+        ENotificationType type,
+        IReadOnlyList<NotificationRecipientPayload> recipients,
+        CancellationToken cancellationToken)
     {
         if (recipients.Count == 0)
         {
@@ -228,6 +373,15 @@ public class NotificationService : INotificationService
             distinctUserIds,
             type,
             cancellationToken);
+
+        var missingLocaleUserIds = recipients
+            .Where(r => r.Template != null && r.PreferredLocale == null)
+            .Select(r => r.RecipientUserId)
+            .Distinct()
+            .ToArray();
+        IReadOnlyDictionary<Guid, string?> dbLocalesByUser = missingLocaleUserIds.Length > 0
+            ? await _unitOfWork.Notifications.GetPreferredLocalesAsync(missingLocaleUserIds, cancellationToken)
+            : new Dictionary<Guid, string?>();
 
         var pushUserIds = distinctUserIds
             .Where(uid => (prefsByUser.GetValueOrDefault(uid) ?? NotificationChannelPreference.Default).PushEnabled)
@@ -255,11 +409,21 @@ public class NotificationService : INotificationService
 
         foreach (var recipient in recipients)
         {
-            var safeTitle = Truncate(recipient.Title.Trim(), 160);
-            var safeBody = Truncate(recipient.Body.Trim(), 512);
+            var recipientLocale = recipient.PreferredLocale
+                ?? dbLocalesByUser.GetValueOrDefault(recipient.RecipientUserId);
+            var rendered = recipient.Template != null
+                ? NotificationLocalizer.Render(recipient.Template, recipientLocale)
+                : null;
+
+            var safeTitle = Truncate((rendered?.Title ?? recipient.Title).Trim(), 160);
+            var safeBody = Truncate((rendered?.Body ?? recipient.Body).Trim(), 512);
             var safeLink = string.IsNullOrWhiteSpace(recipient.LinkUrl)
                 ? null
                 : Truncate(recipient.LinkUrl.Trim(), 256);
+            var templateKey = recipient.Template?.TemplateKey;
+            var templateParamsJson = recipient.Template != null
+                ? NotificationTemplate.SerializeParams(recipient.Template.Params)
+                : null;
 
             var pref = prefsByUser.GetValueOrDefault(recipient.RecipientUserId)
                        ?? NotificationChannelPreference.Default;
@@ -272,6 +436,8 @@ public class NotificationService : INotificationService
                     Type = type,
                     Title = safeTitle,
                     Body = safeBody,
+                    TemplateKey = templateKey,
+                    TemplateParamsJson = templateParamsJson,
                     LinkUrl = safeLink,
                     RelatedTransportId = recipient.RelatedTransportId
                 };
@@ -295,26 +461,48 @@ public class NotificationService : INotificationService
             {
                 foreach (var target in userTargets)
                 {
+                    var pushRendered = recipient.Template != null
+                        ? NotificationLocalizer.Render(
+                            recipient.Template,
+                            SupportedLocales.ResolveEffectiveLocale(target.Locale, recipientLocale))
+                        : null;
+                    var pushTitle = Truncate((pushRendered?.Title ?? safeTitle).Trim(), 160);
+                    var pushBody = Truncate((pushRendered?.Body ?? safeBody).Trim(), 512);
+
                     pushPayloads.Add(new PushNotificationMessage(
                         target.UserId,
                         target.Platform,
                         target.PushToken,
-                        safeTitle,
-                        safeBody,
+                        pushTitle,
+                        pushBody,
                         safeLink,
                         recipient.RelatedTransportId,
-                        type.ToString()));
+                        type.ToString(),
+                        templateKey,
+                        recipient.Template?.Params));
                 }
             }
         }
 
         if (createdNotifications.Count > 0)
         {
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            try
+            {
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+            catch
+            {
+                foreach (var created in createdNotifications)
+                {
+                    _unitOfWork.Detach(created);
+                }
+
+                throw;
+            }
 
             foreach (var created in createdNotifications)
             {
-                await _realtimeNotifier.NotifyNotificationCreatedAsync(
+                await SendRealtimeNotificationSafelyAsync(
                     created.UserId,
                     ToModel(created),
                     cancellationToken);
@@ -329,6 +517,32 @@ public class NotificationService : INotificationService
         foreach (var push in pushPayloads)
         {
             await SendPushSafelyAsync(type, push, cancellationToken);
+        }
+    }
+
+    private async Task SendRealtimeNotificationSafelyAsync(
+        Guid recipientUserId,
+        NotificationModel model,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _realtimeNotifier.NotifyNotificationCreatedAsync(
+                recipientUserId,
+                model,
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Failed to push realtime notification {NotificationId} for user {UserId}.",
+                model.Id,
+                recipientUserId);
         }
     }
 
@@ -385,7 +599,8 @@ public class NotificationService : INotificationService
     }
 
     private static NotificationPreferencesResponse BuildPreferencesResponse(
-        Dictionary<ENotificationType, UserNotificationPreference> byType)
+        Dictionary<ENotificationType, UserNotificationPreference> byType,
+        IReadOnlyList<int> departureReminderMinutes)
     {
         var items = Enum.GetValues<ENotificationType>()
             .OrderBy(t => (int)t)
@@ -406,7 +621,11 @@ public class NotificationService : INotificationService
                 })
             .ToArray();
 
-        return new NotificationPreferencesResponse { Preferences = items };
+        return new NotificationPreferencesResponse
+        {
+            Preferences = items,
+            DepartureReminderMinutes = departureReminderMinutes
+        };
     }
 
     private static NotificationModel ToModel(Notification notification) => new()
@@ -415,6 +634,8 @@ public class NotificationService : INotificationService
         Type = notification.Type.ToString(),
         Title = notification.Title,
         Body = notification.Body,
+        TemplateKey = notification.TemplateKey,
+        TemplateParams = NotificationTemplate.DeserializeParams(notification.TemplateParamsJson),
         LinkUrl = notification.LinkUrl,
         RelatedTransportId = notification.RelatedTransportId,
         IsRead = notification.ReadAt != null,

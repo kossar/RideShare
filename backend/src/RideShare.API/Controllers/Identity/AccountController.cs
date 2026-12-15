@@ -1,12 +1,14 @@
 using Asp.Versioning;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Localization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using RideShare.API.Configuration;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
-using RideShare.Application.DTOs.Transport;
 using RideShare.Application.Services;
 
 namespace RideShare.API.Controllers.Identity;
@@ -19,16 +21,24 @@ namespace RideShare.API.Controllers.Identity;
 [Route("api/v{version:apiVersion}/[controller]/[action]")]
 public class AccountController : ControllerBase
 {
-    private readonly IAccountService _accountService;
-    private readonly IUserBlockService _userBlockService;
+    private readonly IAuthService _authService;
+    private readonly ISessionService _sessionService;
+    private readonly IAccountProfileService _accountProfileService;
+    private readonly IAccountPrivacyService _accountPrivacyService;
 
     /// <summary>
     /// Initializes a new instance of <see cref="AccountController"/>.
     /// </summary>
-    public AccountController(IAccountService accountService, IUserBlockService userBlockService)
+    public AccountController(
+        IAuthService authService,
+        ISessionService sessionService,
+        IAccountProfileService accountProfileService,
+        IAccountPrivacyService accountPrivacyService)
     {
-        _accountService = accountService;
-        _userBlockService = userBlockService;
+        _authService = authService;
+        _sessionService = sessionService;
+        _accountProfileService = accountProfileService;
+        _accountPrivacyService = accountPrivacyService;
     }
 
     /// <summary>
@@ -46,8 +56,8 @@ public class AccountController : ControllerBase
     public async Task<ActionResult<JwtResponse>> Login([FromBody] Login dto, CancellationToken cancellationToken)
     {
         var userAgent = Request.Headers.UserAgent.ToString();
-        var result = await _accountService.LoginAsync(dto, userAgent, cancellationToken);
-        return ToActionResult(result);
+        var result = await _authService.LoginAsync(dto, userAgent, cancellationToken);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -62,9 +72,14 @@ public class AccountController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<JwtResponse>> Register([FromBody] Register dto, CancellationToken cancellationToken)
     {
+        var cultureFeature = HttpContext.Features.Get<IRequestCultureFeature>();
+        var fallbackLocale = cultureFeature?.Provider != null
+            ? SupportedLocales.NormalizeOrNull(cultureFeature.RequestCulture.UICulture.Name)
+            : null;
+
         var userAgent = Request.Headers.UserAgent.ToString();
-        var result = await _accountService.RegisterAsync(dto, userAgent, cancellationToken);
-        return ToActionResult(result);
+        var result = await _authService.RegisterAsync(dto, userAgent, fallbackLocale, cancellationToken);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -72,6 +87,7 @@ public class AccountController : ControllerBase
     /// </summary>
     [HttpPost]
     [AllowAnonymous]
+    [ValidateIdempotencyKey]
     [EnableRateLimiting("auth")]
     [Produces("application/json")]
     [Consumes("application/json")]
@@ -81,9 +97,10 @@ public class AccountController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<JwtResponse>> Refresh([FromBody] RefreshTokenRequest dto, CancellationToken cancellationToken)
     {
+        var idempotencyKey = IdempotencyHeaders.GetValidatedKey(HttpContext);
         var userAgent = Request.Headers.UserAgent.ToString();
-        var result = await _accountService.RefreshAsync(dto, userAgent, cancellationToken);
-        return ToActionResult(result);
+        var result = await _authService.RefreshAsync(dto, userAgent, idempotencyKey, cancellationToken);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -92,19 +109,15 @@ public class AccountController : ControllerBase
     [HttpPost]
     [AllowAnonymous]
     [Produces("application/json")]
-    [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
-    public async Task<IActionResult> Logout([FromBody] LogoutRequest? dto, CancellationToken cancellationToken)
+    public async Task<IActionResult> Logout(
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] LogoutRequest? dto = null,
+        CancellationToken cancellationToken = default)
     {
-        var result = await _accountService.LogoutAsync(dto, User.GetUserId(), User.GetSessionId(), cancellationToken);
-        return result.Outcome switch
-        {
-            AccountOutcome.Success => NoContent(),
-            AccountOutcome.Unauthorized => this.ProblemResponse(StatusCodes.Status401Unauthorized, CombineErrors(result.Errors, "Unauthorized.")),
-            _ => this.ProblemResponse(StatusCodes.Status400BadRequest, CombineErrors(result.Errors, "Bad request."))
-        };
+        var result = await _sessionService.LogoutAsync(dto, User.GetUserId(), User.GetSessionId(), cancellationToken);
+        return this.ToNoContentActionResult(result);
     }
 
     /// <summary>
@@ -117,18 +130,16 @@ public class AccountController : ControllerBase
     [ProducesResponseType(typeof(PagedResult<SessionModel>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<PagedResult<SessionModel>>> GetSessions(
-        [FromQuery] int page = PaginationParams.DefaultPage,
-        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
+        [FromQuery] PagedQueryParams query,
         CancellationToken cancellationToken = default)
     {
-        var userId = User.GetUserId();
-        if (userId == null)
-        {
-            return Unauthorized();
-        }
-
-        var result = await _accountService.GetSessionsAsync(userId.Value, User.GetSessionId(), page, pageSize, cancellationToken);
-        return ToActionResult(result);
+        var result = await _sessionService.GetSessionsAsync(
+            User.GetUserId()!.Value,
+            User.GetSessionId(),
+            query.Page,
+            query.PageSize,
+            cancellationToken);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -143,19 +154,8 @@ public class AccountController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> RevokeSession(Guid id, CancellationToken cancellationToken)
     {
-        var userId = User.GetUserId();
-        if (userId == null)
-        {
-            return Unauthorized();
-        }
-
-        var result = await _accountService.RevokeSessionAsync(userId.Value, id, cancellationToken);
-        return result.Outcome switch
-        {
-            AccountOutcome.Success => NoContent(),
-            AccountOutcome.NotFound => this.ProblemResponse(StatusCodes.Status404NotFound, CombineErrors(result.Errors, "Session not found.")),
-            _ => this.ProblemResponse(StatusCodes.Status400BadRequest, CombineErrors(result.Errors, "Bad request."))
-        };
+        var result = await _sessionService.RevokeSessionAsync(User.GetUserId()!.Value, id, cancellationToken);
+        return this.ToNoContentActionResult(result);
     }
 
     /// <summary>
@@ -169,14 +169,8 @@ public class AccountController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> RevokeOtherSessions(CancellationToken cancellationToken)
     {
-        var userId = User.GetUserId();
-        if (userId == null)
-        {
-            return Unauthorized();
-        }
-
-        await _accountService.RevokeOtherSessionsAsync(userId.Value, User.GetSessionId(), cancellationToken);
-        return NoContent();
+        var result = await _sessionService.RevokeOtherSessionsAsync(User.GetUserId()!.Value, User.GetSessionId(), cancellationToken);
+        return this.ToNoContentActionResult(result);
     }
 
     /// <summary>
@@ -191,18 +185,12 @@ public class AccountController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<UserProfile>> GetProfile(CancellationToken cancellationToken)
     {
-        var userId = User.GetUserId();
-        if (userId == null)
-        {
-            return Unauthorized();
-        }
-
-        var result = await _accountService.GetProfileAsync(userId.Value, cancellationToken);
-        return ToActionResult(result);
+        var result = await _accountProfileService.GetProfileAsync(User.GetUserId()!.Value, cancellationToken);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
-    /// Updates the authenticated user's profile.
+    /// Updates the authenticated user's profile and returns a refreshed JWT when the email changes.
     /// </summary>
     [HttpPut]
     [ActionName("Profile")]
@@ -215,14 +203,14 @@ public class AccountController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<UserProfile>> UpdateProfile([FromBody] UpdateProfileRequest dto, CancellationToken cancellationToken)
     {
-        var userId = User.GetUserId();
-        if (userId == null)
-        {
-            return Unauthorized();
-        }
-
-        var result = await _accountService.UpdateProfileAsync(userId.Value, dto, cancellationToken);
-        return ToActionResult(result);
+        var userAgent = Request.Headers.UserAgent.ToString();
+        var result = await _accountProfileService.UpdateProfileAsync(
+            User.GetUserId()!.Value,
+            dto,
+            userAgent,
+            User.GetSessionId(),
+            cancellationToken);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -241,15 +229,14 @@ public class AccountController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<JwtResponse>> ChangePassword([FromBody] ChangePasswordRequest dto, CancellationToken cancellationToken)
     {
-        var userId = User.GetUserId();
-        if (userId == null)
-        {
-            return Unauthorized();
-        }
-
         var userAgent = Request.Headers.UserAgent.ToString();
-        var result = await _accountService.ChangePasswordAsync(userId.Value, dto, userAgent, cancellationToken);
-        return ToActionResult(result);
+        var result = await _accountProfileService.ChangePasswordAsync(
+            User.GetUserId()!.Value,
+            dto,
+            userAgent,
+            User.GetSessionId(),
+            cancellationToken);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -266,8 +253,8 @@ public class AccountController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<Message>> ForgotPassword([FromBody] ForgotPasswordRequest dto, CancellationToken cancellationToken)
     {
-        var result = await _accountService.ForgotPasswordAsync(dto, cancellationToken);
-        return ToActionResult(result);
+        var result = await _authService.ForgotPasswordAsync(dto, cancellationToken);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -283,8 +270,8 @@ public class AccountController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<Message>> ResetPassword([FromBody] ResetPasswordRequest dto, CancellationToken cancellationToken)
     {
-        var result = await _accountService.ResetPasswordAsync(dto, cancellationToken);
-        return ToActionResult(result);
+        var result = await _authService.ResetPasswordAsync(dto, cancellationToken);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -300,8 +287,8 @@ public class AccountController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<Message>> ConfirmEmail([FromBody] ConfirmEmailRequest dto, CancellationToken cancellationToken)
     {
-        var result = await _accountService.ConfirmEmailAsync(dto, cancellationToken);
-        return ToActionResult(result);
+        var result = await _authService.ConfirmEmailAsync(dto, cancellationToken);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -312,20 +299,14 @@ public class AccountController : ControllerBase
     [EnableRateLimiting("auth")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(Message), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<Message>> ResendConfirmationEmail(CancellationToken cancellationToken)
     {
-        var userId = User.GetUserId();
-        if (userId == null)
-        {
-            return Unauthorized();
-        }
-
-        var result = await _accountService.ResendConfirmationEmailAsync(userId.Value, cancellationToken);
-        return ToActionResult(result);
+        var result = await _authService.ResendConfirmationEmailAsync(User.GetUserId()!.Value, cancellationToken);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -342,14 +323,8 @@ public class AccountController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<AccountDataExportModel>> ExportData(CancellationToken cancellationToken)
     {
-        var userId = User.GetUserId();
-        if (userId == null)
-        {
-            return Unauthorized();
-        }
-
-        var result = await _accountService.ExportDataAsync(userId.Value, cancellationToken);
-        return ToActionResult(result);
+        var result = await _accountPrivacyService.ExportDataAsync(User.GetUserId()!.Value, cancellationToken);
+        return this.ToActionResult(result);
     }
 
     /// <summary>
@@ -360,114 +335,12 @@ public class AccountController : ControllerBase
     [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
     [Produces("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteProfile(CancellationToken cancellationToken)
     {
-        var userId = User.GetUserId();
-        if (userId == null)
-        {
-            return Unauthorized();
-        }
-
-        var result = await _accountService.DeleteProfileAsync(userId.Value, cancellationToken);
-        return result.Outcome switch
-        {
-            AccountOutcome.Success => NoContent(),
-            AccountOutcome.NotFound => this.ProblemResponse(StatusCodes.Status404NotFound, CombineErrors(result.Errors, "User not found.")),
-            AccountOutcome.BadRequest => this.ProblemResponse(StatusCodes.Status400BadRequest, CombineErrors(result.Errors, "Bad request.")),
-            _ => this.ProblemResponse(StatusCodes.Status401Unauthorized, CombineErrors(result.Errors, "Unauthorized."))
-        };
+        var result = await _accountPrivacyService.DeleteProfileAsync(User.GetUserId()!.Value, cancellationToken);
+        return this.ToNoContentActionResult(result);
     }
-
-    /// <summary>
-    /// Gets a paginated list of users blocked by the authenticated user.
-    /// </summary>
-    [HttpGet]
-    [ActionName("Blocks")]
-    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
-    [Produces("application/json")]
-    [ProducesResponseType(typeof(PagedResult<BlockedUserModel>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
-    public async Task<ActionResult<PagedResult<BlockedUserModel>>> GetBlocks(
-        [FromQuery] int page = PaginationParams.DefaultPage,
-        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
-        CancellationToken cancellationToken = default)
-    {
-        var userId = User.GetUserId();
-        if (userId == null)
-        {
-            return Unauthorized();
-        }
-
-        var blocks = await _userBlockService.GetBlocksAsync(userId.Value, page, pageSize, cancellationToken);
-        return Ok(blocks);
-    }
-
-    /// <summary>
-    /// Blocks another user so they cannot send ride offers, seat requests, or chat messages to the caller.
-    /// </summary>
-    [HttpPost]
-    [ActionName("Blocks")]
-    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
-    [Consumes("application/json")]
-    [Produces("application/json")]
-    [ProducesResponseType(typeof(BlockedUserModel), StatusCodes.Status201Created)]
-    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<BlockedUserModel>> BlockUser(
-        [FromBody] CreateUserBlockRequest dto,
-        CancellationToken cancellationToken = default)
-    {
-        var userId = User.GetUserId();
-        if (userId == null)
-        {
-            return Unauthorized();
-        }
-
-        var result = await _userBlockService.BlockUserAsync(userId.Value, dto, cancellationToken);
-        return result.Outcome == ServiceOutcome.Success
-            ? StatusCode(StatusCodes.Status201Created, result.Data)
-            : this.ToProblemActionResult(result);
-    }
-
-    /// <summary>
-    /// Unblocks a previously blocked user.
-    /// </summary>
-    [HttpDelete("{blockedUserId:guid}")]
-    [ActionName("Blocks")]
-    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
-    [Produces("application/json")]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> UnblockUser(
-        Guid blockedUserId,
-        CancellationToken cancellationToken = default)
-    {
-        var userId = User.GetUserId();
-        if (userId == null)
-        {
-            return Unauthorized();
-        }
-
-        var result = await _userBlockService.UnblockUserAsync(userId.Value, blockedUserId, cancellationToken);
-        return result.Outcome == ServiceOutcome.Success
-            ? NoContent()
-            : this.ToProblemActionResult(result);
-    }
-
-    private ActionResult<T> ToActionResult<T>(AccountResult<T> result) => result.Outcome switch
-    {
-        AccountOutcome.Success => Ok(result.Data),
-        AccountOutcome.Unauthorized => this.ProblemResponse(StatusCodes.Status401Unauthorized, CombineErrors(result.Errors, "Unauthorized.")),
-        AccountOutcome.LockedOut => this.ProblemResponse(StatusCodes.Status423Locked, CombineErrors(result.Errors, "Account is locked.")),
-        AccountOutcome.NotFound => this.ProblemResponse(StatusCodes.Status404NotFound, CombineErrors(result.Errors, "Not found.")),
-        _ => this.ProblemResponse(StatusCodes.Status400BadRequest, CombineErrors(result.Errors, "Bad request."))
-    };
-
-    private static string CombineErrors(List<string> errors, string fallback) =>
-        errors.Count > 0 ? string.Join(" ", errors) : fallback;
 }

@@ -5,53 +5,36 @@ import { HUB_EVENTS, RealtimeService } from "./RealtimeService";
 type HubHandler = (...args: unknown[]) => void;
 
 const mockHub = vi.hoisted(() => {
-  const handlers = new Map<string, HubHandler>();
-  let onReconnecting: (() => void) | undefined;
-  let onReconnected: (() => void) | undefined;
-  let onClose: (() => void) | undefined;
+  const createConnection = () => {
+    const handlers = new Map<string, HubHandler>();
+    let onReconnecting: (() => void) | undefined;
+    let onReconnected: (() => void) | undefined;
+    let onClose: (() => void) | undefined;
 
-  const connection = {
-    state: "Disconnected" as unknown as HubConnectionState,
-    start: vi.fn(async () => {
-      connection.state = HubConnectionState.Connected;
-    }),
-    stop: vi.fn(async () => {
-      connection.state = HubConnectionState.Disconnected;
-    }),
-    invoke: vi.fn(async () => {}),
-    on: vi.fn((event: string, cb: HubHandler) => {
-      handlers.set(event, cb);
-    }),
-    onreconnecting: vi.fn((cb: () => void) => {
-      onReconnecting = cb;
-    }),
-    onreconnected: vi.fn((cb: () => void) => {
-      onReconnected = cb;
-    }),
-    onclose: vi.fn((cb: () => void) => {
-      onClose = cb;
-    }),
-  };
+    const connection = {
+      state: "Disconnected" as unknown as HubConnectionState,
+      start: vi.fn(async () => {
+        connection.state = HubConnectionState.Connected;
+      }),
+      stop: vi.fn(async () => {
+        connection.state = HubConnectionState.Disconnected;
+      }),
+      invoke: vi.fn(async () => {}),
+      on: vi.fn((event: string, cb: HubHandler) => {
+        handlers.set(event, cb);
+      }),
+      onreconnecting: vi.fn((cb: () => void) => {
+        onReconnecting = cb;
+      }),
+      onreconnected: vi.fn((cb: () => void) => {
+        onReconnected = cb;
+      }),
+      onclose: vi.fn((cb: () => void) => {
+        onClose = cb;
+      }),
+    };
 
-  return {
-    connection,
-    handlers,
-    withUrl: vi.fn(),
-    withAutomaticReconnect: vi.fn(),
-    configureLogging: vi.fn(),
-    triggerReconnecting: () => {
-      connection.state = HubConnectionState.Reconnecting;
-      onReconnecting?.();
-    },
-    triggerReconnected: () => {
-      connection.state = HubConnectionState.Connected;
-      onReconnected?.();
-    },
-    triggerClose: () => {
-      connection.state = HubConnectionState.Disconnected;
-      onClose?.();
-    },
-    reset: () => {
+    const reset = () => {
       handlers.clear();
       onReconnecting = undefined;
       onReconnected = undefined;
@@ -68,6 +51,51 @@ const mockHub = vi.hoisted(() => {
       connection.onreconnecting.mockClear();
       connection.onreconnected.mockClear();
       connection.onclose.mockClear();
+    };
+
+    return {
+      connection,
+      handlers,
+      triggerReconnecting: () => {
+        connection.state = HubConnectionState.Reconnecting;
+        onReconnecting?.();
+      },
+      triggerReconnected: () => {
+        connection.state = HubConnectionState.Connected;
+        onReconnected?.();
+      },
+      triggerClose: () => {
+        connection.state = HubConnectionState.Disconnected;
+        onClose?.();
+      },
+      emit: (event: string, ...args: unknown[]) => {
+        handlers.get(event)?.(...args);
+      },
+      reset,
+    };
+  };
+
+  const defaultConnection = createConnection();
+  type MockConnectionHandle = ReturnType<typeof createConnection>;
+  const queuedConnections: MockConnectionHandle[] = [];
+
+  return {
+    connection: defaultConnection.connection,
+    handlers: defaultConnection.handlers,
+    withUrl: vi.fn(),
+    withAutomaticReconnect: vi.fn(),
+    configureLogging: vi.fn(),
+    createConnection,
+    enqueueConnections: (...conns: MockConnectionHandle[]) => {
+      queuedConnections.push(...conns);
+    },
+    nextConnection: () => queuedConnections.shift()?.connection ?? defaultConnection.connection,
+    triggerReconnecting: defaultConnection.triggerReconnecting,
+    triggerReconnected: defaultConnection.triggerReconnected,
+    triggerClose: defaultConnection.triggerClose,
+    reset: () => {
+      queuedConnections.length = 0;
+      defaultConnection.reset();
     },
   };
 });
@@ -88,7 +116,7 @@ vi.mock("@microsoft/signalr", async () => {
       return this;
     }
     build() {
-      return mockHub.connection;
+      return mockHub.nextConnection();
     }
   }
   return {
@@ -203,5 +231,370 @@ describe("RealtimeService", () => {
 
     unsubNotif();
     unsubStatus();
+  });
+
+  it("reads the latest currentJwt when scheduleRetry timer executes instead of reusing a stale token", async () => {
+    vi.useFakeTimers();
+
+    const makeJwt = (userId: string, jti: string) =>
+      `hdr.${window.btoa(JSON.stringify({ nameid: userId, jti }))}.sig`;
+    const jwtStale = makeJwt("u-1", "stale");
+    const jwtFresh = makeJwt("u-1", "fresh");
+
+    const ensureConnectedSpy = vi.spyOn(RealtimeService, "ensureConnected");
+    const unsubNotif = RealtimeService.subscribeNotifications(jwtStale, () => {});
+
+    await vi.waitFor(() => {
+      expect(mockHub.connection.start).toHaveBeenCalledTimes(1);
+    });
+
+    ensureConnectedSpy.mockClear();
+    mockHub.triggerClose();
+
+    (RealtimeService as unknown as { currentJwt: string }).currentJwt = jwtFresh;
+
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    expect(ensureConnectedSpy).toHaveBeenCalledWith(jwtFresh);
+    expect(ensureConnectedSpy).not.toHaveBeenCalledWith(jwtStale);
+    const urlOptions = mockHub.withUrl.mock.calls[mockHub.withUrl.mock.calls.length - 1]?.[1] as
+      { accessTokenFactory?: () => string } | undefined;
+    expect(urlOptions?.accessTokenFactory?.()).toBe(jwtFresh);
+
+    unsubNotif();
+  });
+
+  it("rejoins active ride groups and fires onReconnected after onclose and 15s scheduleRetry reconnect", async () => {
+    vi.useFakeTimers();
+
+    const onReconnected = vi.fn();
+    const joinStates: boolean[] = [];
+    const unsubReconnected = RealtimeService.onReconnected(onReconnected);
+    const unsubRide = RealtimeService.subscribeRideChat(
+      "jwt-participant",
+      "tr-retry-close",
+      () => {},
+      (joined) => joinStates.push(joined)
+    );
+
+    await vi.waitFor(() => {
+      expect(mockHub.connection.invoke).toHaveBeenCalledWith("JoinRide", "tr-retry-close");
+    });
+    expect(joinStates[joinStates.length - 1]).toBe(true);
+
+    mockHub.connection.invoke.mockClear();
+    onReconnected.mockClear();
+    mockHub.triggerClose();
+
+    expect(RealtimeService.getStatus()).toBe("disconnected");
+    expect(joinStates[joinStates.length - 1]).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    await vi.waitFor(() => {
+      expect(mockHub.connection.start).toHaveBeenCalledTimes(2);
+      expect(mockHub.connection.invoke).toHaveBeenCalledWith("JoinRide", "tr-retry-close");
+      expect(onReconnected).toHaveBeenCalledTimes(1);
+    });
+    expect(joinStates[joinStates.length - 1]).toBe(true);
+
+    unsubRide();
+    unsubReconnected();
+  });
+
+  it("rejoins active ride groups and fires onReconnected after failed start and 15s scheduleRetry reconnect", async () => {
+    vi.useFakeTimers();
+
+    mockHub.connection.start.mockRejectedValueOnce(new Error("WebSocket unavailable"));
+    const onReconnected = vi.fn();
+    const joinStates: boolean[] = [];
+    const unsubReconnected = RealtimeService.onReconnected(onReconnected);
+    const unsubRide = RealtimeService.subscribeRideChat(
+      "jwt-participant",
+      "tr-retry-start-fail",
+      () => {},
+      (joined) => joinStates.push(joined)
+    );
+
+    await vi.waitFor(() => {
+      expect(mockHub.connection.start).toHaveBeenCalledTimes(1);
+    });
+    expect(RealtimeService.getStatus()).toBe("disconnected");
+    expect(mockHub.connection.invoke).not.toHaveBeenCalledWith("JoinRide", "tr-retry-start-fail");
+    expect(onReconnected).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    await vi.waitFor(() => {
+      expect(mockHub.connection.start).toHaveBeenCalledTimes(2);
+      expect(mockHub.connection.invoke).toHaveBeenCalledWith("JoinRide", "tr-retry-start-fail");
+      expect(onReconnected).toHaveBeenCalledTimes(1);
+    });
+    expect(joinStates[joinStates.length - 1]).toBe(true);
+
+    unsubRide();
+    unsubReconnected();
+  });
+
+  it("skips rejoinActiveRides and reconnectedListeners if stopConnection or reset is called during in-flight retry", async () => {
+    vi.useFakeTimers();
+
+    const onReconnected = vi.fn();
+    const unsubReconnected = RealtimeService.onReconnected(onReconnected);
+    const unsubRide = RealtimeService.subscribeRideChat("jwt-participant", "tr-inflight", () => {});
+
+    await vi.waitFor(() => {
+      expect(mockHub.connection.invoke).toHaveBeenCalledWith("JoinRide", "tr-inflight");
+    });
+
+    mockHub.connection.invoke.mockClear();
+    onReconnected.mockClear();
+
+    let resolveRetryStart!: () => void;
+    mockHub.connection.start.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveRetryStart = () => {
+            mockHub.connection.state = HubConnectionState.Connected;
+            resolve();
+          };
+        })
+    );
+
+    mockHub.triggerClose();
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    expect(mockHub.connection.start).toHaveBeenCalledTimes(2);
+
+    // Calling ensureConnected("") triggers stopConnection() while preserving listeners/refcounts
+    await RealtimeService.ensureConnected("");
+    resolveRetryStart();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(mockHub.connection.invoke).not.toHaveBeenCalledWith("JoinRide", "tr-inflight");
+    expect(onReconnected).not.toHaveBeenCalled();
+
+    // Also verify reset() during an in-flight retry skips rejoin and listeners
+    await RealtimeService.reset();
+    mockHub.reset();
+
+    const onReconnectedAfterReset = vi.fn();
+    RealtimeService.onReconnected(onReconnectedAfterReset);
+    RealtimeService.subscribeRideChat("jwt-participant", "tr-inflight-reset", () => {});
+
+    await vi.waitFor(() => {
+      expect(mockHub.connection.invoke).toHaveBeenCalledWith("JoinRide", "tr-inflight-reset");
+    });
+
+    mockHub.connection.invoke.mockClear();
+    onReconnectedAfterReset.mockClear();
+
+    let resolveResetRetryStart!: () => void;
+    mockHub.connection.start.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveResetRetryStart = () => {
+            mockHub.connection.state = HubConnectionState.Connected;
+            resolve();
+          };
+        })
+    );
+
+    mockHub.triggerClose();
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    expect(mockHub.connection.start).toHaveBeenCalledTimes(2);
+
+    await RealtimeService.reset();
+    resolveResetRetryStart();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(mockHub.connection.invoke).not.toHaveBeenCalledWith("JoinRide", "tr-inflight-reset");
+    expect(onReconnectedAfterReset).not.toHaveBeenCalled();
+
+    unsubRide();
+    unsubReconnected();
+  });
+
+  it("stops a Reconnecting HubConnection before replacing it and ignores stale HUB_EVENTS from the old connection", async () => {
+    const conn1 = mockHub.createConnection();
+    const conn2 = mockHub.createConnection();
+    mockHub.enqueueConnections(conn1, conn2);
+
+    const callOrder: string[] = [];
+    conn1.connection.stop.mockImplementation(async () => {
+      callOrder.push("conn1.stop");
+      conn1.connection.state = HubConnectionState.Disconnected;
+    });
+    conn2.connection.start.mockImplementation(async () => {
+      callOrder.push("conn2.start");
+      conn2.connection.state = HubConnectionState.Connected;
+    });
+
+    const notifications: unknown[] = [];
+    const matchEvents: unknown[] = [];
+    const chatMessages: unknown[] = [];
+
+    const unsubNotif = RealtimeService.subscribeNotifications("jwt-1", (n) =>
+      notifications.push(n)
+    );
+    const unsubMatch = RealtimeService.subscribeMatchStatusChanged("jwt-1", (e) =>
+      matchEvents.push(e)
+    );
+    const unsubChat = RealtimeService.subscribeRideChat("jwt-1", "tr-reconnecting", (m) =>
+      chatMessages.push(m)
+    );
+
+    await vi.waitFor(() => {
+      expect(conn1.connection.start).toHaveBeenCalledTimes(1);
+      expect(conn1.connection.invoke).toHaveBeenCalledWith("JoinRide", "tr-reconnecting");
+    });
+    await Promise.resolve();
+
+    conn1.triggerReconnecting();
+    expect(conn1.connection.state).toBe(HubConnectionState.Reconnecting);
+    expect(RealtimeService.getStatus()).toBe("reconnecting");
+
+    const connected = await RealtimeService.ensureConnected("jwt-1");
+    expect(connected).toBe(true);
+    expect(conn1.connection.stop).toHaveBeenCalledTimes(1);
+    expect(conn1.connection.state).toBe(HubConnectionState.Disconnected);
+    expect(conn2.connection.start).toHaveBeenCalledTimes(1);
+    expect(conn2.connection.state).toBe(HubConnectionState.Connected);
+    expect(callOrder).toEqual(["conn1.stop", "conn2.start"]);
+
+    // Stale HUB_EVENTS fired on the old connection must be ignored
+    conn1.emit(HUB_EVENTS.ChatMessageReceived, {
+      id: "msg-stale",
+      transportId: "tr-reconnecting",
+      senderId: "u-other",
+      senderName: "Kaur",
+      content: "Stale message",
+      createdAt: "2026-12-13T05:00:00Z",
+      isOwnMessage: false,
+    });
+    conn1.emit(HUB_EVENTS.NotificationCreated, {
+      id: "notif-stale",
+      type: "OfferReceived",
+      title: "Stale",
+      body: "Stale notification",
+      isRead: false,
+    });
+    conn1.emit(HUB_EVENTS.MatchStatusChanged, {
+      transportId: "tr-reconnecting",
+      status: "Accepted",
+    });
+
+    expect(chatMessages).toHaveLength(0);
+    expect(notifications).toHaveLength(0);
+    expect(matchEvents).toHaveLength(0);
+
+    // Events on the active replacement connection must be delivered once
+    conn2.emit(HUB_EVENTS.ChatMessageReceived, {
+      id: "msg-fresh",
+      transportId: "tr-reconnecting",
+      senderId: "u-other",
+      senderName: "Kaur",
+      content: "Fresh message",
+      createdAt: "2026-12-13T05:01:00Z",
+      isOwnMessage: false,
+    });
+    conn2.emit(HUB_EVENTS.NotificationCreated, {
+      id: "notif-fresh",
+      type: "OfferReceived",
+      title: "Fresh",
+      body: "Fresh notification",
+      isRead: false,
+    });
+    conn2.emit(HUB_EVENTS.MatchStatusChanged, {
+      transportId: "tr-reconnecting",
+      status: "Accepted",
+    });
+
+    expect(chatMessages).toHaveLength(1);
+    expect(notifications).toHaveLength(1);
+    expect(matchEvents).toHaveLength(1);
+
+    unsubChat();
+    unsubMatch();
+    unsubNotif();
+  });
+
+  it("coalesces concurrent ensureConnected calls while stopping a Reconnecting connection", async () => {
+    const conn1 = mockHub.createConnection();
+    const conn2 = mockHub.createConnection();
+    const conn3 = mockHub.createConnection();
+    mockHub.enqueueConnections(conn1, conn2, conn3);
+
+    let resolveStop!: () => void;
+    conn1.connection.stop.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveStop = () => {
+            conn1.connection.state = HubConnectionState.Disconnected;
+            resolve();
+          };
+        })
+    );
+
+    const unsubNotif = RealtimeService.subscribeNotifications("jwt-1", () => {});
+    await vi.waitFor(() => {
+      expect(conn1.connection.start).toHaveBeenCalledTimes(1);
+      expect(RealtimeService.getStatus()).toBe("connected");
+    });
+    await Promise.resolve();
+
+    conn1.triggerReconnecting();
+
+    const p1 = RealtimeService.ensureConnected("jwt-1");
+    const p2 = RealtimeService.ensureConnected("jwt-1");
+
+    expect(conn1.connection.stop).toHaveBeenCalledTimes(1);
+    expect(conn2.connection.start).not.toHaveBeenCalled();
+
+    resolveStop();
+    const [r1, r2] = await Promise.all([p1, p2]);
+
+    expect(r1).toBe(true);
+    expect(r2).toBe(true);
+    expect(conn2.connection.start).toHaveBeenCalledTimes(1);
+    expect(conn3.connection.start).not.toHaveBeenCalled();
+
+    unsubNotif();
+  });
+
+  it("subscribes to RideCheckInUpdated, delivers live check-in payloads, and disconnects on last unsubscribe", async () => {
+    const checkInEvents: unknown[] = [];
+    const unsubCheckIn = RealtimeService.subscribeRideCheckInUpdated("jwt-checkin", (e) =>
+      checkInEvents.push(e)
+    );
+
+    await vi.waitFor(() => {
+      expect(mockHub.connection.start).toHaveBeenCalledTimes(1);
+    });
+
+    mockHub.handlers.get(HUB_EVENTS.RideCheckInUpdated)?.({
+      transportId: "tr-1",
+      transportNeedId: "need-1",
+      transportOfferId: "offer-1",
+      participantRole: "Driver",
+      actorUserId: "user-drv",
+      status: "RunningLate",
+      delayMinutes: 15,
+      updatedAtUtc: "2026-12-13T16:00:00Z",
+    });
+
+    expect(checkInEvents).toHaveLength(1);
+    expect(checkInEvents[0]).toMatchObject({
+      transportId: "tr-1",
+      participantRole: "Driver",
+      status: "RunningLate",
+      delayMinutes: 15,
+    });
+
+    unsubCheckIn();
+    await vi.waitFor(() => {
+      expect(mockHub.connection.stop).toHaveBeenCalledTimes(1);
+    });
   });
 });

@@ -1,9 +1,15 @@
-import { Alert, Card, CardContent, Container, Typography } from "@mui/material";
+import { Alert, Button, Card, CardContent, Container, Stack, Typography } from "@mui/material";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
-import type { CreateUpdateTransportNeedModel, TransportNeedModel } from "../../api/types";
+import { Link as RouterLink, useNavigate } from "react-router-dom";
+import type {
+  CreateUpdateTransportNeedModel,
+  TransportAdListModel,
+  TransportNeedModel,
+} from "../../api/types";
 import LocationCreateEdit from "../../components/LocationCreateEdit";
+import WizardSubmitFeedback from "../../components/ads/WizardSubmitFeedback";
+import OppositeSideSuggestionsCard from "../../components/ads/OppositeSideSuggestionsCard";
 import RecurrenceDatePicker from "../../components/ads/RecurrenceDatePicker";
 import ReturnTripSection from "../../components/ads/ReturnTripSection";
 import RouteSwapBar from "../../components/ads/RouteSwapBar";
@@ -14,6 +20,7 @@ import { CTransportNeeds } from "../../configuration";
 import { AppContext } from "../../context/AppContext";
 import { useSnackbar } from "../../context/SnackbarContext";
 import {
+  areWizardLocationsIdentical,
   resolveReturnLocationIds,
   toCreateLocationPayload,
   validateReturnTrip,
@@ -21,7 +28,8 @@ import {
 import { CreateInitialObjects } from "../../helpers/CreateInitialObjects";
 import { ValidationInitializer } from "../../helpers/ValidationInitializer";
 import { useWizardLocations } from "../../hooks/useWizardLocations";
-import { BaseService } from "../../services/BaseService";
+import { BaseService, isEmailVerificationRequiredError } from "../../services/BaseService";
+import { TransportService } from "../../services/TransportService";
 import type { LocationDraft, TransportNeedDraft } from "../../types/adWizardTypes";
 import { locationValidation, transportNeedValidation } from "../../validation/schemas";
 
@@ -66,7 +74,28 @@ const TransportNeedCreateEdit = () => {
   const [returnStartAt, setReturnStartAt] = useState<Date | null>(null);
   const [returnStartAtError, setReturnStartAtError] = useState<string | undefined>(undefined);
   const [outboundCreated, setOutboundCreated] = useState<TransportNeedModel | null>(null);
+  const [saveStartLocationToProfile, setSaveStartLocationToProfile] = useState(false);
+  const [saveDestLocationToProfile, setSaveDestLocationToProfile] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [emailVerificationRequired, setEmailVerificationRequired] = useState(false);
+  const [feedbackTriggerCount, setFeedbackTriggerCount] = useState(0);
+
+  const showSubmitError = (message: string) => {
+    setSubmitError(message);
+    setFeedbackTriggerCount((c) => c + 1);
+  };
+
+  const showEmailVerificationRequired = () => {
+    setEmailVerificationRequired(true);
+    setFeedbackTriggerCount((c) => c + 1);
+  };
+  const [postCreateState, setPostCreateState] = useState<{
+    adId: string;
+    originCity?: string | null;
+    destinationCity?: string | null;
+    items: TransportAdListModel[];
+    totalCount: number;
+  } | null>(null);
 
   const handleSetStartLocation = useCallback(
     (location: LocationDraft, onlyIfEmpty?: boolean): void => {
@@ -117,11 +146,34 @@ const TransportNeedCreateEdit = () => {
     onSwapLocations: handleSwapLocations,
   });
 
+  const clearDestinationSameAsStartError = useCallback((): void => {
+    setDestinationLocationErrors((prev) => {
+      if (!prev.sameAsStartError) return prev;
+      return {
+        ...prev,
+        sameAsStartError: false,
+        sameAsStartErrorText: undefined,
+        anyError: Boolean(
+          prev.countryError || prev.cityError || prev.addressError || prev.coordinatesError
+        ),
+      };
+    });
+  }, []);
+
+  const handleEditDestinationLocation = useCallback(
+    (location: LocationDraft): void => {
+      clearDestinationSameAsStartError();
+      editDestinationLocation(location);
+    },
+    [clearDestinationSameAsStartError, editDestinationLocation]
+  );
+
   const editTransportNeed = useCallback((newTransportNeed: TransportNeedDraft): void => {
     setTransportNeed(newTransportNeed);
   }, []);
 
   const setStep = (step: number) => {
+    setSubmitError(null);
     if (step > activeStep) {
       switch (step - 1) {
         case 0: {
@@ -137,6 +189,22 @@ const TransportNeedCreateEdit = () => {
           const destinationLocationValidationResult = locationValidation(
             transportNeed.destinationLocation
           );
+          if (
+            !destinationLocationValidationResult.anyError &&
+            areWizardLocationsIdentical(
+              transportNeed.startLocation,
+              transportNeed.destinationLocation,
+              selectedStartLocationId,
+              selectedDestLocationId,
+              t("common.defaultCountry")
+            )
+          ) {
+            destinationLocationValidationResult.sameAsStartError = true;
+            destinationLocationValidationResult.sameAsStartErrorText = t(
+              "validation.destinationMatchesStart"
+            );
+            destinationLocationValidationResult.anyError = true;
+          }
           setDestinationLocationErrors(destinationLocationValidationResult);
           if (!destinationLocationValidationResult.anyError) {
             setActiveStep(step);
@@ -176,7 +244,12 @@ const TransportNeedCreateEdit = () => {
             setLocation={editStartLocation}
             savedLocations={savedLocations}
             selectedLocationId={selectedStartLocationId}
-            onSelectSavedLocation={selectSavedStartLocation}
+            onSelectSavedLocation={(locationId) => {
+              setSaveStartLocationToProfile(false);
+              selectSavedStartLocation(locationId);
+            }}
+            saveToProfile={saveStartLocationToProfile}
+            onSaveToProfileChange={setSaveStartLocationToProfile}
           />
         );
       case 1:
@@ -184,10 +257,16 @@ const TransportNeedCreateEdit = () => {
           <LocationCreateEdit
             location={transportNeed.destinationLocation}
             locationErrors={destinationLocationErrors}
-            setLocation={editDestinationLocation}
+            setLocation={handleEditDestinationLocation}
             savedLocations={savedLocations}
             selectedLocationId={selectedDestLocationId}
-            onSelectSavedLocation={selectSavedDestLocation}
+            onSelectSavedLocation={(locationId) => {
+              clearDestinationSameAsStartError();
+              setSaveDestLocationToProfile(false);
+              selectSavedDestLocation(locationId);
+            }}
+            saveToProfile={saveDestLocationToProfile}
+            onSaveToProfileChange={setSaveDestLocationToProfile}
           />
         );
       case 2:
@@ -236,15 +315,32 @@ const TransportNeedCreateEdit = () => {
 
   const addItem = async () => {
     setSubmitError(null);
+    setEmailVerificationRequired(false);
+    if (
+      areWizardLocationsIdentical(
+        transportNeed.startLocation,
+        transportNeed.destinationLocation,
+        selectedStartLocationId,
+        selectedDestLocationId,
+        t("common.defaultCountry")
+      )
+    ) {
+      showSubmitError(t("validation.destinationMatchesStart"));
+      return;
+    }
     if (!transportNeed.startAt) {
-      setSubmitError(t("validation.startAtRequired"));
+      showSubmitError(t("validation.startAtRequired"));
+      return;
+    }
+    if (typeof transportNeed.personCount !== "number" || transportNeed.personCount < 1) {
+      showSubmitError(t("validation.personCountRequired"));
       return;
     }
     const returnCheck = validateReturnTrip(returnTripEnabled, returnStartAt, transportNeed.startAt);
     if (!returnCheck.valid) {
       const msg = returnCheck.errorKey ? t(returnCheck.errorKey) : t("wizard.saveFailed");
       setReturnStartAtError(msg);
-      setSubmitError(msg);
+      showSubmitError(msg);
       return;
     }
 
@@ -262,8 +358,10 @@ const TransportNeedCreateEdit = () => {
         destinationLocation: selectedDestLocationId
           ? undefined
           : toCreateLocationPayload(transportNeed.destinationLocation, defaultCountry),
+        saveStartLocationToProfile: !selectedStartLocationId && saveStartLocationToProfile,
+        saveDestinationLocationToProfile: !selectedDestLocationId && saveDestLocationToProfile,
         personCount: transportNeed.personCount,
-        price: transportNeed.price,
+        price: transportNeed.price ?? 0,
         isAd: transportNeed.isAd,
         description: transportNeed.description || null,
         startAt: transportNeed.startAt.toISOString(),
@@ -282,7 +380,11 @@ const TransportNeedCreateEdit = () => {
         token
       );
       if (!transportNeedResult.ok || !transportNeedResult.data) {
-        setSubmitError(transportNeedResult.messages?.join(" ") ?? t("wizard.saveFailed"));
+        if (isEmailVerificationRequiredError(transportNeedResult)) {
+          showEmailVerificationRequired();
+        } else {
+          showSubmitError(transportNeedResult.messages?.join(" ") ?? t("wizard.saveFailed"));
+        }
         return;
       }
       createdOutbound = transportNeedResult.data;
@@ -295,7 +397,11 @@ const TransportNeedCreateEdit = () => {
       } = resolveReturnLocationIds(
         selectedStartLocationId,
         selectedDestLocationId,
-        createdOutbound
+        createdOutbound,
+        {
+          startSavedToProfile: saveStartLocationToProfile,
+          destSavedToProfile: saveDestLocationToProfile,
+        }
       );
       const returnPayload: CreateUpdateTransportNeedModel = {
         startLocationId: returnStartLocationId,
@@ -306,8 +412,10 @@ const TransportNeedCreateEdit = () => {
         destinationLocation: returnDestLocationId
           ? undefined
           : toCreateLocationPayload(transportNeed.startLocation, defaultCountry),
+        saveStartLocationToProfile: false,
+        saveDestinationLocationToProfile: false,
         personCount: transportNeed.personCount,
-        price: transportNeed.price,
+        price: transportNeed.price ?? 0,
         isAd: transportNeed.isAd,
         description: transportNeed.description || null,
         startAt: returnStartAt.toISOString(),
@@ -326,16 +434,40 @@ const TransportNeedCreateEdit = () => {
       );
       if (!returnResult.ok || !returnResult.data) {
         setOutboundCreated(createdOutbound);
-        setSubmitError(
-          t("wizard.returnTrip.partialFailure", {
-            error: returnResult.messages?.join(" ") ?? t("wizard.saveFailed"),
-          })
-        );
+        if (isEmailVerificationRequiredError(returnResult)) {
+          showEmailVerificationRequired();
+        } else {
+          showSubmitError(
+            t("wizard.returnTrip.partialFailure", {
+              error: returnResult.messages?.join(" ") ?? t("wizard.saveFailed"),
+            })
+          );
+        }
         return;
       }
     }
 
     showSnackbar(t("wizard.createdSuccess"), "success");
+    if (createdOutbound.id && transportNeed.isAd) {
+      const suggestionsRes = await TransportService.getSuggestions(
+        "Need",
+        createdOutbound.id,
+        token,
+        1,
+        5
+      );
+      if (suggestionsRes?.ok && suggestionsRes.data && suggestionsRes.data.totalCount > 0) {
+        setPostCreateState({
+          adId: createdOutbound.id,
+          originCity: createdOutbound.startLocation?.city ?? transportNeed.startLocation.city,
+          destinationCity:
+            createdOutbound.destinationLocation?.city ?? transportNeed.destinationLocation.city,
+          items: suggestionsRes.data.items,
+          totalCount: suggestionsRes.data.totalCount,
+        });
+        return;
+      }
+    }
     navigate("/transportneeds");
   };
 
@@ -346,25 +478,55 @@ const TransportNeedCreateEdit = () => {
           <Typography variant="h4" component="h1" sx={{ mb: 2, px: 2 }}>
             {t("ads.needsCta")}
           </Typography>
-          {activeStep <= 1 ? (
-            <RouteSwapBar
-              startLocation={transportNeed.startLocation}
-              destinationLocation={transportNeed.destinationLocation}
-              onSwap={swapLocations}
-            />
-          ) : null}
-          {submitError ? (
-            <Alert severity="error" sx={{ mb: 2 }}>
-              {submitError}
-            </Alert>
-          ) : null}
-          <AddStepper
-            steps={steps}
-            stepItem={renderStepItem()}
-            activeStep={activeStep}
-            setActiveStep={setStep}
-            submit={addItem}
-          />
+          {postCreateState ? (
+            <Stack spacing={2}>
+              <Alert severity="success">{t("wizard.createdSuccess")}</Alert>
+              <OppositeSideSuggestionsCard
+                sourceAdType="Need"
+                items={postCreateState.items}
+                totalCount={postCreateState.totalCount}
+                originCity={postCreateState.originCity}
+                destinationCity={postCreateState.destinationCity}
+              />
+              <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
+                <Button
+                  variant="contained"
+                  component={RouterLink}
+                  to={`/transportneeds/${postCreateState.adId}`}
+                >
+                  {t("ads.suggestions.viewCreatedListing")}
+                </Button>
+                <Button variant="outlined" component={RouterLink} to="/transportneeds">
+                  {t("ads.suggestions.backToListings")}
+                </Button>
+              </Stack>
+            </Stack>
+          ) : (
+            <>
+              {activeStep <= 1 ? (
+                <RouteSwapBar
+                  startLocation={transportNeed.startLocation}
+                  destinationLocation={transportNeed.destinationLocation}
+                  onSwap={swapLocations}
+                />
+              ) : null}
+              <AddStepper
+                steps={steps}
+                stepItem={renderStepItem()}
+                activeStep={activeStep}
+                setActiveStep={setStep}
+                submit={addItem}
+                feedback={
+                  <WizardSubmitFeedback
+                    jwt={appState.auth.token}
+                    emailVerificationRequired={emailVerificationRequired}
+                    submitError={submitError}
+                    triggerCount={feedbackTriggerCount}
+                  />
+                }
+              />
+            </>
+          )}
         </CardContent>
       </Card>
     </Container>

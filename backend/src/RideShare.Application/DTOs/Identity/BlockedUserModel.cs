@@ -7,4 +7,5 @@ public class BlockedUserModel
     public string FirstName { get; set; } = default!;
     public string LastName { get; set; } = default!;
     public DateTime CreatedAt { get; set; }
+    public bool HasUpcomingAcceptedRide { get; set; }
 }

@@ -1,62 +1,336 @@
+using Microsoft.EntityFrameworkCore;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.Helpers;
 using RideShare.Domain.Common;
+using RideShare.Domain.Enums;
+using RideShare.Infrastructure.Persistence;
 
 namespace RideShare.Infrastructure.Repositories;
 
-internal sealed record CorridorCandidate(
-    Guid Id,
-    double? StartLat,
-    double? StartLng,
-    double? DestLat,
-    double? DestLng);
+internal sealed class CorridorStopPoint
+{
+    public Guid Id { get; set; }
+    public int OrderIndex { get; set; }
+    public string City { get; set; } = string.Empty;
+    public double Latitude { get; set; }
+    public double Longitude { get; set; }
+    public int? EstimatedOffsetMinutes { get; set; }
+    public decimal? PriceFromStart { get; set; }
+}
+
+internal sealed class CorridorCandidate
+{
+    public Guid Id { get; set; }
+    public string StartCity { get; set; } = string.Empty;
+    public double? StartLat { get; set; }
+    public double? StartLng { get; set; }
+    public string DestCity { get; set; } = string.Empty;
+    public double? DestLat { get; set; }
+    public double? DestLng { get; set; }
+    public int AvailableSeatCount { get; set; }
+    public decimal Price { get; set; }
+    public DateTime StartAt { get; set; }
+    public List<CorridorStopPoint>? StopPoints { get; set; }
+    public List<BookedSegmentInfo>? AcceptedSegments { get; set; }
+}
+
+internal sealed class PreparedAlertCriteria
+{
+    public Guid Id { get; set; }
+    public DateTime? FromDate { get; set; }
+    public DateTime? ToDateBound { get; set; }
+    public bool IsToDateExclusive { get; set; }
+    public decimal? MaxPrice { get; set; }
+    public int? MinSeats { get; set; }
+    public ELuggageSize? LuggageSize { get; set; }
+    public bool? PetsAllowed { get; set; }
+    public bool? SmokingAllowed { get; set; }
+    public bool? FlexiblePickup { get; set; }
+    public string? OriginPattern { get; set; }
+    public string? DestPattern { get; set; }
+}
 
 internal static class TransportAdQueryHelper
 {
     public const int MaxCorridorCandidates = 1000;
 
-    public static (DateTime EndBoundary, bool IsExclusive) GetToDateBound(DateTime toDate)
+    public static (DateTime EndBoundary, bool IsExclusive) GetToDateBound(ApiDateInput toDate) =>
+        ApiDateInput.GetToDateBound(toDate.Value, toDate.IsDateOnly);
+
+    public static (DateTime EndBoundary, bool IsExclusive) GetToDateBound(DateTimeOffset toDate, bool isDateOnly = false) =>
+        ApiDateInput.GetToDateBound(toDate, isDateOnly);
+
+    public static IQueryable<PreparedAlertCriteria> BuildPreparedAlertsQuery(
+        AppDbContext dbContext,
+        Guid viewerUserId,
+        Guid[] distinctAlertIds,
+        bool isNpgsql)
     {
-        var toUtc = AdFilterParams.ToUtc(toDate);
-        if (toDate.Kind == DateTimeKind.Unspecified
-            && toUtc.TimeOfDay == TimeSpan.Zero
-            && toUtc.Date < DateTime.MaxValue.Date)
+        var maxDateFloor = DateTime.SpecifyKind(DateTime.MaxValue.Date, DateTimeKind.Utc);
+        var maxUtc = DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc);
+
+        var query = dbContext.SavedAlerts
+            .AsNoTracking()
+            .Where(a => !a.IsDeleted
+                        && a.UserId == viewerUserId
+                        && distinctAlertIds.Contains(a.Id));
+
+        if (isNpgsql)
         {
-            return (toUtc.AddDays(1), true);
+            return query.Select(a => new PreparedAlertCriteria
+            {
+                Id = a.Id,
+                FromDate = a.FromDate,
+                ToDateBound = a.ToDate == null
+                    ? null
+                    : a.IsToDateWholeDay
+                        ? (a.ToDate.Value >= maxDateFloor ? maxUtc : a.ToDate.Value.AddDays(1))
+                        : a.ToDate.Value,
+                IsToDateExclusive = a.ToDate != null && a.IsToDateWholeDay && a.ToDate.Value < maxDateFloor,
+                MaxPrice = a.MaxPrice,
+                MinSeats = a.MinSeats,
+                LuggageSize = a.LuggageSize,
+                PetsAllowed = a.PetsAllowed,
+                SmokingAllowed = a.SmokingAllowed,
+                FlexiblePickup = a.FlexiblePickup,
+                OriginPattern = a.OriginCity == null || a.OriginCity.Trim() == ""
+                    ? null
+                    : "%" + a.OriginCity.Trim().Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_") + "%",
+                DestPattern = a.DestinationCity == null || a.DestinationCity.Trim() == ""
+                    ? null
+                    : "%" + a.DestinationCity.Trim().Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_") + "%"
+            });
         }
 
-        return (toUtc, false);
+        return query.Select(a => new PreparedAlertCriteria
+        {
+            Id = a.Id,
+            FromDate = a.FromDate,
+            ToDateBound = a.ToDate == null
+                ? null
+                : a.IsToDateWholeDay
+                    ? (a.ToDate.Value >= maxDateFloor ? maxUtc : a.ToDate.Value.AddDays(1))
+                    : a.ToDate.Value,
+            IsToDateExclusive = a.ToDate != null && a.IsToDateWholeDay && a.ToDate.Value < maxDateFloor,
+            MaxPrice = a.MaxPrice,
+            MinSeats = a.MinSeats,
+            LuggageSize = a.LuggageSize,
+            PetsAllowed = a.PetsAllowed,
+            SmokingAllowed = a.SmokingAllowed,
+            FlexiblePickup = a.FlexiblePickup,
+            OriginPattern = string.IsNullOrWhiteSpace(a.OriginCity) ? null : a.OriginCity.Trim(),
+            DestPattern = string.IsNullOrWhiteSpace(a.DestinationCity) ? null : a.DestinationCity.Trim()
+        });
+    }
+
+    public static (double MinLat, double MaxLat, double MinLon, double MaxLon) GetSearchBoundingBox(AdFilterParams filter)
+    {
+        var maxDetourKm = filter.GetEffectiveMaxDetourKm();
+        if (filter.HasFullCorridorSearch())
+        {
+            return GeoCorridorMath.GetBoundingBox(
+                filter.OriginLat!.Value,
+                filter.OriginLng!.Value,
+                filter.DestLat!.Value,
+                filter.DestLng!.Value,
+                maxDetourKm);
+        }
+
+        if (filter.HasOriginCorridor())
+        {
+            return GeoCorridorMath.GetBoundingBox(
+                filter.OriginLat!.Value,
+                filter.OriginLng!.Value,
+                filter.OriginLat!.Value,
+                filter.OriginLng!.Value,
+                maxDetourKm);
+        }
+
+        return GeoCorridorMath.GetBoundingBox(
+            filter.DestLat!.Value,
+            filter.DestLng!.Value,
+            filter.DestLat!.Value,
+            filter.DestLng!.Value,
+            maxDetourKm);
     }
 
     public static (List<Guid> PageIds, int TotalCount) FilterAndPageCorridorCandidates(
         IEnumerable<CorridorCandidate> candidates,
         AdFilterParams filter,
         int page,
-        int pageSize)
+        int pageSize,
+        bool isOfferCorridor)
     {
-        var originLat = filter.OriginLat!.Value;
-        var originLng = filter.OriginLng!.Value;
-        var destLat = filter.DestLat!.Value;
-        var destLng = filter.DestLng!.Value;
+        var hasOrigin = filter.HasOriginCorridor();
+        var hasDest = filter.HasDestCorridor();
         var maxDetourKm = filter.GetEffectiveMaxDetourKm();
+        var effectiveMinSeats = isOfferCorridor
+            ? filter.MinSeats ?? (filter.IncludeFull == true ? (int?)null : 1)
+            : null;
 
-        var matchedIds = candidates
-            .Where(c => GeoCorridorMath.IsRideInCorridor(
+        var matchedIds = new List<Guid>();
+        foreach (var c in candidates)
+        {
+            var matchesGeo = isOfferCorridor
+                ? MatchesOfferCorridor(c, filter, hasOrigin, hasDest, maxDetourKm)
+                : MatchesNeedCorridor(c, filter, hasOrigin, hasDest, maxDetourKm);
+
+            if (!matchesGeo)
+            {
+                continue;
+            }
+
+            if (isOfferCorridor && effectiveMinSeats.HasValue)
+            {
+                var remainingForLeg = ComputeCandidateMatchedRemainingSeats(c, filter);
+                if (remainingForLeg < effectiveMinSeats.Value)
+                {
+                    continue;
+                }
+            }
+
+            matchedIds.Add(c.Id);
+        }
+
+        var (_, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
+        var skip = PaginationParams.CalculateSkip(page, pageSize);
+        var pageIds = skip >= matchedIds.Count
+            ? new List<Guid>()
+            : matchedIds.Skip(skip).Take(normalizedPageSize).ToList();
+        return (pageIds, matchedIds.Count);
+    }
+
+    private static bool MatchesOfferCorridor(
+        CorridorCandidate c,
+        AdFilterParams filter,
+        bool hasOrigin,
+        bool hasDest,
+        double maxDetourKm)
+    {
+        var stopCoords = c.StopPoints?
+            .Select(s => (s.Latitude, s.Longitude))
+            .ToList();
+
+        if (hasOrigin && hasDest)
+        {
+            return GeoCorridorMath.IsOfferInCorridor(
                 c.StartLat,
                 c.StartLng,
                 c.DestLat,
                 c.DestLng,
-                originLat,
-                originLng,
-                destLat,
-                destLng,
-                maxDetourKm))
-            .Select(c => c.Id)
-            .ToList();
+                stopCoords,
+                filter.OriginLat!.Value,
+                filter.OriginLng!.Value,
+                filter.DestLat!.Value,
+                filter.DestLng!.Value,
+                maxDetourKm);
+        }
 
-        var pageIds = matchedIds.Skip((page - 1) * pageSize).Take(pageSize).ToList();
-        return (pageIds, matchedIds.Count);
+        if (hasOrigin)
+        {
+            return GeoCorridorMath.IsOfferOriginInCorridor(
+                c.StartLat,
+                c.StartLng,
+                c.DestLat,
+                c.DestLng,
+                stopCoords,
+                filter.OriginLat!.Value,
+                filter.OriginLng!.Value,
+                maxDetourKm);
+        }
+
+        return GeoCorridorMath.IsOfferDestInCorridor(
+            c.StartLat,
+            c.StartLng,
+            c.DestLat,
+            c.DestLng,
+            stopCoords,
+            filter.DestLat!.Value,
+            filter.DestLng!.Value,
+            maxDetourKm);
+    }
+
+    private static bool MatchesNeedCorridor(
+        CorridorCandidate c,
+        AdFilterParams filter,
+        bool hasOrigin,
+        bool hasDest,
+        double maxDetourKm)
+    {
+        if (hasOrigin && hasDest)
+        {
+            return GeoCorridorMath.IsRideInCorridor(
+                c.StartLat,
+                c.StartLng,
+                c.DestLat,
+                c.DestLng,
+                filter.OriginLat!.Value,
+                filter.OriginLng!.Value,
+                filter.DestLat!.Value,
+                filter.DestLng!.Value,
+                maxDetourKm);
+        }
+
+        if (hasOrigin)
+        {
+            return GeoCorridorMath.IsRideOriginInCorridor(
+                c.StartLat,
+                c.StartLng,
+                filter.OriginLat!.Value,
+                filter.OriginLng!.Value,
+                maxDetourKm);
+        }
+
+        return GeoCorridorMath.IsRideDestInCorridor(
+            c.DestLat,
+            c.DestLng,
+            filter.DestLat!.Value,
+            filter.DestLng!.Value,
+            maxDetourKm);
+    }
+
+    private static int ComputeCandidateMatchedRemainingSeats(CorridorCandidate c, AdFilterParams filter)
+    {
+        var stops = c.StopPoints?
+            .OrderBy(s => s.OrderIndex)
+            .Select(s => new RouteStopInfo(
+                s.Id,
+                s.OrderIndex,
+                s.City,
+                null,
+                s.Latitude,
+                s.Longitude,
+                s.EstimatedOffsetMinutes,
+                s.PriceFromStart))
+            .ToList() ?? [];
+
+        var legRemaining = MultiStopRouteHelper.ComputeLegRemainingSeats(
+            c.AvailableSeatCount,
+            stops,
+            c.AcceptedSegments ?? []);
+
+        var start = new RouteEndpointInfo(c.StartCity, null, c.StartLat, c.StartLng);
+        var dest = new RouteEndpointInfo(c.DestCity, null, c.DestLat, c.DestLng);
+        var bounds = MultiStopRouteHelper.FindMatchedSegmentIndices(
+            start,
+            stops,
+            dest,
+            filter.OriginCity,
+            filter.DestinationCity,
+            filter.OriginLat,
+            filter.OriginLng,
+            filter.DestLat,
+            filter.DestLng,
+            filter.GetEffectiveMaxDetourKm());
+
+        if (bounds.HasValue)
+        {
+            return MultiStopRouteHelper.GetSegmentRemainingSeats(legRemaining, bounds.Value.BoardIndex, bounds.Value.AlightIndex);
+        }
+
+        return legRemaining.Length > 0 ? legRemaining.Max() : c.AvailableSeatCount;
     }
 
     public static PagedResult<TransportAdListModel> BuildOrderedCorridorPage(
@@ -66,6 +340,7 @@ internal static class TransportAdQueryHelper
         int pageSize,
         int totalCount)
     {
+        var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
         var hydratedById = hydrated.ToDictionary(x => x.Id);
         var orderedPage = pageIds
             .Where(hydratedById.ContainsKey)
@@ -75,18 +350,23 @@ internal static class TransportAdQueryHelper
         return new PagedResult<TransportAdListModel>
         {
             Items = orderedPage,
-            Page = page,
-            PageSize = pageSize,
+            Page = normalizedPage,
+            PageSize = normalizedPageSize,
             TotalCount = totalCount
         };
     }
 
-    public static IQueryable<T> ApplyPreferenceFilters<T>(IQueryable<T> query, AdFilterParams filter)
+    public static IQueryable<T> ApplyPreferenceFilters<T>(
+        IQueryable<T> query,
+        AdFilterParams filter,
+        bool matchMinimumLuggage = false)
         where T : class, IRidePreferences
     {
         if (RidePreferenceHelper.TryParseLuggageSize(filter.LuggageSize, out var luggageSize))
         {
-            query = query.Where(x => x.LuggageSize == luggageSize);
+            query = matchMinimumLuggage
+                ? query.Where(x => x.LuggageSize != null && x.LuggageSize >= luggageSize)
+                : query.Where(x => x.LuggageSize == luggageSize);
         }
 
         if (filter.PetsAllowed.HasValue)
@@ -108,5 +388,107 @@ internal static class TransportAdQueryHelper
         }
 
         return query;
+    }
+
+    public static IQueryable<T> ApplyTrustFilters<T>(
+        IQueryable<T> query,
+        AdFilterParams filter)
+        where T : class, IUserOwned
+    {
+        if (filter.VerifiedEmailOnly == true || filter.VerifiedOnly == true)
+        {
+            query = query.Where(x => x.User != null && x.User.EmailConfirmed);
+        }
+
+        if (filter.MinRating.HasValue)
+        {
+            var minRating = filter.MinRating.Value;
+            query = query.Where(x =>
+                x.User != null
+                && x.User.ReviewsReceived != null
+                && x.User.ReviewsReceived.Any(r => !r.IsDeleted && r.IsPublished)
+                && x.User.ReviewsReceived.Where(r => !r.IsDeleted && r.IsPublished).Average(r => (double?)r.Rating) >= minRating);
+        }
+
+        return query;
+    }
+
+    public static Task<bool> HasBilateralBlockAsync(
+        AppDbContext dbContext,
+        Guid userAId,
+        Guid userBId,
+        CancellationToken cancellationToken = default)
+    {
+        return dbContext.UserBlocks
+            .AsNoTracking()
+            .AnyAsync(
+                b => !b.IsDeleted
+                     && ((b.BlockerId == userAId && b.BlockedUserId == userBId)
+                         || (b.BlockerId == userBId && b.BlockedUserId == userAId)),
+                cancellationToken);
+    }
+
+    public static async Task PopulateOwnerAdActionCountsAsync(
+        AppDbContext dbContext,
+        IReadOnlyList<TransportAdListModel> items,
+        Guid ownerUserId,
+        bool isNeed,
+        CancellationToken cancellationToken = default)
+    {
+        if (items.Count == 0)
+        {
+            return;
+        }
+
+        var adIds = items.Select(i => i.Id).Distinct().ToList();
+
+        var pendingRows = await (isNeed
+            ? dbContext.Transports.AsNoTracking()
+                .Where(t => !t.IsDeleted
+                            && adIds.Contains(t.TransportNeedId)
+                            && t.Status == ETransportStatus.Submitted
+                            && t.TransportOffer != null
+                            && !t.TransportOffer.IsDeleted)
+                .GroupBy(t => t.TransportNeedId)
+                .Select(g => new { AdId = g.Key, Count = g.Count() })
+            : dbContext.Transports.AsNoTracking()
+                .Where(t => !t.IsDeleted
+                            && adIds.Contains(t.TransportOfferId)
+                            && t.Status == ETransportStatus.Submitted
+                            && t.TransportNeed != null
+                            && !t.TransportNeed.IsDeleted)
+                .GroupBy(t => t.TransportOfferId)
+                .Select(g => new { AdId = g.Key, Count = g.Count() }))
+            .ToListAsync(cancellationToken);
+
+        var unreadRows = await (isNeed
+            ? dbContext.ChatMessages.AsNoTracking()
+                .Where(m => !m.IsDeleted
+                            && m.SenderId != ownerUserId
+                            && m.ReadAt == null
+                            && m.Transport != null
+                            && !m.Transport.IsDeleted
+                            && adIds.Contains(m.Transport.TransportNeedId))
+                .GroupBy(m => m.Transport!.TransportNeedId)
+                .Select(g => new { AdId = g.Key, Count = g.Count() })
+            : dbContext.ChatMessages.AsNoTracking()
+                .Where(m => !m.IsDeleted
+                            && m.SenderId != ownerUserId
+                            && m.ReadAt == null
+                            && m.Transport != null
+                            && !m.Transport.IsDeleted
+                            && adIds.Contains(m.Transport.TransportOfferId))
+                .GroupBy(m => m.Transport!.TransportOfferId)
+                .Select(g => new { AdId = g.Key, Count = g.Count() }))
+            .ToListAsync(cancellationToken);
+
+        var pendingByAdId = pendingRows.ToDictionary(r => r.AdId, r => r.Count);
+        var unreadByAdId = unreadRows.ToDictionary(r => r.AdId, r => r.Count);
+
+        foreach (var item in items)
+        {
+            item.PendingRequestCount = pendingByAdId.GetValueOrDefault(item.Id);
+            item.UnreadMessageCount = unreadByAdId.GetValueOrDefault(item.Id);
+        }
     }
 }

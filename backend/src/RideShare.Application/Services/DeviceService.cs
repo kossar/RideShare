@@ -31,6 +31,7 @@ public class DeviceService : IDeviceService
     public async Task<UserDeviceModel> RegisterAsync(
         Guid actingUserId,
         RegisterDeviceRequest request,
+        Guid? sessionFamilyId = null,
         CancellationToken cancellationToken = default)
     {
         var platform = Enum.Parse<EDevicePlatform>(request.Platform.Trim(), ignoreCase: true);
@@ -38,12 +39,13 @@ public class DeviceService : IDeviceService
         var normalizedDeviceName = string.IsNullOrWhiteSpace(request.DeviceName)
             ? null
             : Truncate(request.DeviceName.Trim(), 256);
+        var normalizedLocale = SupportedLocales.NormalizeOrNull(request.Locale);
         var now = DateTime.UtcNow;
 
         var existing = await _unitOfWork.UserDevices.GetActiveByPushTokenAsync(normalizedToken, cancellationToken);
         if (existing != null)
         {
-            ApplyDeviceRegistration(existing, actingUserId, platform, normalizedDeviceName, now);
+            ApplyDeviceRegistration(existing, actingUserId, sessionFamilyId, platform, normalizedDeviceName, normalizedLocale, request.Locale != null, now);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
             return ToModel(existing);
         }
@@ -52,9 +54,11 @@ public class DeviceService : IDeviceService
         {
             Id = Guid.NewGuid(),
             UserId = actingUserId,
+            SessionFamilyId = sessionFamilyId,
             Platform = platform,
             PushToken = normalizedToken,
             DeviceName = normalizedDeviceName,
+            Locale = normalizedLocale,
             LastSeenAt = now
         };
 
@@ -74,13 +78,13 @@ public class DeviceService : IDeviceService
                 throw;
             }
 
-            ApplyDeviceRegistration(concurrent, actingUserId, platform, normalizedDeviceName, now);
+            ApplyDeviceRegistration(concurrent, actingUserId, sessionFamilyId, platform, normalizedDeviceName, normalizedLocale, request.Locale != null, now);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
             return ToModel(concurrent);
         }
     }
 
-    public async Task<ServiceResult<bool>> UnregisterByIdAsync(
+    public async Task<ServiceResult> UnregisterByIdAsync(
         Guid deviceId,
         Guid actingUserId,
         CancellationToken cancellationToken = default)
@@ -88,22 +92,22 @@ public class DeviceService : IDeviceService
         var device = await _unitOfWork.UserDevices.GetByIdAsync(deviceId, cancellationToken);
         if (device == null)
         {
-            return ServiceResult.NotFound<bool>("Device not found.");
+            return ServiceResult.NotFound("Device not found.");
         }
 
         if (device.UserId != actingUserId)
         {
-            return ServiceResult.Forbidden<bool>("You are not authorized to unregister this device.");
+            return ServiceResult.Forbidden("You are not authorized to unregister this device.");
         }
 
         SoftDeleteDevice(device);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         _logger.LogInformation("Unregistered push device {DeviceId} for user {UserId}.", deviceId, actingUserId);
-        return ServiceResult.Ok(true);
+        return ServiceResult.Ok();
     }
 
-    public async Task<ServiceResult<bool>> UnregisterByTokenAsync(
+    public async Task<ServiceResult> UnregisterByTokenAsync(
         string pushToken,
         Guid actingUserId,
         CancellationToken cancellationToken = default)
@@ -116,41 +120,46 @@ public class DeviceService : IDeviceService
 
         if (device == null)
         {
-            return ServiceResult.NotFound<bool>("Device not found.");
+            return ServiceResult.NotFound("Device not found.");
         }
 
         SoftDeleteDevice(device);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         _logger.LogInformation("Unregistered push device {DeviceId} by token for user {UserId}.", device.Id, actingUserId);
-        return ServiceResult.Ok(true);
+        return ServiceResult.Ok();
     }
 
     private static void ApplyDeviceRegistration(
         UserDevice device,
         Guid actingUserId,
+        Guid? sessionFamilyId,
         EDevicePlatform platform,
         string? normalizedDeviceName,
+        string? normalizedLocale,
+        bool hasExplicitLocale,
         DateTime nowUtc)
     {
         var sameUser = device.UserId == actingUserId;
         device.UserId = actingUserId;
+        device.SessionFamilyId = sameUser ? (sessionFamilyId ?? device.SessionFamilyId) : sessionFamilyId;
         device.Platform = platform;
         device.DeviceName = sameUser ? (normalizedDeviceName ?? device.DeviceName) : normalizedDeviceName;
+        device.Locale = sameUser
+            ? (hasExplicitLocale ? normalizedLocale : device.Locale)
+            : normalizedLocale;
         device.LastSeenAt = nowUtc;
     }
 
-    private static void SoftDeleteDevice(UserDevice device)
-    {
-        device.IsDeleted = true;
-        device.DeletedAt = DateTime.UtcNow;
-    }
+    private static void SoftDeleteDevice(UserDevice device) =>
+        device.SoftDelete(DateTime.UtcNow);
 
     private static UserDeviceModel ToModel(UserDevice device) => new()
     {
         Id = device.Id,
         Platform = device.Platform.ToString(),
         DeviceName = device.DeviceName,
+        Locale = device.Locale,
         LastSeenAt = device.LastSeenAt,
         CreatedAt = device.CreatedAt
     };

@@ -6,4 +6,6 @@ public class UpdateProfileRequest
     public string LastName { get; set; } = default!;
     public string Email { get; set; } = default!;
     public string? PhoneNumber { get; set; }
+    public string? PreferredLocale { get; set; }
+    public string? DeviceName { get; set; }
 }

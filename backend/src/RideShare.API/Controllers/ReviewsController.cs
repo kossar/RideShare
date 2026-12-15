@@ -33,6 +33,7 @@ public class ReviewsController : ControllerBase
     /// Creates a rating and optional review for a completed/past accepted ride match.
     /// </summary>
     [HttpPost]
+    [Idempotent]
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(ReviewModel), StatusCodes.Status201Created)]
@@ -46,24 +47,29 @@ public class ReviewsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _reviewService.CreateAsync(request, User.GetUserId()!.Value, cancellationToken);
-        return result.Outcome == ServiceOutcome.Success
-            ? StatusCode(StatusCodes.Status201Created, result.Data)
-            : this.ToProblemActionResult(result);
+        return this.ToCreatedActionResult(result);
     }
 
     /// <summary>
-    /// Gets a user's average rating, review count, and recent reviews.
+    /// Gets a user's average rating, review count, and paginated reviews (reviewer last names are omitted for anonymous callers).
     /// </summary>
     [HttpGet("user/{userId:guid}")]
     [AllowAnonymous]
     [Produces("application/json")]
     [ProducesResponseType(typeof(UserRatingSummaryModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<UserRatingSummaryModel>> GetForUser(
         Guid userId,
-        [FromQuery] int limit = 20,
+        [FromQuery] int page = PaginationParams.DefaultPage,
+        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
         CancellationToken cancellationToken = default)
     {
-        var summary = await _reviewService.GetForUserAsync(userId, limit, cancellationToken);
-        return Ok(summary);
+        var result = await _reviewService.GetForUserAsync(
+            userId,
+            page,
+            pageSize,
+            User.GetUserId(),
+            cancellationToken);
+        return this.ToActionResult(result);
     }
 }

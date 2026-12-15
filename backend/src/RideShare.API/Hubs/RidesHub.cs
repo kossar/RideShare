@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using RideShare.API.Configuration;
-using RideShare.Application.Interfaces;
+using RideShare.Application.Services;
 
 namespace RideShare.API.Hubs;
 
@@ -31,18 +31,25 @@ public sealed class RidesHub : Hub
         /// Broadcast to match participants when a ride match is created or changes status.
         /// </summary>
         public const string MatchStatusChanged = "MatchStatusChanged";
+
+        /// <summary>
+        /// Broadcast to match participants when a driver or passenger updates their ride-day check-in status.
+        /// </summary>
+        public const string RideCheckInUpdated = "RideCheckInUpdated";
     }
 
-    private readonly IUnitOfWork _unitOfWork;
-    private readonly ILogger<RidesHub> _logger;
+    private readonly IChatService _chatService;
+    private readonly SignalRConnectionRegistry _connectionRegistry;
 
     /// <summary>
     /// Initializes a new instance of <see cref="RidesHub"/>.
     /// </summary>
-    public RidesHub(IUnitOfWork unitOfWork, ILogger<RidesHub> logger)
+    public RidesHub(
+        IChatService chatService,
+        SignalRConnectionRegistry connectionRegistry)
     {
-        _unitOfWork = unitOfWork;
-        _logger = logger;
+        _chatService = chatService;
+        _connectionRegistry = connectionRegistry;
     }
 
     /// <summary>
@@ -59,11 +66,14 @@ public sealed class RidesHub : Hub
     public override async Task OnConnectedAsync()
     {
         var userId = Context.User?.GetUserId();
-        if (!userId.HasValue)
+        var sessionId = Context.User?.GetSessionId();
+        if (!userId.HasValue || !sessionId.HasValue)
         {
             Context.Abort();
             return;
         }
+
+        _connectionRegistry.Register(Context.ConnectionId, userId.Value, sessionId.Value, Context);
 
         await Groups.AddToGroupAsync(
             Context.ConnectionId,
@@ -71,6 +81,13 @@ public sealed class RidesHub : Hub
             Context.ConnectionAborted);
 
         await base.OnConnectedAsync();
+    }
+
+    /// <inheritdoc />
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        _connectionRegistry.Unregister(Context.ConnectionId);
+        await base.OnDisconnectedAsync(exception);
     }
 
     /// <summary>
@@ -84,24 +101,13 @@ public sealed class RidesHub : Hub
             throw new HubException("Authentication required.");
         }
 
-        if (transportId == Guid.Empty)
+        var accessResult = await _chatService.AuthorizeRideChannelAsync(
+            transportId,
+            userId.Value,
+            Context.ConnectionAborted);
+        if (!accessResult.IsSuccess)
         {
-            throw new HubException("Invalid ride match identifier.");
-        }
-
-        var access = await _unitOfWork.Transports.GetChatAccessInfoAsync(transportId, Context.ConnectionAborted);
-        if (access == null)
-        {
-            throw new HubException("Ride match not found.");
-        }
-
-        if (access.NeedUserId != userId.Value && access.OfferUserId != userId.Value)
-        {
-            _logger.LogWarning(
-                "Rejected unauthorized SignalR JoinRide attempt by user {UserId} for transport {TransportId}.",
-                userId.Value,
-                transportId);
-            throw new HubException("You are not authorized to join this ride.");
+            throw new HubException(accessResult.ErrorMessage ?? "You are not authorized to join this ride.");
         }
 
         await Groups.AddToGroupAsync(

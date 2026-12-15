@@ -1,15 +1,13 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type {
-  CreateUpdateLocationModel,
-  TransportAdListModel,
-  VehicleModel,
-} from "../../api/types";
+import type { LocationModel, TransportAdListModel, VehicleModel } from "../../api/types";
 import { AppContextProvider } from "../../context/AppContext";
 import { ValidationInitializer } from "../../helpers/ValidationInitializer";
+import { AccountService } from "../../services/AccountService";
 import { BaseService } from "../../services/BaseService";
+import { TransportService } from "../../services/TransportService";
 import TransportNeedCreateEdit from "../../containers/transport-needs/TransportNeedCreateEdit";
 import TransportOfferCreateEdit from "../../containers/transport-offers/TransportOfferCreateEdit";
 import LocationCreateEdit from "../LocationCreateEdit";
@@ -23,7 +21,7 @@ vi.mock("react-router-dom", async (importOriginal) => {
   };
 });
 
-const SAVED_LOCATIONS: CreateUpdateLocationModel[] = [
+const SAVED_LOCATIONS: LocationModel[] = [
   {
     id: "loc-parnu",
     country: "Eesti",
@@ -51,13 +49,73 @@ const SAVED_LOCATIONS: CreateUpdateLocationModel[] = [
 ];
 
 const RECENT_ADS: TransportAdListModel[] = [
-  { id: "ad-1", startLocationCity: "Tallinn", destinationLocationCity: "Tartu" },
-  { id: "ad-2", startLocationCity: "Tartu", destinationLocationCity: "Tallinn" },
-  { id: "ad-3", startLocationCity: "Tallinn", destinationLocationCity: "Pärnu" },
+  {
+    id: "ad-1",
+    startLocationCity: "Tallinn",
+    destinationLocationCity: "Tartu",
+    personSeatCount: 2,
+    price: 12,
+    isTransportNeed: false,
+    startAt: "2027-01-10T10:00:00Z",
+    createdAt: "2026-12-01T10:00:00Z",
+    userCanView: true,
+    posterEmailConfirmed: true,
+    posterReviewCount: 0,
+    driverCompletedRidesCount: 0,
+    passengerCompletedRidesCount: 0,
+    acceptedCancellationCount: 0,
+    lateCancellationCount: 0,
+    instantBookEnabled: false,
+    instantBookVerifiedOnly: false,
+    pendingRequestCount: 0,
+    unreadMessageCount: 0,
+  },
+  {
+    id: "ad-2",
+    startLocationCity: "Tartu",
+    destinationLocationCity: "Tallinn",
+    personSeatCount: 2,
+    price: 12,
+    isTransportNeed: false,
+    startAt: "2027-01-11T10:00:00Z",
+    createdAt: "2026-12-02T10:00:00Z",
+    userCanView: true,
+    posterEmailConfirmed: true,
+    posterReviewCount: 0,
+    driverCompletedRidesCount: 0,
+    passengerCompletedRidesCount: 0,
+    acceptedCancellationCount: 0,
+    lateCancellationCount: 0,
+    instantBookEnabled: false,
+    instantBookVerifiedOnly: false,
+    pendingRequestCount: 0,
+    unreadMessageCount: 0,
+  },
+  {
+    id: "ad-3",
+    startLocationCity: "Tallinn",
+    destinationLocationCity: "Pärnu",
+    personSeatCount: 2,
+    price: 10,
+    isTransportNeed: false,
+    startAt: "2027-01-12T10:00:00Z",
+    createdAt: "2026-12-03T10:00:00Z",
+    userCanView: true,
+    posterEmailConfirmed: true,
+    posterReviewCount: 0,
+    driverCompletedRidesCount: 0,
+    passengerCompletedRidesCount: 0,
+    acceptedCancellationCount: 0,
+    lateCancellationCount: 0,
+    instantBookEnabled: false,
+    instantBookVerifiedOnly: false,
+    pendingRequestCount: 0,
+    unreadMessageCount: 0,
+  },
 ];
 
 const SAVED_VEHICLES: VehicleModel[] = [
-  { id: "veh-1", make: "Volvo", model: "V60", number: "123ABC" },
+  { id: "veh-1", userId: "user-1", make: "Volvo", model: "V60", number: "123ABC" },
 ];
 
 function mockWizardDataEndpoints() {
@@ -421,18 +479,27 @@ describe("Faster ad posting wizard UX", () => {
       </MemoryRouter>
     );
 
-    // Step 1: New origin address
+    // Step 1: New origin address (opt in to save to profile)
     await user.type(await screen.findByLabelText(/^Linn/i), "Kuressaare");
     await user.type(screen.getByLabelText(/^Aadress/i), "Lossi 1");
+    await user.click(
+      screen.getByRole("checkbox", { name: /Salvesta see aadress minu profiilile/i })
+    );
     await user.click(screen.getByRole("button", { name: /Järgmine/i }));
 
-    // Step 2: New destination address
+    // Step 2: New destination address (opt in to save to profile)
     await user.type(await screen.findByLabelText(/^Linn/i), "Haapsalu");
     await user.type(screen.getByLabelText(/^Aadress/i), "Posti 10");
+    await user.click(
+      screen.getByRole("checkbox", { name: /Salvesta see aadress minu profiilile/i })
+    );
     await user.click(screen.getByRole("button", { name: /Järgmine/i }));
 
-    // Step 3: New vehicle
+    // Step 3: New vehicle (opt in to save to profile)
     await user.type(await screen.findByLabelText(/Reg number/i), "999NEW");
+    await user.click(
+      screen.getByRole("checkbox", { name: /Salvesta see sõiduk minu profiilile/i })
+    );
     await user.click(screen.getByRole("button", { name: /Järgmine/i }));
 
     // Step 4: Details + return trip
@@ -450,6 +517,11 @@ describe("Faster ad posting wizard UX", () => {
       expect(postSpy).toHaveBeenCalledTimes(2);
     });
 
+    const outboundPayload = postSpy.mock.calls[0][0] as Record<string, unknown>;
+    expect(outboundPayload.saveStartLocationToProfile).toBe(true);
+    expect(outboundPayload.saveDestinationLocationToProfile).toBe(true);
+    expect(outboundPayload.saveVehicleToProfile).toBe(true);
+
     const returnPayload = postSpy.mock.calls[1][0] as Record<string, unknown>;
     expect(returnPayload.startLocationId).toBe("created-loc-dest");
     expect(returnPayload.destinationLocationId).toBe("created-loc-start");
@@ -458,5 +530,513 @@ describe("Faster ad posting wizard UX", () => {
     expect(returnPayload.vehicleId).toBe("created-veh-1");
     expect(returnPayload.vehicle).toBeUndefined();
     expect(mockNavigate).toHaveBeenCalledWith("/transportoffers");
+  });
+
+  it("keeps save*ToProfile false by default and sends inline return trip payloads when not saved to profile", async () => {
+    vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+    });
+    const postSpy = vi
+      .spyOn(BaseService, "post")
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 201,
+        data: {
+          id: "offer-out",
+          startLocationId: "snap-loc-start",
+          destinationLocationId: "snap-loc-dest",
+          vehicleId: "snap-veh-1",
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 201,
+        data: { id: "offer-ret" },
+      });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-1", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <TransportOfferCreateEdit />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await user.type(await screen.findByLabelText(/^Linn/i), "Kuressaare");
+    await user.type(screen.getByLabelText(/^Aadress/i), "Lossi 1");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    await user.type(await screen.findByLabelText(/^Linn/i), "Haapsalu");
+    await user.type(screen.getByLabelText(/^Aadress/i), "Posti 10");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    await user.type(await screen.findByLabelText(/Reg number/i), "999NEW");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    await user.type(await screen.findByLabelText(/Vabu kohti/i), "2");
+    await user.click(screen.getByRole("button", { name: /Homme hommikul/i }));
+    await user.click(screen.getByRole("checkbox", { name: /Lisa ka tagasisõidu kuulutus/i }));
+    const returnInput = screen.getByLabelText(/Tagasisõidu algusaeg/i);
+    await user.click(returnInput);
+    await user.keyboard("200520281800");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    await user.click(await screen.findByRole("button", { name: /Lõpeta ja salvesta/i }));
+
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledTimes(2);
+    });
+
+    const outboundPayload = postSpy.mock.calls[0][0] as Record<string, unknown>;
+    expect(outboundPayload.saveStartLocationToProfile).toBe(false);
+    expect(outboundPayload.saveDestinationLocationToProfile).toBe(false);
+    expect(outboundPayload.saveVehicleToProfile).toBe(false);
+
+    const returnPayload = postSpy.mock.calls[1][0] as Record<string, unknown>;
+    expect(returnPayload.startLocationId).toBeNull();
+    expect(returnPayload.destinationLocationId).toBeNull();
+    expect(returnPayload.vehicleId).toBeNull();
+    expect(returnPayload.startLocation).toEqual(expect.objectContaining({ city: "Haapsalu" }));
+    expect(returnPayload.destinationLocation).toEqual(
+      expect.objectContaining({ city: "Kuressaare" })
+    );
+    expect(returnPayload.vehicle).toEqual(expect.objectContaining({ number: "999NEW" }));
+  });
+
+  it("supports adding, reordering, and submitting ordered intermediate stopLocations on offer creation", async () => {
+    mockWizardDataEndpoints();
+    vi.spyOn(BaseService, "getAll").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: [
+        {
+          displayName: "Paide Keskväljak, Paide, Estonia",
+          country: "Estonia",
+          city: "Paide",
+          address: "Keskväljak 1",
+          latitude: 58.8856,
+          longitude: 25.5572,
+        },
+      ],
+    });
+    const postSpy = vi.spyOn(BaseService, "post").mockResolvedValue({
+      ok: true,
+      statusCode: 201,
+      data: { id: "offer-with-stops", vehicleId: "veh-1" },
+    });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-1", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <TransportOfferCreateEdit />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByDisplayValue("Tallinn");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+    await screen.findByDisplayValue("Tartu");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+    await screen.findByDisplayValue("123ABC");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    // Step 4: Details + intermediate stops
+    const seatInput = await screen.findByLabelText(/Vabu kohti/i);
+    await user.clear(seatInput);
+    await user.type(seatInput, "3");
+    await user.click(screen.getByRole("button", { name: /Homme hommikul/i }));
+
+    // Add first stop via geocode autocomplete + offset
+    await user.click(screen.getByRole("button", { name: /Lisa peatus/i }));
+    const stopSearch = screen.getByLabelText(/Otsi peatuse aadressi või asulat/i);
+    fireEvent.change(stopSearch, { target: { value: "Paide" } });
+    await user.click(await screen.findByText("Paide Keskväljak, Paide, Estonia"));
+
+    const offsetInput = screen.getByLabelText(/Hinnanguline nihe/i);
+    await user.type(offsetInput, "60");
+
+    // Add second stop manually and move it up to verify ordering
+    await user.click(screen.getByRole("button", { name: /Lisa peatus/i }));
+    const cityInputs = screen.getAllByLabelText(/Peatuse linn/i);
+    await user.type(cityInputs[1], "Mäo");
+    const moveUpButtons = screen.getAllByRole("button", { name: /Liiguta peatus üles/i });
+    await user.click(moveUpButtons[1]);
+
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    // Review step shows ordered stops
+    expect(await screen.findByText(/Vahepeatused:/i)).toBeInTheDocument();
+    expect(screen.getByText(/Mäo → Paide, Keskväljak 1 \(\+60 min\)/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Lõpeta ja salvesta/i }));
+
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledTimes(1);
+    });
+    const payload = postSpy.mock.calls[0][0] as { stopLocations?: Array<Record<string, unknown>> };
+    expect(payload.stopLocations).toEqual([
+      {
+        id: undefined,
+        orderIndex: 0,
+        city: "Mäo",
+        address: null,
+        latitude: null,
+        longitude: null,
+        estimatedOffsetMinutes: null,
+        priceFromStart: null,
+      },
+      {
+        id: undefined,
+        orderIndex: 1,
+        city: "Paide",
+        address: "Keskväljak 1",
+        latitude: 58.8856,
+        longitude: 25.5572,
+        estimatedOffsetMinutes: 60,
+        priceFromStart: null,
+      },
+    ]);
+  });
+
+  it("surfaces opposite-side match suggestions immediately after posting when matches exist", async () => {
+    mockWizardDataEndpoints();
+    vi.spyOn(BaseService, "post").mockResolvedValueOnce({
+      ok: true,
+      statusCode: 201,
+      data: {
+        id: "need-new-1",
+        startLocation: { country: "Eesti", city: "Tallinn", address: "Viru väljak 4" },
+        destinationLocation: { country: "Eesti", city: "Tartu", address: "Raekoja plats 1" },
+      },
+    });
+    vi.spyOn(TransportService, "getSuggestions").mockResolvedValueOnce({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [
+          {
+            id: "offer-existing-1",
+            startLocationCity: "Tallinn",
+            destinationLocationCity: "Tartu",
+            personSeatCount: 3,
+            remainingSeatCount: 2,
+            price: 12,
+            isTransportNeed: false,
+            startAt: "2027-05-10T10:00:00Z",
+            createdAt: "2026-12-01T10:00:00Z",
+            userCanView: true,
+            posterFirstName: "Peeter",
+            posterEmailConfirmed: true,
+            posterReviewCount: 0,
+            driverCompletedRidesCount: 0,
+            passengerCompletedRidesCount: 0,
+            acceptedCancellationCount: 0,
+            lateCancellationCount: 0,
+            instantBookEnabled: false,
+            instantBookVerifiedOnly: false,
+            pendingRequestCount: 0,
+            unreadMessageCount: 0,
+          },
+        ],
+        page: 1,
+        pageSize: 5,
+        totalCount: 2,
+        totalPages: 1,
+      },
+    });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-1", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <TransportNeedCreateEdit />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByDisplayValue("Tallinn");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+    await screen.findByDisplayValue("Tartu");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    const personInput = await screen.findByLabelText(/Inimeste arv/i);
+    await user.clear(personInput);
+    await user.type(personInput, "1");
+    await user.click(screen.getByRole("button", { name: /Homme hommikul/i }));
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    await user.click(await screen.findByRole("button", { name: /Lõpeta ja salvesta/i }));
+
+    expect(
+      await screen.findByText(/2 sobivat sõidupakkumist on juba saadaval/i)
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^Vaata$/i })).toHaveAttribute(
+      "href",
+      "/transportoffers/offer-existing-1"
+    );
+    expect(screen.getByRole("link", { name: /Vaata minu kuulutust/i })).toHaveAttribute(
+      "href",
+      "/transportneeds/need-new-1"
+    );
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it("shows inline email verification banner with resend CTA and preserves wizard state on 403 email_verification_required for TransportOffer and TransportNeed", async () => {
+    mockWizardDataEndpoints();
+    const resendSpy = vi.spyOn(AccountService, "resendConfirmationEmail").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { messages: ["Sent"] },
+    });
+    const postSpy = vi
+      .spyOn(BaseService, "post")
+      .mockResolvedValueOnce({
+        ok: false,
+        statusCode: 403,
+        errorCode: "email_verification_required",
+        messages: ["Verify your email first."],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 201,
+        data: {
+          id: "offer-after-verify",
+          startLocation: { country: "Eesti", city: "Tallinn", address: "Viru väljak 4" },
+          destinationLocation: { country: "Eesti", city: "Tartu", address: "Raekoja plats 1" },
+        },
+      });
+    vi.spyOn(TransportService, "getSuggestions").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 5, totalCount: 0, totalPages: 0 },
+    });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-unverified", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <TransportOfferCreateEdit />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByDisplayValue("Tallinn");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+    await screen.findByDisplayValue("Tartu");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+    await screen.findByDisplayValue("123ABC");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    const seatsInput = await screen.findByLabelText(/Vabu kohti/i);
+    await user.clear(seatsInput);
+    await user.type(seatsInput, "3");
+    await user.click(screen.getByRole("button", { name: /Homme hommikul/i }));
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    await user.click(await screen.findByRole("button", { name: /Lõpeta ja salvesta/i }));
+
+    expect(
+      await screen.findByText(/Palun kinnita enne sõitude lisamist või broneerimist oma e-posti/i)
+    ).toBeInTheDocument();
+    // Review summary remains visible (wizard state not discarded)
+    expect(screen.getByRole("button", { name: /Lõpeta ja salvesta/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Saada kinnituskiri uuesti/i }));
+    await waitFor(() => {
+      expect(resendSpy).toHaveBeenCalledWith("jwt-unverified");
+    });
+    expect(
+      await screen.findByText(/Kinnituskiri saadetud! Palun kontrolli oma postkasti/i)
+    ).toBeInTheDocument();
+
+    // Retry submit after verifying -> succeeds with preserved payload
+    await user.click(screen.getByRole("button", { name: /Lõpeta ja salvesta/i }));
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledTimes(2);
+      expect(mockNavigate).toHaveBeenCalledWith("/transportoffers");
+    });
+
+    // TransportNeedCreateEdit also shows inline verification banner on 403 email_verification_required
+    cleanup();
+    mockNavigate.mockReset();
+    postSpy.mockReset();
+    postSpy.mockResolvedValueOnce({
+      ok: false,
+      statusCode: 403,
+      errorCode: "email_verification_required",
+      messages: ["Verify your email first."],
+    });
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-unverified", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <TransportNeedCreateEdit />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByDisplayValue("Tallinn");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+    await screen.findByDisplayValue("Tartu");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    const personInput = await screen.findByLabelText(/Inimeste arv/i);
+    await user.clear(personInput);
+    await user.type(personInput, "2");
+    await user.click(screen.getByRole("button", { name: /Homme hommikul/i }));
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    await user.click(await screen.findByRole("button", { name: /Lõpeta ja salvesta/i }));
+
+    expect(
+      await screen.findByText(/Palun kinnita enne sõitude lisamist või broneerimist oma e-posti/i)
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Saada kinnituskiri uuesti/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Lõpeta ja salvesta/i })).toBeInTheDocument();
+  });
+
+  it("scrolls and focuses inline submit feedback near Finish & save when email verification or submitError triggers in Offer and Need wizards", async () => {
+    mockWizardDataEndpoints();
+    const scrollSpy = vi.fn();
+    Element.prototype.scrollIntoView = scrollSpy;
+
+    const postSpy = vi
+      .spyOn(BaseService, "post")
+      .mockResolvedValueOnce({
+        ok: false,
+        statusCode: 403,
+        errorCode: "email_verification_required",
+        messages: ["Verify your email first."],
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        statusCode: 500,
+        messages: ["Server error while saving offer"],
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        statusCode: 403,
+        errorCode: "email_verification_required",
+        messages: ["Verify your email first."],
+      });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-unverified", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <TransportOfferCreateEdit />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByDisplayValue("Tallinn");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+    await screen.findByDisplayValue("Tartu");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+    await screen.findByDisplayValue("123ABC");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    const seatsInput = await screen.findByLabelText(/Vabu kohti/i);
+    await user.clear(seatsInput);
+    await user.type(seatsInput, "3");
+    await user.click(screen.getByRole("button", { name: /Homme hommikul/i }));
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    const finishButton = await screen.findByRole("button", { name: /Lõpeta ja salvesta/i });
+    await user.click(finishButton);
+
+    const offerFeedback = await screen.findByTestId("wizard-submit-feedback");
+    expect(offerFeedback).toBeInTheDocument();
+    expect(
+      offerFeedback.compareDocumentPosition(finishButton) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    await waitFor(() => {
+      expect(scrollSpy).toHaveBeenCalledWith({ behavior: "smooth", block: "nearest" });
+      expect(document.activeElement).toBe(offerFeedback);
+    });
+
+    // Trigger submitError on retry -> scrolls & focuses again
+    scrollSpy.mockClear();
+    await user.click(finishButton);
+    expect(await screen.findByText("Server error while saving offer")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(scrollSpy).toHaveBeenCalledWith({ behavior: "smooth", block: "nearest" });
+      expect(document.activeElement).toBe(screen.getByTestId("wizard-submit-feedback"));
+    });
+
+    // Verify TransportNeedCreateEdit as well
+    cleanup();
+    scrollSpy.mockClear();
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-unverified", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <TransportNeedCreateEdit />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByDisplayValue("Tallinn");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+    await screen.findByDisplayValue("Tartu");
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    const personInput = await screen.findByLabelText(/Inimeste arv/i);
+    await user.clear(personInput);
+    await user.type(personInput, "2");
+    await user.click(screen.getByRole("button", { name: /Homme hommikul/i }));
+    await user.click(screen.getByRole("button", { name: /Järgmine/i }));
+
+    const needFinishButton = await screen.findByRole("button", { name: /Lõpeta ja salvesta/i });
+    await user.click(needFinishButton);
+
+    const needFeedback = await screen.findByTestId("wizard-submit-feedback");
+    expect(
+      needFeedback.compareDocumentPosition(needFinishButton) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledTimes(3);
+      expect(scrollSpy).toHaveBeenCalledWith({ behavior: "smooth", block: "nearest" });
+      expect(document.activeElement).toBe(needFeedback);
+    });
   });
 });

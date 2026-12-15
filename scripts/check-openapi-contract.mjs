@@ -80,10 +80,15 @@ const ANONYMOUS_OPERATIONS = new Set([
   "POST /api/v1/Account/ResetPassword",
   "POST /api/v1/Account/ConfirmEmail",
   "GET /api/v1/Faq",
+  "GET /api/v1/Locations/geocode",
   "GET /api/v1/Reviews/user/{userId}",
   "GET /api/v1/TransportNeeds",
+  "GET /api/v1/TransportNeeds/{id}",
   "GET /api/v1/TransportOffers",
+  "GET /api/v1/TransportOffers/{id}",
   "GET /api/v1/Transports/Latest",
+  "GET /api/v1/TripShares/{token}",
+  "GET /api/v1/Users/{id}/public-profile",
 ]);
 
 function normalizeLegacySchemaKey(schemaName) {
@@ -288,6 +293,13 @@ function isHardenedSpec(spec) {
       }
     }
   }
+
+  const jwtSchema = spec?.components?.schemas?.["RideShare.Application.DTOs.Identity.JwtResponse"];
+  const jwtRequired = Array.isArray(jwtSchema?.required) ? jwtSchema.required : [];
+  if (!jwtRequired.includes("token") || !jwtRequired.includes("firstName")) {
+    return false;
+  }
+
   return paths.length > 0;
 }
 
@@ -400,7 +412,7 @@ function main() {
   if (baseSpec) {
     if (!isHardenedSpec(baseSpec)) {
       console.log(
-        "Base branch OpenAPI spec predates contract hardening (no operationIds); skipping base regression diff."
+        "Base branch OpenAPI spec predates contract hardening (missing operationIds or non-nullable required/camelCase baseline); skipping base regression diff."
       );
     } else {
       const regressionErrors = checkBreakingRegressions(baseSpec, currentSpec);

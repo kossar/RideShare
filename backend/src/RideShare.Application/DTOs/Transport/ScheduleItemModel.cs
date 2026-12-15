@@ -1,4 +1,6 @@
 using RideShare.Application.Common;
+using RideShare.Application.DTOs.Ad;
+using RideShare.Application.DTOs.Vehicle;
 
 namespace RideShare.Application.DTOs.Transport;
 
@@ -13,17 +15,35 @@ public class ScheduleItemModel
     [OpenApiStringEnum("Passenger", "Driver")]
     public string Role { get; set; } = default!;
 
-    [OpenApiStringEnum("Open", "Submitted", "Accepted", "Denied", "Completed", "Cancelled")]
+    [OpenApiStringEnum("Open", "Submitted", "Accepted", "Denied", "Completed", "Cancelled", "NoShow", "Expired")]
     public string Status { get; set; } = default!;
     public string OriginCity { get; set; } = default!;
     public string OriginAddress { get; set; } = default!;
     public string DestinationCity { get; set; } = default!;
+    public string DestinationAddress { get; set; } = default!;
     public DateTime StartAt { get; set; }
+    public MatchedStopModel? MatchedPickupStop { get; set; }
+    public MatchedStopModel? MatchedDropoffStop { get; set; }
+    public DateTime? EstimatedPickupAt { get; set; }
+    public decimal? SegmentPrice { get; set; }
+    public int? LegRemainingSeatCount { get; set; }
     public decimal Price { get; set; }
     public int SeatCount { get; set; }
     public Guid? CounterpartUserId { get; set; }
     public string? CounterpartName { get; set; }
+    public string? CounterpartPhoneNumber { get; set; }
+    public MaskedVehicleModel? Vehicle { get; set; }
+    public string? CancellationReason { get; set; }
+    public string? NoShowReason { get; set; }
     public int UnreadMessageCount { get; set; }
+    public bool CanDecide { get; set; }
     public bool CanReview { get; set; }
     public bool HasReviewed { get; set; }
+    public bool CanComplete { get; set; }
+    public bool CanReportNoShow { get; set; }
+    public bool CanDisputeNoShow { get; set; }
+    public bool HasDisputedNoShow { get; set; }
+    public bool CanCheckIn { get; set; }
+    public RideCheckInModel? DriverCheckIn { get; set; }
+    public RideCheckInModel? PassengerCheckIn { get; set; }
 }

@@ -2,9 +2,12 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
+using RideShare.Domain.Identity;
 using RideShare.Infrastructure.Persistence;
 using RideShare.IntegrationTests.Factories;
 using Xunit;
@@ -35,8 +38,8 @@ public class AccountProfileTests : IClassFixture<RideShareWebApplicationFactory>
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = firstName,
-            Lastname = lastName,
+            FirstName = firstName,
+            LastName = lastName,
             PhoneNumber = phoneNumber
         };
 
@@ -125,6 +128,101 @@ public class AccountProfileTests : IClassFixture<RideShareWebApplicationFactory>
         updated.LastName.Should().Be("Mets");
         updated.Email.Should().Be(newEmailA);
         updated.PhoneNumber.Should().Be("+372 5999 8888");
+        updated.JwtResponse.Should().NotBeNull();
+        updated.JwtResponse!.Token.Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public async Task UpdateProfile_EmailChangeReturnsRefreshedJwt_AndInvalidatesPreChangeTokens()
+    {
+        var initialEmail = $"profile-refresh-{Guid.NewGuid():N}@rideshare.ee";
+        var updatedEmail = $"profile-refresh-new-{Guid.NewGuid():N}@rideshare.ee";
+
+        using var session1Client = CreateClient();
+        var registerResp = await session1Client.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = initialEmail,
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            FirstName = "Mari",
+            LastName = "Tamm",
+            PhoneNumber = "+372 5000 0001"
+        });
+        registerResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var session1Jwt = await registerResp.Content.ReadFromJsonAsync<JwtResponse>();
+        session1Jwt.Should().NotBeNull();
+
+        using var session2Client = CreateClient();
+        var loginResp = await session2Client.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = initialEmail,
+            Password = "Password1!"
+        });
+        loginResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var session2Jwt = await loginResp.Content.ReadFromJsonAsync<JwtResponse>();
+        session2Jwt.Should().NotBeNull();
+
+        session1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session1Jwt!.Token);
+        session2Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session2Jwt!.Token);
+
+        // Updating profile without changing email does not rotate SecurityStamp or issue a new JwtResponse
+        var sameEmailResp = await session1Client.PutAsJsonAsync("api/v1/Account/Profile", new UpdateProfileRequest
+        {
+            FirstName = "Mari",
+            LastName = "Tamm",
+            Email = initialEmail,
+            PhoneNumber = "+372 5000 0002"
+        });
+        sameEmailResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var sameEmailProfile = await sameEmailResp.Content.ReadFromJsonAsync<UserProfile>();
+        sameEmailProfile!.JwtResponse.Should().BeNull();
+        (await session2Client.GetAsync("api/v1/Account/Profile")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Updating email rotates SecurityStamp and returns a refreshed JWT + refresh token
+        var emailChangeResp = await session1Client.PutAsJsonAsync("api/v1/Account/Profile", new UpdateProfileRequest
+        {
+            FirstName = "Mari",
+            LastName = "Tamm",
+            Email = updatedEmail,
+            PhoneNumber = "+372 5000 0002"
+        });
+        emailChangeResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var updatedProfile = await emailChangeResp.Content.ReadFromJsonAsync<UserProfile>();
+        updatedProfile.Should().NotBeNull();
+        updatedProfile!.Email.Should().Be(updatedEmail);
+        updatedProfile.JwtResponse.Should().NotBeNull();
+        updatedProfile.JwtResponse!.Token.Should().NotBeNullOrWhiteSpace().And.NotBe(session1Jwt.Token);
+        updatedProfile.JwtResponse.RefreshToken.Should().NotBeNullOrWhiteSpace().And.NotBe(session1Jwt.RefreshToken);
+
+        // Pre-change tokens from both sessions are immediately rejected (401)
+        (await session1Client.GetAsync("api/v1/Account/Profile")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await session2Client.GetAsync("api/v1/Account/Profile")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // Pre-change refresh token from the other session is also rejected (401)
+        session2Client.DefaultRequestHeaders.Authorization = null;
+        var staleRefreshResp = await session2Client.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = session2Jwt.RefreshToken
+        });
+        staleRefreshResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // Follow-up authenticated request with the refreshed JWT succeeds (200 OK)
+        session1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", updatedProfile.JwtResponse.Token);
+        var followUpProfileResp = await session1Client.GetAsync("api/v1/Account/Profile");
+        followUpProfileResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var followUpProfile = await followUpProfileResp.Content.ReadFromJsonAsync<UserProfile>();
+        followUpProfile!.Email.Should().Be(updatedEmail);
+
+        // The refreshed refresh token also rotates cleanly
+        session1Client.DefaultRequestHeaders.Authorization = null;
+        var refreshResp = await session1Client.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = updatedProfile.JwtResponse.RefreshToken
+        });
+        refreshResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var rotatedJwt = await refreshResp.Content.ReadFromJsonAsync<JwtResponse>();
+        session1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", rotatedJwt!.Token);
+        (await session1Client.GetAsync("api/v1/Account/Profile")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]
@@ -154,5 +252,181 @@ public class AccountProfileTests : IClassFixture<RideShareWebApplicationFactory>
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var remainingWithEmail = db.Users.SingleOrDefault(u => u.Email == email);
         remainingWithEmail.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AuthAndProfileEndpoints_ExposeUserIdAndRolesAcrossRegisterLoginRefreshChangePasswordAndProfile()
+    {
+        using var client = CreateClient();
+        var initialEmail = $"mobile-identity-{Guid.NewGuid():N}@rideshare.ee";
+        var updatedEmail = $"mobile-identity-updated-{Guid.NewGuid():N}@rideshare.ee";
+
+        // 1. Register -> returns non-empty Guid UserId and empty Roles
+        var registerResp = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = initialEmail,
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            FirstName = "Mari",
+            LastName = "Tamm",
+            DeviceName = "iPhone 16 Pro"
+        });
+        registerResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var registerJwt = (await registerResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+        registerJwt.UserId.Should().NotBe(Guid.Empty);
+        registerJwt.Roles.Should().BeEmpty();
+        var userId = registerJwt.UserId;
+
+        // Assign Admin role to verify Roles are surfaced consistently on every auth/profile response
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<Role>>();
+            if (!await roleManager.RoleExistsAsync("Admin"))
+            {
+                await roleManager.CreateAsync(new Role { Name = "Admin", DisplayName = "Admin" });
+            }
+
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+            var user = await userManager.FindByIdAsync(userId.ToString());
+            user.Should().NotBeNull();
+            (await userManager.AddToRoleAsync(user!, "Admin")).Succeeded.Should().BeTrue();
+        }
+
+        // 2. Login -> returns UserId and Admin role
+        var loginResp = await client.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = initialEmail,
+            Password = "Password1!",
+            DeviceName = "iPhone 16 Pro"
+        });
+        loginResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var loginJwt = (await loginResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+        loginJwt.UserId.Should().Be(userId);
+        loginJwt.Roles.Should().BeEquivalentTo(["Admin"]);
+
+        // 3. Refresh -> returns UserId and Admin role
+        var refreshResp = await client.PostAsJsonAsync("api/v1/Account/Refresh", new RefreshTokenRequest
+        {
+            RefreshToken = loginJwt.RefreshToken
+        });
+        refreshResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var refreshJwt = (await refreshResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+        refreshJwt.UserId.Should().Be(userId);
+        refreshJwt.Roles.Should().BeEquivalentTo(["Admin"]);
+
+        // 4. GetProfile -> returns Id and Admin role
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", refreshJwt.Token);
+        var getProfileResp = await client.GetAsync("api/v1/Account/Profile");
+        getProfileResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var fetchedProfile = (await getProfileResp.Content.ReadFromJsonAsync<UserProfile>())!;
+        fetchedProfile.Id.Should().Be(userId);
+        fetchedProfile.Roles.Should().BeEquivalentTo(["Admin"]);
+
+        // 5. UpdateProfile (without email change) -> returns Id and Admin role
+        var sameEmailUpdateResp = await client.PutAsJsonAsync("api/v1/Account/Profile", new UpdateProfileRequest
+        {
+            FirstName = "Mari-Liis",
+            LastName = "Tamm",
+            Email = initialEmail
+        });
+        sameEmailUpdateResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var sameEmailProfile = (await sameEmailUpdateResp.Content.ReadFromJsonAsync<UserProfile>())!;
+        sameEmailProfile.Id.Should().Be(userId);
+        sameEmailProfile.Roles.Should().BeEquivalentTo(["Admin"]);
+        sameEmailProfile.JwtResponse.Should().BeNull();
+
+        // 6. UpdateProfile (with email change) -> returns Id, Roles, and refreshed JwtResponse with UserId & Roles
+        var emailUpdateResp = await client.PutAsJsonAsync("api/v1/Account/Profile", new UpdateProfileRequest
+        {
+            FirstName = "Mari-Liis",
+            LastName = "Tamm",
+            Email = updatedEmail
+        });
+        emailUpdateResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var emailUpdatedProfile = (await emailUpdateResp.Content.ReadFromJsonAsync<UserProfile>())!;
+        emailUpdatedProfile.Id.Should().Be(userId);
+        emailUpdatedProfile.Roles.Should().BeEquivalentTo(["Admin"]);
+        emailUpdatedProfile.JwtResponse.Should().NotBeNull();
+        emailUpdatedProfile.JwtResponse!.UserId.Should().Be(userId);
+        emailUpdatedProfile.JwtResponse.Roles.Should().BeEquivalentTo(["Admin"]);
+
+        // 7. ChangePassword -> returns UserId and Admin role
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", emailUpdatedProfile.JwtResponse.Token);
+        var changePasswordResp = await client.PostAsJsonAsync("api/v1/Account/ChangePassword", new ChangePasswordRequest
+        {
+            CurrentPassword = "Password1!",
+            NewPassword = "NewPassword2!",
+            ConfirmNewPassword = "NewPassword2!"
+        });
+        changePasswordResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var changedJwt = (await changePasswordResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+        changedJwt.UserId.Should().Be(userId);
+        changedJwt.Roles.Should().BeEquivalentTo(["Admin"]);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_EmailRotation_PreservesSessionDeviceNameOrUsesExplicitDeviceName()
+    {
+        using var client = CreateClient();
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("Dart/3.5 (dart:io)");
+        var email1 = $"device-preserve-{Guid.NewGuid():N}@rideshare.ee";
+        var email2 = $"device-preserve-2-{Guid.NewGuid():N}@rideshare.ee";
+        var email3 = $"device-preserve-3-{Guid.NewGuid():N}@rideshare.ee";
+
+        var regResp = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = email1,
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            FirstName = "Mobile",
+            LastName = "User",
+            DeviceName = "iPhone 16 Pro"
+        });
+        regResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var initialJwt = (await regResp.Content.ReadFromJsonAsync<JwtResponse>())!;
+
+        // 1. Omitting DeviceName on email update preserves the current session's deviceName rather than User-Agent
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", initialJwt.Token);
+        var updateWithoutDeviceResp = await client.PutAsJsonAsync("api/v1/Account/Profile", new UpdateProfileRequest
+        {
+            FirstName = "Mobile",
+            LastName = "User",
+            Email = email2
+        });
+        updateWithoutDeviceResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var profileAfterFirstUpdate = (await updateWithoutDeviceResp.Content.ReadFromJsonAsync<UserProfile>())!;
+        profileAfterFirstUpdate.JwtResponse.Should().NotBeNull();
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", profileAfterFirstUpdate.JwtResponse!.Token);
+        var sessionsAfterFirstUpdate = (await (await client.GetAsync("api/v1/Account/Sessions"))
+            .Content.ReadFromJsonAsync<PagedResult<SessionModel>>())!;
+        sessionsAfterFirstUpdate.Items.Should().ContainSingle(s => s.DeviceName == "iPhone 16 Pro" && s.IsCurrent);
+
+        // 2. Supplying explicit DeviceName on email update sets the replacement session's deviceName
+        var updateWithDeviceResp = await client.PutAsJsonAsync("api/v1/Account/Profile", new UpdateProfileRequest
+        {
+            FirstName = "Mobile",
+            LastName = "User",
+            Email = email3,
+            DeviceName = "iPhone 16 Pro (Work)"
+        });
+        updateWithDeviceResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var profileAfterSecondUpdate = (await updateWithDeviceResp.Content.ReadFromJsonAsync<UserProfile>())!;
+        profileAfterSecondUpdate.JwtResponse.Should().NotBeNull();
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", profileAfterSecondUpdate.JwtResponse!.Token);
+        var sessionsAfterSecondUpdate = (await (await client.GetAsync("api/v1/Account/Sessions"))
+            .Content.ReadFromJsonAsync<PagedResult<SessionModel>>())!;
+        sessionsAfterSecondUpdate.Items.Should().ContainSingle(s => s.DeviceName == "iPhone 16 Pro (Work)" && s.IsCurrent);
+
+        // 3. DeviceName > 256 characters fails validation with 400 BadRequest
+        var overlongDeviceResp = await client.PutAsJsonAsync("api/v1/Account/Profile", new UpdateProfileRequest
+        {
+            FirstName = "Mobile",
+            LastName = "User",
+            Email = email3,
+            DeviceName = new string('x', 257)
+        });
+        overlongDeviceResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 }

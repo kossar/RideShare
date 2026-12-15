@@ -1,8 +1,11 @@
-import { LocationOnRounded as LocationOnRoundedIcon } from "@mui/icons-material";
+import LocationOnRoundedIcon from "@mui/icons-material/LocationOnRounded";
 import {
+  Alert,
   Box,
+  Checkbox,
   Chip,
   FormControl,
+  FormControlLabel,
   InputLabel,
   MenuItem,
   Select,
@@ -121,6 +124,11 @@ const LocationCreateEdit = (props: ILocationCreateEditProps) => {
       <Typography variant="caption" component="p">
         {t("common.requiredFieldsNote")}
       </Typography>
+      {props.locationErrors.sameAsStartError ? (
+        <Alert severity="error" sx={{ my: 1.5 }}>
+          {t("validation.destinationMatchesStart")}
+        </Alert>
+      ) : null}
       {props.locationErrors.coordinatesError && props.locationErrors.coordinatesErrorText ? (
         <Typography variant="caption" color="error" component="p" sx={{ mt: 0.5 }}>
           {props.locationErrors.coordinatesErrorText}
@@ -216,6 +224,18 @@ const LocationCreateEdit = (props: ILocationCreateEditProps) => {
         value={props.location.description ?? ""}
         onChange={(e) => props.setLocation({ ...props.location, description: e.target.value })}
       />
+      {!props.selectedLocationId && props.onSaveToProfileChange ? (
+        <FormControlLabel
+          sx={{ mt: 1 }}
+          control={
+            <Checkbox
+              checked={Boolean(props.saveToProfile)}
+              onChange={(e) => props.onSaveToProfileChange?.(e.target.checked)}
+            />
+          }
+          label={t("wizard.saveLocationToProfile")}
+        />
+      ) : null}
     </Box>
   );
 };

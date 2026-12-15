@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using RideShare.Application.Common;
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
 using RideShare.Infrastructure.Persistence;
@@ -10,18 +11,30 @@ namespace RideShare.Infrastructure.Repositories;
 public class UnitOfWork : IUnitOfWork
 {
     private readonly AppDbContext _dbContext;
+    private readonly IIdempotencyMutationState? _mutationState;
 
-    public UnitOfWork(AppDbContext dbContext)
+    public UnitOfWork(
+        AppDbContext dbContext,
+        IIdempotencyMutationState? mutationState = null,
+        TimeProvider? timeProvider = null)
     {
         _dbContext = dbContext;
+        _mutationState = mutationState;
+        if (_mutationState != null)
+        {
+            _dbContext.SavedChanges += OnDbContextSavedChanges;
+        }
+
         Locations = new LocationRepository(dbContext);
         Vehicles = new VehicleRepository(dbContext);
-        TransportNeeds = new TransportNeedRepository(dbContext);
-        TransportOffers = new TransportOfferRepository(dbContext);
-        Transports = new TransportRepository(dbContext);
+        TransportNeeds = new TransportNeedRepository(dbContext, timeProvider);
+        TransportOffers = new TransportOfferRepository(dbContext, timeProvider);
+        Transports = new TransportRepository(dbContext, mutationState, timeProvider);
         ChatMessages = new ChatMessageRepository(dbContext);
         Notifications = new NotificationRepository(dbContext);
         NotificationPreferences = new NotificationPreferenceRepository(dbContext);
+        DepartureReminderLogs = new DepartureReminderLogRepository(dbContext);
+        TripShares = new TripShareRepository(dbContext);
         UserDevices = new UserDeviceRepository(dbContext);
         Reviews = new ReviewRepository(dbContext);
         Reports = new ReportRepository(dbContext);
@@ -29,7 +42,7 @@ public class UnitOfWork : IUnitOfWork
         SavedAlerts = new SavedAlertRepository(dbContext);
         UserBlocks = new UserBlockRepository(dbContext);
         RefreshTokens = new RefreshTokenRepository(dbContext);
-        Users = new UserRepository(dbContext);
+        Users = new UserRepository(dbContext, timeProvider);
     }
 
     public ILocationRepository Locations { get; }
@@ -40,6 +53,8 @@ public class UnitOfWork : IUnitOfWork
     public IChatMessageRepository ChatMessages { get; }
     public INotificationRepository Notifications { get; }
     public INotificationPreferenceRepository NotificationPreferences { get; }
+    public IDepartureReminderLogRepository DepartureReminderLogs { get; }
+    public ITripShareRepository TripShares { get; }
     public IUserDeviceRepository UserDevices { get; }
     public IReviewRepository Reviews { get; }
     public IReportRepository Reports { get; }
@@ -50,6 +65,10 @@ public class UnitOfWork : IUnitOfWork
     public IUserRepository Users { get; }
 
     public Schedule AddSchedule(Schedule schedule) => _dbContext.Schedule.Add(schedule).Entity;
+
+    public void Detach(object entity) => _dbContext.Entry(entity).State = EntityState.Detached;
+
+    public void ClearChangeTracker() => _dbContext.ChangeTracker.Clear();
 
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
@@ -63,13 +82,35 @@ public class UnitOfWork : IUnitOfWork
         }
     }
 
-    public async Task<T> ExecuteInTransactionAsync<T>(
+    public Task<T> ExecuteInTransactionAsync<T>(
         Func<CancellationToken, Task<T>> action,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        ExecuteInTransactionCoreAsync(action, static _ => true, cancellationToken);
+
+    public Task<ServiceResult> ExecuteInTransactionAsync(
+        Func<CancellationToken, Task<ServiceResult>> action,
+        CancellationToken cancellationToken = default) =>
+        ExecuteInTransactionCoreAsync(action, static result => result.IsSuccess, cancellationToken);
+
+    public Task<ServiceResult<T>> ExecuteInTransactionAsync<T>(
+        Func<CancellationToken, Task<ServiceResult<T>>> action,
+        CancellationToken cancellationToken = default) where T : notnull =>
+        ExecuteInTransactionCoreAsync(action, static result => result.IsSuccess, cancellationToken);
+
+    private async Task<TResult> ExecuteInTransactionCoreAsync<TResult>(
+        Func<CancellationToken, Task<TResult>> action,
+        Func<TResult, bool> shouldCommit,
+        CancellationToken cancellationToken)
     {
         if (!_dbContext.Database.IsRelational())
         {
-            return await action(cancellationToken);
+            var nonRelationalResult = await action(cancellationToken);
+            if (!shouldCommit(nonRelationalResult))
+            {
+                _dbContext.ChangeTracker.Clear();
+            }
+
+            return nonRelationalResult;
         }
 
         var strategy = _dbContext.Database.CreateExecutionStrategy();
@@ -77,9 +118,35 @@ public class UnitOfWork : IUnitOfWork
         {
             _dbContext.ChangeTracker.Clear();
             await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-            var result = await action(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            return result;
+            _mutationState?.BeginTransaction();
+            try
+            {
+                var result = await action(cancellationToken);
+                if (shouldCommit(result))
+                {
+                    await transaction.CommitAsync(cancellationToken);
+                    _mutationState?.CommitTransaction();
+                }
+                else
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    _dbContext.ChangeTracker.Clear();
+                }
+
+                return result;
+            }
+            finally
+            {
+                _mutationState?.EndTransaction();
+            }
         });
+    }
+
+    private void OnDbContextSavedChanges(object? sender, SavedChangesEventArgs args)
+    {
+        if (args.EntitiesSavedCount > 0)
+        {
+            _mutationState?.RecordWrite();
+        }
     }
 }

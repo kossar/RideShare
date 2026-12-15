@@ -7,18 +7,26 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using RideShare.API.Configuration;
 using RideShare.API.Services;
+using RideShare.Application.Common;
+using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
+using RideShare.Application.DTOs.Notification;
 using RideShare.Application.DTOs.Review;
+using RideShare.Application.DTOs.Transport;
+using RideShare.Application.DTOs.TransportNeed;
+using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.Interfaces;
 using RideShare.Application.Services;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
 using RideShare.Domain.Identity;
+using RideShare.Infrastructure.Services;
 using Xunit;
 
 namespace RideShare.UnitTests;
@@ -34,12 +42,12 @@ public class AccountServiceTests
         var deletedUser = CreateUser("deleted@rideshare.ee", isDeleted: true);
         var harness = CreateHarness(deletedUser);
 
-        var missingResult = await harness.Service.LoginAsync(new Login { Email = "missing@rideshare.ee", Password = "Password1!" });
-        var deletedResult = await harness.Service.LoginAsync(new Login { Email = deletedUser.Email!, Password = "Password1!" });
+        var missingResult = await harness.AuthService.LoginAsync(new Login { Email = "missing@rideshare.ee", Password = "Password1!" });
+        var deletedResult = await harness.AuthService.LoginAsync(new Login { Email = deletedUser.Email!, Password = "Password1!" });
 
-        missingResult.Outcome.Should().Be(AccountOutcome.Unauthorized);
+        missingResult.Outcome.Should().Be(ServiceOutcome.Unauthorized);
         missingResult.Errors.Should().ContainSingle().Which.Should().Be("Invalid email or password.");
-        deletedResult.Outcome.Should().Be(AccountOutcome.Unauthorized);
+        deletedResult.Outcome.Should().Be(ServiceOutcome.Unauthorized);
         deletedResult.Errors.Should().ContainSingle().Which.Should().Be("Invalid email or password.");
     }
 
@@ -50,9 +58,9 @@ public class AccountServiceTests
         var harness = CreateHarness(user);
         harness.SignInManager.SignInResultOverride = SignInResult.LockedOut;
 
-        var result = await harness.Service.LoginAsync(new Login { Email = user.Email!, Password = "Password1!" });
+        var result = await harness.AuthService.LoginAsync(new Login { Email = user.Email!, Password = "Password1!" });
 
-        result.Outcome.Should().Be(AccountOutcome.LockedOut);
+        result.Outcome.Should().Be(ServiceOutcome.LockedOut);
         result.Errors.Should().ContainSingle().Which.Should().Contain("locked");
         harness.UnitOfWork.RefreshTokenRepo.Tokens.Should().BeEmpty();
     }
@@ -64,9 +72,9 @@ public class AccountServiceTests
         var harness = CreateHarness(user);
         harness.SignInManager.SignInResultOverride = SignInResult.Failed;
 
-        var result = await harness.Service.LoginAsync(new Login { Email = user.Email!, Password = "WrongPassword" });
+        var result = await harness.AuthService.LoginAsync(new Login { Email = user.Email!, Password = "WrongPassword" });
 
-        result.Outcome.Should().Be(AccountOutcome.Unauthorized);
+        result.Outcome.Should().Be(ServiceOutcome.Unauthorized);
         result.Errors.Should().ContainSingle().Which.Should().Be("Invalid email or password.");
         harness.UnitOfWork.RefreshTokenRepo.Tokens.Should().BeEmpty();
     }
@@ -76,15 +84,18 @@ public class AccountServiceTests
     {
         var user = CreateUser("user@rideshare.ee", firstName: "Mari", lastName: "Tamm");
         var harness = CreateHarness(user);
+        harness.UserManager.RolesByUserId[user.Id] = ["Admin"];
 
-        var result = await harness.Service.LoginAsync(
+        var result = await harness.AuthService.LoginAsync(
             new Login { Email = user.Email!, Password = "Password1!" },
             userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0 Safari/537.36");
 
-        result.Outcome.Should().Be(AccountOutcome.Success);
+        result.Outcome.Should().Be(ServiceOutcome.Success);
         result.Data.Should().NotBeNull();
-        result.Data!.Firstname.Should().Be("Mari");
-        result.Data.Lastname.Should().Be("Tamm");
+        result.Data!.UserId.Should().Be(user.Id);
+        result.Data.FirstName.Should().Be("Mari");
+        result.Data.LastName.Should().Be("Tamm");
+        result.Data.Roles.Should().BeEquivalentTo(["Admin"]);
         result.Data.RefreshToken.Should().NotBeNullOrWhiteSpace();
 
         var jwt = new JwtSecurityTokenHandler().ReadJwtToken(result.Data.Token);
@@ -105,10 +116,10 @@ public class AccountServiceTests
         var harness = CreateHarness(user);
         var longDeviceName = new string('x', 300);
 
-        var result = await harness.Service.LoginAsync(
+        var result = await harness.AuthService.LoginAsync(
             new Login { Email = user.Email!, Password = "Password1!", DeviceName = $"  {longDeviceName}  " });
 
-        result.Outcome.Should().Be(AccountOutcome.Success);
+        result.Outcome.Should().Be(ServiceOutcome.Success);
         harness.UnitOfWork.RefreshTokenRepo.Tokens.Should().ContainSingle()
             .Which.DeviceName.Should().HaveLength(256);
     }
@@ -119,16 +130,16 @@ public class AccountServiceTests
         var existing = CreateUser("existing@rideshare.ee");
         var harness = CreateHarness(existing);
 
-        var result = await harness.Service.RegisterAsync(new Register
+        var result = await harness.AuthService.RegisterAsync(new Register
         {
             Email = "  existing@rideshare.ee  ",
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Ott",
-            Lastname = "Kask"
+            FirstName = "Ott",
+            LastName = "Kask"
         });
 
-        result.Outcome.Should().Be(AccountOutcome.BadRequest);
+        result.Outcome.Should().Be(ServiceOutcome.BadRequest);
         result.Errors.Should().ContainSingle().Which.Should().Be("Registration failed. Please check your details and try again.");
         harness.EmailSender.SentMessages.Should().BeEmpty();
     }
@@ -140,16 +151,16 @@ public class AccountServiceTests
         harness.UserManager.CreateResultOverride = IdentityResult.Failed(
             new IdentityError { Code = "PasswordTooShort", Description = "Password too short." });
 
-        var result = await harness.Service.RegisterAsync(new Register
+        var result = await harness.AuthService.RegisterAsync(new Register
         {
             Email = "new@rideshare.ee",
             Password = "short",
             PasswordConfirmation = "short",
-            Firstname = "Ott",
-            Lastname = "Kask"
+            FirstName = "Ott",
+            LastName = "Kask"
         });
 
-        result.Outcome.Should().Be(AccountOutcome.BadRequest);
+        result.Outcome.Should().Be(ServiceOutcome.BadRequest);
         result.Errors.Should().ContainSingle().Which.Should().Be("Password too short.");
         harness.EmailSender.SentMessages.Should().BeEmpty();
     }
@@ -160,24 +171,27 @@ public class AccountServiceTests
         var harness = CreateHarness();
         harness.UserManager.EmailConfirmationToken = "confirm+token/1";
 
-        var result = await harness.Service.RegisterAsync(
+        var result = await harness.AuthService.RegisterAsync(
             new Register
             {
                 Email = "  newuser@rideshare.ee ",
                 Password = "Password1!",
                 PasswordConfirmation = "Password1!",
-                Firstname = " Liis ",
-                Lastname = " Lepp ",
+                FirstName = " Liis ",
+                LastName = " Lepp ",
                 PhoneNumber = "   "
             },
             userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X) Firefox/132.0");
 
-        result.Outcome.Should().Be(AccountOutcome.Success);
+        result.Outcome.Should().Be(ServiceOutcome.Success);
         result.Data.Should().NotBeNull();
-        result.Data!.Firstname.Should().Be("Liis");
-        result.Data.Lastname.Should().Be("Lepp");
+        result.Data!.UserId.Should().NotBe(Guid.Empty);
+        result.Data.FirstName.Should().Be("Liis");
+        result.Data.LastName.Should().Be("Lepp");
+        result.Data.Roles.Should().BeEmpty();
 
         var createdUser = harness.UserManager.UsersById.Values.Should().ContainSingle().Subject;
+        result.Data.UserId.Should().Be(createdUser.Id);
         createdUser.Email.Should().Be("newuser@rideshare.ee");
         createdUser.PhoneNumber.Should().BeNull();
 
@@ -207,13 +221,13 @@ public class AccountServiceTests
             ExpiresAt = DateTime.UtcNow.AddMinutes(-1)
         });
 
-        var blankResult = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = "   " });
-        var unknownResult = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = "unknown-token" });
-        var expiredResult = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = expiredRaw });
+        var blankResult = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = "   " });
+        var unknownResult = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = "unknown-token" });
+        var expiredResult = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = expiredRaw });
 
-        blankResult.Outcome.Should().Be(AccountOutcome.Unauthorized);
-        unknownResult.Outcome.Should().Be(AccountOutcome.Unauthorized);
-        expiredResult.Outcome.Should().Be(AccountOutcome.Unauthorized);
+        blankResult.Outcome.Should().Be(ServiceOutcome.Unauthorized);
+        unknownResult.Outcome.Should().Be(ServiceOutcome.Unauthorized);
+        expiredResult.Outcome.Should().Be(ServiceOutcome.Unauthorized);
     }
 
     [Fact]
@@ -244,11 +258,11 @@ public class AccountServiceTests
         });
         harness.UnitOfWork.RefreshTokenRepo.FailTryMarkRotated = true;
 
-        var reuseResult = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = reusedRaw });
-        var raceResult = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = raceRaw });
+        var reuseResult = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = reusedRaw });
+        var raceResult = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = raceRaw });
 
-        reuseResult.Outcome.Should().Be(AccountOutcome.Unauthorized);
-        raceResult.Outcome.Should().Be(AccountOutcome.Unauthorized);
+        reuseResult.Outcome.Should().Be(ServiceOutcome.Unauthorized);
+        raceResult.Outcome.Should().Be(ServiceOutcome.Unauthorized);
         harness.UnitOfWork.RefreshTokenRepo.RevokedFamilyIds.Should().Contain(familyId);
     }
 
@@ -268,9 +282,9 @@ public class AccountServiceTests
             ExpiresAt = DateTime.UtcNow.AddDays(10)
         });
 
-        var result = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
+        var result = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
 
-        result.Outcome.Should().Be(AccountOutcome.Unauthorized);
+        result.Outcome.Should().Be(ServiceOutcome.Unauthorized);
         harness.UnitOfWork.RefreshTokenRepo.RevokedFamilyIds.Should().ContainSingle().Which.Should().Be(familyId);
     }
 
@@ -292,9 +306,9 @@ public class AccountServiceTests
         };
         harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(existingToken);
 
-        var result = await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
+        var result = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
 
-        result.Outcome.Should().Be(AccountOutcome.Success);
+        result.Outcome.Should().Be(ServiceOutcome.Success);
         result.Data.Should().NotBeNull();
         result.Data!.RefreshToken.Should().NotBe(rawToken);
         existingToken.RevokedAt.Should().NotBeNull();
@@ -302,6 +316,188 @@ public class AccountServiceTests
         harness.UnitOfWork.RefreshTokenRepo.Tokens.Should().HaveCount(2);
         harness.UnitOfWork.RefreshTokenRepo.Tokens[1].DeviceName.Should().Be("Saved Device");
         harness.UnitOfWork.RefreshTokenRepo.Tokens[1].FamilyId.Should().Be(familyId);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_RetriesWithinGraceWindow_ReturnsSuccessorWithoutRevokingFamily()
+    {
+        var user = CreateUser("user@rideshare.ee");
+        var harness = CreateHarness(user);
+        var familyId = Guid.NewGuid();
+        var rawToken = "active-refresh-token";
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = familyId,
+            TokenHash = HashToken(rawToken),
+            DeviceName = "iPhone 15",
+            ExpiresAt = harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(10)
+        });
+
+        var first = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
+        first.Outcome.Should().Be(ServiceOutcome.Success);
+
+        // Simulate dropped mobile response and retry 10s later (inside 30s grace window)
+        harness.TimeProvider.Advance(TimeSpan.FromSeconds(10));
+        var retry = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
+
+        retry.Outcome.Should().Be(ServiceOutcome.Success);
+        retry.Data!.RefreshToken.Should().Be(first.Data!.RefreshToken);
+        harness.UnitOfWork.RefreshTokenRepo.RevokedFamilyIds.Should().BeEmpty();
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Should().HaveCount(2);
+
+        // Using the successor token rotates cleanly
+        var next = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = first.Data.RefreshToken! });
+        next.Outcome.Should().Be(ServiceOutcome.Success);
+        next.Data!.RefreshToken.Should().NotBe(first.Data.RefreshToken);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_RetryAfterGraceWindowExpires_RevokesFamily()
+    {
+        var user = CreateUser("user@rideshare.ee");
+        var harness = CreateHarness(user);
+        var familyId = Guid.NewGuid();
+        var rawToken = "active-refresh-token";
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = familyId,
+            TokenHash = HashToken(rawToken),
+            DeviceName = "iPhone 15",
+            ExpiresAt = harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(10)
+        });
+
+        var first = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
+        first.Outcome.Should().Be(ServiceOutcome.Success);
+
+        // Advance past default 30s grace window
+        harness.TimeProvider.Advance(TimeSpan.FromSeconds(31));
+        var delayedReplay = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
+
+        delayedReplay.Outcome.Should().Be(ServiceOutcome.Unauthorized);
+        harness.UnitOfWork.RefreshTokenRepo.RevokedFamilyIds.Should().ContainSingle().Which.Should().Be(familyId);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_ReplayWithinGraceWindowAfterSuccessorConsumed_RevokesFamily()
+    {
+        var user = CreateUser("user@rideshare.ee");
+        var harness = CreateHarness(user);
+        var familyId = Guid.NewGuid();
+        var rawToken = "active-refresh-token";
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = familyId,
+            TokenHash = HashToken(rawToken),
+            DeviceName = "iPhone 15",
+            ExpiresAt = harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(10)
+        });
+
+        var first = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
+        first.Outcome.Should().Be(ServiceOutcome.Success);
+
+        harness.TimeProvider.Advance(TimeSpan.FromSeconds(2));
+        var second = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = first.Data!.RefreshToken! });
+        second.Outcome.Should().Be(ServiceOutcome.Success);
+
+        // Still inside 30s from first rotation, but successor has already been rotated
+        harness.TimeProvider.Advance(TimeSpan.FromSeconds(2));
+        var replay = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
+
+        replay.Outcome.Should().Be(ServiceOutcome.Unauthorized);
+        harness.UnitOfWork.RefreshTokenRepo.RevokedFamilyIds.Should().ContainSingle().Which.Should().Be(familyId);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_WithIdempotencyKey_RequiresMatchingKeyWithinGraceWindow()
+    {
+        var user = CreateUser("user@rideshare.ee");
+        var harness = CreateHarness(user);
+        var familyId = Guid.NewGuid();
+        var rawToken = "active-refresh-token";
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = familyId,
+            TokenHash = HashToken(rawToken),
+            DeviceName = "Android App",
+            ExpiresAt = harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(10)
+        });
+
+        var first = await harness.AuthService.RefreshAsync(
+            new RefreshTokenRequest { RefreshToken = rawToken },
+            idempotencyKey: "key-1");
+        first.Outcome.Should().Be(ServiceOutcome.Success);
+
+        var matchingRetry = await harness.AuthService.RefreshAsync(
+            new RefreshTokenRequest { RefreshToken = rawToken },
+            idempotencyKey: "key-1");
+        matchingRetry.Outcome.Should().Be(ServiceOutcome.Success);
+        matchingRetry.Data!.RefreshToken.Should().Be(first.Data!.RefreshToken);
+
+        var mismatchedRetry = await harness.AuthService.RefreshAsync(
+            new RefreshTokenRequest { RefreshToken = rawToken },
+            idempotencyKey: "key-2");
+        mismatchedRetry.Outcome.Should().Be(ServiceOutcome.Unauthorized);
+        harness.UnitOfWork.RefreshTokenRepo.RevokedFamilyIds.Should().ContainSingle().Which.Should().Be(familyId);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_ConcurrentRotationRace_ResolvesGraceReplayWhenAlreadyRotatedInWindow()
+    {
+        var user = CreateUser("user@rideshare.ee");
+        var harness = CreateHarness(user);
+        var familyId = Guid.NewGuid();
+        var rawToken = "race-token";
+        var successorRaw = "successor-token";
+        var successorHash = HashToken(successorRaw);
+        var now = harness.TimeProvider.GetUtcNow().UtcDateTime;
+
+        var existingToken = new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = familyId,
+            TokenHash = HashToken(rawToken),
+            DeviceName = "Mobile",
+            ExpiresAt = now.AddDays(10)
+        };
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(existingToken);
+        harness.UnitOfWork.RefreshTokenRepo.OnBeforeTryMarkRotated = () =>
+        {
+            // Advance clock so the winner's RevokedAt is strictly later than the loser's initial entry timestamp
+            harness.TimeProvider.Advance(TimeSpan.FromMilliseconds(50));
+            var winnerNow = harness.TimeProvider.GetUtcNow().UtcDateTime;
+
+            // Simulate concurrent winner finishing rotation before this request's TryMarkRotatedAsync runs
+            existingToken.RevokedAt = winnerNow;
+            existingToken.ReplacedByTokenHash = successorHash;
+            harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
+            {
+                Id = Guid.NewGuid(),
+                UserId = user.Id,
+                FamilyId = familyId,
+                TokenHash = successorHash,
+                DeviceName = "Mobile",
+                ExpiresAt = winnerNow.AddDays(30)
+            });
+            harness.GraceCache.Store(
+                HashToken(rawToken),
+                new RefreshTokenGraceEntry(user.Id, familyId, successorHash, successorRaw, null, winnerNow.AddSeconds(30)),
+                TimeSpan.FromSeconds(30));
+        };
+
+        var result = await harness.AuthService.RefreshAsync(new RefreshTokenRequest { RefreshToken = rawToken });
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        result.Data!.RefreshToken.Should().Be(successorRaw);
+        harness.UnitOfWork.RefreshTokenRepo.RevokedFamilyIds.Should().BeEmpty();
     }
 
     [Fact]
@@ -322,29 +518,29 @@ public class AccountServiceTests
         });
 
         // Different authenticated user cannot revoke owner's token family
-        var mismatch = await harness.Service.LogoutAsync(new LogoutRequest { RefreshToken = rawToken }, otherUserId, null);
-        mismatch.Outcome.Should().Be(AccountOutcome.Success);
+        var mismatch = await harness.SessionService.LogoutAsync(new LogoutRequest { RefreshToken = rawToken }, otherUserId, null);
+        mismatch.Outcome.Should().Be(ServiceOutcome.Success);
         harness.UnitOfWork.RefreshTokenRepo.RevokedFamilyIds.Should().BeEmpty();
 
         // Owner revokes via refresh token
-        var ownerLogout = await harness.Service.LogoutAsync(new LogoutRequest { RefreshToken = rawToken }, ownerId, null);
-        ownerLogout.Outcome.Should().Be(AccountOutcome.Success);
+        var ownerLogout = await harness.SessionService.LogoutAsync(new LogoutRequest { RefreshToken = rawToken }, ownerId, null);
+        ownerLogout.Outcome.Should().Be(ServiceOutcome.Success);
         harness.UnitOfWork.RefreshTokenRepo.RevokedFamilyIds.Should().ContainSingle().Which.Should().Be(familyId);
 
         // No refresh token, authenticated with sessionId -> revokes specific family
         var sessionId = Guid.NewGuid();
-        var sessionLogout = await harness.Service.LogoutAsync(null, ownerId, sessionId);
-        sessionLogout.Outcome.Should().Be(AccountOutcome.Success);
+        var sessionLogout = await harness.SessionService.LogoutAsync(null, ownerId, sessionId);
+        sessionLogout.Outcome.Should().Be(ServiceOutcome.Success);
         harness.UnitOfWork.RefreshTokenRepo.RevokedFamilyIds.Should().Contain(sessionId);
 
         // No refresh token, authenticated without sessionId -> revokes all for user
-        var allLogout = await harness.Service.LogoutAsync(null, ownerId, null);
-        allLogout.Outcome.Should().Be(AccountOutcome.Success);
+        var allLogout = await harness.SessionService.LogoutAsync(null, ownerId, null);
+        allLogout.Outcome.Should().Be(ServiceOutcome.Success);
         harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().ContainSingle().Which.Should().Be(ownerId);
 
         // Neither token nor authenticated user -> Unauthorized
-        var unauth = await harness.Service.LogoutAsync(null, null, null);
-        unauth.Outcome.Should().Be(AccountOutcome.Unauthorized);
+        var unauth = await harness.SessionService.LogoutAsync(null, null, null);
+        unauth.Outcome.Should().Be(ServiceOutcome.Unauthorized);
     }
 
     [Fact]
@@ -355,8 +551,8 @@ public class AccountServiceTests
         var currentSessionId = Guid.NewGuid();
         var harness = CreateHarness();
 
-        var notFound = await harness.Service.RevokeSessionAsync(userId, Guid.NewGuid());
-        notFound.Outcome.Should().Be(AccountOutcome.NotFound);
+        var notFound = await harness.SessionService.RevokeSessionAsync(userId, Guid.NewGuid());
+        notFound.Outcome.Should().Be(ServiceOutcome.NotFound);
 
         harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
         {
@@ -367,15 +563,15 @@ public class AccountServiceTests
             ExpiresAt = DateTime.UtcNow.AddDays(3)
         });
 
-        var revoked = await harness.Service.RevokeSessionAsync(userId, familyId);
-        revoked.Outcome.Should().Be(AccountOutcome.Success);
+        var revoked = await harness.SessionService.RevokeSessionAsync(userId, familyId);
+        revoked.Outcome.Should().Be(ServiceOutcome.Success);
         harness.UnitOfWork.RefreshTokenRepo.RevokedFamilyIds.Should().Contain(familyId);
 
-        await harness.Service.RevokeOtherSessionsAsync(userId, currentSessionId);
+        await harness.SessionService.RevokeOtherSessionsAsync(userId, currentSessionId);
         harness.UnitOfWork.RefreshTokenRepo.RevokedOtherFamiliesCalls.Should().ContainSingle()
             .Which.Should().Be((userId, currentSessionId));
 
-        await harness.Service.RevokeOtherSessionsAsync(userId, null);
+        await harness.SessionService.RevokeOtherSessionsAsync(userId, null);
         harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().ContainSingle().Which.Should().Be(userId);
     }
 
@@ -385,49 +581,142 @@ public class AccountServiceTests
         var user = CreateUser("mari@rideshare.ee", firstName: "Mari", lastName: "Maasikas");
         user.EmailConfirmed = true;
         var harness = CreateHarness(user);
+        harness.UserManager.RolesByUserId[user.Id] = ["Admin"];
         harness.ReviewService.StatsByUser[user.Id] = (4.8, 12);
 
-        var found = await harness.Service.GetProfileAsync(user.Id);
-        var missing = await harness.Service.GetProfileAsync(Guid.NewGuid());
+        var found = await harness.ProfileService.GetProfileAsync(user.Id);
+        var missing = await harness.ProfileService.GetProfileAsync(Guid.NewGuid());
 
-        missing.Outcome.Should().Be(AccountOutcome.NotFound);
-        found.Outcome.Should().Be(AccountOutcome.Success);
-        found.Data!.Email.Should().Be("mari@rideshare.ee");
+        missing.Outcome.Should().Be(ServiceOutcome.NotFound);
+        found.Outcome.Should().Be(ServiceOutcome.Success);
+        found.Data!.Id.Should().Be(user.Id);
+        found.Data.Email.Should().Be("mari@rideshare.ee");
         found.Data.EmailConfirmed.Should().BeTrue();
         found.Data.AverageRating.Should().Be(4.8);
         found.Data.ReviewCount.Should().Be(12);
+        found.Data.Roles.Should().BeEquivalentTo(["Admin"]);
     }
 
     [Fact]
     public async Task UpdateProfileAsync_RejectsDuplicateEmailAndUpdatesValidChanges()
     {
         var user = CreateUser("user@rideshare.ee", firstName: "Old", lastName: "Name");
+        user.EmailConfirmed = true;
         var other = CreateUser("taken@rideshare.ee");
         var harness = CreateHarness(user, other);
         harness.ReviewService.StatsByUser[user.Id] = (5.0, 2);
 
-        var duplicateResult = await harness.Service.UpdateProfileAsync(user.Id, new UpdateProfileRequest
+        var duplicateResult = await harness.ProfileService.UpdateProfileAsync(user.Id, new UpdateProfileRequest
         {
             FirstName = "New",
             LastName = "Name",
             Email = "taken@rideshare.ee"
         });
-        duplicateResult.Outcome.Should().Be(AccountOutcome.BadRequest);
+        duplicateResult.Outcome.Should().Be(ServiceOutcome.BadRequest);
         duplicateResult.Errors.Should().ContainSingle().Which.Should().Be("Email address is already in use.");
 
-        var successResult = await harness.Service.UpdateProfileAsync(user.Id, new UpdateProfileRequest
+        var sameEmailResult = await harness.ProfileService.UpdateProfileAsync(user.Id, new UpdateProfileRequest
         {
             FirstName = "  Updated ",
             LastName = " User ",
-            Email = " updated@rideshare.ee ",
+            Email = "user@rideshare.ee",
             PhoneNumber = " +372 5551 2345 "
         });
-        successResult.Outcome.Should().Be(AccountOutcome.Success);
-        successResult.Data!.FirstName.Should().Be("Updated");
-        successResult.Data.LastName.Should().Be("User");
-        successResult.Data.Email.Should().Be("updated@rideshare.ee");
-        successResult.Data.PhoneNumber.Should().Be("+372 5551 2345");
-        successResult.Data.ReviewCount.Should().Be(2);
+        sameEmailResult.Outcome.Should().Be(ServiceOutcome.Success);
+        sameEmailResult.Data!.Id.Should().Be(user.Id);
+        sameEmailResult.Data.FirstName.Should().Be("Updated");
+        sameEmailResult.Data.LastName.Should().Be("User");
+        sameEmailResult.Data.Email.Should().Be("user@rideshare.ee");
+        sameEmailResult.Data.PhoneNumber.Should().Be("+372 5551 2345");
+        sameEmailResult.Data.ReviewCount.Should().Be(2);
+        sameEmailResult.Data.Roles.Should().BeEmpty();
+        sameEmailResult.Data.JwtResponse.Should().BeNull();
+        harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().BeEmpty();
+        harness.EmailSender.SentMessages.Should().BeEmpty();
+
+        var emailChangedResult = await harness.ProfileService.UpdateProfileAsync(
+            user.Id,
+            new UpdateProfileRequest
+            {
+                FirstName = "Updated",
+                LastName = "User",
+                Email = " updated@rideshare.ee ",
+                PhoneNumber = "+372 5551 2345"
+            },
+            userAgent: "Mozilla/5.0 (Windows NT 10.0) Chrome/130.0.0.0");
+        emailChangedResult.Outcome.Should().Be(ServiceOutcome.Success);
+        emailChangedResult.Data!.Id.Should().Be(user.Id);
+        emailChangedResult.Data.Email.Should().Be("updated@rideshare.ee");
+        emailChangedResult.Data.EmailConfirmed.Should().BeFalse();
+        emailChangedResult.Data.JwtResponse.Should().NotBeNull();
+        emailChangedResult.Data.JwtResponse!.UserId.Should().Be(user.Id);
+        emailChangedResult.Data.JwtResponse.Token.Should().NotBeNullOrWhiteSpace();
+        emailChangedResult.Data.JwtResponse.RefreshToken.Should().NotBeNullOrWhiteSpace();
+        emailChangedResult.Data.JwtResponse.FirstName.Should().Be("Updated");
+        emailChangedResult.Data.JwtResponse.LastName.Should().Be("User");
+        emailChangedResult.Data.JwtResponse.Roles.Should().BeEmpty();
+        harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().ContainSingle().Which.Should().Be(user.Id);
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Should().ContainSingle()
+            .Which.DeviceName.Should().Be("Chrome on Windows");
+        var refreshedJwt = new JwtSecurityTokenHandler().ReadJwtToken(emailChangedResult.Data.JwtResponse.Token);
+        refreshedJwt.Claims.Should().Contain(c =>
+            c.Type == "AspNet.Identity.SecurityStamp" && c.Value == user.SecurityStamp);
+        harness.EmailSender.SentMessages.Should().ContainSingle(m =>
+            m.ToEmail == "updated@rideshare.ee" && m.Body.Contains("/identity/confirm-email?"));
+    }
+
+    [Fact]
+    public async Task UpdateProfileAsync_PreservesExplicitOrExistingSessionDeviceNameOnEmailChange()
+    {
+        var user = CreateUser("user@rideshare.ee");
+        var harness = CreateHarness(user);
+        harness.UserManager.RolesByUserId[user.Id] = ["Admin"];
+        var familyId = Guid.NewGuid();
+        var now = harness.TimeProvider.GetUtcNow().UtcDateTime;
+
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = familyId,
+            TokenHash = HashToken("existing-token"),
+            DeviceName = "Ott's iPhone 15 Pro",
+            ExpiresAt = now.AddDays(30)
+        });
+
+        var preservedResult = await harness.ProfileService.UpdateProfileAsync(
+            user.Id,
+            new UpdateProfileRequest
+            {
+                FirstName = "Test",
+                LastName = "User",
+                Email = "updated1@rideshare.ee"
+            },
+            userAgent: "Dart/3.5 (dart:io)",
+            currentSessionId: familyId);
+
+        preservedResult.Outcome.Should().Be(ServiceOutcome.Success);
+        preservedResult.Data!.Id.Should().Be(user.Id);
+        preservedResult.Data.Roles.Should().BeEquivalentTo(["Admin"]);
+        preservedResult.Data.JwtResponse!.UserId.Should().Be(user.Id);
+        preservedResult.Data.JwtResponse.Roles.Should().BeEquivalentTo(["Admin"]);
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Last().DeviceName.Should().Be("Ott's iPhone 15 Pro");
+
+        var nextFamilyId = harness.UnitOfWork.RefreshTokenRepo.Tokens.Last().FamilyId;
+        var explicitResult = await harness.ProfileService.UpdateProfileAsync(
+            user.Id,
+            new UpdateProfileRequest
+            {
+                FirstName = "Test",
+                LastName = "User",
+                Email = "updated2@rideshare.ee",
+                DeviceName = "  Ott's Pixel 9  "
+            },
+            userAgent: "Dart/3.5 (dart:io)",
+            currentSessionId: nextFamilyId);
+
+        explicitResult.Outcome.Should().Be(ServiceOutcome.Success);
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Last().DeviceName.Should().Be("Ott's Pixel 9");
     }
 
     [Fact]
@@ -436,27 +725,27 @@ public class AccountServiceTests
         var user = CreateUser("user@rideshare.ee");
         var harness = CreateHarness(user);
 
-        var notFound = await harness.Service.ChangePasswordAsync(Guid.NewGuid(), new ChangePasswordRequest
+        var notFound = await harness.ProfileService.ChangePasswordAsync(Guid.NewGuid(), new ChangePasswordRequest
         {
             CurrentPassword = "Old",
             NewPassword = "NewPassword1!",
             ConfirmNewPassword = "NewPassword1!"
         });
-        notFound.Outcome.Should().Be(AccountOutcome.NotFound);
+        notFound.Outcome.Should().Be(ServiceOutcome.NotFound);
 
         harness.UserManager.ChangePasswordResultOverride = IdentityResult.Failed(
             new IdentityError { Code = "PasswordMismatch", Description = "Incorrect password." });
-        var wrongOld = await harness.Service.ChangePasswordAsync(user.Id, new ChangePasswordRequest
+        var wrongOld = await harness.ProfileService.ChangePasswordAsync(user.Id, new ChangePasswordRequest
         {
             CurrentPassword = "Wrong",
             NewPassword = "NewPassword1!",
             ConfirmNewPassword = "NewPassword1!"
         });
-        wrongOld.Outcome.Should().Be(AccountOutcome.BadRequest);
+        wrongOld.Outcome.Should().Be(ServiceOutcome.BadRequest);
         wrongOld.Errors.Should().ContainSingle().Which.Should().Be("Incorrect password.");
 
         harness.UserManager.ChangePasswordResultOverride = IdentityResult.Success;
-        var ok = await harness.Service.ChangePasswordAsync(
+        var ok = await harness.ProfileService.ChangePasswordAsync(
             user.Id,
             new ChangePasswordRequest
             {
@@ -466,12 +755,60 @@ public class AccountServiceTests
             },
             userAgent: "Mozilla/5.0 (iPhone) Safari/605.1.15");
 
-        ok.Outcome.Should().Be(AccountOutcome.Success);
+        ok.Outcome.Should().Be(ServiceOutcome.Success);
         ok.Data.Should().NotBeNull();
         user.ModifiedAt.Should().NotBeNull();
         harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().ContainSingle().Which.Should().Be(user.Id);
         harness.UnitOfWork.RefreshTokenRepo.Tokens.Should().ContainSingle()
             .Which.DeviceName.Should().Be("Safari on iPhone");
+    }
+
+    [Fact]
+    public async Task ChangePasswordAsync_PreservesExplicitOrExistingSessionDeviceName()
+    {
+        var user = CreateUser("user@rideshare.ee");
+        var harness = CreateHarness(user);
+        var familyId = Guid.NewGuid();
+        var now = harness.TimeProvider.GetUtcNow().UtcDateTime;
+
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = familyId,
+            TokenHash = HashToken("existing-token"),
+            DeviceName = "Ott's iPhone 15 Pro",
+            ExpiresAt = now.AddDays(30)
+        });
+
+        var preservedResult = await harness.ProfileService.ChangePasswordAsync(
+            user.Id,
+            new ChangePasswordRequest
+            {
+                CurrentPassword = "OldPassword1!",
+                NewPassword = "NewPassword1!",
+                ConfirmNewPassword = "NewPassword1!"
+            },
+            userAgent: "Dart/3.5 (dart:io)",
+            currentSessionId: familyId);
+
+        preservedResult.Outcome.Should().Be(ServiceOutcome.Success);
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Last().DeviceName.Should().Be("Ott's iPhone 15 Pro");
+
+        var explicitResult = await harness.ProfileService.ChangePasswordAsync(
+            user.Id,
+            new ChangePasswordRequest
+            {
+                CurrentPassword = "NewPassword1!",
+                NewPassword = "NewerPassword2!",
+                ConfirmNewPassword = "NewerPassword2!",
+                DeviceName = "  Ott's Pixel 9  "
+            },
+            userAgent: "Dart/3.5 (dart:io)",
+            currentSessionId: familyId);
+
+        explicitResult.Outcome.Should().Be(ServiceOutcome.Success);
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Last().DeviceName.Should().Be("Ott's Pixel 9");
     }
 
     [Fact]
@@ -482,40 +819,245 @@ public class AccountServiceTests
         harness.UserManager.PasswordResetToken = "reset-token/abc";
 
         // Unknown email returns uniform success without sending email
-        var unknownForgot = await harness.Service.ForgotPasswordAsync(new ForgotPasswordRequest { Email = "nobody@rideshare.ee" });
-        unknownForgot.Outcome.Should().Be(AccountOutcome.Success);
+        var unknownForgot = await harness.AuthService.ForgotPasswordAsync(new ForgotPasswordRequest { Email = "nobody@rideshare.ee" });
+        unknownForgot.Outcome.Should().Be(ServiceOutcome.Success);
         harness.EmailSender.SentMessages.Should().BeEmpty();
 
         // Known email queues email with reset URL
-        var knownForgot = await harness.Service.ForgotPasswordAsync(new ForgotPasswordRequest { Email = " user@rideshare.ee " });
-        knownForgot.Outcome.Should().Be(AccountOutcome.Success);
+        var knownForgot = await harness.AuthService.ForgotPasswordAsync(new ForgotPasswordRequest { Email = " user@rideshare.ee " });
+        knownForgot.Outcome.Should().Be(ServiceOutcome.Success);
         harness.EmailSender.SentMessages.Should().ContainSingle()
             .Which.Body.Should().Contain("/identity/reset-password?email=user%40rideshare.ee&token=reset-token%2Fabc");
 
         // Invalid token maps to uniform message
         harness.UserManager.ResetPasswordResultOverride = IdentityResult.Failed(
             new IdentityError { Code = "InvalidToken", Description = "Invalid token." });
-        var invalidReset = await harness.Service.ResetPasswordAsync(new ResetPasswordRequest
+        var invalidReset = await harness.AuthService.ResetPasswordAsync(new ResetPasswordRequest
         {
             Email = user.Email!,
             Token = "bad",
             NewPassword = "NewPassword1!",
             ConfirmNewPassword = "NewPassword1!"
         });
-        invalidReset.Outcome.Should().Be(AccountOutcome.BadRequest);
+        invalidReset.Outcome.Should().Be(ServiceOutcome.BadRequest);
         invalidReset.Errors.Should().ContainSingle().Which.Should().Be("Invalid or expired password reset token.");
 
         // Successful reset updates ModifiedAt and revokes all sessions
         harness.UserManager.ResetPasswordResultOverride = IdentityResult.Success;
-        var validReset = await harness.Service.ResetPasswordAsync(new ResetPasswordRequest
+        var validReset = await harness.AuthService.ResetPasswordAsync(new ResetPasswordRequest
         {
             Email = user.Email!,
             Token = "reset-token/abc",
             NewPassword = "NewPassword1!",
             ConfirmNewPassword = "NewPassword1!"
         });
-        validReset.Outcome.Should().Be(AccountOutcome.Success);
+        validReset.Outcome.Should().Be(ServiceOutcome.Success);
         harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().ContainSingle().Which.Should().Be(user.Id);
+    }
+
+    [Fact]
+    public async Task ChangePasswordAsync_RevokesPriorRefreshTokensAtomically_AndRollsBackOnRevocationFailure()
+    {
+        var user = CreateUser("atomic-chg@rideshare.ee");
+        user.PasswordHash = "initial-password-hash";
+        user.SecurityStamp = "initial-security-stamp";
+        var harness = CreateHarness(user);
+        var existingToken = new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = Guid.NewGuid(),
+            TokenHash = HashToken("prior-refresh-token"),
+            DeviceName = "Phone",
+            ExpiresAt = harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(30)
+        };
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(existingToken);
+        harness.UnitOfWork.RefreshTokenRepo.RevokeAllException = new InvalidOperationException("Simulated revocation failure");
+
+        var act = () => harness.ProfileService.ChangePasswordAsync(user.Id, new ChangePasswordRequest
+        {
+            CurrentPassword = "OldPassword1!",
+            NewPassword = "NewPassword2!",
+            ConfirmNewPassword = "NewPassword2!"
+        });
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("Simulated revocation failure");
+
+        harness.UnitOfWork.TransactionCount.Should().Be(1);
+        harness.UnitOfWork.RolledBackTransactionCount.Should().Be(1);
+        harness.UnitOfWork.CommittedTransactionCount.Should().Be(0);
+        user.PasswordHash.Should().Be("initial-password-hash");
+        user.SecurityStamp.Should().Be("initial-security-stamp");
+        user.ModifiedAt.Should().BeNull();
+        existingToken.RevokedAt.Should().BeNull();
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Should().ContainSingle().Which.Should().BeSameAs(existingToken);
+        harness.RealtimeRevoker.DisconnectedUsers.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ResetPasswordAsync_RevokesPriorRefreshTokensAtomically_AndRollsBackOnRevocationFailure()
+    {
+        var user = CreateUser("atomic-reset@rideshare.ee");
+        user.PasswordHash = "initial-password-hash";
+        user.SecurityStamp = "initial-security-stamp";
+        var harness = CreateHarness(user);
+        var existingToken = new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = Guid.NewGuid(),
+            TokenHash = HashToken("prior-refresh-token"),
+            DeviceName = "Phone",
+            ExpiresAt = harness.TimeProvider.GetUtcNow().UtcDateTime.AddDays(30)
+        };
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(existingToken);
+        harness.UnitOfWork.RefreshTokenRepo.RevokeAllException = new InvalidOperationException("Simulated revocation failure");
+
+        var act = () => harness.AuthService.ResetPasswordAsync(new ResetPasswordRequest
+        {
+            Email = user.Email!,
+            Token = "reset-token",
+            NewPassword = "NewPassword2!",
+            ConfirmNewPassword = "NewPassword2!"
+        });
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("Simulated revocation failure");
+
+        harness.UnitOfWork.TransactionCount.Should().Be(1);
+        harness.UnitOfWork.RolledBackTransactionCount.Should().Be(1);
+        harness.UnitOfWork.CommittedTransactionCount.Should().Be(0);
+        user.PasswordHash.Should().Be("initial-password-hash");
+        user.SecurityStamp.Should().Be("initial-security-stamp");
+        user.ModifiedAt.Should().BeNull();
+        existingToken.RevokedAt.Should().BeNull();
+        harness.RealtimeRevoker.DisconnectedUsers.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ChangePasswordAsync_CompletesRevocationAndSessionPersistence_WhenClientDisconnectsAfterValidation()
+    {
+        var user = CreateUser("disconnect-chg@rideshare.ee");
+        var harness = CreateHarness(user);
+        var now = harness.TimeProvider.GetUtcNow().UtcDateTime;
+        var token1 = new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = Guid.NewGuid(),
+            TokenHash = HashToken("rt-1"),
+            ExpiresAt = now.AddDays(30)
+        };
+        var token2 = new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = Guid.NewGuid(),
+            TokenHash = HashToken("rt-2"),
+            ExpiresAt = now.AddDays(30)
+        };
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.AddRange([token1, token2]);
+
+        using var cts = new CancellationTokenSource();
+        harness.UserManager.OnAfterPasswordMutated = _ => cts.Cancel();
+
+        var result = await harness.ProfileService.ChangePasswordAsync(
+            user.Id,
+            new ChangePasswordRequest
+            {
+                CurrentPassword = "OldPassword1!",
+                NewPassword = "NewPassword2!",
+                ConfirmNewPassword = "NewPassword2!"
+            },
+            cancellationToken: cts.Token);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        harness.UnitOfWork.CommittedTransactionCount.Should().Be(1);
+        harness.UnitOfWork.TransactionCancellationTokens.Should().ContainSingle().Which.Should().Be(CancellationToken.None);
+        harness.UnitOfWork.RefreshTokenRepo.RevokeAllCancellationTokens.Should().ContainSingle().Which.Should().Be(CancellationToken.None);
+        token1.RevokedAt.Should().NotBeNull();
+        token2.RevokedAt.Should().NotBeNull();
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Count(t => t.RevokedAt == null).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ResetPasswordAsync_CompletesRevocation_WhenClientDisconnectsAfterValidation()
+    {
+        var user = CreateUser("disconnect-reset@rideshare.ee");
+        var harness = CreateHarness(user);
+        var now = harness.TimeProvider.GetUtcNow().UtcDateTime;
+        var token1 = new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = Guid.NewGuid(),
+            TokenHash = HashToken("rt-1"),
+            ExpiresAt = now.AddDays(30)
+        };
+        var token2 = new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = Guid.NewGuid(),
+            TokenHash = HashToken("rt-2"),
+            ExpiresAt = now.AddDays(30)
+        };
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.AddRange([token1, token2]);
+
+        using var cts = new CancellationTokenSource();
+        harness.UserManager.OnAfterPasswordMutated = _ => cts.Cancel();
+
+        var result = await harness.AuthService.ResetPasswordAsync(
+            new ResetPasswordRequest
+            {
+                Email = user.Email!,
+                Token = "reset-token",
+                NewPassword = "NewPassword2!",
+                ConfirmNewPassword = "NewPassword2!"
+            },
+            cancellationToken: cts.Token);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        harness.UnitOfWork.CommittedTransactionCount.Should().Be(1);
+        harness.UnitOfWork.TransactionCancellationTokens.Should().ContainSingle().Which.Should().Be(CancellationToken.None);
+        harness.UnitOfWork.RefreshTokenRepo.RevokeAllCancellationTokens.Should().ContainSingle().Which.Should().Be(CancellationToken.None);
+        token1.RevokedAt.Should().NotBeNull();
+        token2.RevokedAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task ChangeAndResetPasswordAsync_AbortBeforeTransaction_WhenAlreadyCancelled()
+    {
+        var user = CreateUser("precancel@rideshare.ee");
+        user.PasswordHash = "initial-hash";
+        var harness = CreateHarness(user);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        var changeAct = () => harness.ProfileService.ChangePasswordAsync(
+            user.Id,
+            new ChangePasswordRequest
+            {
+                CurrentPassword = "OldPassword1!",
+                NewPassword = "NewPassword2!",
+                ConfirmNewPassword = "NewPassword2!"
+            },
+            cancellationToken: cts.Token);
+        var resetAct = () => harness.AuthService.ResetPasswordAsync(
+            new ResetPasswordRequest
+            {
+                Email = user.Email!,
+                Token = "reset-token",
+                NewPassword = "NewPassword2!",
+                ConfirmNewPassword = "NewPassword2!"
+            },
+            cancellationToken: cts.Token);
+
+        await changeAct.Should().ThrowAsync<OperationCanceledException>();
+        await resetAct.Should().ThrowAsync<OperationCanceledException>();
+        harness.UnitOfWork.TransactionCount.Should().Be(0);
+        user.PasswordHash.Should().Be("initial-hash");
     }
 
     [Fact]
@@ -527,29 +1069,29 @@ public class AccountServiceTests
         // Invalid token produces uniform message
         harness.UserManager.ConfirmEmailResultOverride = IdentityResult.Failed(
             new IdentityError { Code = "InvalidToken", Description = "Bad token" });
-        var badConfirm = await harness.Service.ConfirmEmailAsync(new ConfirmEmailRequest { Email = user.Email!, Token = "bad" });
-        badConfirm.Outcome.Should().Be(AccountOutcome.BadRequest);
+        var badConfirm = await harness.AuthService.ConfirmEmailAsync(new ConfirmEmailRequest { Email = user.Email!, Token = "bad" });
+        badConfirm.Outcome.Should().Be(ServiceOutcome.BadRequest);
         badConfirm.Errors.Should().ContainSingle().Which.Should().Be("Invalid or expired email confirmation token.");
 
         // Non-InvalidToken error surfaces description
         harness.UserManager.ConfirmEmailResultOverride = IdentityResult.Failed(
             new IdentityError { Code = "ConcurrencyFailure", Description = "Concurrency error." });
-        var otherError = await harness.Service.ConfirmEmailAsync(new ConfirmEmailRequest { Email = user.Email!, Token = "bad" });
-        otherError.Outcome.Should().Be(AccountOutcome.BadRequest);
+        var otherError = await harness.AuthService.ConfirmEmailAsync(new ConfirmEmailRequest { Email = user.Email!, Token = "bad" });
+        otherError.Outcome.Should().Be(ServiceOutcome.BadRequest);
         otherError.Errors.Should().ContainSingle().Which.Should().Be("Concurrency error.");
 
         // Resend when unconfirmed sends email; when confirmed returns BadRequest
-        var resendOk = await harness.Service.ResendConfirmationEmailAsync(user.Id);
-        resendOk.Outcome.Should().Be(AccountOutcome.Success);
+        var resendOk = await harness.AuthService.ResendConfirmationEmailAsync(user.Id);
+        resendOk.Outcome.Should().Be(ServiceOutcome.Success);
         harness.EmailSender.SentMessages.Should().ContainSingle();
 
         harness.UserManager.ConfirmEmailResultOverride = IdentityResult.Success;
-        var confirmOk = await harness.Service.ConfirmEmailAsync(new ConfirmEmailRequest { Email = user.Email!, Token = "good" });
-        confirmOk.Outcome.Should().Be(AccountOutcome.Success);
+        var confirmOk = await harness.AuthService.ConfirmEmailAsync(new ConfirmEmailRequest { Email = user.Email!, Token = "good" });
+        confirmOk.Outcome.Should().Be(ServiceOutcome.Success);
         user.EmailConfirmed.Should().BeTrue();
 
-        var resendAlreadyConfirmed = await harness.Service.ResendConfirmationEmailAsync(user.Id);
-        resendAlreadyConfirmed.Outcome.Should().Be(AccountOutcome.BadRequest);
+        var resendAlreadyConfirmed = await harness.AuthService.ResendConfirmationEmailAsync(user.Id);
+        resendAlreadyConfirmed.Outcome.Should().Be(ServiceOutcome.BadRequest);
         resendAlreadyConfirmed.Errors.Should().ContainSingle().Which.Should().Be("Your email address is already confirmed.");
     }
 
@@ -561,17 +1103,17 @@ public class AccountServiceTests
         user.EmailConfirmed = true;
         var harness = CreateHarness(user);
 
-        var missingExport = await harness.Service.ExportDataAsync(Guid.NewGuid());
-        missingExport.Outcome.Should().Be(AccountOutcome.NotFound);
+        var missingExport = await harness.PrivacyService.ExportDataAsync(Guid.NewGuid());
+        missingExport.Outcome.Should().Be(ServiceOutcome.NotFound);
 
         var expectedExport = new AccountDataExportModel();
         harness.ExportRepo.ExportsByUser[user.Id] = expectedExport;
-        var okExport = await harness.Service.ExportDataAsync(user.Id);
-        okExport.Outcome.Should().Be(AccountOutcome.Success);
+        var okExport = await harness.PrivacyService.ExportDataAsync(user.Id);
+        okExport.Outcome.Should().Be(ServiceOutcome.Success);
         okExport.Data.Should().BeSameAs(expectedExport);
 
-        var deleteOk = await harness.Service.DeleteProfileAsync(user.Id);
-        deleteOk.Outcome.Should().Be(AccountOutcome.Success);
+        var deleteOk = await harness.PrivacyService.DeleteProfileAsync(user.Id);
+        deleteOk.Outcome.Should().Be(ServiceOutcome.Success);
         user.IsDeleted.Should().BeTrue();
         user.FirstName.Should().Be("Deleted");
         user.LastName.Should().Be("User");
@@ -587,8 +1129,198 @@ public class AccountServiceTests
         harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().ContainSingle().Which.Should().Be(user.Id);
 
         // Deleting an already-deleted user returns NotFound
-        var deleteAgain = await harness.Service.DeleteProfileAsync(user.Id);
-        deleteAgain.Outcome.Should().Be(AccountOutcome.NotFound);
+        var deleteAgain = await harness.PrivacyService.DeleteProfileAsync(user.Id);
+        deleteAgain.Outcome.Should().Be(ServiceOutcome.NotFound);
+    }
+
+    [Fact]
+    public async Task UpdateProfileAndDeleteProfile_RollBackTransaction_WhenIdentityFailsMidTransaction()
+    {
+        var user = CreateUser("rollback@rideshare.ee", firstName: "Orig", lastName: "Name");
+        user.EmailConfirmed = true;
+        var initialStamp = "stamp-orig";
+        user.SecurityStamp = initialStamp;
+        var harness = CreateHarness(user);
+
+        // 1. UpdateProfileAsync: SetEmailAsync succeeds, SetUserNameAsync fails -> full rollback
+        harness.UserManager.SetUserNameResultOverride = IdentityResult.Failed(
+            new IdentityError { Code = "UserNameFailed", Description = "Username update rejected." });
+        var updateFail = await harness.ProfileService.UpdateProfileAsync(user.Id, new UpdateProfileRequest
+        {
+            FirstName = "Changed",
+            LastName = "User",
+            Email = "changed@rideshare.ee"
+        });
+
+        updateFail.Outcome.Should().Be(ServiceOutcome.BadRequest);
+        updateFail.Errors.Should().ContainSingle().Which.Should().Be("Username update rejected.");
+        harness.UnitOfWork.RolledBackTransactionCount.Should().Be(1);
+        harness.UnitOfWork.CommittedTransactionCount.Should().Be(0);
+        user.Email.Should().Be("rollback@rideshare.ee");
+        user.SecurityStamp.Should().Be(initialStamp);
+        harness.RealtimeRevoker.DisconnectedUsers.Should().BeEmpty();
+        harness.EmailSender.SentMessages.Should().BeEmpty();
+
+        // 2. DeleteProfileAsync: SetEmailAndUserNameAsync succeeds, UpdateSecurityStampAsync fails -> full rollback
+        harness.UserManager.SetUserNameResultOverride = IdentityResult.Success;
+        harness.UserManager.UpdateSecurityStampResultOverride = IdentityResult.Failed(
+            new IdentityError { Code = "StampFailed", Description = "Security stamp update rejected." });
+        var deleteFail = await harness.PrivacyService.DeleteProfileAsync(user.Id);
+
+        deleteFail.Outcome.Should().Be(ServiceOutcome.BadRequest);
+        deleteFail.Errors.Should().ContainSingle().Which.Should().Be("Security stamp update rejected.");
+        harness.UnitOfWork.RolledBackTransactionCount.Should().Be(2);
+        harness.UnitOfWork.CommittedTransactionCount.Should().Be(0);
+        user.IsDeleted.Should().BeFalse();
+        user.Email.Should().Be("rollback@rideshare.ee");
+        user.SecurityStamp.Should().Be(initialStamp);
+        harness.RealtimeRevoker.DisconnectedUsers.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task DeleteProfileAsync_CompletesSessionRevocationNotificationsAndBroadcasts_WhenCallerCancelsAfterCommit()
+    {
+        var user = CreateUser("delete-disconnect@rideshare.ee");
+        var counterpartId = Guid.NewGuid();
+        var transportId = Guid.NewGuid();
+        var activeMatch = new ActiveMatchCascadeInfo(
+            transportId,
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            IsNeedAd: false,
+            "Tallinn",
+            "Tartu",
+            new ActiveMatchParticipantInfo(counterpartId, "counterpart@rideshare.ee", "Counterpart User", false),
+            new ActiveMatchParticipantInfo(user.Id, user.Email, "Delete User", false));
+
+        var harness = CreateDeleteLifecycleHarness(user, [activeMatch]);
+        using var cts = new CancellationTokenSource();
+        harness.UnitOfWork.OnAfterTransactionCommitted = cts.Cancel;
+
+        var result = await harness.PrivacyService.DeleteProfileAsync(user.Id, cts.Token);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        harness.RealtimeRevoker.DisconnectedUsersWithTokens.Should().ContainSingle(c =>
+            c.UserId == user.Id && c.CancellationToken == CancellationToken.None);
+        harness.NotificationService.ManyCalls.Should().ContainSingle(c =>
+            c.Type == ENotificationType.MatchCancelled
+            && c.CancellationToken == CancellationToken.None
+            && c.Recipients.Count == 1
+            && c.Recipients[0].RecipientUserId == counterpartId
+            && c.Recipients[0].RelatedTransportId == transportId);
+        harness.RealtimeNotifier.StatusEvents.Should().ContainSingle(e =>
+            e.Event.TransportId == transportId
+            && e.Event.Status == nameof(ETransportStatus.Cancelled)
+            && e.CancellationToken == CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task DeleteProfileAsync_LogsPostCommitErrorsWithoutFailingMutation_WhenCallerCancelsAfterCommit()
+    {
+        var user = CreateUser("delete-error@rideshare.ee");
+        var counterpartId = Guid.NewGuid();
+        var transportId = Guid.NewGuid();
+        var activeMatch = new ActiveMatchCascadeInfo(
+            transportId,
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            IsNeedAd: false,
+            "Tallinn",
+            "Tartu",
+            new ActiveMatchParticipantInfo(counterpartId, "counterpart@rideshare.ee", "Counterpart User", false),
+            new ActiveMatchParticipantInfo(user.Id, user.Email, "Delete User", false));
+
+        var harness = CreateDeleteLifecycleHarness(user, [activeMatch]);
+        harness.RealtimeRevoker.ThrowOnDisconnectUser = true;
+        harness.NotificationService.ThrowOnNotifyMany = true;
+        harness.RealtimeNotifier.ThrowOnMatchStatusChanged = true;
+
+        using var cts = new CancellationTokenSource();
+        harness.UnitOfWork.OnAfterTransactionCommitted = cts.Cancel;
+
+        var result = await harness.PrivacyService.DeleteProfileAsync(user.Id, cts.Token);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        user.IsDeleted.Should().BeTrue();
+        harness.RealtimeRevoker.DisconnectedUsersWithTokens.Should().ContainSingle(c => c.CancellationToken == CancellationToken.None);
+        harness.NotificationService.AttemptedCancellationTokens.Should().ContainSingle().Which.Should().Be(CancellationToken.None);
+        harness.RealtimeNotifier.AttemptedCancellationTokens.Should().ContainSingle().Which.Should().Be(CancellationToken.None);
+        harness.SessionRevocationLogger.WarningMessages.Should().ContainSingle(m => m.Contains(user.Id.ToString()));
+        harness.LifecycleLogger.WarningMessages.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task SessionRevocationsPasswordChangesAndLockout_SoftDeleteDevicesAndDisconnectRealtimeSessions()
+    {
+        var user = CreateUser("revoker@rideshare.ee");
+        var harness = CreateHarness(user);
+        var family1 = Guid.NewGuid();
+        var family2 = Guid.NewGuid();
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = family1,
+            TokenHash = HashToken("rt-1"),
+            ExpiresAt = DateTime.UtcNow.AddDays(30)
+        });
+        harness.UnitOfWork.RefreshTokenRepo.Tokens.Add(new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            FamilyId = family2,
+            TokenHash = HashToken("rt-2"),
+            ExpiresAt = DateTime.UtcNow.AddDays(30)
+        });
+
+        // 1. RevokeSessionAsync
+        (await harness.SessionService.RevokeSessionAsync(user.Id, family1)).Outcome.Should().Be(ServiceOutcome.Success);
+        harness.UnitOfWork.UserDeviceRepo.SoftDeletedSessionFamilies.Should().Contain((user.Id, family1));
+        harness.RealtimeRevoker.DisconnectedSessions.Should().Contain((user.Id, family1));
+
+        // 2. RevokeOtherSessionsAsync
+        (await harness.SessionService.RevokeOtherSessionsAsync(user.Id, family2)).Outcome.Should().Be(ServiceOutcome.Success);
+        harness.UnitOfWork.UserDeviceRepo.SoftDeletedOtherSessionFamilies.Should().Contain((user.Id, family2));
+        harness.RealtimeRevoker.DisconnectedOtherSessions.Should().Contain((user.Id, family2));
+
+        // 3. LogoutAsync by refreshToken
+        (await harness.SessionService.LogoutAsync(new LogoutRequest { RefreshToken = "rt-2" }, null, null)).Outcome.Should().Be(ServiceOutcome.Success);
+        harness.UnitOfWork.UserDeviceRepo.SoftDeletedSessionFamilies.Should().Contain((user.Id, family2));
+        harness.RealtimeRevoker.DisconnectedSessions.Should().Contain((user.Id, family2));
+
+        // 4. ChangePasswordAsync
+        (await harness.ProfileService.ChangePasswordAsync(user.Id, new ChangePasswordRequest
+        {
+            CurrentPassword = "Password1!",
+            NewPassword = "NewPassword2!",
+            ConfirmNewPassword = "NewPassword2!"
+        })).Outcome.Should().Be(ServiceOutcome.Success);
+        harness.UnitOfWork.UserDeviceRepo.SoftDeletedUsers.Should().Contain(user.Id);
+        harness.RealtimeRevoker.DisconnectedUsers.Should().Contain(user.Id);
+
+        // 5. ResetPasswordAsync
+        harness.UnitOfWork.UserDeviceRepo.SoftDeletedUsers.Clear();
+        harness.RealtimeRevoker.DisconnectedUsers.Clear();
+        (await harness.AuthService.ResetPasswordAsync(new ResetPasswordRequest
+        {
+            Email = user.Email!,
+            Token = "reset-token",
+            NewPassword = "AnotherPassword3!",
+            ConfirmNewPassword = "AnotherPassword3!"
+        })).Outcome.Should().Be(ServiceOutcome.Success);
+        harness.UnitOfWork.UserDeviceRepo.SoftDeletedUsers.Should().Contain(user.Id);
+        harness.RealtimeRevoker.DisconnectedUsers.Should().Contain(user.Id);
+
+        // 6. LoginAsync lockout
+        harness.UnitOfWork.UserDeviceRepo.SoftDeletedUsers.Clear();
+        harness.RealtimeRevoker.DisconnectedUsers.Clear();
+        harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Clear();
+        harness.SignInManager.SignInResultOverride = SignInResult.LockedOut;
+        (await harness.AuthService.LoginAsync(new Login { Email = user.Email!, Password = "Wrong" }))
+            .Outcome.Should().Be(ServiceOutcome.LockedOut);
+        harness.UnitOfWork.RefreshTokenRepo.RevokedAllUsers.Should().Contain(user.Id);
+        harness.UnitOfWork.UserDeviceRepo.SoftDeletedUsers.Should().Contain(user.Id);
+        harness.RealtimeRevoker.DisconnectedUsers.Should().Contain(user.Id);
     }
 
     private static User CreateUser(
@@ -616,52 +1348,285 @@ public class AccountServiceTests
     {
         var userManager = new FakeUserManager(seedUsers);
         var signInManager = new FakeSignInManager(userManager);
-        var uow = new StubUnitOfWork();
+        var uow = new StubUnitOfWork(userManager);
         var reviewService = new StubReviewService();
         var emailSender = new RecordingEmailSender();
         var exportRepo = new StubAccountDataExportRepository();
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["JWT:Key"] = JwtSigningKey,
-                ["JWT:Issuer"] = JwtIssuer,
-                ["JWT:AccessTokenExpireMinutes"] = "15",
-                ["JWT:RefreshTokenExpireDays"] = "30",
-                ["Frontend:BaseUrl"] = "https://app.rideshare.test/"
-            })
-            .Build();
-
-        var service = new AccountService(
-            signInManager,
-            userManager,
-            NullLogger<AccountService>.Instance,
-            config,
+        var graceCache = new RefreshTokenGraceCache();
+        var timeProvider = new MutableTimeProvider();
+        var realtimeRevoker = new RecordingRealtimeSessionRevoker();
+        var frontendUrlProvider = new FrontendUrlProvider(Options.Create(new FrontendOptions
+        {
+            BaseUrl = "https://app.rideshare.test/"
+        }));
+        var jwtOptions = Options.Create(new JwtOptions
+        {
+            Key = JwtSigningKey,
+            Issuer = JwtIssuer,
+            AccessTokenExpireMinutes = 15,
+            RefreshTokenExpireDays = 30,
+            RefreshGraceWindowSeconds = 30
+        });
+        var identityGateway = new IdentityAccountGateway(userManager, signInManager);
+        var jwtTokenService = new JwtTokenService(signInManager, userManager, jwtOptions, timeProvider);
+        var sessionRevocationService = new SessionRevocationService(
+            uow,
+            realtimeRevoker,
+            timeProvider,
+            NullLogger<SessionRevocationService>.Instance);
+        var sessionService = new SessionService(uow, jwtTokenService, sessionRevocationService, timeProvider);
+        var authService = new AuthService(
+            identityGateway,
+            jwtTokenService,
+            sessionService,
+            sessionRevocationService,
+            uow,
+            graceCache,
+            emailSender,
+            frontendUrlProvider,
+            timeProvider,
+            NullLogger<AuthService>.Instance);
+        var profileService = new AccountProfileService(
+            identityGateway,
+            sessionService,
+            sessionRevocationService,
             reviewService,
             uow,
             emailSender,
-            exportRepo);
+            frontendUrlProvider,
+            timeProvider,
+            NullLogger<AccountProfileService>.Instance);
+        var privacyService = new AccountPrivacyService(
+            identityGateway,
+            exportRepo,
+            uow,
+            sessionRevocationService,
+            timeProvider,
+            NullLogger<AccountPrivacyService>.Instance);
 
-        return new TestHarness(service, userManager, signInManager, uow, reviewService, emailSender, exportRepo);
+        return new TestHarness(
+            authService,
+            sessionService,
+            profileService,
+            privacyService,
+            userManager,
+            signInManager,
+            uow,
+            reviewService,
+            emailSender,
+            exportRepo,
+            graceCache,
+            timeProvider,
+            realtimeRevoker);
     }
 
+    private static DeleteLifecycleHarness CreateDeleteLifecycleHarness(
+        User seedUser,
+        IReadOnlyList<ActiveMatchCascadeInfo> activeMatches)
+    {
+        var userManager = new FakeUserManager([seedUser]);
+        var signInManager = new FakeSignInManager(userManager);
+        var uow = new StubUnitOfWork(userManager);
+        uow.TransportRepo.ActiveMatches.AddRange(activeMatches);
+        var timeProvider = new MutableTimeProvider();
+        var realtimeRevoker = new RecordingRealtimeSessionRevoker();
+        var notificationService = new RecordingNotificationService();
+        var realtimeNotifier = new RecordingRealtimeNotifier();
+        var lifecycleLogger = new RecordingLogger<MatchLifecycleService>();
+        var sessionRevocationLogger = new RecordingLogger<SessionRevocationService>();
+        var privacyLogger = new RecordingLogger<AccountPrivacyService>();
+        var matchLifecycleService = new MatchLifecycleService(
+            uow,
+            notificationService,
+            realtimeNotifier,
+            lifecycleLogger,
+            timeProvider);
+        var identityGateway = new IdentityAccountGateway(userManager, signInManager);
+        var sessionRevocationService = new SessionRevocationService(
+            uow,
+            realtimeRevoker,
+            timeProvider,
+            sessionRevocationLogger);
+        var exportRepo = new StubAccountDataExportRepository();
+
+        var service = new AccountPrivacyService(
+            identityGateway,
+            exportRepo,
+            uow,
+            sessionRevocationService,
+            timeProvider,
+            privacyLogger,
+            matchLifecycleService);
+
+        return new DeleteLifecycleHarness(
+            service,
+            uow,
+            realtimeRevoker,
+            notificationService,
+            realtimeNotifier,
+            sessionRevocationLogger,
+            lifecycleLogger);
+    }
+
+    private sealed record DeleteLifecycleHarness(
+        AccountPrivacyService PrivacyService,
+        StubUnitOfWork UnitOfWork,
+        RecordingRealtimeSessionRevoker RealtimeRevoker,
+        RecordingNotificationService NotificationService,
+        RecordingRealtimeNotifier RealtimeNotifier,
+        RecordingLogger<SessionRevocationService> SessionRevocationLogger,
+        RecordingLogger<MatchLifecycleService> LifecycleLogger);
+
     private sealed record TestHarness(
-        AccountService Service,
+        AuthService AuthService,
+        SessionService SessionService,
+        AccountProfileService ProfileService,
+        AccountPrivacyService PrivacyService,
         FakeUserManager UserManager,
         FakeSignInManager SignInManager,
         StubUnitOfWork UnitOfWork,
         StubReviewService ReviewService,
         RecordingEmailSender EmailSender,
-        StubAccountDataExportRepository ExportRepo);
+        StubAccountDataExportRepository ExportRepo,
+        RefreshTokenGraceCache GraceCache,
+        MutableTimeProvider TimeProvider,
+        RecordingRealtimeSessionRevoker RealtimeRevoker);
+
+    private sealed class RecordingRealtimeSessionRevoker : IRealtimeSessionRevoker
+    {
+        public bool ThrowOnDisconnectUser { get; set; }
+        public List<Guid> DisconnectedUsers { get; } = [];
+        public List<(Guid UserId, CancellationToken CancellationToken)> DisconnectedUsersWithTokens { get; } = [];
+        public List<(Guid UserId, Guid SessionFamilyId)> DisconnectedSessions { get; } = [];
+        public List<(Guid UserId, Guid CurrentSessionFamilyId)> DisconnectedOtherSessions { get; } = [];
+
+        public Task DisconnectUserAsync(Guid userId, CancellationToken cancellationToken = default)
+        {
+            DisconnectedUsers.Add(userId);
+            DisconnectedUsersWithTokens.Add((userId, cancellationToken));
+            cancellationToken.ThrowIfCancellationRequested();
+            if (ThrowOnDisconnectUser)
+            {
+                throw new InvalidOperationException("Simulated SignalR session disconnect failure.");
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public Task DisconnectSessionAsync(Guid userId, Guid sessionFamilyId, CancellationToken cancellationToken = default)
+        {
+            DisconnectedSessions.Add((userId, sessionFamilyId));
+            return Task.CompletedTask;
+        }
+
+        public Task DisconnectOtherSessionsAsync(Guid userId, Guid currentSessionFamilyId, CancellationToken cancellationToken = default)
+        {
+            DisconnectedOtherSessions.Add((userId, currentSessionFamilyId));
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class RecordingLogger<T> : ILogger<T>
+    {
+        public List<string> WarningMessages { get; } = [];
+
+        public IDisposable BeginScope<TState>(TState state) where TState : notnull => NullScope.Instance;
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Warning)
+            {
+                WarningMessages.Add(formatter(state, exception));
+            }
+        }
+
+        private sealed class NullScope : IDisposable
+        {
+            public static readonly NullScope Instance = new();
+            public void Dispose() { }
+        }
+    }
+
+    private sealed class RecordingNotificationService : INotificationService
+    {
+        public bool ThrowOnNotifyMany { get; set; }
+        public List<CancellationToken> AttemptedCancellationTokens { get; } = [];
+        public List<(ENotificationType Type, IReadOnlyList<NotificationRecipientPayload> Recipients, CancellationToken CancellationToken)> ManyCalls { get; } = [];
+
+        public Task NotifyAsync(Guid recipientUserId, ENotificationType type, string title, string body, string? linkUrl = null, Guid? relatedTransportId = null, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task NotifyManyAsync(ENotificationType type, IReadOnlyList<NotificationRecipientPayload> recipients, CancellationToken cancellationToken = default)
+        {
+            AttemptedCancellationTokens.Add(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (ThrowOnNotifyMany)
+            {
+                throw new InvalidOperationException("Simulated notification failure.");
+            }
+
+            ManyCalls.Add((type, recipients, cancellationToken));
+            return Task.CompletedTask;
+        }
+
+        public Task<NotificationsResponse> GetForUserAsync(Guid userId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, bool unreadOnly = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ServiceResult<NotificationModel>> MarkAsReadAsync(Guid notificationId, Guid actingUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<MarkAllReadResponse> MarkAllAsReadAsync(Guid actingUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<NotificationPreferencesResponse> GetPreferencesAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<NotificationPreferencesResponse> UpdatePreferencesAsync(Guid userId, UpdateNotificationPreferencesRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class RecordingRealtimeNotifier : IRealtimeNotifier
+    {
+        public bool ThrowOnMatchStatusChanged { get; set; }
+        public List<CancellationToken> AttemptedCancellationTokens { get; } = [];
+        public List<(IReadOnlyCollection<Guid> Participants, MatchStatusChangedEvent Event, CancellationToken CancellationToken)> StatusEvents { get; } = [];
+
+        public Task NotifyChatMessageReceivedAsync(Guid transportId, ChatMessageModel message, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task NotifyNotificationCreatedAsync(Guid recipientUserId, NotificationModel notification, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task NotifyMatchStatusChangedAsync(IReadOnlyCollection<Guid> participantUserIds, MatchStatusChangedEvent matchStatusChanged, CancellationToken cancellationToken = default)
+        {
+            AttemptedCancellationTokens.Add(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (ThrowOnMatchStatusChanged)
+            {
+                throw new InvalidOperationException("Simulated SignalR broadcast failure.");
+            }
+
+            StatusEvents.Add((participantUserIds, matchStatusChanged, cancellationToken));
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class MutableTimeProvider : TimeProvider
+    {
+        private DateTimeOffset _utcNow = DateTimeOffset.UtcNow;
+
+        public override DateTimeOffset GetUtcNow() => _utcNow;
+
+        public void Advance(TimeSpan delta) => _utcNow = _utcNow.Add(delta);
+    }
 
     private sealed class FakeUserManager : UserManager<User>
     {
         public Dictionary<Guid, User> UsersById { get; } = [];
+        public Dictionary<Guid, List<string>> RolesByUserId { get; } = [];
         public IdentityResult CreateResultOverride { get; set; } = IdentityResult.Success;
+        public IdentityResult SetUserNameResultOverride { get; set; } = IdentityResult.Success;
+        public IdentityResult UpdateSecurityStampResultOverride { get; set; } = IdentityResult.Success;
         public IdentityResult ChangePasswordResultOverride { get; set; } = IdentityResult.Success;
         public IdentityResult ConfirmEmailResultOverride { get; set; } = IdentityResult.Success;
         public IdentityResult ResetPasswordResultOverride { get; set; } = IdentityResult.Success;
         public string EmailConfirmationToken { get; set; } = "email-token";
         public string PasswordResetToken { get; set; } = "reset-token";
+        public Action<User>? OnAfterPasswordMutated { get; set; }
 
         public FakeUserManager(IEnumerable<User> seedUsers)
             : base(
@@ -720,12 +1685,20 @@ public class AccountServiceTests
         public override Task<IdentityResult> SetEmailAsync(User user, string? email)
         {
             user.Email = email;
+            user.EmailConfirmed = false;
+            user.SecurityStamp = Guid.NewGuid().ToString("N");
             return Task.FromResult(IdentityResult.Success);
         }
 
         public override Task<IdentityResult> SetUserNameAsync(User user, string? userName)
         {
+            if (!SetUserNameResultOverride.Succeeded)
+            {
+                return Task.FromResult(SetUserNameResultOverride);
+            }
+
             user.UserName = userName;
+            user.SecurityStamp = Guid.NewGuid().ToString("N");
             return Task.FromResult(IdentityResult.Success);
         }
 
@@ -737,12 +1710,26 @@ public class AccountServiceTests
 
         public override Task<IdentityResult> UpdateSecurityStampAsync(User user)
         {
+            if (!UpdateSecurityStampResultOverride.Succeeded)
+            {
+                return Task.FromResult(UpdateSecurityStampResultOverride);
+            }
+
             user.SecurityStamp = Guid.NewGuid().ToString("N");
             return Task.FromResult(IdentityResult.Success);
         }
 
-        public override Task<IdentityResult> ChangePasswordAsync(User user, string currentPassword, string newPassword) =>
-            Task.FromResult(ChangePasswordResultOverride);
+        public override Task<IdentityResult> ChangePasswordAsync(User user, string currentPassword, string newPassword)
+        {
+            if (ChangePasswordResultOverride.Succeeded)
+            {
+                user.PasswordHash = PasswordHasher.HashPassword(user, newPassword);
+                user.SecurityStamp = Guid.NewGuid().ToString("N");
+                OnAfterPasswordMutated?.Invoke(user);
+            }
+
+            return Task.FromResult(ChangePasswordResultOverride);
+        }
 
         public override Task<string> GenerateEmailConfirmationTokenAsync(User user) =>
             Task.FromResult(EmailConfirmationToken);
@@ -760,15 +1747,31 @@ public class AccountServiceTests
             return Task.FromResult(ConfirmEmailResultOverride);
         }
 
-        public override Task<IdentityResult> ResetPasswordAsync(User user, string token, string newPassword) =>
-            Task.FromResult(ResetPasswordResultOverride);
+        public override Task<IdentityResult> ResetPasswordAsync(User user, string token, string newPassword)
+        {
+            if (ResetPasswordResultOverride.Succeeded)
+            {
+                user.PasswordHash = PasswordHasher.HashPassword(user, newPassword);
+                user.SecurityStamp = Guid.NewGuid().ToString("N");
+                OnAfterPasswordMutated?.Invoke(user);
+            }
+
+            return Task.FromResult(ResetPasswordResultOverride);
+        }
+
+        public override Task<IList<string>> GetRolesAsync(User user) =>
+            Task.FromResult<IList<string>>(
+                RolesByUserId.TryGetValue(user.Id, out var roles)
+                    ? [.. roles]
+                    : []);
     }
 
     private sealed class FakeSignInManager : SignInManager<User>
     {
+        private readonly FakeUserManager _fakeUserManager;
         public SignInResult SignInResultOverride { get; set; } = SignInResult.Success;
 
-        public FakeSignInManager(UserManager<User> userManager)
+        public FakeSignInManager(FakeUserManager userManager)
             : base(
                 userManager,
                 new HttpContextAccessor(),
@@ -778,6 +1781,7 @@ public class AccountServiceTests
                 new StubAuthenticationSchemeProvider(),
                 new DefaultUserConfirmation<User>())
         {
+            _fakeUserManager = userManager;
         }
 
         public override Task<SignInResult> CheckPasswordSignInAsync(User user, string password, bool lockoutOnFailure) =>
@@ -785,12 +1789,24 @@ public class AccountServiceTests
 
         public override Task<ClaimsPrincipal> CreateUserPrincipalAsync(User user)
         {
-            var identity = new ClaimsIdentity(
-                [
-                    new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
-                    new Claim(ClaimTypes.Email, user.Email ?? string.Empty)
-                ],
-                IdentityConstants.ApplicationScheme);
+            var claims = new List<Claim>
+            {
+                new(ClaimTypes.NameIdentifier, user.Id.ToString()),
+                new(ClaimTypes.Email, user.Email ?? string.Empty)
+            };
+            if (_fakeUserManager.RolesByUserId.TryGetValue(user.Id, out var roles))
+            {
+                foreach (var role in roles)
+                {
+                    claims.Add(new Claim(ClaimTypes.Role, role));
+                }
+            }
+            if (!string.IsNullOrEmpty(user.SecurityStamp))
+            {
+                claims.Add(new Claim("AspNet.Identity.SecurityStamp", user.SecurityStamp));
+            }
+
+            var identity = new ClaimsIdentity(claims, IdentityConstants.ApplicationScheme);
             return Task.FromResult(new ClaimsPrincipal(identity));
         }
     }
@@ -837,7 +1853,7 @@ public class AccountServiceTests
         public Task<ServiceResult<ReviewModel>> CreateAsync(CreateReviewRequest request, Guid reviewerUserId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task<UserRatingSummaryModel> GetForUserAsync(Guid userId, int limit = 20, CancellationToken cancellationToken = default) =>
+        public Task<ServiceResult<UserRatingSummaryModel>> GetForUserAsync(Guid userId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, Guid? viewerUserId = null, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
         public Task<(double? AverageRating, int ReviewCount)> GetRatingStatsForUserAsync(Guid userId, CancellationToken cancellationToken = default) =>
@@ -863,22 +1879,32 @@ public class AccountServiceTests
             Task.FromResult(ExportsByUser.TryGetValue(userId, out var export) ? export : null);
     }
 
-    private sealed class StubUnitOfWork : IUnitOfWork
+    private sealed class StubUnitOfWork(FakeUserManager userManager) : IUnitOfWork
     {
+        public Action? OnAfterTransactionCommitted { get; set; }
+        public int TransactionCount { get; private set; }
+        public int CommittedTransactionCount { get; private set; }
+        public int RolledBackTransactionCount { get; private set; }
+        public List<CancellationToken> TransactionCancellationTokens { get; } = [];
         public StubRefreshTokenRepository RefreshTokenRepo { get; } = new();
         public StubSavedAlertRepository SavedAlertRepo { get; } = new();
         public StubUserBlockRepository UserBlockRepo { get; } = new();
         public StubNotificationPreferenceRepository NotificationPreferenceRepo { get; } = new();
         public StubUserDeviceRepository UserDeviceRepo { get; } = new();
+        public StubTransportNeedRepository TransportNeedRepo { get; } = new();
+        public StubTransportOfferRepository TransportOfferRepo { get; } = new();
+        public StubTransportRepository TransportRepo { get; } = new();
 
         public ILocationRepository Locations => throw new NotSupportedException();
         public IVehicleRepository Vehicles => throw new NotSupportedException();
-        public ITransportNeedRepository TransportNeeds => throw new NotSupportedException();
-        public ITransportOfferRepository TransportOffers => throw new NotSupportedException();
-        public ITransportRepository Transports => throw new NotSupportedException();
+        public ITransportNeedRepository TransportNeeds => TransportNeedRepo;
+        public ITransportOfferRepository TransportOffers => TransportOfferRepo;
+        public ITransportRepository Transports => TransportRepo;
         public IChatMessageRepository ChatMessages => throw new NotSupportedException();
         public INotificationRepository Notifications => throw new NotSupportedException();
         public INotificationPreferenceRepository NotificationPreferences => NotificationPreferenceRepo;
+        public IDepartureReminderLogRepository DepartureReminderLogs => throw new NotSupportedException();
+        public ITripShareRepository TripShares => new StubTripShareRepository();
         public IUserDeviceRepository UserDevices => UserDeviceRepo;
         public IReviewRepository Reviews => throw new NotSupportedException();
         public IReportRepository Reports => throw new NotSupportedException();
@@ -888,9 +1914,105 @@ public class AccountServiceTests
         public IRefreshTokenRepository RefreshTokens => RefreshTokenRepo;
         public IUserRepository Users => throw new NotSupportedException();
         public Schedule AddSchedule(Schedule schedule) => throw new NotSupportedException();
-        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(1);
+        public void Detach(object entity) { }
+        public void ClearChangeTracker() { }
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(1);
+        }
+
         public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default) =>
-            action(cancellationToken);
+            ExecuteInTransactionCoreAsync(action, static _ => true, cancellationToken);
+
+        public Task<ServiceResult> ExecuteInTransactionAsync(Func<CancellationToken, Task<ServiceResult>> action, CancellationToken cancellationToken = default) =>
+            ExecuteInTransactionCoreAsync(action, static result => result.IsSuccess, cancellationToken);
+
+        public Task<ServiceResult<T>> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<ServiceResult<T>>> action, CancellationToken cancellationToken = default) where T : notnull =>
+            ExecuteInTransactionCoreAsync(action, static result => result.IsSuccess, cancellationToken);
+
+        private async Task<TResult> ExecuteInTransactionCoreAsync<TResult>(
+            Func<CancellationToken, Task<TResult>> action,
+            Func<TResult, bool> shouldCommit,
+            CancellationToken cancellationToken)
+        {
+            TransactionCount++;
+            TransactionCancellationTokens.Add(cancellationToken);
+
+            var userSnapshots = userManager.UsersById.ToDictionary(
+                kvp => kvp.Key,
+                kvp => (
+                    kvp.Value.PasswordHash,
+                    kvp.Value.SecurityStamp,
+                    kvp.Value.ModifiedAt,
+                    kvp.Value.Email,
+                    kvp.Value.UserName,
+                    kvp.Value.IsDeleted,
+                    kvp.Value.DeletedAt,
+                    kvp.Value.LockoutEnabled,
+                    kvp.Value.LockoutEnd));
+            var tokenSnapshots = RefreshTokenRepo.Tokens
+                .Select(t => (Token: t, t.RevokedAt, t.ReplacedByTokenHash))
+                .ToList();
+            var revokedAllSnapshot = RefreshTokenRepo.RevokedAllUsers.ToList();
+            var softDeletedDevicesSnapshot = UserDeviceRepo.SoftDeletedUsers.ToList();
+
+            void RestoreSnapshots()
+            {
+                foreach (var (id, snapshot) in userSnapshots)
+                {
+                    if (userManager.UsersById.TryGetValue(id, out var user))
+                    {
+                        user.PasswordHash = snapshot.PasswordHash;
+                        user.SecurityStamp = snapshot.SecurityStamp;
+                        user.ModifiedAt = snapshot.ModifiedAt;
+                        user.Email = snapshot.Email;
+                        user.UserName = snapshot.UserName;
+                        user.IsDeleted = snapshot.IsDeleted;
+                        user.DeletedAt = snapshot.DeletedAt;
+                        user.LockoutEnabled = snapshot.LockoutEnabled;
+                        user.LockoutEnd = snapshot.LockoutEnd;
+                    }
+                }
+
+                RefreshTokenRepo.Tokens.Clear();
+                foreach (var snapshot in tokenSnapshots)
+                {
+                    snapshot.Token.RevokedAt = snapshot.RevokedAt;
+                    snapshot.Token.ReplacedByTokenHash = snapshot.ReplacedByTokenHash;
+                    RefreshTokenRepo.Tokens.Add(snapshot.Token);
+                }
+
+                RefreshTokenRepo.RevokedAllUsers.Clear();
+                RefreshTokenRepo.RevokedAllUsers.AddRange(revokedAllSnapshot);
+
+                UserDeviceRepo.SoftDeletedUsers.Clear();
+                UserDeviceRepo.SoftDeletedUsers.AddRange(softDeletedDevicesSnapshot);
+
+                RolledBackTransactionCount++;
+            }
+
+            try
+            {
+                var result = await action(cancellationToken);
+                if (shouldCommit(result))
+                {
+                    CommittedTransactionCount++;
+                    OnAfterTransactionCommitted?.Invoke();
+                }
+                else
+                {
+                    RestoreSnapshots();
+                }
+
+                return result;
+            }
+            catch
+            {
+                RestoreSnapshots();
+                throw;
+            }
+        }
     }
 
     private sealed class StubRefreshTokenRepository : IRefreshTokenRepository
@@ -898,8 +2020,11 @@ public class AccountServiceTests
         public List<RefreshToken> Tokens { get; } = [];
         public List<Guid> RevokedFamilyIds { get; } = [];
         public List<Guid> RevokedAllUsers { get; } = [];
+        public List<CancellationToken> RevokeAllCancellationTokens { get; } = [];
         public List<(Guid UserId, Guid CurrentFamilyId)> RevokedOtherFamiliesCalls { get; } = [];
         public bool FailTryMarkRotated { get; set; }
+        public Action? OnBeforeTryMarkRotated { get; set; }
+        public Exception? RevokeAllException { get; set; }
 
         public RefreshToken Add(RefreshToken entity)
         {
@@ -910,8 +2035,14 @@ public class AccountServiceTests
         public Task<RefreshToken?> GetByTokenHashAsync(string tokenHash, CancellationToken cancellationToken = default) =>
             Task.FromResult(Tokens.FirstOrDefault(t => t.TokenHash == tokenHash));
 
+        public Task<RefreshToken?> GetByTokenHashReadOnlyAsync(string tokenHash, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Tokens.FirstOrDefault(t => t.TokenHash == tokenHash));
+
         public Task<bool> TryMarkRotatedAsync(Guid id, DateTime revokedAtUtc, string replacedByTokenHash, CancellationToken cancellationToken = default)
         {
+            OnBeforeTryMarkRotated?.Invoke();
+            OnBeforeTryMarkRotated = null;
+
             if (FailTryMarkRotated)
             {
                 return Task.FromResult(false);
@@ -935,6 +2066,13 @@ public class AccountServiceTests
                 t.RevokedAt == null &&
                 t.ExpiresAt > utcNow));
 
+        public Task<bool> IsSessionActiveAsync(Guid userId, Guid familyId, DateTime utcNow, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Tokens.Any(t =>
+                t.UserId == userId &&
+                t.FamilyId == familyId &&
+                t.RevokedAt == null &&
+                t.ExpiresAt > utcNow));
+
         public Task<PagedResult<SessionModel>> GetActiveSessionsAsync(Guid userId, Guid? currentSessionId, DateTime utcNow, int page, int pageSize, CancellationToken cancellationToken = default) =>
             Task.FromResult(new PagedResult<SessionModel>());
 
@@ -952,7 +2090,19 @@ public class AccountServiceTests
 
         public Task<int> RevokeAllForUserAsync(Guid userId, DateTime revokedAtUtc, CancellationToken cancellationToken = default)
         {
+            RevokeAllCancellationTokens.Add(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (RevokeAllException != null)
+            {
+                throw RevokeAllException;
+            }
+
             RevokedAllUsers.Add(userId);
+            foreach (var token in Tokens.Where(t => t.UserId == userId && t.RevokedAt == null))
+            {
+                token.RevokedAt = revokedAtUtc;
+            }
+
             return Task.FromResult(1);
         }
     }
@@ -962,14 +2112,18 @@ public class AccountServiceTests
         public List<Guid> SoftDeletedUsers { get; } = [];
         public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             SoftDeletedUsers.Add(userId);
             return Task.FromResult(1);
         }
         public Task<PagedResult<RideShare.Application.DTOs.Alert.SavedAlertModel>> GetPagedByUserAsync(Guid userId, int page, int pageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<SavedAlertSnapshot>> GetPagedSnapshotsByUserAsync(Guid userId, int page, int pageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<RideShare.Application.DTOs.Alert.SavedAlertModel?> GetDtoByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<SavedAlertSnapshot?> GetSnapshotByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<SavedAlert?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<SavedAlert?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> CountActiveByUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<SavedAlertMatchCandidate>> GetMatchingCandidatesAsync(EAlertAdType targetAdType, Guid posterUserId, string originCity, string destinationCity, decimal price, int seatOrPersonCount, DateTime minStartAtUtc, DateTime maxStartAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<SavedAlertMatchCandidate>> GetMatchingCandidatesAsync(EAlertAdType targetAdType, Guid posterUserId, string originCity, string destinationCity, decimal price, int seatOrPersonCount, DateTime minStartAtUtc, DateTime maxStartAtUtc, ELuggageSize? luggageSize = null, bool? petsAllowed = null, bool? smokingAllowed = null, bool? flexiblePickup = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public SavedAlert Add(SavedAlert entity) => throw new NotSupportedException();
         public void Remove(SavedAlert entity) => throw new NotSupportedException();
     }
@@ -979,6 +2133,7 @@ public class AccountServiceTests
         public List<Guid> SoftDeletedUsers { get; } = [];
         public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             SoftDeletedUsers.Add(userId);
             return Task.FromResult(1);
         }
@@ -996,6 +2151,7 @@ public class AccountServiceTests
         public List<Guid> SoftDeletedUsers { get; } = [];
         public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             SoftDeletedUsers.Add(userId);
             return Task.FromResult(1);
         }
@@ -1004,14 +2160,39 @@ public class AccountServiceTests
         public Task<NotificationChannelPreference> GetEffectivePreferenceAsync(Guid userId, ENotificationType type, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyDictionary<Guid, NotificationChannelPreference>> GetEffectivePreferencesAsync(IReadOnlyCollection<Guid> userIds, ENotificationType type, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public UserNotificationPreference Add(UserNotificationPreference preference) => throw new NotSupportedException();
+        public Task<string?> GetDepartureReminderMinutesRawAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
+        public Task UpdateDepartureReminderMinutesRawAsync(Guid userId, string serializedMinutes, DateTime modifiedAtUtc, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    private sealed class StubTripShareRepository : ITripShareRepository
+    {
+        public Task<TripShare?> GetActiveByTransportAndUserAsync(Guid transportId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult<TripShare?>(null);
+        public Task<RideShare.Application.DTOs.Transport.PublicTripShareModel?> GetPublicByTokenAsync(string token, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult<RideShare.Application.DTOs.Transport.PublicTripShareModel?>(null);
+        public Task<int> RevokeActiveForTransportAndUserAsync(Guid transportId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<int> RevokeAllForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<int> ExpireActiveForTransportsAsync(IReadOnlyCollection<Guid> transportIds, DateTime maxExpiresAtUtc, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public TripShare Add(TripShare share) => share;
     }
 
     private sealed class StubUserDeviceRepository : IUserDeviceRepository
     {
         public List<Guid> SoftDeletedUsers { get; } = [];
+        public List<(Guid UserId, Guid SessionFamilyId)> SoftDeletedSessionFamilies { get; } = [];
+        public List<(Guid UserId, Guid CurrentSessionFamilyId)> SoftDeletedOtherSessionFamilies { get; } = [];
         public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             SoftDeletedUsers.Add(userId);
+            return Task.FromResult(1);
+        }
+        public Task<int> SoftDeleteBySessionFamilyAsync(Guid userId, Guid sessionFamilyId, DateTime deletedAtUtc, CancellationToken cancellationToken = default)
+        {
+            SoftDeletedSessionFamilies.Add((userId, sessionFamilyId));
+            return Task.FromResult(1);
+        }
+        public Task<int> SoftDeleteOtherSessionFamiliesAsync(Guid userId, Guid currentSessionFamilyId, DateTime deletedAtUtc, CancellationToken cancellationToken = default)
+        {
+            SoftDeletedOtherSessionFamilies.Add((userId, currentSessionFamilyId));
             return Task.FromResult(1);
         }
         public Task<PagedResult<RideShare.Application.DTOs.Device.UserDeviceModel>> GetPagedForUserAsync(Guid userId, int page, int pageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -1022,5 +2203,104 @@ public class AccountServiceTests
         public Task<IReadOnlyList<UserPushTarget>> GetPushTargetsForUsersAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public UserDevice Add(UserDevice device) => throw new NotSupportedException();
         public void Detach(UserDevice device) => throw new NotSupportedException();
+    }
+
+    private sealed class StubTransportNeedRepository : ITransportNeedRepository
+    {
+        public Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, int page, int pageSize, AdFilterParams? filter = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, int page, int pageSize, AdFilterParams? filter, Guid? excludeUserId, int? maxPersonCount = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> CountActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, AdFilterParams? filter = null, Guid? excludeUserId = null, int? maxPersonCount = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyDictionary<Guid, int>> CountActiveAdsByAlertIdsAsync(Guid viewerUserId, IReadOnlyCollection<Guid> alertIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<TransportAdListModel>> GetPagedUserAdsAsync(Guid userId, int page, int pageSize, string? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TransportAdListModel>> GetLatestActiveAdsAsync(int count, Guid? viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportNeedModel?> GetDtoByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportNeed?> GetActiveEntityByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportNeed?> GetActiveEntityForUpdateAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportNeed?> GetActiveEntityForDeleteAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportNeed?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task LockForUpdateAsync(TransportNeed need, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<TransportNeed?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TransportNeed>> GetFutureByScheduleForDeleteAsync(Guid scheduleId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<TransportNeed>>([]);
+        public Task<IReadOnlyList<TransportNeed>> GetFutureOpenAdsForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<TransportNeed>>([]);
+        public Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public TransportNeed Add(TransportNeed transportNeed) => throw new NotSupportedException();
+        public void Update(TransportNeed transportNeed) { }
+        public void Remove(TransportNeed transportNeed) { }
+        public void RemoveRange(IEnumerable<TransportNeed> transportNeeds) { }
+    }
+
+    private sealed class StubTransportOfferRepository : ITransportOfferRepository
+    {
+        public Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, int page, int pageSize, AdFilterParams? filter = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, int page, int pageSize, AdFilterParams? filter, Guid? excludeUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> CountActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, AdFilterParams? filter = null, Guid? excludeUserId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyDictionary<Guid, int>> CountActiveAdsByAlertIdsAsync(Guid viewerUserId, IReadOnlyCollection<Guid> alertIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<TransportAdListModel>> GetPagedUserAdsAsync(Guid userId, int page, int pageSize, string? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TransportAdListModel>> GetLatestActiveAdsAsync(int count, Guid? viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportOfferModel?> GetDtoByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportOffer?> GetActiveEntityByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportOffer?> GetActiveEntityForUpdateAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportOffer?> GetActiveEntityForDeleteAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportOffer?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task LockForUpdateAsync(TransportOffer offer, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<TransportOffer?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TransportOffer>> GetFutureByScheduleForDeleteAsync(Guid scheduleId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<TransportOffer>>([]);
+        public Task<IReadOnlyList<TransportOffer>> GetFutureOpenAdsForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<TransportOffer>>([]);
+        public Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public TransportOffer Add(TransportOffer transportOffer) => throw new NotSupportedException();
+        public void Update(TransportOffer transportOffer) { }
+        public void Remove(TransportOffer transportOffer) { }
+        public void RemoveRange(IEnumerable<TransportOffer> transportOffers) { }
+        public void RemoveStopLocations(IEnumerable<TransportOfferStop> stopLocations) { }
+    }
+
+    private sealed class StubTransportRepository : ITransportRepository
+    {
+        public List<ActiveMatchCascadeInfo> ActiveMatches { get; } = [];
+        public Task<PagedResult<TransportMatchModel>> GetMatchesForNeedAsync(Guid needId, Guid? onlySubmitterUserId, Guid viewerUserId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, ETransportStatus? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<TransportMatchModel>> GetMatchesForOfferAsync(Guid offerId, Guid? onlySubmitterUserId, Guid viewerUserId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, ETransportStatus? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportMatchModel?> GetMatchDtoByIdAsync(Guid id, Guid viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Transport?> GetByIdForDecisionAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task LockParentListingForDecisionAsync(Transport transport, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<bool> TryTransitionDecisionStatusAsync(Transport transport, ETransportStatus expectedStatus, ETransportStatus newStatus, string? cancellationReason = null, DateTime? respondedAtUtc = null, Guid? cancelledByUserId = null, DateTime? cancelledAtUtc = null, bool? isLateCancellation = null, bool? wasAccepted = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportChatAccessInfo?> GetChatAccessInfoAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportReviewAccessInfo?> GetReviewAccessInfoAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<bool> HasActiveSubmissionForOfferAsync(Guid offerId, Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<int?> GetAcceptedOfferSeatCountForNeedAsync(Guid needId, CancellationToken cancellationToken = default) => Task.FromResult<int?>(null);
+        public Task<int> GetAcceptedSeatCountForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(Guid userId, int page, int pageSize, bool includePast = false, ScheduleTimeframeFilter? timeframe = null, ScheduleStatusFilter? status = null, bool needsReview = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ConversationsResponse> GetConversationsPagedAsync(Guid userId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<OfferBroadcastInfo?> GetOfferBroadcastInfoAsync(Guid offerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<OfferAcceptedMatchBroadcastTarget>> GetAcceptedMatchesForOfferBroadcastAsync(Guid offerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<DueRideCompletionInfo>> GetDueForCompletionAsync(DateTime cutoffUtc, int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TryMarkAsCompletedAsync(Guid transportId, DateTime completedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<DueRideCompletionInfo?> GetDueCompletionInfoByIdAsync(Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<DueRideCompletionInfo>> GetPendingReviewRemindersAsync(int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task MarkReviewRemindersProcessedAsync(Guid transportId, DateTime processedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TryReportNoShowAsync(Transport transport, ETransportStatus expectedStatus, Guid reportedByUserId, DateTime reportedAtUtc, string? reason, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<OverdueSubmittedMatchInfo>> GetOverdueSubmittedAsync(DateTime utcNow, int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TryMarkAsExpiredAsync(Guid transportId, DateTime expiredAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> GetCompletedRidesCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> GetNoShowCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<UserReliabilityMetrics> GetReliabilityMetricsForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> GetActiveUpcomingMatchCountForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult(ActiveMatches.Count);
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ActiveMatchCascadeInfo>>([]);
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForOffersAsync(IReadOnlyCollection<Guid> offerIds, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ActiveMatchCascadeInfo>>([]);
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForNeedAsync(Guid needId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ActiveMatchCascadeInfo>>([]);
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForNeedsAsync(IReadOnlyCollection<Guid> needIds, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ActiveMatchCascadeInfo>>([]);
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetUpcomingActiveMatchInfosForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ActiveMatchCascadeInfo>>(ActiveMatches);
+        public Task<bool> HasHistoricalOrPastAcceptedMatchForOfferAsync(Guid offerId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<bool> HasHistoricalOrPastAcceptedMatchForNeedAsync(Guid needId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetCancellableMatchInfosForOfferAsync(Guid offerId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ActiveMatchCascadeInfo>>([]);
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetCancellableMatchInfosForNeedAsync(Guid needId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ActiveMatchCascadeInfo>>([]);
+        public Task<IReadOnlySet<Guid>> CancelMatchesAsync(IReadOnlyCollection<Guid> transportIds, IReadOnlyCollection<ETransportStatus> allowedStatuses, string cancellationReason, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlySet<Guid>>(transportIds.ToHashSet());
+        public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetSubmittedMatchInfosBetweenUsersAsync(Guid userAId, Guid userBId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ActiveMatchCascadeInfo>>([]);
+        public Task<bool> HasUpcomingAcceptedMatchBetweenUsersAsync(Guid userAId, Guid userBId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<TransportCalendarExportInfo?> GetCalendarExportInfoAsync(Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportShareAccessInfo?> GetShareAccessInfoAsync(Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<DueDepartureReminderCandidate>> GetAcceptedRidesForDepartureRemindersAsync(DateTime minStartAtUtc, DateTime maxStartAtUtc, int batchSize, DateTime? afterStartAtUtc = null, Guid? afterTransportId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Transport Add(Transport transport) => throw new NotSupportedException();
     }
 }

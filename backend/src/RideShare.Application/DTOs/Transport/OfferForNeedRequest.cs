@@ -6,6 +6,7 @@ public class OfferForNeedRequest
 {
     public Guid? VehicleId { get; set; }
     public CreateUpdateVehicleModel? Vehicle { get; set; }
+    public bool? SaveVehicleToProfile { get; set; }
     public int AvailableSeatCount { get; set; }
     public decimal Price { get; set; }
     public string? Description { get; set; }

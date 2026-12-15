@@ -57,7 +57,11 @@ public class DevicesController : ControllerBase
         [FromBody] RegisterDeviceRequest request,
         CancellationToken cancellationToken = default)
     {
-        var device = await _deviceService.RegisterAsync(User.GetUserId()!.Value, request, cancellationToken);
+        var device = await _deviceService.RegisterAsync(
+            User.GetUserId()!.Value,
+            request,
+            User.GetSessionId(),
+            cancellationToken);
         return Ok(device);
     }
 
@@ -67,22 +71,15 @@ public class DevicesController : ControllerBase
     [HttpDelete]
     [Produces("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> UnregisterDeviceByToken(
-        [FromQuery] string? pushToken,
+        [FromQuery] UnregisterDeviceByTokenQuery query,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(pushToken))
-        {
-            return this.ProblemResponse(StatusCodes.Status400BadRequest, "pushToken is required.");
-        }
-
-        var result = await _deviceService.UnregisterByTokenAsync(pushToken, User.GetUserId()!.Value, cancellationToken);
-        return result.Outcome == ServiceOutcome.Success
-            ? NoContent()
-            : this.ToProblemActionResult(result);
+        var result = await _deviceService.UnregisterByTokenAsync(query.PushToken!, User.GetUserId()!.Value, cancellationToken);
+        return this.ToNoContentActionResult(result);
     }
 
     /// <summary>
@@ -99,8 +96,6 @@ public class DevicesController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _deviceService.UnregisterByIdAsync(id, User.GetUserId()!.Value, cancellationToken);
-        return result.Outcome == ServiceOutcome.Success
-            ? NoContent()
-            : this.ToProblemActionResult(result);
+        return this.ToNoContentActionResult(result);
     }
 }

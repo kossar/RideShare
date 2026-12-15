@@ -1,4 +1,5 @@
 using FluentValidation;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Device;
 using RideShare.Domain.Enums;
 
@@ -24,6 +25,12 @@ public class RegisterDeviceRequestValidator : AbstractValidator<RegisterDeviceRe
         RuleFor(x => x.DeviceName)
             .MaximumLength(256)
             .When(x => x.DeviceName != null);
+
+        RuleFor(x => x.Locale)
+            .MaximumLength(16)
+            .Must(SupportedLocales.IsValidOrEmpty)
+            .WithMessage("Locale must be a supported locale (e.g. 'et' or 'en-GB').")
+            .When(x => x.Locale != null);
     }
 
     private static bool IsValidPlatform(string? raw)

@@ -11,9 +11,11 @@ public interface IModerationService
         Guid reporterUserId,
         CancellationToken cancellationToken = default);
 
-    Task<IReadOnlyList<ReportModel>> GetReportsAsync(
+    Task<PagedResult<ReportModel>> GetReportsAsync(
         string? status = null,
-        int limit = 50,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        string? category = null,
         CancellationToken cancellationToken = default);
 
     Task<ServiceResult<ReportModel>> ResolveReportAsync(
@@ -22,13 +24,34 @@ public interface IModerationService
         Guid adminUserId,
         CancellationToken cancellationToken = default);
 
-    Task<ServiceResult<bool>> HideAdAsync(
+    Task<ServiceResult> HideAdAsync(
         string adType,
         Guid adId,
         CancellationToken cancellationToken = default);
 
-    Task<IReadOnlyList<AdminUserModel>> GetUsersAsync(
+    Task<ServiceResult> DeleteReviewAsync(
+        Guid reviewId,
+        Guid? actingAdminUserId = null,
+        CancellationToken cancellationToken = default);
+
+    Task<ServiceResult<AdminUserModel>> ClearNoShowCooldownAsync(
+        Guid targetUserId,
+        Guid? actingAdminUserId = null,
+        CancellationToken cancellationToken = default);
+
+    Task<PagedResult<AdminUserModel>> GetUsersAsync(
         string? search = null,
-        int limit = 50,
+        int page = PaginationParams.DefaultPage,
+        int pageSize = PaginationParams.DefaultPageSize,
+        CancellationToken cancellationToken = default);
+
+    Task<ServiceResult<AdminUserModel>> LockUserAsync(
+        Guid targetUserId,
+        Guid actingAdminUserId,
+        CancellationToken cancellationToken = default);
+
+    Task<ServiceResult<AdminUserModel>> UnlockUserAsync(
+        Guid targetUserId,
+        Guid actingAdminUserId,
         CancellationToken cancellationToken = default);
 }

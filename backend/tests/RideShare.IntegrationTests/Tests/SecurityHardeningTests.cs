@@ -12,6 +12,7 @@ using RideShare.Application.DTOs.TransportNeed;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.DTOs.Vehicle;
 using RideShare.IntegrationTests.Factories;
+using RideShare.IntegrationTests.Helpers;
 using Xunit;
 
 namespace RideShare.IntegrationTests.Tests;
@@ -33,10 +34,11 @@ public class SecurityHardeningTests : IClassFixture<RideShareWebApplicationFacto
             Email = email,
             Password = "Password1!",
             PasswordConfirmation = "Password1!",
-            Firstname = "Sec",
-            Lastname = "Tester"
+            FirstName = "Sec",
+            LastName = "Tester"
         });
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        await _factory.ConfirmUserEmailAsync(email);
         var jwt = await resp.Content.ReadFromJsonAsync<JwtResponse>();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt!.Token);
         return (client, jwt.Token);
@@ -70,9 +72,12 @@ public class SecurityHardeningTests : IClassFixture<RideShareWebApplicationFacto
             Price = 12m
         })).Content.ReadFromJsonAsync<TransportMatchModel>();
 
-        // Bystander must NOT be able to read the private counter-offer (IDOR/PII leak)
+        // Bystander and anonymous caller must NOT be able to read the private counter-offer (IDOR/PII leak)
         var bystanderReadCounterOffer = await bystander.GetAsync($"api/v1/TransportOffers/{matchOnNeed!.TransportOfferId}");
         bystanderReadCounterOffer.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        using var anonClient = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        (await anonClient.GetAsync($"api/v1/TransportOffers/{matchOnNeed.TransportOfferId}")).StatusCode
+            .Should().Be(HttpStatusCode.NotFound);
 
         // Creator of the counter-offer can still read their own record
         var ownerReadCounterOffer = await driver.GetAsync($"api/v1/TransportOffers/{matchOnNeed.TransportOfferId}");
@@ -100,9 +105,11 @@ public class SecurityHardeningTests : IClassFixture<RideShareWebApplicationFacto
             Price = 10m
         })).Content.ReadFromJsonAsync<TransportMatchModel>();
 
-        // Bystander must NOT be able to read the private counter-need (IDOR/PII leak)
+        // Bystander and anonymous caller must NOT be able to read the private counter-need (IDOR/PII leak)
         var bystanderReadCounterNeed = await bystander.GetAsync($"api/v1/TransportNeeds/{matchOnOffer!.TransportNeedId}");
         bystanderReadCounterNeed.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await anonClient.GetAsync($"api/v1/TransportNeeds/{matchOnOffer.TransportNeedId}")).StatusCode
+            .Should().Be(HttpStatusCode.NotFound);
 
         // Creator of the counter-need can still read their own record
         var ownerReadCounterNeed = await passenger.GetAsync($"api/v1/TransportNeeds/{matchOnOffer.TransportNeedId}");
@@ -195,5 +202,149 @@ public class SecurityHardeningTests : IClassFixture<RideShareWebApplicationFacto
         }));
 
         malformedPrincipal.GetUserId().Should().BeNull();
+    }
+
+    [Fact]
+    public async Task CreateEndpoints_IgnorePrePopulatedLocationAndVehicleIds_No500OrUuidOracle()
+    {
+        var (ownerClient, _) = await CreateAuthenticatedClientAsync($"sec_id_owner_{Guid.NewGuid():N}@test.com");
+        var (otherClient, _) = await CreateAuthenticatedClientAsync($"sec_id_other_{Guid.NewGuid():N}@test.com");
+        using var _o = ownerClient;
+        using var _c = otherClient;
+
+        // Owner creates a persisted Location and Vehicle
+        var origLocationResp = await ownerClient.PostAsJsonAsync("api/v1/Locations", new CreateUpdateLocationModel
+        {
+            Country = "Estonia",
+            City = "Tallinn",
+            Address = "Original St 1"
+        });
+        origLocationResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var origLocation = await origLocationResp.Content.ReadFromJsonAsync<LocationModel>();
+        var existingLocationId = origLocation!.Id;
+        existingLocationId.Should().NotBe(Guid.Empty);
+
+        var origVehicleResp = await ownerClient.PostAsJsonAsync("api/v1/Vehicles", new CreateUpdateVehicleModel
+        {
+            Make = "Toyota",
+            Model = "Corolla",
+            Number = "111ORIG"
+        });
+        origVehicleResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var origVehicle = await origVehicleResp.Content.ReadFromJsonAsync<VehicleModel>();
+        var existingVehicleId = origVehicle!.Id;
+        existingVehicleId.Should().NotBe(Guid.Empty);
+
+        // Another user (and the same user in duplicate-post flows) submitting existing or random IDs
+        // must receive 201 Created with fresh server-generated IDs (never 500 PK collision or UUID oracle).
+        foreach (var (client, label) in new[] { (otherClient, "other"), (ownerClient, "owner") })
+        {
+            var probeLocationId = existingLocationId;
+            var probeVehicleId = existingVehicleId;
+
+            var locResp = await client.PostAsJsonAsync("api/v1/Locations", new CreateUpdateLocationModel
+            {
+                Id = probeLocationId,
+                Country = "Estonia",
+                City = "Tartu",
+                Address = $"Cloned {label} St 2"
+            });
+            locResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            var createdLoc = await locResp.Content.ReadFromJsonAsync<LocationModel>();
+            createdLoc!.Id.Should().NotBe(Guid.Empty);
+            createdLoc.Id.Should().NotBe(probeLocationId);
+
+            var vehResp = await client.PostAsJsonAsync("api/v1/Vehicles", new CreateUpdateVehicleModel
+            {
+                Id = probeVehicleId,
+                Make = "Skoda",
+                Model = "Octavia",
+                Number = $"222{label.ToUpperInvariant()}"
+            });
+            vehResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            var createdVeh = await vehResp.Content.ReadFromJsonAsync<VehicleModel>();
+            createdVeh!.Id.Should().NotBe(Guid.Empty);
+            createdVeh.Id.Should().NotBe(probeVehicleId);
+
+            var needResp = await client.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+            {
+                StartLocation = new CreateUpdateLocationModel
+                {
+                    Id = probeLocationId,
+                    Country = "Estonia",
+                    City = "Tallinn",
+                    Address = $"Need Start {label}"
+                },
+                DestinationLocation = new CreateUpdateLocationModel
+                {
+                    Id = Guid.NewGuid(),
+                    Country = "Estonia",
+                    City = "Pärnu",
+                    Address = $"Need Dest {label}"
+                },
+                PersonCount = 1,
+                Price = 15m,
+                IsAd = true,
+                StartAt = DateTime.UtcNow.AddDays(3)
+            });
+            needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            var createdNeed = await needResp.Content.ReadFromJsonAsync<TransportNeedModel>();
+            createdNeed!.StartLocationId.Should().NotBeNull();
+            createdNeed.StartLocationId!.Value.Should().NotBe(Guid.Empty);
+            createdNeed.StartLocationId!.Value.Should().NotBe(probeLocationId);
+            createdNeed.StartLocation!.Id.Should().Be(createdNeed.StartLocationId!.Value);
+            createdNeed.DestinationLocationId.Should().NotBeNull();
+            createdNeed.DestinationLocation!.Id.Should().Be(createdNeed.DestinationLocationId!.Value);
+
+            var offerResp = await client.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+            {
+                StartLocation = new CreateUpdateLocationModel
+                {
+                    Id = probeLocationId,
+                    Country = "Estonia",
+                    City = "Tallinn",
+                    Address = $"Offer Start {label}"
+                },
+                DestinationLocation = new CreateUpdateLocationModel
+                {
+                    Id = probeLocationId,
+                    Country = "Estonia",
+                    City = "Narva",
+                    Address = $"Offer Dest {label}"
+                },
+                Vehicle = new CreateUpdateVehicleModel
+                {
+                    Id = probeVehicleId,
+                    Make = "VW",
+                    Model = "Golf",
+                    Number = $"333{label.ToUpperInvariant()}"
+                },
+                AvailableSeatCount = 3,
+                Price = 20m,
+                IsAd = true,
+                StartAt = DateTime.UtcNow.AddDays(4)
+            });
+            offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            var createdOffer = await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+            createdOffer!.StartLocationId.Should().NotBeNull();
+            createdOffer.StartLocationId!.Value.Should().NotBe(probeLocationId);
+            createdOffer.StartLocation!.Id.Should().Be(createdOffer.StartLocationId!.Value);
+            createdOffer.DestinationLocationId.Should().NotBeNull();
+            createdOffer.DestinationLocationId!.Value.Should().NotBe(probeLocationId);
+            createdOffer.DestinationLocation!.Id.Should().Be(createdOffer.DestinationLocationId!.Value);
+            createdOffer.StartLocationId!.Value.Should().NotBe(createdOffer.DestinationLocationId!.Value);
+            createdOffer.VehicleId.Should().NotBeNull();
+            createdOffer.VehicleId!.Value.Should().NotBe(Guid.Empty);
+            createdOffer.VehicleId!.Value.Should().NotBe(probeVehicleId);
+            createdOffer.Vehicle!.Id.Should().Be(createdOffer.VehicleId!.Value);
+        }
+
+        // Owner's original records remain completely intact and unreadable by otherClient
+        var ownerCheckLoc = await ownerClient.GetFromJsonAsync<LocationModel>($"api/v1/Locations/{existingLocationId}");
+        ownerCheckLoc!.Address.Should().Be("Original St 1");
+        var ownerCheckVeh = await ownerClient.GetFromJsonAsync<VehicleModel>($"api/v1/Vehicles/{existingVehicleId}");
+        ownerCheckVeh!.Number.Should().Be("111ORIG");
+        (await otherClient.GetAsync($"api/v1/Locations/{existingLocationId}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await otherClient.GetAsync($"api/v1/Vehicles/{existingVehicleId}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 }

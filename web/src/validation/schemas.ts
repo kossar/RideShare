@@ -1,9 +1,12 @@
 import type { TFunction } from "i18next";
 import { z } from "zod";
+import type { ReportCategory } from "../api/types";
+import { areWizardLocationsIdentical } from "../helpers/adWizardHelpers";
 import { ValidationInitializer } from "../helpers/ValidationInitializer";
 import i18n from "../i18n";
 import type {
   LocationDraft,
+  StopLocationDraft,
   TransportNeedDraft,
   TransportOfferDraft,
   VehicleDraft,
@@ -35,8 +38,8 @@ export type LoginFormValues = z.infer<ReturnType<typeof createLoginSchema>>;
 export function createRegisterSchema(t: TFunction = defaultT) {
   return z
     .object({
-      firstname: z.string().trim().min(2, t("validation.firstNameMin")),
-      lastname: z.string().trim().min(2, t("validation.lastNameMin")),
+      firstName: z.string().trim().min(2, t("validation.firstNameMin")),
+      lastName: z.string().trim().min(2, t("validation.lastNameMin")),
       phoneNumber: z.string().trim().min(2, t("validation.phoneRequired")),
       email: z.string().trim().email(t("validation.emailInvalid")),
       password: z.string().regex(PASSWORD_REGEX, t("validation.passwordComplexity")),
@@ -167,6 +170,14 @@ export function createVehicleSchema(t: TFunction = defaultT) {
   return z.object({
     make: z.string().max(128).nullable().optional(),
     model: z.string().max(128).nullable().optional(),
+    color: z.string().trim().max(64, t("validation.vehicleColorMax")).nullable().optional(),
+    defaultSeatCount: z
+      .number({ message: t("validation.seatCountNumber") })
+      .int()
+      .min(1, t("validation.vehicleDefaultSeatsRange"))
+      .max(50, t("validation.vehicleDefaultSeatsRange"))
+      .nullable()
+      .optional(),
     number: z.string().trim().min(1, t("validation.vehicleNumberRequired")).max(32),
   });
 }
@@ -197,6 +208,10 @@ export function createSavedAlertSchema(t: TFunction = defaultT) {
           (v) => !v || (Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 50),
           t("validation.availableSeatsMin")
         ),
+      luggageSize: z.enum(["", "None", "Small", "Medium", "Large"]).optional(),
+      petsAllowed: z.enum(["", "true", "false"]).optional(),
+      smokingAllowed: z.enum(["", "true", "false"]).optional(),
+      flexiblePickup: z.enum(["", "true", "false"]).optional(),
     })
     .refine((data) => Boolean(data.originCity?.trim() || data.destinationCity?.trim()), {
       message: t("validation.alertCityRequired"),
@@ -212,12 +227,19 @@ export type SavedAlertFormValues = z.infer<ReturnType<typeof createSavedAlertSch
 
 export function createTransportNeedSchema(t: TFunction = defaultT) {
   return z.object({
-    personCount: z.number().int().min(1, t("validation.personCountMin")).max(50),
+    personCount: z
+      .number({ message: t("validation.personCountRequired") })
+      .int()
+      .min(1, t("validation.personCountMin"))
+      .max(50),
     price: z.number().min(0, t("validation.priceNonNegative")),
     startAt: z
       .date({ message: t("validation.startAtRequired") })
       .refine((d) => d > new Date(), t("validation.startAtFuture")),
     description: z.string().max(512).nullable().optional(),
+    instantBookEnabled: z.boolean().optional(),
+    instantBookVerifiedOnly: z.boolean().optional(),
+    instantBookMinRating: z.number().min(1).max(5).nullable().optional(),
   });
 }
 
@@ -225,49 +247,157 @@ export const transportNeedSchema = createTransportNeedSchema();
 
 export function createTransportOfferSchema(t: TFunction = defaultT) {
   return z.object({
-    availableSeatCount: z.number().int().min(1, t("validation.availableSeatsMin")).max(50),
+    availableSeatCount: z
+      .number({ message: t("validation.seatCountRequired") })
+      .int()
+      .min(1, t("validation.availableSeatsMin"))
+      .max(50),
     price: z.number().min(0, t("validation.priceNonNegative")),
     startAt: z
       .date({ message: t("validation.startAtRequired") })
       .refine((d) => d > new Date(), t("validation.startAtFuture")),
     description: z.string().max(512).nullable().optional(),
+    instantBookEnabled: z.boolean().optional(),
+    instantBookVerifiedOnly: z.boolean().optional(),
+    instantBookMinRating: z.number().min(1).max(5).nullable().optional(),
   });
 }
 
 export const transportOfferSchema = createTransportOfferSchema();
 
-export function createEditAdSchema(isNeed: boolean, t: TFunction = defaultT) {
+export function createStopLocationItemSchema(t: TFunction = defaultT) {
   return z.object({
-    startCountry: z.string().trim().min(1, t("validation.startCountryRequired")).max(128),
-    startProvince: z.string().trim().max(128).optional(),
-    startCity: z.string().trim().min(1, t("validation.startCityRequired")).max(128),
-    startAddress: z.string().trim().min(1, t("validation.startAddressRequired")).max(256),
-    startDescription: z.string().trim().max(512).optional(),
-    destCountry: z.string().trim().min(1, t("validation.destCountryRequired")).max(128),
-    destProvince: z.string().trim().max(128).optional(),
-    destCity: z.string().trim().min(1, t("validation.destCityRequired")).max(128),
-    destAddress: z.string().trim().min(1, t("validation.destAddressRequired")).max(256),
-    destDescription: z.string().trim().max(512).optional(),
-    count: z
-      .number({ message: t("validation.countNumber") })
+    id: z.string().optional(),
+    city: z.string().trim().min(1, t("validation.cityRequired")).max(128),
+    address: z.string().trim().max(256),
+    latitude: z.number().min(-90).max(90).nullable().optional(),
+    longitude: z.number().min(-180).max(180).nullable().optional(),
+    estimatedOffsetMinutes: z
+      .number()
       .int()
-      .min(1, t("validation.countMin"))
-      .max(50),
-    price: z
-      .number({ message: t("validation.priceNumber") })
-      .min(0, t("validation.priceNonNegative")),
-    startAt: z.string().min(1, t("validation.startAtRequired")),
-    description: z.string().trim().max(512).optional(),
-    luggageSize: z.enum(["None", "Small", "Medium", "Large"]).nullable().optional(),
-    petsAllowed: z.boolean().nullable().optional(),
-    smokingAllowed: z.boolean().nullable().optional(),
-    flexiblePickup: z.boolean().nullable().optional(),
-    vehicleMake: z.string().trim().max(128).optional(),
-    vehicleModel: z.string().trim().max(128).optional(),
-    vehicleNumber: isNeed
-      ? z.string().trim().max(32).optional()
-      : z.string().trim().min(1, t("validation.vehicleNumberRequired")).max(32),
+      .min(0, t("validation.stopOffsetRange"))
+      .max(10080, t("validation.stopOffsetRange"))
+      .nullable()
+      .optional(),
+    priceFromStart: z
+      .number()
+      .min(0, t("validation.priceNonNegative"))
+      .max(9999999.99)
+      .nullable()
+      .optional(),
   });
+}
+
+export function validateStopLocations(
+  stops: StopLocationDraft[],
+  t: TFunction = defaultT
+): {
+  valid: boolean;
+  rowErrors: Array<{ cityError?: string; offsetError?: string; priceError?: string }>;
+} {
+  const itemSchema = createStopLocationItemSchema(t);
+  let valid = true;
+  const rowErrors = stops.map((stop) => {
+    const parsed = itemSchema.safeParse({
+      id: stop.id,
+      city: stop.city ?? "",
+      address: stop.address ?? "",
+      latitude: stop.latitude ?? null,
+      longitude: stop.longitude ?? null,
+      estimatedOffsetMinutes: stop.estimatedOffsetMinutes ?? null,
+      priceFromStart: stop.priceFromStart ?? null,
+    });
+    if (parsed.success) {
+      return {};
+    }
+    valid = false;
+    const fields = parsed.error.flatten().fieldErrors;
+    return {
+      cityError: fields.city?.[0],
+      offsetError: fields.estimatedOffsetMinutes?.[0],
+      priceError: fields.priceFromStart?.[0],
+    };
+  });
+  return { valid, rowErrors };
+}
+
+export function createEditAdSchema(isNeed: boolean, t: TFunction = defaultT) {
+  return z
+    .object({
+      startLocationId: z.string().optional(),
+      startCountry: z.string().trim().min(1, t("validation.startCountryRequired")).max(128),
+      startProvince: z.string().trim().max(128).optional(),
+      startCity: z.string().trim().min(1, t("validation.startCityRequired")).max(128),
+      startAddress: z.string().trim().min(1, t("validation.startAddressRequired")).max(256),
+      startDescription: z.string().trim().max(512).optional(),
+      startLatitude: z.number().min(-90).max(90).nullable().optional(),
+      startLongitude: z.number().min(-180).max(180).nullable().optional(),
+      destLocationId: z.string().optional(),
+      destCountry: z.string().trim().min(1, t("validation.destCountryRequired")).max(128),
+      destProvince: z.string().trim().max(128).optional(),
+      destCity: z.string().trim().min(1, t("validation.destCityRequired")).max(128),
+      destAddress: z.string().trim().min(1, t("validation.destAddressRequired")).max(256),
+      destDescription: z.string().trim().max(512).optional(),
+      destLatitude: z.number().min(-90).max(90).nullable().optional(),
+      destLongitude: z.number().min(-180).max(180).nullable().optional(),
+      count: z
+        .number({ message: t("validation.countNumber") })
+        .int()
+        .min(1, t("validation.countMin"))
+        .max(50),
+      price: z
+        .number({ message: t("validation.priceNumber") })
+        .min(0, t("validation.priceNonNegative")),
+      startAt: z.string().min(1, t("validation.startAtRequired")),
+      description: z.string().trim().max(512).optional(),
+      luggageSize: z.enum(["None", "Small", "Medium", "Large"]).nullable().optional(),
+      petsAllowed: z.boolean().nullable().optional(),
+      smokingAllowed: z.boolean().nullable().optional(),
+      flexiblePickup: z.boolean().nullable().optional(),
+      stopLocations: isNeed
+        ? z.undefined().optional()
+        : z.array(createStopLocationItemSchema(t)).max(10).optional(),
+      vehicleId: z.string().optional(),
+      vehicleMake: z.string().trim().max(128).optional(),
+      vehicleModel: z.string().trim().max(128).optional(),
+      vehicleColor: z.string().trim().max(64).optional(),
+      vehicleNumber: isNeed
+        ? z.string().trim().max(32).optional()
+        : z.string().trim().min(1, t("validation.vehicleNumberRequired")).max(32),
+      instantBookEnabled: z.boolean().optional(),
+      instantBookVerifiedOnly: z.boolean().optional(),
+      instantBookMinRating: z.number().min(1).max(5).nullable().optional(),
+    })
+    .refine(
+      (data) =>
+        !areWizardLocationsIdentical(
+          {
+            country: data.startCountry,
+            province: data.startProvince,
+            city: data.startCity,
+            address: data.startAddress,
+            description: data.startDescription,
+            latitude: data.startLatitude ?? null,
+            longitude: data.startLongitude ?? null,
+          },
+          {
+            country: data.destCountry,
+            province: data.destProvince,
+            city: data.destCity,
+            address: data.destAddress,
+            description: data.destDescription,
+            latitude: data.destLatitude ?? null,
+            longitude: data.destLongitude ?? null,
+          },
+          data.startLocationId,
+          data.destLocationId,
+          t("common.defaultCountry")
+        ),
+      {
+        message: t("validation.destinationMatchesStart"),
+        path: ["destAddress"],
+      }
+    );
 }
 
 export type EditAdFormValues = z.infer<ReturnType<typeof createEditAdSchema>>;
@@ -280,9 +410,11 @@ export function createOfferFormSchema(
   return z.object({
     vehicleMake: z.string().trim().max(128).optional(),
     vehicleModel: z.string().trim().max(128).optional(),
+    vehicleColor: z.string().trim().max(64).optional(),
     vehicleNumber: usingSavedVehicle
       ? z.string().trim().max(32).optional()
       : z.string().trim().min(1, t("validation.vehicleNumberRequired")).max(32),
+    saveVehicleToProfile: z.boolean().optional(),
     availableSeatCount: z
       .number({ message: t("validation.seatCountNumber") })
       .int()
@@ -292,6 +424,8 @@ export function createOfferFormSchema(
       .number({ message: t("validation.priceNumber") })
       .min(0, t("validation.priceNonNegative")),
     description: z.string().trim().max(512).optional(),
+    pickupStopId: z.string().optional(),
+    dropoffStopId: z.string().optional(),
   });
 }
 
@@ -309,6 +443,8 @@ export function createRequestFormSchema(maxSeats: number, t: TFunction = default
       .number({ message: t("validation.priceNumber") })
       .min(0, t("validation.priceNonNegative")),
     description: z.string().trim().max(512).optional(),
+    pickupStopId: z.string().optional(),
+    dropoffStopId: z.string().optional(),
   });
 }
 
@@ -321,6 +457,54 @@ export function createCancelMatchSchema(t: TFunction = defaultT) {
 }
 
 export type CancelMatchFormValues = z.infer<ReturnType<typeof createCancelMatchSchema>>;
+
+export function createReportNoShowSchema(t: TFunction = defaultT) {
+  return z.object({
+    reason: z.string().max(300, t("validation.noShowReasonTooLong")).optional(),
+  });
+}
+
+export type ReportNoShowFormValues = z.infer<ReturnType<typeof createReportNoShowSchema>>;
+
+export function createDisputeNoShowSchema(t: TFunction = defaultT) {
+  return z.object({
+    reason: z
+      .string()
+      .trim()
+      .min(1, t("validation.disputeReasonRequired"))
+      .max(500, t("validation.disputeReasonTooLong")),
+  });
+}
+
+export type DisputeNoShowFormValues = z.infer<ReturnType<typeof createDisputeNoShowSchema>>;
+
+export const REPORT_CATEGORIES: readonly ReportCategory[] = [
+  "Harassment",
+  "UnsafeBehavior",
+  "SpamScam",
+  "NoShow",
+  "Other",
+];
+
+export function createReportSchema(t: TFunction = defaultT) {
+  return z.object({
+    category: z
+      .string()
+      .refine(
+        (val): val is ReportCategory => (REPORT_CATEGORIES as readonly string[]).includes(val),
+        {
+          message: t("moderation.categoryRequired"),
+        }
+      ),
+    reason: z
+      .string()
+      .trim()
+      .min(1, t("moderation.reasonRequired"))
+      .max(1000, t("moderation.reasonTooLong", { max: 1000 })),
+  });
+}
+
+export type ReportFormValues = z.infer<ReturnType<typeof createReportSchema>>;
 
 export const locationValidation = (location: LocationDraft): ILocationValidationProps => {
   const state = ValidationInitializer.initialLocationValidationState();
@@ -427,6 +611,8 @@ export const vehicleValidation = (vehicle: VehicleDraft): IVehicleValidationProp
   const result = createVehicleSchema().safeParse({
     make: vehicle.make,
     model: vehicle.model,
+    color: vehicle.color ?? null,
+    defaultSeatCount: vehicle.defaultSeatCount ?? null,
     number: vehicle.number ?? "",
   });
 
@@ -436,8 +622,33 @@ export const vehicleValidation = (vehicle: VehicleDraft): IVehicleValidationProp
     if (fields.number?.[0]) {
       state.numberErrorText = fields.number[0];
     }
-    state.anyError = state.numberError;
+    state.colorError = Boolean(fields.color?.length);
+    if (fields.color?.[0]) {
+      state.colorErrorText = fields.color[0];
+    }
+    state.defaultSeatCountError = Boolean(fields.defaultSeatCount?.length);
+    if (fields.defaultSeatCount?.[0]) {
+      state.defaultSeatCountErrorText = fields.defaultSeatCount[0];
+    }
+    state.anyError = state.numberError || state.colorError || state.defaultSeatCountError;
   }
 
   return state;
 };
+
+export const CHAT_MESSAGE_MAX_LENGTH = 1000;
+
+export function createChatMessageSchema(t: TFunction = defaultT) {
+  return z.object({
+    content: z
+      .string()
+      .trim()
+      .min(1, t("validation.chatMessageRequired"))
+      .max(
+        CHAT_MESSAGE_MAX_LENGTH,
+        t("validation.chatMessageTooLong", { max: CHAT_MESSAGE_MAX_LENGTH })
+      ),
+  });
+}
+
+export type ChatMessageFormValues = z.infer<ReturnType<typeof createChatMessageSchema>>;

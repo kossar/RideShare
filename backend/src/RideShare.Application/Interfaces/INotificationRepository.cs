@@ -1,15 +1,22 @@
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Notification;
 using RideShare.Domain.Entities;
 
 namespace RideShare.Application.Interfaces;
 
-public sealed record NotificationRecipientInfo(Guid UserId, string? Email, string FullName);
+public sealed record NotificationRecipientInfo(
+    Guid UserId,
+    string? Email,
+    string FullName,
+    string? PreferredLocale = null);
 
 public interface INotificationRepository
 {
-    Task<IReadOnlyList<NotificationModel>> GetForUserAsync(
+    Task<PagedResult<NotificationModel>> GetForUserAsync(
         Guid userId,
-        int limit,
+        int page,
+        int pageSize,
+        bool unreadOnly = false,
         CancellationToken cancellationToken = default);
 
     Task<int> GetUnreadCountAsync(Guid userId, CancellationToken cancellationToken = default);
@@ -23,6 +30,10 @@ public interface INotificationRepository
 
     Task<NotificationRecipientInfo?> GetRecipientInfoAsync(
         Guid userId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyDictionary<Guid, string?>> GetPreferredLocalesAsync(
+        IReadOnlyCollection<Guid> userIds,
         CancellationToken cancellationToken = default);
 
     Task<HashSet<Guid>> GetNotifiedUserIdsForTransportAsync(

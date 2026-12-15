@@ -1,6 +1,7 @@
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Review;
+using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 
 namespace RideShare.Application.Services;
@@ -21,6 +22,7 @@ public class UserProfileService : IUserProfileService
         Guid userId,
         int page = PaginationParams.DefaultPage,
         int pageSize = PaginationParams.DefaultPageSize,
+        Guid? viewerUserId = null,
         CancellationToken cancellationToken = default)
     {
         if (userId == Guid.Empty)
@@ -38,6 +40,12 @@ public class UserProfileService : IUserProfileService
         var completedRidesCount = await _unitOfWork.Transports.GetCompletedRidesCountForUserAsync(
             userId,
             cancellationToken);
+        var noShowCount = await _unitOfWork.Transports.GetNoShowCountForUserAsync(
+            userId,
+            cancellationToken);
+        var reliabilityMetrics = await _unitOfWork.Transports.GetReliabilityMetricsForUserAsync(
+            userId,
+            cancellationToken);
         var (averageRating, reviewCount) = await _unitOfWork.Reviews.GetRatingStatsForUserAsync(
             userId,
             cancellationToken);
@@ -47,6 +55,7 @@ public class UserProfileService : IUserProfileService
                 userId,
                 normalizedPage,
                 normalizedPageSize,
+                includeReviewerLastName: viewerUserId.HasValue,
                 cancellationToken)
             : new PagedResult<ReviewModel>
             {
@@ -56,16 +65,20 @@ public class UserProfileService : IUserProfileService
                 TotalCount = 0
             };
 
-        return ServiceResult.Ok(new PublicUserProfileModel
+        var profile = new PublicUserProfileModel
         {
             Id = userInfo.Id,
             FirstName = userInfo.FirstName,
             MemberSince = userInfo.CreatedAt,
             EmailConfirmed = userInfo.EmailConfirmed,
             CompletedRidesCount = completedRidesCount,
+            NoShowCount = noShowCount,
             AverageRating = averageRating,
             ReviewCount = reviewCount,
             RecentReviews = recentReviews
-        });
+        };
+        UserReliabilityMapper.Apply(profile, reliabilityMetrics);
+
+        return ServiceResult.Ok(profile);
     }
 }

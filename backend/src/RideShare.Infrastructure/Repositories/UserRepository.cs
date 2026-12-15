@@ -7,24 +7,82 @@ namespace RideShare.Infrastructure.Repositories;
 public class UserRepository : IUserRepository
 {
     private readonly AppDbContext _dbContext;
+    private readonly TimeProvider _timeProvider;
 
-    public UserRepository(AppDbContext dbContext)
+    public UserRepository(AppDbContext dbContext, TimeProvider? timeProvider = null)
     {
         _dbContext = dbContext;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public Task<PublicUserBasicInfo?> GetPublicProfileInfoAsync(
         Guid userId,
         CancellationToken cancellationToken = default)
     {
+        var nowOffset = _timeProvider.GetUtcNow();
         return _dbContext.Users
             .AsNoTracking()
-            .Where(u => u.Id == userId && !u.IsDeleted)
+            .Where(u => u.Id == userId
+                        && !u.IsDeleted
+                        && (!u.LockoutEnabled || u.LockoutEnd == null || u.LockoutEnd <= nowOffset))
             .Select(u => new PublicUserBasicInfo(
                 u.Id,
                 u.FirstName,
                 u.CreatedAt,
                 u.EmailConfirmed))
             .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public Task<bool> IsActiveAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var nowOffset = _timeProvider.GetUtcNow();
+        return _dbContext.Users
+            .AsNoTracking()
+            .AnyAsync(
+                u => u.Id == userId
+                     && !u.IsDeleted
+                     && (!u.LockoutEnabled || u.LockoutEnd == null || u.LockoutEnd <= nowOffset),
+                cancellationToken);
+    }
+
+    public Task<bool> IsEmailConfirmedAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        return _dbContext.Users
+            .AsNoTracking()
+            .Where(u => u.Id == userId && !u.IsDeleted)
+            .Select(u => u.EmailConfirmed)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public Task<DateTime?> GetNoShowCooldownUntilAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        return _dbContext.Users
+            .AsNoTracking()
+            .Where(u => u.Id == userId && !u.IsDeleted)
+            .Select(u => u.NoShowCooldownUntilUtc)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task SetNoShowCooldownUntilAsync(
+        Guid userId,
+        DateTime? cooldownUntilUtc,
+        CancellationToken cancellationToken = default)
+    {
+        var user = await _dbContext.Users
+            .FirstOrDefaultAsync(u => u.Id == userId && !u.IsDeleted, cancellationToken);
+        if (user == null)
+        {
+            return;
+        }
+
+        user.NoShowCooldownUntilUtc = cooldownUntilUtc;
+        user.ModifiedAt = _timeProvider.GetUtcNow().UtcDateTime;
+        await _dbContext.SaveChangesAsync(cancellationToken);
     }
 }

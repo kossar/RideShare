@@ -1,3 +1,4 @@
+using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Faq;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
@@ -18,7 +19,7 @@ public class FaqService : IFaqService
         return _unitOfWork.Faqs.GetAllAsync(search, cancellationToken);
     }
 
-    public async Task<FaqItemModel> CreateAsync(CreateUpdateFaqRequest request, Guid adminUserId, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult<FaqItemModel>> CreateAsync(CreateUpdateFaqRequest request, Guid adminUserId, CancellationToken cancellationToken = default)
     {
         var entity = new QuestionAnswer
         {
@@ -30,35 +31,35 @@ public class FaqService : IFaqService
         var added = _unitOfWork.Faqs.Add(entity);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return MapToDto(added);
+        return ServiceResult.Ok(MapToDto(added));
     }
 
-    public async Task<FaqItemModel?> UpdateAsync(Guid id, CreateUpdateFaqRequest request, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult<FaqItemModel>> UpdateAsync(Guid id, CreateUpdateFaqRequest request, CancellationToken cancellationToken = default)
     {
         var existing = await _unitOfWork.Faqs.GetByIdAsync(id, cancellationToken);
         if (existing == null)
         {
-            return null;
+            return ServiceResult.NotFound<FaqItemModel>("FAQ entry not found.");
         }
 
         existing.Question = request.Question.Trim();
         existing.Answer = request.Answer.Trim();
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return MapToDto(existing);
+        return ServiceResult.Ok(MapToDto(existing));
     }
 
-    public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var existing = await _unitOfWork.Faqs.GetByIdAsync(id, cancellationToken);
         if (existing == null)
         {
-            return false;
+            return ServiceResult.NotFound("FAQ entry not found.");
         }
 
         _unitOfWork.Faqs.Remove(existing);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return true;
+        return ServiceResult.Ok();
     }
 
     private static FaqItemModel MapToDto(QuestionAnswer entity) => new()

@@ -26,6 +26,7 @@ describe("BlockedUsersSection", () => {
               firstName: "Jaan",
               lastName: "Kivi",
               createdAt: "2026-12-07T10:00:00Z",
+              hasUpcomingAcceptedRide: false,
             },
           ],
           page: 1,
@@ -51,7 +52,7 @@ describe("BlockedUsersSection", () => {
       statusCode: 204,
     });
 
-    render(
+    const { container } = render(
       <AppContextProvider
         value={{
           auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
@@ -63,6 +64,7 @@ describe("BlockedUsersSection", () => {
     );
 
     expect(await screen.findByText("Jaan Kivi")).toBeInTheDocument();
+    expect(container.querySelector(".MuiListItemSecondaryAction-root")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: /Eemalda blokeering/i }));
     const confirmBtns = await screen.findAllByRole("button", { name: /Eemalda blokeering/i });

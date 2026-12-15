@@ -1,0 +1,623 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using FluentAssertions;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using RideShare.Application.DTOs.Ad;
+using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Identity;
+using RideShare.Application.DTOs.Location;
+using RideShare.Application.DTOs.Notification;
+using RideShare.Application.DTOs.Transport;
+using RideShare.Application.DTOs.TransportOffer;
+using RideShare.Application.DTOs.Vehicle;
+using RideShare.Application.Interfaces;
+using RideShare.Domain.Entities;
+using RideShare.Domain.Enums;
+using RideShare.Domain.Identity;
+using RideShare.Infrastructure.Persistence;
+using RideShare.IntegrationTests.Factories;
+using Xunit;
+
+namespace RideShare.IntegrationTests.Tests;
+
+public class InstantBookingIntegrationTests : IClassFixture<RideShareWebApplicationFactory>
+{
+    private readonly RideShareWebApplicationFactory _baseFactory;
+
+    public InstantBookingIntegrationTests(RideShareWebApplicationFactory factory)
+    {
+        _baseFactory = factory;
+    }
+
+    private sealed class RecordingEmailSender : IEmailSender
+    {
+        public ConcurrentQueue<EmailMessage> Sent { get; } = new();
+
+        public Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
+        {
+            Sent.Enqueue(message);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class RecordingPushSender : IPushNotificationSender
+    {
+        public ConcurrentQueue<PushNotificationMessage> Sent { get; } = new();
+
+        public Task SendAsync(PushNotificationMessage message, CancellationToken cancellationToken = default)
+        {
+            Sent.Enqueue(message);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class RecordingRealtimeNotifier : IRealtimeNotifier
+    {
+        public ConcurrentQueue<(IReadOnlyCollection<Guid> Participants, MatchStatusChangedEvent Event)> MatchEvents { get; } = new();
+
+        public Task NotifyChatMessageReceivedAsync(Guid transportId, ChatMessageModel message, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task NotifyNotificationCreatedAsync(Guid recipientUserId, NotificationModel notification, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task NotifyMatchStatusChangedAsync(
+            IReadOnlyCollection<Guid> participantUserIds,
+            MatchStatusChangedEvent matchStatusChanged,
+            CancellationToken cancellationToken = default)
+        {
+            MatchEvents.Enqueue((participantUserIds.ToArray(), matchStatusChanged));
+            return Task.CompletedTask;
+        }
+    }
+
+    private (WebApplicationFactory<Program> Factory, RecordingEmailSender Email, RecordingPushSender Push, RecordingRealtimeNotifier Realtime)
+        CreateFactoryWithRecorders()
+    {
+        var email = new RecordingEmailSender();
+        var push = new RecordingPushSender();
+        var realtime = new RecordingRealtimeNotifier();
+
+        var factory = _baseFactory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IEmailSender>();
+                services.AddSingleton<IEmailSender>(email);
+                services.RemoveAll<IPushNotificationSender>();
+                services.AddSingleton<IPushNotificationSender>(push);
+                services.RemoveAll<IRealtimeNotifier>();
+                services.AddSingleton<IRealtimeNotifier>(realtime);
+            });
+        });
+
+        return (factory, email, push, realtime);
+    }
+
+    private static bool IsPostgres(WebApplicationFactory<Program> factory)
+    {
+        using var scope = factory.Services.CreateScope();
+        return scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.IsNpgsql();
+    }
+
+    private static async Task<(HttpClient Client, Guid UserId, string Email)> CreateRegisteredClientAsync(
+        WebApplicationFactory<Program> factory,
+        string firstName,
+        string lastName,
+        bool emailConfirmed = false)
+    {
+        var email = $"ib-{Guid.NewGuid():N}@rideshare.ee";
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var resp = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = email,
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            FirstName = firstName,
+            LastName = lastName,
+            PhoneNumber = "+372 5550 1111"
+        });
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var jwt = await resp.Content.ReadFromJsonAsync<JwtResponse>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt!.Token);
+
+        if (emailConfirmed)
+        {
+            using var scope = factory.Services.CreateScope();
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+            var user = await userManager.FindByIdAsync(jwt.UserId.ToString());
+            user!.EmailConfirmed = true;
+            await userManager.UpdateAsync(user);
+        }
+
+        return (client, jwt.UserId, email);
+    }
+
+    private static async Task SeedCompletedReviewForUserAsync(
+        WebApplicationFactory<Program> factory,
+        Guid reviewerId,
+        Guid revieweeId,
+        int rating)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var loc1 = new Location { UserId = reviewerId, Country = "Estonia", City = "Tallinn", Address = "Viru 1" };
+        var loc2 = new Location { UserId = reviewerId, Country = "Estonia", City = "Tartu", Address = "Riia 1" };
+        var veh = new Vehicle { UserId = revieweeId, Make = "Skoda", Model = "Octavia", Number = $"REV{Guid.NewGuid():N}"[..8] };
+        var need = new TransportNeed
+        {
+            UserId = reviewerId,
+            StartLocation = loc1,
+            DestinationLocation = loc2,
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = false,
+            StartAt = DateTime.UtcNow.AddDays(-2)
+        };
+        var offer = new TransportOffer
+        {
+            UserId = revieweeId,
+            StartLocation = loc1,
+            DestinationLocation = loc2,
+            Vehicle = veh,
+            AvailableSeatCount = 2,
+            Price = 10m,
+            IsAd = false,
+            StartAt = DateTime.UtcNow.AddDays(-2)
+        };
+        var transport = new Transport
+        {
+            UserId = reviewerId,
+            TransportNeed = need,
+            TransportOffer = offer
+        };
+        transport.Accept(DateTime.UtcNow.AddDays(-3));
+        transport.Complete();
+        db.Transports.Add(transport);
+        await db.SaveChangesAsync();
+
+        var seededReview = new Review
+        {
+            TransportId = transport.Id,
+            ReviewerId = reviewerId,
+            RevieweeId = revieweeId,
+            Rating = rating,
+            Comment = "Great ride companion"
+        };
+        seededReview.Publish(DateTime.UtcNow);
+        db.Reviews.Add(seededReview);
+        await db.SaveChangesAsync();
+    }
+
+    private static CreateUpdateTransportOfferModel BuildOfferRequest(
+        string originCity = "Tallinn",
+        string destCity = "Tartu",
+        int seats = 3,
+        bool instantBookEnabled = false,
+        bool instantBookVerifiedOnly = false,
+        decimal? instantBookMinRating = null) => new()
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = originCity, Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = destCity, Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "123IBK" },
+            AvailableSeatCount = seats,
+            Price = 15m,
+            IsAd = true,
+            Description = "Instant book ride",
+            StartAt = DateTime.UtcNow.AddDays(4),
+            InstantBookEnabled = instantBookEnabled,
+            InstantBookVerifiedOnly = instantBookVerifiedOnly,
+            InstantBookMinRating = instantBookMinRating
+        };
+
+    [Fact]
+    public async Task InstantBook_CreateUpdateFilterAndValidation_WorksEndToEnd()
+    {
+        var (factory, _, _, _) = CreateFactoryWithRecorders();
+        using var _f = factory;
+        var (driverClient, _, _) = await CreateRegisteredClientAsync(factory, "Driver", "One", emailConfirmed: true);
+        using var _c = driverClient;
+
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        var originCity = $"Tallinn-{tag}";
+
+        // Invalid min rating -> 400 ValidationProblemDetails
+        var invalidRatingResp = await driverClient.PostAsJsonAsync(
+            "api/v1/TransportOffers",
+            BuildOfferRequest(originCity, "Tartu", instantBookEnabled: true, instantBookMinRating: 5.5m));
+        invalidRatingResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var problem = await invalidRatingResp.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        problem!.Errors.Should().ContainKey("InstantBookMinRating");
+
+        // Create Instant Book offer with guardrails
+        var ibResp = await driverClient.PostAsJsonAsync(
+            "api/v1/TransportOffers",
+            BuildOfferRequest(originCity, "Tartu", instantBookEnabled: true, instantBookVerifiedOnly: true, instantBookMinRating: 4.5m));
+        ibResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var ibOffer = await ibResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+        ibOffer!.InstantBookEnabled.Should().BeTrue();
+        ibOffer.InstantBookVerifiedOnly.Should().BeTrue();
+        ibOffer.InstantBookMinRating.Should().Be(4.5m);
+
+        // Create regular offer without Instant Book
+        var regResp = await driverClient.PostAsJsonAsync(
+            "api/v1/TransportOffers",
+            BuildOfferRequest(originCity, "Pärnu", instantBookEnabled: false));
+        regResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var regOffer = await regResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+        regOffer!.InstantBookEnabled.Should().BeFalse();
+
+        // Filter instantBookOnly=true returns only Instant Book offer
+        var filtered = await (await driverClient.GetAsync(
+            $"api/v1/TransportOffers?originCity={originCity}&instantBookOnly=true"))
+            .Content.ReadFromJsonAsync<PagedResult<TransportAdListModel>>();
+        filtered!.Items.Should().ContainSingle(x => x.Id == ibOffer.Id);
+        filtered.Items[0].InstantBookEnabled.Should().BeTrue();
+        filtered.Items[0].InstantBookVerifiedOnly.Should().BeTrue();
+        filtered.Items[0].InstantBookMinRating.Should().Be(4.5m);
+
+        // Update offer to disable Instant Book -> clears guardrails cleanly
+        var detail = await (await driverClient.GetAsync($"api/v1/TransportOffers/{ibOffer.Id}"))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        detail!.InstantBookEnabled = false;
+        (await driverClient.PutAsJsonAsync($"api/v1/TransportOffers/{ibOffer.Id}", detail))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var updatedDetail = await (await driverClient.GetAsync($"api/v1/TransportOffers/{ibOffer.Id}"))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        updatedDetail!.InstantBookEnabled.Should().BeFalse();
+        updatedDetail.InstantBookVerifiedOnly.Should().BeFalse();
+        updatedDetail.InstantBookMinRating.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task InstantBook_EligiblePassenger_AutoAcceptsDecrementsSeatsAndEmitsNotificationsAndRealtime()
+    {
+        var (factory, emailRecorder, pushRecorder, realtimeRecorder) = CreateFactoryWithRecorders();
+        using var _f = factory;
+
+        var (driverClient, driverId, driverEmail) = await CreateRegisteredClientAsync(factory, "Jaan", "Tamm", emailConfirmed: true);
+        var (passengerClient, passengerId, passengerEmail) = await CreateRegisteredClientAsync(factory, "Kati", "Kask", emailConfirmed: true);
+        using var _dc = driverClient;
+        using var _pc = passengerClient;
+
+        // Register a push device for passenger and driver to verify push delivery
+        await passengerClient.PostAsJsonAsync("api/v1/Devices", new { platform = "iOS", pushToken = $"tok-p-{Guid.NewGuid():N}", deviceName = "iPhone" });
+        await driverClient.PostAsJsonAsync("api/v1/Devices", new { platform = "Android", pushToken = $"tok-d-{Guid.NewGuid():N}", deviceName = "Pixel" });
+
+        // Give passenger a 5-star review so minRating 4.0 passes
+        await SeedCompletedReviewForUserAsync(factory, driverId, passengerId, rating: 5);
+
+        var offer = await (await driverClient.PostAsJsonAsync(
+            "api/v1/TransportOffers",
+            BuildOfferRequest(seats: 2, instantBookEnabled: true, instantBookVerifiedOnly: true, instantBookMinRating: 4.0m)))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var bookResp = await passengerClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer!.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m, Description = "Ready!" });
+        bookResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var match = await bookResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+        match!.Status.Should().Be("Accepted");
+        match.ContactUnlocked.Should().BeTrue();
+        match.InstantBookFallback.Should().BeFalse();
+        match.InstantBookFallbackReason.Should().BeNull();
+
+        // Offer remaining seats decremented atomically from 2 to 1
+        var offerAfter = await (await passengerClient.GetAsync($"api/v1/TransportOffers/{offer.Id}"))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        offerAfter!.RemainingSeatCount.Should().Be(1);
+        offerAfter.ContactUnlocked.Should().BeTrue();
+
+        // In-app MatchAccepted notifications sent to passenger and driver
+        var passengerNotifs = await (await passengerClient.GetAsync("api/v1/Notifications"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        passengerNotifs!.Items.Should().Contain(n => n.Type == "MatchAccepted" && n.RelatedTransportId == match.Id);
+
+        var driverNotifs = await (await driverClient.GetAsync("api/v1/Notifications"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        driverNotifs!.Items.Should().Contain(n => n.Type == "MatchAccepted" && n.RelatedTransportId == match.Id);
+
+        // Email and push notifications dispatched
+        emailRecorder.Sent.Should().Contain(e => e.ToEmail == passengerEmail);
+        emailRecorder.Sent.Should().Contain(e => e.ToEmail == driverEmail);
+        pushRecorder.Sent.Should().Contain(p => p.UserId == passengerId && p.NotificationType == "MatchAccepted");
+        pushRecorder.Sent.Should().Contain(p => p.UserId == driverId && p.NotificationType == "MatchAccepted");
+
+        // SignalR MatchStatusChanged event broadcast with Accepted status to both participants
+        realtimeRecorder.MatchEvents.Should().Contain(e =>
+            e.Event.TransportId == match.Id
+            && e.Event.Status == "Accepted"
+            && e.Participants.Contains(passengerId)
+            && e.Participants.Contains(driverId));
+    }
+
+    [Fact]
+    public async Task InstantBook_GuardrailFailures_FallBackToSubmittedWithClearReason()
+    {
+        var (factory, _, _, realtimeRecorder) = CreateFactoryWithRecorders();
+        using var _f = factory;
+
+        var (driverClient, driverId, _) = await CreateRegisteredClientAsync(factory, "Jaan", "Driver", emailConfirmed: true);
+        var (unverifiedClient, _, _) = await CreateRegisteredClientAsync(factory, "Unver", "Rider", emailConfirmed: false);
+        var (noRatingClient, _, _) = await CreateRegisteredClientAsync(factory, "New", "Rider", emailConfirmed: true);
+        var (lowRatingClient, lowRatingUserId, _) = await CreateRegisteredClientAsync(factory, "Low", "Rider", emailConfirmed: true);
+        using var _dc = driverClient;
+        using var _uc = unverifiedClient;
+        using var _nc = noRatingClient;
+        using var _lc = lowRatingClient;
+
+        await SeedCompletedReviewForUserAsync(factory, driverId, lowRatingUserId, rating: 2);
+
+        // 1. Unverified user is blocked at the email verification gate (403 email_verification_required)
+        var strictOffer = await (await driverClient.PostAsJsonAsync(
+            "api/v1/TransportOffers",
+            BuildOfferRequest(seats: 3, instantBookEnabled: true, instantBookVerifiedOnly: true, instantBookMinRating: 4.0m)))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var unverifiedResp = await unverifiedClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{strictOffer!.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m });
+        unverifiedResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var unverifiedProblem = await unverifiedResp.Content.ReadFromJsonAsync<ProblemDetails>();
+        unverifiedProblem!.Extensions["code"]?.ToString().Should().Be(ApiErrorCodes.EmailVerificationRequired);
+
+        // 2. MinRating 4.0 -> verified user with 0 reviews gets MinRatingNotMet
+        var noRatingMatch = await (await noRatingClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{strictOffer.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        noRatingMatch!.Status.Should().Be("Submitted");
+        noRatingMatch.InstantBookFallback.Should().BeTrue();
+        noRatingMatch.InstantBookFallbackReason.Should().Be("MinRatingNotMet");
+
+        // 3. MinRating 4.0 -> verified user with rating 2.0 gets MinRatingNotMet
+        var lowRatingMatch = await (await lowRatingClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{strictOffer.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        lowRatingMatch!.Status.Should().Be("Submitted");
+        lowRatingMatch.InstantBookFallback.Should().BeTrue();
+        lowRatingMatch.InstantBookFallbackReason.Should().Be("MinRatingNotMet");
+
+        // Remaining seats untouched when falling back to Submitted
+        var strictOfferAfter = await (await driverClient.GetAsync($"api/v1/TransportOffers/{strictOffer.Id}"))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        strictOfferAfter!.RemainingSeatCount.Should().Be(3);
+
+        // Driver received RequestReceived notification & SignalR Submitted event
+        var driverNotifs = await (await driverClient.GetAsync("api/v1/Notifications"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        driverNotifs!.Items.Should().Contain(n => n.Type == "RequestReceived" && n.RelatedTransportId == lowRatingMatch.Id);
+
+        realtimeRecorder.MatchEvents.Should().Contain(e =>
+            e.Event.TransportId == lowRatingMatch.Id && e.Event.Status == "Submitted");
+    }
+
+    [Fact]
+    public async Task InstantBook_ConcurrentBookingRequests_PreventOverbooking()
+    {
+        var (factory, _, _, _) = CreateFactoryWithRecorders();
+        using var _f = factory;
+
+        var (driverClient, _, _) = await CreateRegisteredClientAsync(factory, "Driver", "Cap", emailConfirmed: true);
+        var (p1Client, _, _) = await CreateRegisteredClientAsync(factory, "Pas", "One", emailConfirmed: true);
+        var (p2Client, _, _) = await CreateRegisteredClientAsync(factory, "Pas", "Two", emailConfirmed: true);
+        using var _dc = driverClient;
+        using var _p1 = p1Client;
+        using var _p2 = p2Client;
+
+        var offer = await (await driverClient.PostAsJsonAsync(
+            "api/v1/TransportOffers",
+            BuildOfferRequest(seats: 1, instantBookEnabled: true)))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var payload = new RequestForOfferRequest { PersonCount = 1, Price = 15m };
+
+        HttpResponseMessage resp1;
+        HttpResponseMessage resp2;
+        if (IsPostgres(factory))
+        {
+            var t1 = p1Client.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer!.Id}", payload);
+            var t2 = p2Client.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", payload);
+            var results = await Task.WhenAll(t1, t2);
+            resp1 = results[0];
+            resp2 = results[1];
+        }
+        else
+        {
+            resp1 = await p1Client.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer!.Id}", payload);
+            resp2 = await p2Client.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", payload);
+        }
+
+        new[] { resp1.StatusCode, resp2.StatusCode }
+            .Should().BeEquivalentTo([HttpStatusCode.Created, HttpStatusCode.Conflict]);
+
+        var offerAfter = await (await driverClient.GetAsync($"api/v1/TransportOffers/{offer.Id}"))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        offerAfter!.RemainingSeatCount.Should().Be(0);
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var acceptedSeats = await db.Transports
+            .AsNoTracking()
+            .Where(t => !t.IsDeleted && t.TransportOfferId == offer.Id && t.Status == ETransportStatus.Accepted)
+            .SumAsync(t => t.TransportNeed!.PersonCount);
+        acceptedSeats.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task InstantBook_UnderpricedOrZeroPriceRequest_DoesNotAutoAcceptOrUnlockDriverContactPii()
+    {
+        var (factory, emailRecorder, pushRecorder, realtimeRecorder) = CreateFactoryWithRecorders();
+        using var _f = factory;
+
+        var (driverClient, driverId, driverEmail) = await CreateRegisteredClientAsync(factory, "Jaan", "Driver", emailConfirmed: true);
+        var (zeroPriceClient, zeroPriceId, _) = await CreateRegisteredClientAsync(factory, "Zero", "Rider", emailConfirmed: true);
+        var (discountedClient, discountedId, _) = await CreateRegisteredClientAsync(factory, "Disc", "Rider", emailConfirmed: true);
+        var (fullPriceClient, fullPriceId, _) = await CreateRegisteredClientAsync(factory, "Full", "Rider", emailConfirmed: true);
+        using var _dc = driverClient;
+        using var _zc = zeroPriceClient;
+        using var _dsc = discountedClient;
+        using var _fc = fullPriceClient;
+
+        // Give all three passengers 5-star reviews so account guardrails pass
+        await SeedCompletedReviewForUserAsync(factory, driverId, zeroPriceId, rating: 5);
+        await SeedCompletedReviewForUserAsync(factory, driverId, discountedId, rating: 5);
+        await SeedCompletedReviewForUserAsync(factory, driverId, fullPriceId, rating: 5);
+
+        var offer = await (await driverClient.PostAsJsonAsync(
+            "api/v1/TransportOffers",
+            BuildOfferRequest(seats: 3, instantBookEnabled: true, instantBookVerifiedOnly: true, instantBookMinRating: 4.0m)))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        // 1. Explicit 0 price on a 15 EUR Instant Book offer must NOT auto-accept or unlock driver PII
+        var zeroResp = await zeroPriceClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer!.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 0m, Description = "Free ride please" });
+        zeroResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var zeroMatch = await zeroResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+        zeroMatch!.Status.Should().Be("Submitted");
+        zeroMatch.ContactUnlocked.Should().BeFalse();
+        zeroMatch.InstantBookFallback.Should().BeTrue();
+        zeroMatch.InstantBookFallbackReason.Should().Be("PriceBelowListedFare");
+        zeroMatch.Price.Should().Be(0m);
+
+        var offerForZero = await zeroPriceClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        offerForZero!.RemainingSeatCount.Should().Be(3);
+        offerForZero.ContactUnlocked.Should().BeFalse();
+        offerForZero.Poster!.ContactUnlocked.Should().BeFalse();
+        offerForZero.Poster.Email.Should().BeNull();
+        offerForZero.Poster.PhoneNumber.Should().BeNull();
+        offerForZero.StartLocation!.Address.Should().BeNull();
+        offerForZero.Vehicle!.Number.Should().BeNull();
+
+        // 2. Discounted price for 2 seats (25 EUR < 15 * 2 = 30 EUR) must NOT auto-accept or unlock driver PII
+        var discountedResp = await discountedClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 2, Price = 25m, Description = "Discount?" });
+        discountedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var discountedMatch = await discountedResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+        discountedMatch!.Status.Should().Be("Submitted");
+        discountedMatch.ContactUnlocked.Should().BeFalse();
+        discountedMatch.InstantBookFallback.Should().BeTrue();
+        discountedMatch.InstantBookFallbackReason.Should().Be("PriceBelowListedFare");
+
+        var offerForDiscounted = await discountedClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        offerForDiscounted!.RemainingSeatCount.Should().Be(3);
+        offerForDiscounted.ContactUnlocked.Should().BeFalse();
+        offerForDiscounted.Poster!.Email.Should().BeNull();
+        offerForDiscounted.Poster.PhoneNumber.Should().BeNull();
+
+        // Driver received RequestReceived (not MatchAccepted) and no MatchAccepted email/push was sent for underpriced attempts
+        var driverNotifs = await driverClient.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications");
+        driverNotifs!.Items.Should().Contain(n => n.Type == "RequestReceived" && n.RelatedTransportId == zeroMatch.Id);
+        driverNotifs.Items.Should().Contain(n => n.Type == "RequestReceived" && n.RelatedTransportId == discountedMatch.Id);
+        driverNotifs.Items.Should().NotContain(n => n.Type == "MatchAccepted");
+        emailRecorder.Sent.Should().Contain(e => e.ToEmail == driverEmail && e.Subject.Contains("New seat request received"));
+        emailRecorder.Sent.Should().NotContain(e =>
+            e.Subject.Contains("Instant booking confirmed") || e.Subject.Contains("Ride match accepted"));
+        pushRecorder.Sent.Should().BeEmpty();
+        realtimeRecorder.MatchEvents.Should().Contain(e => e.Event.TransportId == zeroMatch.Id && e.Event.Status == "Submitted");
+        realtimeRecorder.MatchEvents.Should().Contain(e => e.Event.TransportId == discountedMatch.Id && e.Event.Status == "Submitted");
+
+        // 3. Standard Instant Book auto-acceptance still works when explicit Price >= segmentUnitPrice * PersonCount
+        var fullResp = await fullPriceClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 2, Price = 30m });
+        fullResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var fullMatch = await fullResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+        fullMatch!.Status.Should().Be("Accepted");
+        fullMatch.ContactUnlocked.Should().BeTrue();
+        fullMatch.InstantBookFallback.Should().BeFalse();
+        fullMatch.InstantBookFallbackReason.Should().BeNull();
+
+        var offerForFull = await fullPriceClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        offerForFull!.RemainingSeatCount.Should().Be(1);
+        offerForFull.ContactUnlocked.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task InstantBook_MultiStopSegmentUnderpricedRequest_FallsBackWhileExactSegmentOrOmittedPriceAutoAccepts()
+    {
+        var (factory, _, _, _) = CreateFactoryWithRecorders();
+        using var _f = factory;
+
+        var (driverClient, _, _) = await CreateRegisteredClientAsync(factory, "Driver", "Stops", emailConfirmed: true);
+        var (underpricedClient, _, _) = await CreateRegisteredClientAsync(factory, "Under", "Stops", emailConfirmed: true);
+        var (exactClient, _, _) = await CreateRegisteredClientAsync(factory, "Exact", "Stops", emailConfirmed: true);
+        var (omittedClient, _, _) = await CreateRegisteredClientAsync(factory, "Omit", "Stops", emailConfirmed: true);
+        using var _dc = driverClient;
+        using var _uc = underpricedClient;
+        using var _ec = exactClient;
+        using var _oc = omittedClient;
+
+        var offerReq = BuildOfferRequest(seats: 3, instantBookEnabled: true);
+        offerReq.Price = 16m;
+        offerReq.StopLocations =
+        [
+            new StopLocationModel
+            {
+                OrderIndex = 0,
+                City = "Paide",
+                Address = "Keskväljak 12",
+                Latitude = 58.8856,
+                Longitude = 25.5572,
+                EstimatedOffsetMinutes = 50,
+                PriceFromStart = 6m
+            }
+        ];
+
+        var offer = await (await driverClient.PostAsJsonAsync("api/v1/TransportOffers", offerReq))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        var paideId = offer!.StopLocations![0].Id!.Value;
+
+        // Tallinn -> Paide segment unit price is 6 EUR; 2 seats requires 12 EUR. Offering 11 EUR must NOT auto-accept.
+        var underResp = await underpricedClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 2, Price = 11m, DropoffStopId = paideId });
+        underResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var underMatch = await underResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+        underMatch!.Status.Should().Be("Submitted");
+        underMatch.ContactUnlocked.Should().BeFalse();
+        underMatch.InstantBookFallback.Should().BeTrue();
+        underMatch.InstantBookFallbackReason.Should().Be("PriceBelowListedFare");
+
+        // Offering exact segment fare (12 EUR for 2 seats) auto-accepts
+        var exactResp = await exactClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 2, Price = 12m, DropoffStopId = paideId });
+        exactResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var exactMatch = await exactResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+        exactMatch!.Status.Should().Be("Accepted");
+        exactMatch.ContactUnlocked.Should().BeTrue();
+        exactMatch.InstantBookFallback.Should().BeFalse();
+
+        // Omitting price on Paide -> Tartu (segment unit price 10 EUR) auto-accepts with default fare
+        var omitResp = await omittedClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = null, PickupStopId = paideId });
+        omitResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var omitMatch = await omitResp.Content.ReadFromJsonAsync<TransportMatchModel>();
+        omitMatch!.Status.Should().Be("Accepted");
+        omitMatch.Price.Should().Be(10m);
+        omitMatch.ContactUnlocked.Should().BeTrue();
+        omitMatch.InstantBookFallback.Should().BeFalse();
+    }
+}

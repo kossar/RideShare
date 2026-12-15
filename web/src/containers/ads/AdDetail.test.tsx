@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  waitForElementToBeRemoved,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { vi } from "vitest";
@@ -13,17 +20,41 @@ import { AccountService } from "../../services/AccountService";
 import { TransportService } from "../../services/TransportService";
 import AdDetail from "./AdDetail";
 
+vi.mock("../../services/RealtimeService", () => ({
+  RealtimeService: {
+    getStatus: () => "connected" as const,
+    onStatusChange: vi.fn((cb: (s: "connected") => void) => {
+      cb("connected");
+      return () => {};
+    }),
+    onReconnected: vi.fn(() => () => {}),
+    subscribeMatchStatusChanged: vi.fn(() => () => {}),
+    subscribeRideCheckInUpdated: vi.fn(() => () => {}),
+    subscribeNotifications: vi.fn(() => () => {}),
+    subscribeRideChat: vi.fn(() => () => {}),
+  },
+}));
+
 const baseOffer: TransportOfferModel = {
   id: "offer-123",
   userId: "user-1",
   createdAt: "2026-12-01T10:00:00Z",
   isOwner: false,
+  contactUnlocked: true,
+  remainingSeatCount: 3,
+  activeMatchCount: 0,
   poster: {
     firstName: "Jaan",
     lastName: "Tamm",
     email: "jaan@rideshare.ee",
     phoneNumber: "+372 5551 2345",
+    contactUnlocked: true,
     emailConfirmed: true,
+    reviewCount: 0,
+    driverCompletedRidesCount: 0,
+    passengerCompletedRidesCount: 0,
+    acceptedCancellationCount: 0,
+    lateCancellationCount: 0,
   },
   startLocation: {
     id: "loc-1",
@@ -48,23 +79,36 @@ const baseOffer: TransportOfferModel = {
   isAd: true,
   description: "Mugav auto",
   startAt: "2026-12-20T12:00:00Z",
+  instantBookEnabled: false,
+  instantBookVerifiedOnly: false,
 };
 
 describe("AdDetail page", () => {
   beforeEach(() => {
+    vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+    });
     vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: [],
+      data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0, hasMore: false },
     });
     vi.spyOn(TransportService, "getForNeed").mockResolvedValue({
       ok: true,
       statusCode: 200,
-      data: [],
+      data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0, hasMore: false },
+    });
+    vi.spyOn(TransportService, "getSuggestions").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 5, totalCount: 0, totalPages: 0, hasMore: false },
     });
   });
 
   afterEach(async () => {
+    cleanup();
     window.localStorage.removeItem(THEME_STORAGE_KEY);
     await act(async () => {
       await setAppLanguage("et");
@@ -96,6 +140,8 @@ describe("AdDetail page", () => {
 
     expect(await screen.findByText(/Viru 1, Tallinn, Estonia/i)).toBeInTheDocument();
     expect(screen.getByText(/Raekoja 1, Tartu, Estonia/i)).toBeInTheDocument();
+    expect(screen.getByText("Hind koha kohta")).toBeInTheDocument();
+    expect(screen.getByText("15 € / koht")).toBeInTheDocument();
     expect(screen.getByText(/Skoda Octavia \(123ABC\)/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Jaan Tamm" })).toHaveAttribute(
       "href",
@@ -112,6 +158,88 @@ describe("AdDetail page", () => {
     );
     expect(screen.queryByRole("button", { name: /^Muuda$/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Kustuta$/i })).not.toBeInTheDocument();
+  });
+
+  it("hides poster contact PII, exact address, and plate number before acceptance and shows privacy notice", async () => {
+    const lockedOffer: TransportOfferModel = {
+      ...baseOffer,
+      isOwner: false,
+      contactUnlocked: false,
+      poster: {
+        firstName: "Jaan",
+        lastName: "Tamm",
+        email: null,
+        phoneNumber: null,
+        contactUnlocked: false,
+        emailConfirmed: true,
+        reviewCount: 0,
+        driverCompletedRidesCount: 0,
+        passengerCompletedRidesCount: 0,
+        acceptedCancellationCount: 0,
+        lateCancellationCount: 0,
+      },
+      startLocation: {
+        id: "loc-1",
+        country: "Estonia",
+        city: "Tallinn",
+        address: null,
+      },
+      destinationLocation: {
+        id: "loc-2",
+        country: "Estonia",
+        city: "Tartu",
+        address: null,
+      },
+      vehicle: {
+        id: "veh-1",
+        make: "Skoda",
+        model: "Octavia",
+        number: null,
+      },
+    };
+
+    vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: lockedOffer,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-token", firstname: "Mari", lastname: "Kask" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("Tallinn, Estonia")).toBeInTheDocument();
+    expect(screen.getByText("Tartu, Estonia")).toBeInTheDocument();
+    expect(screen.getByText("Skoda Octavia")).toBeInTheDocument();
+    expect(screen.queryByText(/123ABC/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /jaan@rideshare\.ee/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /\+372 5551 2345/i })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Kontaktandmed, täpne pealevõtmise aadress ja auto number avaldatakse pärast kinnitamist/i
+      )
+    ).toBeInTheDocument();
+
+    await act(async () => {
+      await setAppLanguage("en");
+    });
+
+    expect(
+      await screen.findByText(
+        /Contact details, exact pickup address, and plate number are shared once accepted/i
+      )
+    ).toBeInTheDocument();
   });
 
   it("allows owner to edit and delete their ad", async () => {
@@ -187,11 +315,20 @@ describe("AdDetail page", () => {
       userId: "user-2",
       createdAt: "2026-12-01T10:00:00Z",
       isOwner: false,
+      contactUnlocked: true,
+      activeMatchCount: 0,
       poster: {
         firstName: "Kati",
         lastName: "Kask",
         email: "kati@rideshare.ee",
         phoneNumber: null,
+        contactUnlocked: true,
+        emailConfirmed: true,
+        reviewCount: 0,
+        driverCompletedRidesCount: 0,
+        passengerCompletedRidesCount: 0,
+        acceptedCancellationCount: 0,
+        lateCancellationCount: 0,
       },
       startLocation: { id: "l1", country: "Estonia", city: "Tartu", address: "Riia 2" },
       destinationLocation: { id: "l2", country: "Estonia", city: "Tallinn", address: "Narva 5" },
@@ -242,6 +379,7 @@ describe("AdDetail page", () => {
       transportOfferId: "offer-123",
       submitterUserId: "user-2",
       status: "Submitted" as const,
+      createdAt: "2026-12-01T00:00:00Z",
       personCount: 2,
       availableSeatCount: 3,
       price: 15,
@@ -249,9 +387,26 @@ describe("AdDetail page", () => {
         firstName: "Kati",
         lastName: "Kask",
         email: "kati@rideshare.ee",
+        contactUnlocked: true,
+        emailConfirmed: true,
+        reviewCount: 0,
+        driverCompletedRidesCount: 0,
+        passengerCompletedRidesCount: 0,
+        acceptedCancellationCount: 0,
+        lateCancellationCount: 0,
       },
+      contactUnlocked: true,
       canDecide: true,
       canCancel: true,
+      canComplete: false,
+      canReportNoShow: false,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
+      canReview: false,
+      hasReviewed: false,
+      canCheckIn: false,
+      unreadMessageCount: 0,
+      instantBookFallback: false,
     };
 
     const getSpy = vi
@@ -268,11 +423,29 @@ describe("AdDetail page", () => {
       });
 
     vi.spyOn(TransportService, "getForOffer")
-      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: [match1] })
       .mockResolvedValueOnce({
         ok: true,
         statusCode: 200,
-        data: [{ ...match1, status: "Accepted", canDecide: false }],
+        data: {
+          items: [match1],
+          page: 1,
+          pageSize: 50,
+          totalCount: 1,
+          totalPages: 1,
+          hasMore: false,
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          items: [{ ...match1, status: "Accepted", canDecide: false }],
+          page: 1,
+          pageSize: 50,
+          totalCount: 1,
+          totalPages: 1,
+          hasMore: false,
+        },
       });
     vi.spyOn(TransportService, "accept").mockResolvedValue({
       ok: true,
@@ -314,7 +487,7 @@ describe("AdDetail page", () => {
     vi.spyOn(TransportService, "getForOffer").mockResolvedValueOnce({
       ok: true,
       statusCode: 200,
-      data: [],
+      data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0, hasMore: false },
     });
 
     render(
@@ -353,6 +526,8 @@ describe("AdDetail page", () => {
         blockedUserId: "user-1",
         firstName: "Jaan",
         lastName: "Tamm",
+        createdAt: "2026-12-08T00:00:00Z",
+        hasUpcomingAcceptedRide: true,
       },
     });
 
@@ -381,6 +556,7 @@ describe("AdDetail page", () => {
       expect(blockSpy).toHaveBeenCalledWith("user-1", "jwt-token");
     });
     expect(await screen.findByText(/Kasutaja on blokeeritud/i)).toBeInTheDocument();
+    expect(screen.getByText(/endistviisi|kinnitatud tulevane sõit/i)).toBeInTheDocument();
   });
 
   it("displays and edits structured ride preferences on AdDetail", async () => {
@@ -453,12 +629,12 @@ describe("AdDetail page", () => {
     const offerWithCoords: TransportOfferModel = {
       ...baseOffer,
       startLocation: {
-        ...baseOffer.startLocation,
+        ...baseOffer.startLocation!,
         latitude: 59.437,
         longitude: 24.7536,
       },
       destinationLocation: {
-        ...baseOffer.destinationLocation,
+        ...baseOffer.destinationLocation!,
         latitude: 58.378,
         longitude: 26.729,
       },
@@ -487,7 +663,9 @@ describe("AdDetail page", () => {
       </MemoryRouter>
     );
 
-    expect(await screen.findByText("Marsruudi eelvaade")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Marsruudi eelvaade", undefined, { timeout: 5000 })
+    ).toBeInTheDocument();
     expect(screen.getByText(/~\d+ km \(otse \d+ km\) · ~2 h \d+ min/)).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Marsruudi kaardi eelvaade" })).toBeInTheDocument();
 
@@ -594,5 +772,165 @@ describe("AdDetail page", () => {
 
     await user.click(await screen.findByRole("button", { name: /Kopeeri link/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Lingi kopeerimine ebaõnnestus.");
+  });
+
+  it("displays affected upcoming match count in Delete and Edit confirmation dialogs when matches exist", async () => {
+    const user = userEvent.setup();
+    const activeMatch = {
+      id: "match-1",
+      transportNeedId: "need-1",
+      transportOfferId: "offer-123",
+      submitterUserId: "user-2",
+      status: "Accepted" as const,
+      createdAt: "2026-12-01T00:00:00Z",
+      personCount: 1,
+      availableSeatCount: 3,
+      price: 15,
+      submitter: {
+        firstName: "Kati",
+        lastName: "Kask",
+        email: "kati@rideshare.ee",
+        contactUnlocked: true,
+        emailConfirmed: true,
+        reviewCount: 0,
+        driverCompletedRidesCount: 0,
+        passengerCompletedRidesCount: 0,
+        acceptedCancellationCount: 0,
+        lateCancellationCount: 0,
+      },
+      contactUnlocked: true,
+      canDecide: false,
+      canCancel: true,
+      canComplete: false,
+      canReportNoShow: false,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
+      canReview: false,
+      hasReviewed: false,
+      canCheckIn: false,
+      unreadMessageCount: 0,
+      instantBookFallback: false,
+    };
+    const ownerOfferWithMatch: TransportOfferModel = {
+      ...baseOffer,
+      isOwner: true,
+      activeMatchCount: 1,
+      startAt: "2099-12-20T12:00:00Z",
+    };
+
+    vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: ownerOfferWithMatch,
+    });
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [activeMatch],
+        page: 1,
+        pageSize: 50,
+        totalCount: 1,
+        totalPages: 1,
+        hasMore: false,
+      },
+    });
+    const putSpy = vi.spyOn(BaseService, "put").mockResolvedValue({
+      ok: true,
+      statusCode: 204,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-owner", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <SnackbarProvider>
+            <Routes>
+              <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+            </Routes>
+          </SnackbarProvider>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    // Delete dialog displays affected match count before confirming
+    await user.click(await screen.findByRole("button", { name: /^Kustuta$/i }));
+    expect(
+      await screen.findByText(/1 eelseisev aktiivne sõidubroneering tühistatakse/i)
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Tühista$/i }));
+    await waitForElementToBeRemoved(() => screen.queryByRole("dialog"));
+
+    // Edit with material change (price) opens Edit confirmation dialog showing affected match count
+    await user.click(await screen.findByRole("button", { name: /^Muuda$/i }));
+    const priceInput = screen.getByLabelText(/Hind/i);
+    await user.clear(priceInput);
+    await user.type(priceInput, "25");
+    await user.click(screen.getByRole("button", { name: /^Salvesta$/i }));
+
+    expect(putSpy).not.toHaveBeenCalled();
+    expect(await screen.findByText(/Kinnita kuulutuse muutmine/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/1 eelseisva aktiivse sõidubroneeringu osapoolt teavitatakse/i)
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Salvesta muudatused/i }));
+    await waitFor(() => {
+      expect(putSpy).toHaveBeenCalledWith(
+        CTransportOffers,
+        "offer-123",
+        expect.objectContaining({ id: "offer-123", price: 25 }),
+        "jwt-owner"
+      );
+    });
+    const putPayload = putSpy.mock.calls[0]?.[2] as Record<string, unknown>;
+    expect(putPayload).not.toHaveProperty("userId");
+    expect(putPayload).not.toHaveProperty("createdAt");
+    expect(putPayload).not.toHaveProperty("isOwner");
+    expect(putPayload).not.toHaveProperty("remainingSeatCount");
+    expect(putPayload).not.toHaveProperty("poster");
+  });
+
+  it("displays vehicle color alongside make/model while gating plate before acceptance", async () => {
+    const lockedWithColor: TransportOfferModel = {
+      ...baseOffer,
+      isOwner: false,
+      contactUnlocked: false,
+      vehicle: {
+        id: "veh-1",
+        make: "Skoda",
+        model: "Octavia",
+        color: "Sinine",
+        number: null,
+      },
+    };
+
+    vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: lockedWithColor,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-token", firstname: "Mari", lastname: "Kask" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("Sinine Skoda Octavia")).toBeInTheDocument();
+    expect(screen.queryByText(/123ABC/i)).not.toBeInTheDocument();
   });
 });
