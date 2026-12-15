@@ -454,7 +454,11 @@
       "trustPreviewShow": "Trust & reviews",
       "trustPreviewHide": "Hide trust & reviews",
       "trustPreviewLoadFailed": "Failed to load trust details.",
-      "trustPreviewUnavailable": "User profile not found."
+      "trustPreviewUnavailable": "User profile not found.",
+      "confirmedPassengersTitle": "Confirmed passengers",
+      "confirmedPassengerSeats_one": "{{count}} seat",
+      "confirmedPassengerSeats_other": "{{count}} seats",
+      "blockedCoPassengerWarning": "Safety notice: A user you have blocked (or who has blocked you) is already confirmed on this ride. Their details are hidden for privacy."
     },
     "fields": {
       "startLocation": "Origin",

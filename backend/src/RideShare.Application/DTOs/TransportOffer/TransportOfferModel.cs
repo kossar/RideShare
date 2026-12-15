@@ -31,6 +31,8 @@ public class TransportOfferModel
     public bool ContactUnlocked { get; set; }
     public int ActiveMatchCount { get; set; }
     public PosterContactModel? Poster { get; set; }
+    public List<ConfirmedPassengerModel>? ConfirmedPassengers { get; set; }
+    public bool? HasBlockedCoPassenger { get; set; }
 
     [OpenApiStringEnum(typeof(ELuggageSize))]
     public string? LuggageSize { get; set; }

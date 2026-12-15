@@ -454,7 +454,11 @@
       "trustPreviewShow": "Usaldus ja hinnangud",
       "trustPreviewHide": "Peida usaldus ja hinnangud",
       "trustPreviewLoadFailed": "Usaldusandmete laadimine ebaõnnestus.",
-      "trustPreviewUnavailable": "Kasutaja profiili ei leitud."
+      "trustPreviewUnavailable": "Kasutaja profiili ei leitud.",
+      "confirmedPassengersTitle": "Kinnitatud kaassõitjad",
+      "confirmedPassengerSeats_one": "{{count}} koht",
+      "confirmedPassengerSeats_other": "{{count}} kohta",
+      "blockedCoPassengerWarning": "Turvahoiatus: sellele sõidule on juba kinnitatud kasutaja, kelle oled blokeerinud (või kes on sind blokeerinud). Privaatsuse huvides on tema andmed peidetud."
     },
     "fields": {
       "startLocation": "Alguskoht",

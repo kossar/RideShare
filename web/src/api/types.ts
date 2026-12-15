@@ -47,6 +47,8 @@ export type UpdateTransportOfferRequest =
   ApiSchemas["RideShare.Application.DTOs.TransportOffer.UpdateTransportOfferRequest"];
 export type StopLocationModel =
   ApiSchemas["RideShare.Application.DTOs.TransportOffer.StopLocationModel"];
+export type ConfirmedPassengerModel =
+  ApiSchemas["RideShare.Application.DTOs.TransportOffer.ConfirmedPassengerModel"];
 export type CreateUpdateLocationModel =
   ApiSchemas["RideShare.Application.DTOs.Location.CreateUpdateLocationModel"];
 export type LocationModel = ApiSchemas["RideShare.Application.DTOs.Location.LocationModel"];
