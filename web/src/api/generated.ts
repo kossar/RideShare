@@ -2628,6 +2628,20 @@ export interface components {
             smokingAllowed?: boolean | null;
             flexiblePickup?: boolean | null;
         };
+        "RideShare.Application.DTOs.TransportOffer.ConfirmedPassengerModel": {
+            /** Format: uuid */
+            userId: string;
+            firstName: string;
+            emailConfirmed: boolean;
+            /** Format: double */
+            averageRating?: number | null;
+            /** Format: int32 */
+            reviewCount: number;
+            /** Format: int32 */
+            personCount: number;
+            pickupCity: string;
+            dropoffCity: string;
+        };
         "RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel": {
             /** Format: uuid */
             startLocationId?: string | null;
@@ -2713,6 +2727,8 @@ export interface components {
             /** Format: int32 */
             activeMatchCount: number;
             poster?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"] | null;
+            confirmedPassengers?: components["schemas"]["RideShare.Application.DTOs.TransportOffer.ConfirmedPassengerModel"][] | null;
+            hasBlockedCoPassenger?: boolean | null;
             /** @enum {string|null} */
             luggageSize?: "None" | "Small" | "Medium" | "Large" | null;
             petsAllowed?: boolean | null;

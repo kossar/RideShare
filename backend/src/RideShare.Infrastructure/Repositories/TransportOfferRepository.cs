@@ -1178,16 +1178,32 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
 
         if (dto != null)
         {
-            var acceptedSegments = await ReadOnlyQueryableFor<Transport>()
+            var confirmedRows = await ReadOnlyQueryableFor<Transport>()
                 .Where(t => t.TransportOfferId == id
-                            && t.Status == ETransportStatus.Accepted
+                            && (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)
                             && t.TransportNeed != null
                             && !t.TransportNeed.IsDeleted)
-                .Select(t => new BookedSegmentInfo(
+                .OrderBy(t => t.CreatedAt)
+                .ThenBy(t => t.Id)
+                .Select(t => new
+                {
+                    t.Status,
                     t.PickupStopId,
                     t.DropoffStopId,
-                    t.TransportNeed!.PersonCount))
+                    PickupStopCity = t.PickupStop != null && !t.PickupStop.IsDeleted ? t.PickupStop.City : null,
+                    DropoffStopCity = t.DropoffStop != null && !t.DropoffStop.IsDeleted ? t.DropoffStop.City : null,
+                    PassengerUserId = t.TransportNeed!.UserId,
+                    HasActiveUser = t.TransportNeed.User != null && !t.TransportNeed.User.IsDeleted,
+                    FirstName = t.TransportNeed.User != null ? t.TransportNeed.User.FirstName : string.Empty,
+                    EmailConfirmed = t.TransportNeed.User != null && t.TransportNeed.User.EmailConfirmed,
+                    PersonCount = t.TransportNeed.PersonCount
+                })
                 .ToListAsync(cancellationToken);
+
+            var acceptedSegments = confirmedRows
+                .Where(r => r.Status == ETransportStatus.Accepted)
+                .Select(r => new BookedSegmentInfo(r.PickupStopId, r.DropoffStopId, r.PersonCount))
+                .ToList();
 
             var stopInfos = (dto.StopLocations ?? [])
                 .OrderBy(s => s.OrderIndex)
@@ -1208,6 +1224,105 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                 acceptedSegments);
             dto.LegRemainingSeatCounts = legRemaining.ToList();
             dto.RemainingSeatCount = legRemaining.Length > 0 ? legRemaining.Min() : dto.AvailableSeatCount;
+
+            var activePassengerRows = confirmedRows
+                .Where(r => r.HasActiveUser)
+                .ToList();
+
+            if (activePassengerRows.Count > 0)
+            {
+                var distinctPassengerIds = activePassengerRows
+                    .Select(r => r.PassengerUserId)
+                    .Distinct()
+                    .ToList();
+
+                var blockedUserIds = new HashSet<Guid>();
+                if (hasViewer)
+                {
+                    var blockedPairs = await DbContext.UserBlocks
+                        .AsNoTracking()
+                        .Where(b => !b.IsDeleted
+                                    && ((b.BlockerId == viewerId && distinctPassengerIds.Contains(b.BlockedUserId))
+                                        || (b.BlockedUserId == viewerId && distinctPassengerIds.Contains(b.BlockerId))))
+                        .Select(b => new { b.BlockerId, b.BlockedUserId })
+                        .ToListAsync(cancellationToken);
+
+                    foreach (var pair in blockedPairs)
+                    {
+                        blockedUserIds.Add(pair.BlockerId == viewerId ? pair.BlockedUserId : pair.BlockerId);
+                    }
+                }
+
+                dto.HasBlockedCoPassenger = blockedUserIds.Count > 0;
+
+                var visibleRows = activePassengerRows
+                    .Where(r => !blockedUserIds.Contains(r.PassengerUserId))
+                    .ToList();
+
+                if (visibleRows.Count > 0)
+                {
+                    var visiblePassengerIds = visibleRows
+                        .Select(r => r.PassengerUserId)
+                        .Distinct()
+                        .ToList();
+
+                    var reviewStatsByUserId = await DbContext.Reviews
+                        .AsNoTracking()
+                        .Where(r => !r.IsDeleted
+                                    && r.IsPublished
+                                    && visiblePassengerIds.Contains(r.RevieweeId))
+                        .GroupBy(r => r.RevieweeId)
+                        .Select(g => new
+                        {
+                            UserId = g.Key,
+                            ReviewCount = g.Count(),
+                            AverageRating = g.Average(r => (double?)r.Rating)
+                        })
+                        .ToDictionaryAsync(x => x.UserId, cancellationToken);
+
+                    var stopCityById = stopInfos.ToDictionary(s => s.Id, s => s.City);
+                    var originCity = dto.StartLocation?.City ?? string.Empty;
+                    var destCity = dto.DestinationLocation?.City ?? string.Empty;
+
+                    dto.ConfirmedPassengers = visibleRows
+                        .Select(r =>
+                        {
+                            reviewStatsByUserId.TryGetValue(r.PassengerUserId, out var stats);
+                            var pickupCity = r.PickupStopId.HasValue
+                                ? (stopCityById.TryGetValue(r.PickupStopId.Value, out var pc)
+                                    ? pc
+                                    : (r.PickupStopCity ?? originCity))
+                                : originCity;
+                            var dropoffCity = r.DropoffStopId.HasValue
+                                ? (stopCityById.TryGetValue(r.DropoffStopId.Value, out var dc)
+                                    ? dc
+                                    : (r.DropoffStopCity ?? destCity))
+                                : destCity;
+
+                            return new ConfirmedPassengerModel
+                            {
+                                UserId = r.PassengerUserId,
+                                FirstName = r.FirstName,
+                                EmailConfirmed = r.EmailConfirmed,
+                                AverageRating = stats?.AverageRating,
+                                ReviewCount = stats?.ReviewCount ?? 0,
+                                PersonCount = r.PersonCount,
+                                PickupCity = pickupCity,
+                                DropoffCity = dropoffCity
+                            };
+                        })
+                        .ToList();
+                }
+                else
+                {
+                    dto.ConfirmedPassengers = new List<ConfirmedPassengerModel>();
+                }
+            }
+            else
+            {
+                dto.HasBlockedCoPassenger = false;
+                dto.ConfirmedPassengers = new List<ConfirmedPassengerModel>();
+            }
 
             if (dto.Poster != null)
             {

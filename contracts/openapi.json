@@ -12426,6 +12426,50 @@
         },
         "additionalProperties": false
       },
+      "RideShare.Application.DTOs.TransportOffer.ConfirmedPassengerModel": {
+        "required": [
+          "dropoffCity",
+          "emailConfirmed",
+          "firstName",
+          "personCount",
+          "pickupCity",
+          "reviewCount",
+          "userId"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "firstName": {
+            "type": "string"
+          },
+          "emailConfirmed": {
+            "type": "boolean"
+          },
+          "averageRating": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "reviewCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "personCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pickupCity": {
+            "type": "string"
+          },
+          "dropoffCity": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "RideShare.Application.DTOs.TransportOffer.CreateUpdateTransportOfferModel": {
         "required": [
           "availableSeatCount",
@@ -12736,6 +12780,17 @@
                 "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.PosterContactModel"
               }
             ],
+            "nullable": true
+          },
+          "confirmedPassengers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportOffer.ConfirmedPassengerModel"
+            },
+            "nullable": true
+          },
+          "hasBlockedCoPassenger": {
+            "type": "boolean",
             "nullable": true
           },
           "luggageSize": {

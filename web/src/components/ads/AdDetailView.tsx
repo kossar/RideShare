@@ -19,7 +19,12 @@ import {
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink, useLocation } from "react-router-dom";
-import type { MaskedLocationModel, TransportNeedModel, TransportOfferModel } from "../../api/types";
+import type {
+  ConfirmedPassengerModel,
+  MaskedLocationModel,
+  TransportNeedModel,
+  TransportOfferModel,
+} from "../../api/types";
 import { formatVehicleTitle } from "../../helpers/adWizardHelpers";
 import {
   computeEstimatedPickupIso,
@@ -105,6 +110,8 @@ const AdDetailView = ({
   );
   const remainingSeatCount = !isNeed ? (ad as TransportOfferModel).remainingSeatCount : undefined;
   const offerModel = !isNeed ? (ad as TransportOfferModel) : null;
+  const confirmedPassengers: ConfirmedPassengerModel[] = offerModel?.confirmedPassengers ?? [];
+  const hasBlockedCoPassenger = Boolean(offerModel?.hasBlockedCoPassenger);
   const instantBookEnabled = Boolean(offerModel?.instantBookEnabled);
   const instantBookVerifiedOnly = Boolean(offerModel?.instantBookVerifiedOnly);
   const instantBookMinRating = offerModel?.instantBookMinRating ?? null;
@@ -692,6 +699,74 @@ const AdDetailView = ({
           </Typography>
         )}
       </Box>
+
+      {!isNeed && (confirmedPassengers.length > 0 || hasBlockedCoPassenger) ? (
+        <Box data-testid="confirmed-passengers-section">
+          <Typography variant="h6" gutterBottom>
+            {t("ads.detail.confirmedPassengersTitle")}
+          </Typography>
+          <Stack spacing={1.5}>
+            {hasBlockedCoPassenger ? (
+              <Alert severity="warning">{t("ads.detail.blockedCoPassengerWarning")}</Alert>
+            ) : null}
+            {confirmedPassengers.length > 0 ? (
+              <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
+                <Stack spacing={1.25} divider={<Divider flexItem />}>
+                  {confirmedPassengers.map((passenger, index) => {
+                    const segmentLabel =
+                      passenger.pickupCity && passenger.dropoffCity
+                        ? `${passenger.pickupCity} → ${passenger.dropoffCity}`
+                        : passenger.pickupCity || passenger.dropoffCity || "";
+                    return (
+                      <Stack
+                        key={`${passenger.userId}-${index}`}
+                        direction="row"
+                        spacing={1}
+                        alignItems="center"
+                        flexWrap="wrap"
+                        useFlexGap
+                      >
+                        {jwt && passenger.userId ? (
+                          <Link
+                            component={RouterLink}
+                            to={`/users/${passenger.userId}`}
+                            underline="hover"
+                            variant="body2"
+                            fontWeight={600}
+                          >
+                            {passenger.firstName}
+                          </Link>
+                        ) : (
+                          <Typography variant="body2" fontWeight={600}>
+                            {passenger.firstName}
+                          </Typography>
+                        )}
+                        <RatingBadge
+                          averageRating={passenger.averageRating}
+                          reviewCount={passenger.reviewCount}
+                        />
+                        <VerifiedEmailBadge verified={passenger.emailConfirmed} />
+                        <Chip
+                          size="small"
+                          variant="outlined"
+                          label={t("ads.detail.confirmedPassengerSeats", {
+                            count: passenger.personCount,
+                          })}
+                        />
+                        {segmentLabel ? (
+                          <Typography variant="caption" color="text.secondary">
+                            {segmentLabel}
+                          </Typography>
+                        ) : null}
+                      </Stack>
+                    );
+                  })}
+                </Stack>
+              </Paper>
+            ) : null}
+          </Stack>
+        </Box>
+      ) : null}
 
       {ad.isOwner ? (
         <>

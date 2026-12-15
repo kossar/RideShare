@@ -249,7 +249,9 @@ public static class DomainMappings
         FlexiblePickup = entity.FlexiblePickup,
         InstantBookEnabled = entity.InstantBookEnabled,
         InstantBookVerifiedOnly = entity.InstantBookVerifiedOnly,
-        InstantBookMinRating = entity.InstantBookMinRating
+        InstantBookMinRating = entity.InstantBookMinRating,
+        ConfirmedPassengers = new List<ConfirmedPassengerModel>(),
+        HasBlockedCoPassenger = false
     };
 
     public static TransportOffer ToEntity(this CreateUpdateTransportOfferModel dto, Guid userId) => new()
