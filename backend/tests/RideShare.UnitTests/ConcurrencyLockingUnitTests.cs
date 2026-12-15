@@ -464,6 +464,94 @@ public class ConcurrencyLockingUnitTests
         reason.Should().Be(expectedReason);
     }
 
+    [Theory]
+    [InlineData(1, 0, true, false, InstantBookEligibilityHelper.ReliabilityGuardrailNotMetReason)]
+    [InlineData(0, 2, true, false, InstantBookEligibilityHelper.ReliabilityGuardrailNotMetReason)]
+    [InlineData(0, 1, true, true, null)]
+    [InlineData(2, 3, false, true, null)]
+    public async Task InstantBookEligibilityHelper_EvaluatesReliabilityGuardrailConsistently(
+        int confirmedNoShowsIn90Days,
+        int lateCancellationsIn90Days,
+        bool excludeRecentNoShows,
+        bool expectedEligible,
+        string? expectedReason)
+    {
+        var fixedNow = new DateTime(2026, 12, 15, 12, 0, 0, DateTimeKind.Utc);
+        var uow = new LockingTestUnitOfWork
+        {
+            UserRepo = { EmailConfirmed = true },
+            ReviewRepo = { AverageRating = 5.0, ReviewCount = 4 },
+            TransportRepo =
+            {
+                ConfirmedNoShowCountInWindow = confirmedNoShowsIn90Days,
+                ReliabilityMetrics = new RideShare.Application.DTOs.Identity.UserReliabilityMetrics(
+                    0, 4, lateCancellationsIn90Days, lateCancellationsIn90Days, 100.0, 5)
+            }
+        };
+
+        var (isEligible, reason) = await InstantBookEligibilityHelper.EvaluateViewerEligibilityAsync(
+            uow,
+            Guid.NewGuid(),
+            instantBookVerifiedOnly: true,
+            instantBookMinRating: 4.5m,
+            instantBookExcludeRecentNoShows: excludeRecentNoShows,
+            utcNow: fixedNow);
+
+        isEligible.Should().Be(expectedEligible);
+        reason.Should().Be(expectedReason);
+        if (excludeRecentNoShows)
+        {
+            uow.TransportRepo.LastNoShowWindowStartUtc.Should().Be(fixedNow.AddDays(-90));
+        }
+    }
+
+    [Fact]
+    public async Task RequestForOfferAsync_InstantBook_WhenReliabilityGuardrailNotMet_FallsBackToSubmittedAndNotifiesDriver()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero);
+        var driverId = Guid.NewGuid();
+        var passengerId = Guid.NewGuid();
+        var offer = new TransportOffer
+        {
+            Id = Guid.NewGuid(),
+            UserId = driverId,
+            IsAd = true,
+            AvailableSeatCount = 3,
+            Price = 15m,
+            StartAt = fixedNow.UtcDateTime.AddDays(2),
+            InstantBookEnabled = true,
+            InstantBookVerifiedOnly = true,
+            InstantBookExcludeRecentNoShows = true,
+            InstantBookMinRating = 4.5m
+        };
+
+        var uow = new LockingTestUnitOfWork
+        {
+            OfferRepo = { Offer = offer },
+            UserRepo = { EmailConfirmed = true },
+            ReviewRepo = { AverageRating = 4.9, ReviewCount = 5 },
+            TransportRepo = { ConfirmedNoShowCountInWindow = 1 }
+        };
+        var notifications = new RecordingNotificationService();
+
+        var service = new TransportService(
+            uow,
+            notifications,
+            timeProvider: new FixedTimeProvider(fixedNow.UtcDateTime));
+        var result = await service.RequestForOfferAsync(
+            offer.Id,
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m },
+            passengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        result.Data!.Status.Should().Be("Submitted");
+        result.Data.InstantBookFallback.Should().BeTrue();
+        result.Data.InstantBookFallbackReason.Should().Be(InstantBookEligibilityHelper.ReliabilityGuardrailNotMetReason);
+        uow.TransportRepo.AddedTransport!.Status.Should().Be(ETransportStatus.Submitted);
+        uow.TransportRepo.LastNoShowWindowStartUtc.Should().Be(fixedNow.UtcDateTime.AddDays(-90));
+        notifications.Recipients.Should().BeEquivalentTo([(driverId, ENotificationType.RequestReceived)]);
+    }
+
     [Fact]
     public async Task RequestForOfferAsync_WhenPriceOmitted_DefaultsToPersonCountTimesOfferPrice_AndPreservesCustomPrice()
     {
@@ -1538,6 +1626,10 @@ public class ConcurrencyLockingUnitTests
         public bool HasUpcomingAcceptedRideBetweenUsers { get; set; }
         public List<(IReadOnlyCollection<Guid> Ids, IReadOnlyCollection<ETransportStatus> AllowedStatuses)> CancelCalls { get; } = [];
         public Func<IReadOnlyCollection<Guid>, IReadOnlyCollection<ETransportStatus>, string, Task<IReadOnlySet<Guid>>>? CancelMatchesHandler { get; set; }
+        public int ConfirmedNoShowCountInWindow { get; set; }
+        public DateTime? LastNoShowWindowStartUtc { get; private set; }
+        public RideShare.Application.DTOs.Identity.UserReliabilityMetrics ReliabilityMetrics { get; set; } =
+            RideShare.Application.DTOs.Identity.UserReliabilityMetrics.Empty;
 
         public Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(false);
         public Task<bool> HasActiveSubmissionForOfferAsync(Guid offerId, Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(false);
@@ -1612,7 +1704,13 @@ public class ConcurrencyLockingUnitTests
         public Task<bool> TryMarkAsExpiredAsync(Guid transportId, DateTime expiredAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> GetCompletedRidesCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> GetNoShowCountForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<RideShare.Application.DTOs.Identity.UserReliabilityMetrics> GetReliabilityMetricsForUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> GetConfirmedNoShowCountInWindowAsync(Guid userId, DateTime windowStartUtc, CancellationToken cancellationToken = default)
+        {
+            LastNoShowWindowStartUtc = windowStartUtc;
+            return Task.FromResult(ConfirmedNoShowCountInWindow);
+        }
+        public Task<RideShare.Application.DTOs.Identity.UserReliabilityMetrics> GetReliabilityMetricsForUserAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(ReliabilityMetrics);
         public Task<int> GetActiveUpcomingMatchCountForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForOfferAsync(Guid offerId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ActiveMatchCascadeInfo>>([]);
         public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetActiveMatchInfosForNeedAsync(Guid needId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ActiveMatchCascadeInfo>>([]);

@@ -19,7 +19,8 @@ const TransportOfferCreateEditSummary = (props: {
   const instantBookRules = formatInstantBookGuardrailsSummary(
     Boolean(props.transportOffer.instantBookVerifiedOnly),
     props.transportOffer.instantBookMinRating,
-    t
+    t,
+    Boolean(props.transportOffer.instantBookExcludeRecentNoShows)
   );
 
   return (

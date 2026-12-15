@@ -84,6 +84,7 @@ describe("UserAvatar and ride avatars", () => {
       activeMatchCount: 0,
       instantBookEnabled: false,
       instantBookVerifiedOnly: false,
+      instantBookExcludeRecentNoShows: false,
       startLocation: { id: "l1", country: "Estonia", city: "Tallinn" },
       destinationLocation: { id: "l2", country: "Estonia", city: "Pärnu" },
       poster: {

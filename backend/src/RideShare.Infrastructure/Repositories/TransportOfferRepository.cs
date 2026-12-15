@@ -1123,6 +1123,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                 FlexiblePickup = to.FlexiblePickup,
                 InstantBookEnabled = to.InstantBookEnabled,
                 InstantBookVerifiedOnly = to.InstantBookVerifiedOnly,
+                InstantBookExcludeRecentNoShows = to.InstantBookExcludeRecentNoShows,
                 InstantBookMinRating = to.InstantBookMinRating,
                 StartLocation = to.StartLocation == null
                     ? null!

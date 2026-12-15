@@ -30,6 +30,7 @@ public class CreateUpdateTransportOfferModel : ITransportOfferRequest
     public bool? FlexiblePickup { get; set; }
     public bool InstantBookEnabled { get; set; }
     public bool InstantBookVerifiedOnly { get; set; }
+    public bool InstantBookExcludeRecentNoShows { get; set; } = true;
     public decimal? InstantBookMinRating { get; set; }
     public List<DateTime>? RecurrenceDates { get; set; }
     public string? ScheduleName { get; set; }

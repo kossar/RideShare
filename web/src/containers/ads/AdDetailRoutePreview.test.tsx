@@ -77,6 +77,7 @@ const baseOfferWithCoords: TransportOfferModel = {
   startAt: "2026-12-20T12:00:00Z",
   instantBookEnabled: false,
   instantBookVerifiedOnly: false,
+  instantBookExcludeRecentNoShows: false,
 };
 
 describe("AdDetail route map preview", () => {

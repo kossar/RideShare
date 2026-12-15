@@ -41,12 +41,14 @@ public class TransportOfferModel
     public bool? FlexiblePickup { get; set; }
     public bool InstantBookEnabled { get; set; }
     public bool InstantBookVerifiedOnly { get; set; }
+    public bool InstantBookExcludeRecentNoShows { get; set; }
     public decimal? InstantBookMinRating { get; set; }
     public bool? InstantBookEligible { get; set; }
 
     [OpenApiStringEnum(
         InstantBookEligibilityHelper.EmailNotVerifiedReason,
         InstantBookEligibilityHelper.MinRatingNotMetReason,
-        InstantBookEligibilityHelper.EmailNotVerifiedAndMinRatingNotMetReason)]
+        InstantBookEligibilityHelper.EmailNotVerifiedAndMinRatingNotMetReason,
+        InstantBookEligibilityHelper.ReliabilityGuardrailNotMetReason)]
     public string? InstantBookIneligibleReason { get; set; }
 }

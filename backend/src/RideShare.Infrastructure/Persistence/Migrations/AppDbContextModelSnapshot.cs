@@ -988,6 +988,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Property<bool>("InstantBookEnabled")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("InstantBookExcludeRecentNoShows")
+                        .HasColumnType("boolean");
+
                     b.Property<decimal?>("InstantBookMinRating")
                         .HasPrecision(3, 2)
                         .HasColumnType("numeric(3,2)");

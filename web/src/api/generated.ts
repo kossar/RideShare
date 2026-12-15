@@ -2617,7 +2617,7 @@ export interface components {
             unreadMessageCount: number;
             instantBookFallback: boolean;
             /** @enum {string|null} */
-            instantBookFallbackReason?: "EmailNotVerified" | "MinRatingNotMet" | "EmailNotVerifiedAndMinRatingNotMet" | "PriceBelowListedFare" | "ScheduleConflict" | null;
+            instantBookFallbackReason?: "EmailNotVerified" | "MinRatingNotMet" | "EmailNotVerifiedAndMinRatingNotMet" | "PriceBelowListedFare" | "ScheduleConflict" | "ReliabilityGuardrailNotMet" | null;
         };
         "RideShare.Application.DTOs.Transport.TripShareLinkModel": {
             token: string;
@@ -2760,6 +2760,7 @@ export interface components {
             flexiblePickup?: boolean | null;
             instantBookEnabled: boolean;
             instantBookVerifiedOnly: boolean;
+            instantBookExcludeRecentNoShows: boolean;
             /** Format: double */
             instantBookMinRating?: number | null;
             recurrenceDates?: string[] | null;
@@ -2825,11 +2826,12 @@ export interface components {
             flexiblePickup?: boolean | null;
             instantBookEnabled: boolean;
             instantBookVerifiedOnly: boolean;
+            instantBookExcludeRecentNoShows: boolean;
             /** Format: double */
             instantBookMinRating?: number | null;
             instantBookEligible?: boolean | null;
             /** @enum {string|null} */
-            instantBookIneligibleReason?: "EmailNotVerified" | "MinRatingNotMet" | "EmailNotVerifiedAndMinRatingNotMet" | null;
+            instantBookIneligibleReason?: "EmailNotVerified" | "MinRatingNotMet" | "EmailNotVerifiedAndMinRatingNotMet" | "ReliabilityGuardrailNotMet" | null;
         };
         "RideShare.Application.DTOs.TransportOffer.UpdateTransportOfferRequest": {
             /** Format: uuid */
@@ -2858,6 +2860,7 @@ export interface components {
             flexiblePickup?: boolean | null;
             instantBookEnabled: boolean;
             instantBookVerifiedOnly: boolean;
+            instantBookExcludeRecentNoShows: boolean;
             /** Format: double */
             instantBookMinRating?: number | null;
         };

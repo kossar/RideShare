@@ -12467,7 +12467,8 @@
               "MinRatingNotMet",
               "EmailNotVerifiedAndMinRatingNotMet",
               "PriceBelowListedFare",
-              "ScheduleConflict"
+              "ScheduleConflict",
+              "ReliabilityGuardrailNotMet"
             ],
             "type": "string",
             "nullable": true
@@ -12878,6 +12879,7 @@
         "required": [
           "availableSeatCount",
           "instantBookEnabled",
+          "instantBookExcludeRecentNoShows",
           "instantBookVerifiedOnly",
           "isAd",
           "price",
@@ -12990,6 +12992,9 @@
           "instantBookVerifiedOnly": {
             "type": "boolean"
           },
+          "instantBookExcludeRecentNoShows": {
+            "type": "boolean"
+          },
           "instantBookMinRating": {
             "type": "number",
             "format": "double",
@@ -13064,6 +13069,7 @@
           "createdAt",
           "id",
           "instantBookEnabled",
+          "instantBookExcludeRecentNoShows",
           "instantBookVerifiedOnly",
           "isAd",
           "isOwner",
@@ -13225,6 +13231,9 @@
           "instantBookVerifiedOnly": {
             "type": "boolean"
           },
+          "instantBookExcludeRecentNoShows": {
+            "type": "boolean"
+          },
           "instantBookMinRating": {
             "type": "number",
             "format": "double",
@@ -13238,7 +13247,8 @@
             "enum": [
               "EmailNotVerified",
               "MinRatingNotMet",
-              "EmailNotVerifiedAndMinRatingNotMet"
+              "EmailNotVerifiedAndMinRatingNotMet",
+              "ReliabilityGuardrailNotMet"
             ],
             "type": "string",
             "nullable": true
@@ -13250,6 +13260,7 @@
         "required": [
           "availableSeatCount",
           "instantBookEnabled",
+          "instantBookExcludeRecentNoShows",
           "instantBookVerifiedOnly",
           "price",
           "startAt"
@@ -13349,6 +13360,9 @@
             "type": "boolean"
           },
           "instantBookVerifiedOnly": {
+            "type": "boolean"
+          },
+          "instantBookExcludeRecentNoShows": {
             "type": "boolean"
           },
           "instantBookMinRating": {

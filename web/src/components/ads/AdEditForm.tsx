@@ -104,6 +104,7 @@ function buildEditDefaults(
     vehicleNumber: offerData?.vehicle?.number ?? "",
     instantBookEnabled: Boolean(offerData?.instantBookEnabled),
     instantBookVerifiedOnly: Boolean(offerData?.instantBookVerifiedOnly),
+    instantBookExcludeRecentNoShows: Boolean(offerData?.instantBookExcludeRecentNoShows),
     instantBookMinRating: offerData?.instantBookMinRating ?? null,
   };
 }
@@ -217,6 +218,7 @@ const AdEditForm = ({ ad, isNeed, onSave, onCancel }: AdEditFormProps) => {
   const flexiblePickup = watch("flexiblePickup");
   const instantBookEnabled = watch("instantBookEnabled") ?? false;
   const instantBookVerifiedOnly = watch("instantBookVerifiedOnly") ?? false;
+  const instantBookExcludeRecentNoShows = watch("instantBookExcludeRecentNoShows") ?? false;
   const instantBookMinRating = watch("instantBookMinRating") ?? null;
   const stopLocations = watch("stopLocations") ?? [];
 
@@ -728,6 +730,7 @@ const AdEditForm = ({ ad, isNeed, onSave, onCancel }: AdEditFormProps) => {
                 value={{
                   instantBookEnabled,
                   instantBookVerifiedOnly,
+                  instantBookExcludeRecentNoShows,
                   instantBookMinRating,
                 }}
                 onChange={(next) => {
@@ -735,6 +738,11 @@ const AdEditForm = ({ ad, isNeed, onSave, onCancel }: AdEditFormProps) => {
                   setValue("instantBookVerifiedOnly", next.instantBookVerifiedOnly, {
                     shouldDirty: true,
                   });
+                  setValue(
+                    "instantBookExcludeRecentNoShows",
+                    next.instantBookExcludeRecentNoShows,
+                    { shouldDirty: true }
+                  );
                   setValue("instantBookMinRating", next.instantBookMinRating, {
                     shouldDirty: true,
                   });
