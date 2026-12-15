@@ -59,69 +59,21 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
 
             var (minLat, maxLat, minLon, maxLon) = TransportAdQueryHelper.GetSearchBoundingBox(filter);
 
-            var candidates = await corridorOrdered
-                .Where(to =>
-                    to.StartLocation != null
-                    && to.DestinationLocation != null
-                    && to.StartLocation.Latitude != null
-                    && to.StartLocation.Longitude != null
-                    && to.DestinationLocation.Latitude != null
-                    && to.DestinationLocation.Longitude != null
-                    && (to.StartLocation.Latitude >= minLat
-                        || to.DestinationLocation.Latitude >= minLat
-                        || (to.StopLocations != null && to.StopLocations.Any(s => !s.IsDeleted && s.Latitude != null && s.Latitude >= minLat)))
-                    && (to.StartLocation.Latitude <= maxLat
-                        || to.DestinationLocation.Latitude <= maxLat
-                        || (to.StopLocations != null && to.StopLocations.Any(s => !s.IsDeleted && s.Latitude != null && s.Latitude <= maxLat)))
-                    && (to.StartLocation.Longitude >= minLon
-                        || to.DestinationLocation.Longitude >= minLon
-                        || (to.StopLocations != null && to.StopLocations.Any(s => !s.IsDeleted && s.Longitude != null && s.Longitude >= minLon)))
-                    && (to.StartLocation.Longitude <= maxLon
-                        || to.DestinationLocation.Longitude <= maxLon
-                        || (to.StopLocations != null && to.StopLocations.Any(s => !s.IsDeleted && s.Longitude != null && s.Longitude <= maxLon))))
-                .Take(TransportAdQueryHelper.MaxCorridorCandidates)
-                .Select(to => new CorridorCandidate
-                {
-                    Id = to.Id,
-                    StartCity = to.StartLocation!.City,
-                    StartLat = to.StartLocation.Latitude,
-                    StartLng = to.StartLocation.Longitude,
-                    DestCity = to.DestinationLocation!.City,
-                    DestLat = to.DestinationLocation.Latitude,
-                    DestLng = to.DestinationLocation.Longitude,
-                    AvailableSeatCount = to.AvailableSeatCount,
-                    Price = to.Price,
-                    StartAt = to.StartAt,
-                    StopPoints = to.StopLocations != null
-                        ? to.StopLocations
-                            .Where(s => !s.IsDeleted && s.Latitude != null && s.Longitude != null)
-                            .OrderBy(s => s.OrderIndex)
-                            .Select(s => new CorridorStopPoint
-                            {
-                                Id = s.Id,
-                                OrderIndex = s.OrderIndex,
-                                City = s.City,
-                                Latitude = s.Latitude!.Value,
-                                Longitude = s.Longitude!.Value,
-                                EstimatedOffsetMinutes = s.EstimatedOffsetMinutes,
-                                PriceFromStart = s.PriceFromStart
-                            })
-                            .ToList()
-                        : new List<CorridorStopPoint>(),
-                    AcceptedSegments = to.Transports != null
-                        ? to.Transports
-                            .Where(t => !t.IsDeleted
-                                        && t.Status == ETransportStatus.Accepted
-                                        && t.TransportNeed != null
-                                        && !t.TransportNeed.IsDeleted)
-                            .Select(t => new BookedSegmentInfo(
-                                t.PickupStopId,
-                                t.DropoffStopId,
-                                t.TransportNeed!.PersonCount))
-                            .ToList()
-                        : new List<BookedSegmentInfo>()
-                })
+            var candidates = await BuildCorridorCandidatesQuery(corridorOrdered, minLat, maxLat, minLon, maxLon)
                 .ToListAsync(cancellationToken);
+
+            if (candidates.Count > 0 && effectiveMinSeats.HasValue)
+            {
+                var acceptedByOfferId = await LoadAcceptedSegmentsByOfferIdAsync(
+                    candidates.Select(c => c.Id).Distinct().ToList(),
+                    cancellationToken);
+                foreach (var candidate in candidates)
+                {
+                    candidate.AcceptedSegments = acceptedByOfferId.TryGetValue(candidate.Id, out var segs)
+                        ? segs
+                        : Array.Empty<BookedSegmentInfo>();
+                }
+            }
 
             var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
             var (pageIds, matchedTotalCount) = TransportAdQueryHelper.FilterAndPageCorridorCandidates(
@@ -203,15 +155,80 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         };
     }
 
-    private async Task<List<Guid>?> FindRescuedMultiStopOfferIdsAsync(
+    internal sealed record RescuedMultiStopCandidate(
+        Guid Id,
+        int AvailableSeatCount,
+        string StartCity,
+        double? StartLat,
+        double? StartLng,
+        string DestCity,
+        double? DestLat,
+        double? DestLng,
+        List<RouteStopInfo> Stops);
+
+    internal static IQueryable<CorridorCandidate> BuildCorridorCandidatesQuery(
+        IQueryable<TransportOffer> corridorOrdered,
+        double minLat,
+        double maxLat,
+        double minLon,
+        double maxLon) =>
+        corridorOrdered
+            .Where(to =>
+                to.StartLocation != null
+                && to.DestinationLocation != null
+                && to.StartLocation.Latitude != null
+                && to.StartLocation.Longitude != null
+                && to.DestinationLocation.Latitude != null
+                && to.DestinationLocation.Longitude != null
+                && (to.StartLocation.Latitude >= minLat
+                    || to.DestinationLocation.Latitude >= minLat
+                    || to.StopLocations!.Any(s => !s.IsDeleted && s.Latitude != null && s.Latitude >= minLat))
+                && (to.StartLocation.Latitude <= maxLat
+                    || to.DestinationLocation.Latitude <= maxLat
+                    || to.StopLocations!.Any(s => !s.IsDeleted && s.Latitude != null && s.Latitude <= maxLat))
+                && (to.StartLocation.Longitude >= minLon
+                    || to.DestinationLocation.Longitude >= minLon
+                    || to.StopLocations!.Any(s => !s.IsDeleted && s.Longitude != null && s.Longitude >= minLon))
+                && (to.StartLocation.Longitude <= maxLon
+                    || to.DestinationLocation.Longitude <= maxLon
+                    || to.StopLocations!.Any(s => !s.IsDeleted && s.Longitude != null && s.Longitude <= maxLon)))
+            .Take(TransportAdQueryHelper.MaxCorridorCandidates)
+            .Select(to => new CorridorCandidate
+            {
+                Id = to.Id,
+                StartCity = to.StartLocation!.City,
+                StartLat = to.StartLocation.Latitude,
+                StartLng = to.StartLocation.Longitude,
+                DestCity = to.DestinationLocation!.City,
+                DestLat = to.DestinationLocation.Latitude,
+                DestLng = to.DestinationLocation.Longitude,
+                AvailableSeatCount = to.AvailableSeatCount,
+                Price = to.Price,
+                StartAt = to.StartAt,
+                StopPoints = to.StopLocations!
+                    .Where(s => !s.IsDeleted && s.Latitude != null && s.Longitude != null)
+                    .OrderBy(s => s.OrderIndex)
+                    .Select(s => new CorridorStopPoint
+                    {
+                        Id = s.Id,
+                        OrderIndex = s.OrderIndex,
+                        City = s.City,
+                        Latitude = s.Latitude!.Value,
+                        Longitude = s.Longitude!.Value,
+                        EstimatedOffsetMinutes = s.EstimatedOffsetMinutes,
+                        PriceFromStart = s.PriceFromStart
+                    })
+                    .ToList()
+            });
+
+    internal IQueryable<RescuedMultiStopCandidate> BuildRescuedMultiStopCandidatesQuery(
         Guid? filterUserId,
         AdFilterParams? filter,
         DateTime now,
         DateTimeOffset nowOffset,
         Guid? viewerUserId,
         Guid? excludeUserId,
-        int minSeats,
-        CancellationToken cancellationToken)
+        int minSeats)
     {
         // Only multi-stop offers with accepted bookings whose global seat sum falls below minSeats
         // can pass per-leg availability while failing the SQL global seat sum check.
@@ -225,33 +242,30 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
 
         var borderlineQuery = baseFiltered.Where(to =>
             to.AvailableSeatCount >= minSeats
-            && to.StopLocations != null
-            && to.StopLocations.Any(s => !s.IsDeleted)
-            && to.Transports != null
-            && to.Transports.Any(t => !t.IsDeleted
-                                     && t.Status == ETransportStatus.Accepted
-                                     && t.TransportNeed != null
-                                     && !t.TransportNeed.IsDeleted)
-            && to.AvailableSeatCount - to.Transports
+            && to.StopLocations!.Any(s => !s.IsDeleted)
+            && to.Transports!.Any(t => !t.IsDeleted
+                                      && t.Status == ETransportStatus.Accepted
+                                      && t.TransportNeed != null
+                                      && !t.TransportNeed.IsDeleted)
+            && to.AvailableSeatCount - to.Transports!
                 .Where(t => !t.IsDeleted
                             && t.Status == ETransportStatus.Accepted
                             && t.TransportNeed != null
                             && !t.TransportNeed.IsDeleted)
                 .Sum(t => t.TransportNeed!.PersonCount) < minSeats);
 
-        var candidates = await ApplyActiveAdsOrdering(borderlineQuery, filter)
+        return ApplyActiveAdsOrdering(borderlineQuery, filter)
             .Take(TransportAdQueryHelper.MaxCorridorCandidates)
-            .Select(to => new
-            {
+            .Select(to => new RescuedMultiStopCandidate(
                 to.Id,
                 to.AvailableSeatCount,
-                StartCity = to.StartLocation != null ? to.StartLocation.City : string.Empty,
-                StartLat = to.StartLocation != null ? to.StartLocation.Latitude : null,
-                StartLng = to.StartLocation != null ? to.StartLocation.Longitude : null,
-                DestCity = to.DestinationLocation != null ? to.DestinationLocation.City : string.Empty,
-                DestLat = to.DestinationLocation != null ? to.DestinationLocation.Latitude : null,
-                DestLng = to.DestinationLocation != null ? to.DestinationLocation.Longitude : null,
-                Stops = to.StopLocations!
+                to.StartLocation != null ? to.StartLocation.City : string.Empty,
+                to.StartLocation != null ? to.StartLocation.Latitude : null,
+                to.StartLocation != null ? to.StartLocation.Longitude : null,
+                to.DestinationLocation != null ? to.DestinationLocation.City : string.Empty,
+                to.DestinationLocation != null ? to.DestinationLocation.Latitude : null,
+                to.DestinationLocation != null ? to.DestinationLocation.Longitude : null,
+                to.StopLocations!
                     .Where(s => !s.IsDeleted)
                     .OrderBy(s => s.OrderIndex)
                     .Select(s => new RouteStopInfo(
@@ -263,18 +277,27 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                         s.Longitude,
                         s.EstimatedOffsetMinutes,
                         s.PriceFromStart))
-                    .ToList(),
-                AcceptedSegments = to.Transports!
-                    .Where(t => !t.IsDeleted
-                                && t.Status == ETransportStatus.Accepted
-                                && t.TransportNeed != null
-                                && !t.TransportNeed.IsDeleted)
-                    .Select(t => new BookedSegmentInfo(
-                        t.PickupStopId,
-                        t.DropoffStopId,
-                        t.TransportNeed!.PersonCount))
-                    .ToList()
-            })
+                    .ToList()));
+    }
+
+    private async Task<List<Guid>?> FindRescuedMultiStopOfferIdsAsync(
+        Guid? filterUserId,
+        AdFilterParams? filter,
+        DateTime now,
+        DateTimeOffset nowOffset,
+        Guid? viewerUserId,
+        Guid? excludeUserId,
+        int minSeats,
+        CancellationToken cancellationToken)
+    {
+        var candidates = await BuildRescuedMultiStopCandidatesQuery(
+                filterUserId,
+                filter,
+                now,
+                nowOffset,
+                viewerUserId,
+                excludeUserId,
+                minSeats)
             .ToListAsync(cancellationToken);
 
         if (candidates.Count == 0)
@@ -282,13 +305,20 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             return null;
         }
 
+        var acceptedByOfferId = await LoadAcceptedSegmentsByOfferIdAsync(
+            candidates.Select(c => c.Id).Distinct().ToList(),
+            cancellationToken);
+
         var rescued = new List<Guid>(candidates.Count);
         foreach (var c in candidates)
         {
+            var acceptedSegments = acceptedByOfferId.TryGetValue(c.Id, out var segs)
+                ? segs
+                : Array.Empty<BookedSegmentInfo>();
             var legRemaining = MultiStopRouteHelper.ComputeLegRemainingSeats(
                 c.AvailableSeatCount,
                 c.Stops,
-                c.AcceptedSegments);
+                acceptedSegments);
             var bounds = filter == null
                 ? null
                 : MultiStopRouteHelper.FindMatchedSegmentIndices(
@@ -354,14 +384,12 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         var pairs =
             from a in preparedAlerts
             from to in activeOffers
-            where to.AvailableSeatCount - (to.Transports != null
-                      ? to.Transports
-                          .Where(t => !t.IsDeleted
-                                      && t.Status == ETransportStatus.Accepted
-                                      && t.TransportNeed != null
-                                      && !t.TransportNeed.IsDeleted)
-                          .Sum(t => t.TransportNeed!.PersonCount)
-                      : 0) >= (a.MinSeats ?? 1)
+            where to.AvailableSeatCount - to.Transports!
+                      .Where(t => !t.IsDeleted
+                                  && t.Status == ETransportStatus.Accepted
+                                  && t.TransportNeed != null
+                                  && !t.TransportNeed.IsDeleted)
+                      .Sum(t => t.TransportNeed!.PersonCount) >= (a.MinSeats ?? 1)
                   && (a.FromDate == null || to.StartAt >= a.FromDate.Value)
                   && (a.ToDateBound == null
                       || (a.IsToDateExclusive
@@ -380,43 +408,43 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                 || (x.Alert.OriginPattern != null
                     && x.Alert.DestPattern == null
                     && ((x.Offer.StartLocation != null && EF.Functions.ILike(x.Offer.StartLocation.City, x.Alert.OriginPattern, @"\"))
-                        || (x.Offer.StopLocations != null && x.Offer.StopLocations.Any(s => !s.IsDeleted && EF.Functions.ILike(s.City, x.Alert.OriginPattern, @"\")))))
+                        || x.Offer.StopLocations!.Any(s => !s.IsDeleted && EF.Functions.ILike(s.City, x.Alert.OriginPattern, @"\"))))
                 || (x.Alert.OriginPattern == null
                     && x.Alert.DestPattern != null
                     && ((x.Offer.DestinationLocation != null && EF.Functions.ILike(x.Offer.DestinationLocation.City, x.Alert.DestPattern, @"\"))
-                        || (x.Offer.StopLocations != null && x.Offer.StopLocations.Any(s => !s.IsDeleted && EF.Functions.ILike(s.City, x.Alert.DestPattern, @"\")))))
+                        || x.Offer.StopLocations!.Any(s => !s.IsDeleted && EF.Functions.ILike(s.City, x.Alert.DestPattern, @"\"))))
                 || (x.Alert.OriginPattern != null
                     && x.Alert.DestPattern != null
                     && ((x.Offer.StartLocation != null
                             && EF.Functions.ILike(x.Offer.StartLocation.City, x.Alert.OriginPattern, @"\")
                             && ((x.Offer.DestinationLocation != null && EF.Functions.ILike(x.Offer.DestinationLocation.City, x.Alert.DestPattern, @"\"))
-                                || (x.Offer.StopLocations != null && x.Offer.StopLocations.Any(s => !s.IsDeleted && EF.Functions.ILike(s.City, x.Alert.DestPattern, @"\")))))
-                        || (x.Offer.StopLocations != null && x.Offer.StopLocations.Any(so =>
+                                || x.Offer.StopLocations!.Any(s => !s.IsDeleted && EF.Functions.ILike(s.City, x.Alert.DestPattern, @"\"))))
+                        || x.Offer.StopLocations!.Any(so =>
                             !so.IsDeleted
                             && EF.Functions.ILike(so.City, x.Alert.OriginPattern, @"\")
                             && ((x.Offer.DestinationLocation != null && EF.Functions.ILike(x.Offer.DestinationLocation.City, x.Alert.DestPattern, @"\"))
-                                || x.Offer.StopLocations.Any(sd => !sd.IsDeleted && sd.OrderIndex > so.OrderIndex && EF.Functions.ILike(sd.City, x.Alert.DestPattern, @"\"))))))))
+                                || x.Offer.StopLocations!.Any(sd => !sd.IsDeleted && sd.OrderIndex > so.OrderIndex && EF.Functions.ILike(sd.City, x.Alert.DestPattern, @"\")))))))
             : pairs.Where(x =>
                 (x.Alert.OriginPattern == null && x.Alert.DestPattern == null)
                 || (x.Alert.OriginPattern != null
                     && x.Alert.DestPattern == null
                     && ((x.Offer.StartLocation != null && x.Offer.StartLocation.City.Contains(x.Alert.OriginPattern, StringComparison.OrdinalIgnoreCase))
-                        || (x.Offer.StopLocations != null && x.Offer.StopLocations.Any(s => !s.IsDeleted && s.City.Contains(x.Alert.OriginPattern, StringComparison.OrdinalIgnoreCase)))))
+                        || x.Offer.StopLocations!.Any(s => !s.IsDeleted && s.City.Contains(x.Alert.OriginPattern, StringComparison.OrdinalIgnoreCase))))
                 || (x.Alert.OriginPattern == null
                     && x.Alert.DestPattern != null
                     && ((x.Offer.DestinationLocation != null && x.Offer.DestinationLocation.City.Contains(x.Alert.DestPattern, StringComparison.OrdinalIgnoreCase))
-                        || (x.Offer.StopLocations != null && x.Offer.StopLocations.Any(s => !s.IsDeleted && s.City.Contains(x.Alert.DestPattern, StringComparison.OrdinalIgnoreCase)))))
+                        || x.Offer.StopLocations!.Any(s => !s.IsDeleted && s.City.Contains(x.Alert.DestPattern, StringComparison.OrdinalIgnoreCase))))
                 || (x.Alert.OriginPattern != null
                     && x.Alert.DestPattern != null
                     && ((x.Offer.StartLocation != null
                             && x.Offer.StartLocation.City.Contains(x.Alert.OriginPattern, StringComparison.OrdinalIgnoreCase)
                             && ((x.Offer.DestinationLocation != null && x.Offer.DestinationLocation.City.Contains(x.Alert.DestPattern, StringComparison.OrdinalIgnoreCase))
-                                || (x.Offer.StopLocations != null && x.Offer.StopLocations.Any(s => !s.IsDeleted && s.City.Contains(x.Alert.DestPattern, StringComparison.OrdinalIgnoreCase)))))
-                        || (x.Offer.StopLocations != null && x.Offer.StopLocations.Any(so =>
+                                || x.Offer.StopLocations!.Any(s => !s.IsDeleted && s.City.Contains(x.Alert.DestPattern, StringComparison.OrdinalIgnoreCase))))
+                        || x.Offer.StopLocations!.Any(so =>
                             !so.IsDeleted
                             && so.City.Contains(x.Alert.OriginPattern, StringComparison.OrdinalIgnoreCase)
                             && ((x.Offer.DestinationLocation != null && x.Offer.DestinationLocation.City.Contains(x.Alert.DestPattern, StringComparison.OrdinalIgnoreCase))
-                                || x.Offer.StopLocations.Any(sd => !sd.IsDeleted && sd.OrderIndex > so.OrderIndex && sd.City.Contains(x.Alert.DestPattern, StringComparison.OrdinalIgnoreCase))))))));
+                                || x.Offer.StopLocations!.Any(sd => !sd.IsDeleted && sd.OrderIndex > so.OrderIndex && sd.City.Contains(x.Alert.DestPattern, StringComparison.OrdinalIgnoreCase)))))));
 
         return await pairs
             .GroupBy(x => x.Alert.Id)
@@ -450,40 +478,34 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             {
                 query = query.Where(to =>
                     to.AvailableSeatCount >= minSeats
-                    && ((to.StopLocations != null && to.StopLocations.Any(s => !s.IsDeleted))
-                        || to.AvailableSeatCount - (to.Transports != null
-                            ? to.Transports
-                                .Where(t => !t.IsDeleted
-                                            && t.Status == ETransportStatus.Accepted
-                                            && t.TransportNeed != null
-                                            && !t.TransportNeed.IsDeleted)
-                                .Sum(t => t.TransportNeed!.PersonCount)
-                            : 0) >= minSeats));
+                    && (to.StopLocations!.Any(s => !s.IsDeleted)
+                        || to.AvailableSeatCount - to.Transports!
+                            .Where(t => !t.IsDeleted
+                                        && t.Status == ETransportStatus.Accepted
+                                        && t.TransportNeed != null
+                                        && !t.TransportNeed.IsDeleted)
+                            .Sum(t => t.TransportNeed!.PersonCount) >= minSeats));
             }
             else if (rescuedMultiStopOfferIds is { Count: > 0 })
             {
                 query = query.Where(to =>
                     rescuedMultiStopOfferIds.Contains(to.Id)
-                    || to.AvailableSeatCount - (to.Transports != null
-                        ? to.Transports
-                            .Where(t => !t.IsDeleted
-                                        && t.Status == ETransportStatus.Accepted
-                                        && t.TransportNeed != null
-                                        && !t.TransportNeed.IsDeleted)
-                            .Sum(t => t.TransportNeed!.PersonCount)
-                        : 0) >= minSeats);
+                    || to.AvailableSeatCount - to.Transports!
+                        .Where(t => !t.IsDeleted
+                                    && t.Status == ETransportStatus.Accepted
+                                    && t.TransportNeed != null
+                                    && !t.TransportNeed.IsDeleted)
+                        .Sum(t => t.TransportNeed!.PersonCount) >= minSeats);
             }
             else
             {
                 query = query.Where(to =>
-                    to.AvailableSeatCount - (to.Transports != null
-                        ? to.Transports
-                            .Where(t => !t.IsDeleted
-                                        && t.Status == ETransportStatus.Accepted
-                                        && t.TransportNeed != null
-                                        && !t.TransportNeed.IsDeleted)
-                            .Sum(t => t.TransportNeed!.PersonCount)
-                        : 0) >= minSeats);
+                    to.AvailableSeatCount - to.Transports!
+                        .Where(t => !t.IsDeleted
+                                    && t.Status == ETransportStatus.Accepted
+                                    && t.TransportNeed != null
+                                    && !t.TransportNeed.IsDeleted)
+                        .Sum(t => t.TransportNeed!.PersonCount) >= minSeats);
             }
         }
 
@@ -557,18 +579,16 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                             && EF.Functions.ILike(to.StartLocation.City, originPattern)
                             && (
                                 (to.DestinationLocation != null && EF.Functions.ILike(to.DestinationLocation.City, destPattern))
-                                || (to.StopLocations != null && to.StopLocations.Any(s => !s.IsDeleted && EF.Functions.ILike(s.City, destPattern)))
+                                || to.StopLocations!.Any(s => !s.IsDeleted && EF.Functions.ILike(s.City, destPattern))
                             )
                         )
-                        || (
-                            to.StopLocations != null && to.StopLocations.Any(so =>
-                                !so.IsDeleted
-                                && EF.Functions.ILike(so.City, originPattern)
-                                && (
-                                    (to.DestinationLocation != null && EF.Functions.ILike(to.DestinationLocation.City, destPattern))
-                                    || to.StopLocations.Any(sd => !sd.IsDeleted && sd.OrderIndex > so.OrderIndex && EF.Functions.ILike(sd.City, destPattern))
-                                ))
-                        ));
+                        || to.StopLocations!.Any(so =>
+                            !so.IsDeleted
+                            && EF.Functions.ILike(so.City, originPattern)
+                            && (
+                                (to.DestinationLocation != null && EF.Functions.ILike(to.DestinationLocation.City, destPattern))
+                                || to.StopLocations!.Any(sd => !sd.IsDeleted && sd.OrderIndex > so.OrderIndex && EF.Functions.ILike(sd.City, destPattern))
+                            )));
                 }
                 else
                 {
@@ -578,18 +598,16 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                             && to.StartLocation.City.Contains(origin, StringComparison.OrdinalIgnoreCase)
                             && (
                                 (to.DestinationLocation != null && to.DestinationLocation.City.Contains(dest, StringComparison.OrdinalIgnoreCase))
-                                || (to.StopLocations != null && to.StopLocations.Any(s => !s.IsDeleted && s.City.Contains(dest, StringComparison.OrdinalIgnoreCase)))
+                                || to.StopLocations!.Any(s => !s.IsDeleted && s.City.Contains(dest, StringComparison.OrdinalIgnoreCase))
                             )
                         )
-                        || (
-                            to.StopLocations != null && to.StopLocations.Any(so =>
-                                !so.IsDeleted
-                                && so.City.Contains(origin, StringComparison.OrdinalIgnoreCase)
-                                && (
-                                    (to.DestinationLocation != null && to.DestinationLocation.City.Contains(dest, StringComparison.OrdinalIgnoreCase))
-                                    || to.StopLocations.Any(sd => !sd.IsDeleted && sd.OrderIndex > so.OrderIndex && sd.City.Contains(dest, StringComparison.OrdinalIgnoreCase))
-                                ))
-                        ));
+                        || to.StopLocations!.Any(so =>
+                            !so.IsDeleted
+                            && so.City.Contains(origin, StringComparison.OrdinalIgnoreCase)
+                            && (
+                                (to.DestinationLocation != null && to.DestinationLocation.City.Contains(dest, StringComparison.OrdinalIgnoreCase))
+                                || to.StopLocations!.Any(sd => !sd.IsDeleted && sd.OrderIndex > so.OrderIndex && sd.City.Contains(dest, StringComparison.OrdinalIgnoreCase))
+                            )));
                 }
             }
             else if (hasOriginCity)
@@ -600,13 +618,13 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                     var pattern = $"%{LikePatternHelper.Escape(origin)}%";
                     query = query.Where(to =>
                         (to.StartLocation != null && EF.Functions.ILike(to.StartLocation.City, pattern))
-                        || (to.StopLocations != null && to.StopLocations.Any(s => !s.IsDeleted && EF.Functions.ILike(s.City, pattern))));
+                        || to.StopLocations!.Any(s => !s.IsDeleted && EF.Functions.ILike(s.City, pattern)));
                 }
                 else
                 {
                     query = query.Where(to =>
                         (to.StartLocation != null && to.StartLocation.City.Contains(origin, StringComparison.OrdinalIgnoreCase))
-                        || (to.StopLocations != null && to.StopLocations.Any(s => !s.IsDeleted && s.City.Contains(origin, StringComparison.OrdinalIgnoreCase))));
+                        || to.StopLocations!.Any(s => !s.IsDeleted && s.City.Contains(origin, StringComparison.OrdinalIgnoreCase)));
                 }
             }
             else if (hasDestCity)
@@ -617,13 +635,13 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                     var pattern = $"%{LikePatternHelper.Escape(dest)}%";
                     query = query.Where(to =>
                         (to.DestinationLocation != null && EF.Functions.ILike(to.DestinationLocation.City, pattern))
-                        || (to.StopLocations != null && to.StopLocations.Any(s => !s.IsDeleted && EF.Functions.ILike(s.City, pattern))));
+                        || to.StopLocations!.Any(s => !s.IsDeleted && EF.Functions.ILike(s.City, pattern)));
                 }
                 else
                 {
                     query = query.Where(to =>
                         (to.DestinationLocation != null && to.DestinationLocation.City.Contains(dest, StringComparison.OrdinalIgnoreCase))
-                        || (to.StopLocations != null && to.StopLocations.Any(s => !s.IsDeleted && s.City.Contains(dest, StringComparison.OrdinalIgnoreCase))));
+                        || to.StopLocations!.Any(s => !s.IsDeleted && s.City.Contains(dest, StringComparison.OrdinalIgnoreCase)));
                 }
             }
 
@@ -874,10 +892,10 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                 IsOwner = hasViewer && to.UserId == viewerId,
                 ContactUnlocked = hasViewer && (
                     (to.IsAd && to.UserId == viewerId)
-                    || (to.Transports != null && to.Transports.Any(t =>
+                    || to.Transports!.Any(t =>
                         !t.IsDeleted
                         && t.UserId == viewerId
-                        && (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed))))
+                        && (t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed)))
             })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -925,26 +943,20 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                         PhoneNumber = contactUnlocked ? to.User.PhoneNumber : null,
                         ContactUnlocked = contactUnlocked,
                         EmailConfirmed = to.User.EmailConfirmed,
-                        ReviewCount = to.User.ReviewsReceived != null
-                            ? to.User.ReviewsReceived.Count(r => !r.IsDeleted && r.IsPublished)
-                            : 0,
-                        AverageRating = to.User.ReviewsReceived != null
-                            ? to.User.ReviewsReceived.Where(r => !r.IsDeleted && r.IsPublished).Average(r => (double?)r.Rating)
-                            : null
+                        ReviewCount = to.User.ReviewsReceived!.Count(r => !r.IsDeleted && r.IsPublished),
+                        AverageRating = to.User.ReviewsReceived!.Where(r => !r.IsDeleted && r.IsPublished).Average(r => (double?)r.Rating)
                     },
                 AvailableSeatCount = to.AvailableSeatCount,
                 RemainingSeatCount = Math.Max(
                     0,
-                    to.AvailableSeatCount - (to.Transports != null
-                        ? to.Transports
-                            .Where(t => !t.IsDeleted
-                                        && t.Status == ETransportStatus.Accepted
-                                        && t.TransportNeed != null
-                                        && !t.TransportNeed.IsDeleted)
-                            .Sum(t => t.TransportNeed!.PersonCount)
-                        : 0)),
-                ActiveMatchCount = hasViewer && to.UserId == viewerId && to.Transports != null
-                    ? to.Transports.Count(t => !t.IsDeleted
+                    to.AvailableSeatCount - to.Transports!
+                        .Where(t => !t.IsDeleted
+                                    && t.Status == ETransportStatus.Accepted
+                                    && t.TransportNeed != null
+                                    && !t.TransportNeed.IsDeleted)
+                        .Sum(t => t.TransportNeed!.PersonCount)),
+                ActiveMatchCount = hasViewer && to.UserId == viewerId
+                    ? to.Transports!.Count(t => !t.IsDeleted
                                                && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted)
                                                && t.TransportNeed != null
                                                && !t.TransportNeed.IsDeleted)
@@ -994,23 +1006,21 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                         Latitude = to.DestinationLocation.Latitude,
                         Longitude = to.DestinationLocation.Longitude
                     },
-                StopLocations = to.StopLocations != null
-                    ? to.StopLocations
-                        .Where(s => !s.IsDeleted)
-                        .OrderBy(s => s.OrderIndex)
-                        .Select(s => new StopLocationModel
-                        {
-                            Id = s.Id,
-                            OrderIndex = s.OrderIndex,
-                            City = s.City,
-                            Address = contactUnlocked ? s.Address : null,
-                            Latitude = s.Latitude,
-                            Longitude = s.Longitude,
-                            EstimatedOffsetMinutes = s.EstimatedOffsetMinutes,
-                            PriceFromStart = s.PriceFromStart
-                        })
-                        .ToList()
-                    : new List<StopLocationModel>(),
+                StopLocations = to.StopLocations!
+                    .Where(s => !s.IsDeleted)
+                    .OrderBy(s => s.OrderIndex)
+                    .Select(s => new StopLocationModel
+                    {
+                        Id = s.Id,
+                        OrderIndex = s.OrderIndex,
+                        City = s.City,
+                        Address = contactUnlocked ? s.Address : null,
+                        Latitude = s.Latitude,
+                        Longitude = s.Longitude,
+                        EstimatedOffsetMinutes = s.EstimatedOffsetMinutes,
+                        PriceFromStart = s.PriceFromStart
+                    })
+                    .ToList(),
                 Vehicle = to.Vehicle == null
                     ? null!
                     : new MaskedVehicleModel
@@ -1091,27 +1101,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             .Distinct()
             .ToList();
 
-        var acceptedByOfferId = offerIdsWithStops.Count > 0
-            ? (await ReadOnlyQueryableFor<Transport>()
-                .Where(t => offerIdsWithStops.Contains(t.TransportOfferId)
-                            && t.Status == ETransportStatus.Accepted
-                            && t.TransportNeed != null
-                            && !t.TransportNeed.IsDeleted)
-                .Select(t => new
-                {
-                    t.TransportOfferId,
-                    t.PickupStopId,
-                    t.DropoffStopId,
-                    t.TransportNeed!.PersonCount
-                })
-                .ToListAsync(cancellationToken))
-                .GroupBy(x => x.TransportOfferId)
-                .ToDictionary(
-                    g => g.Key,
-                    g => (IReadOnlyList<BookedSegmentInfo>)g
-                        .Select(x => new BookedSegmentInfo(x.PickupStopId, x.DropoffStopId, x.PersonCount))
-                        .ToList())
-            : new Dictionary<Guid, IReadOnlyList<BookedSegmentInfo>>();
+        var acceptedByOfferId = await LoadAcceptedSegmentsByOfferIdAsync(offerIdsWithStops, cancellationToken);
 
         var hasSegmentSearch = filter != null
                                && (!string.IsNullOrWhiteSpace(filter.OriginCity)
@@ -1184,6 +1174,36 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         }
     }
 
+    private async Task<Dictionary<Guid, IReadOnlyList<BookedSegmentInfo>>> LoadAcceptedSegmentsByOfferIdAsync(
+        List<Guid> offerIds,
+        CancellationToken cancellationToken)
+    {
+        if (offerIds.Count == 0)
+        {
+            return new Dictionary<Guid, IReadOnlyList<BookedSegmentInfo>>();
+        }
+
+        return (await ReadOnlyQueryableFor<Transport>()
+                .Where(t => offerIds.Contains(t.TransportOfferId)
+                            && t.Status == ETransportStatus.Accepted
+                            && t.TransportNeed != null
+                            && !t.TransportNeed.IsDeleted)
+                .Select(t => new
+                {
+                    t.TransportOfferId,
+                    t.PickupStopId,
+                    t.DropoffStopId,
+                    t.TransportNeed!.PersonCount
+                })
+                .ToListAsync(cancellationToken))
+            .GroupBy(x => x.TransportOfferId)
+            .ToDictionary(
+                g => g.Key,
+                g => (IReadOnlyList<BookedSegmentInfo>)g
+                    .Select(x => new BookedSegmentInfo(x.PickupStopId, x.DropoffStopId, x.PersonCount))
+                    .ToList());
+    }
+
     public async Task<OfferRouteData?> GetRouteDataForBookingAsync(Guid offerId, CancellationToken cancellationToken = default)
     {
         var data = await ReadOnlyQueryable
@@ -1198,21 +1218,19 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                 DestAddress = to.DestinationLocation != null ? to.DestinationLocation.Address : null,
                 DestLat = to.DestinationLocation != null ? to.DestinationLocation.Latitude : null,
                 DestLng = to.DestinationLocation != null ? to.DestinationLocation.Longitude : null,
-                Stops = to.StopLocations != null
-                    ? to.StopLocations
-                        .Where(s => !s.IsDeleted)
-                        .OrderBy(s => s.OrderIndex)
-                        .Select(s => new RouteStopInfo(
-                            s.Id,
-                            s.OrderIndex,
-                            s.City,
-                            s.Address,
-                            s.Latitude,
-                            s.Longitude,
-                            s.EstimatedOffsetMinutes,
-                            s.PriceFromStart))
-                        .ToList()
-                    : new List<RouteStopInfo>()
+                Stops = to.StopLocations!
+                    .Where(s => !s.IsDeleted)
+                    .OrderBy(s => s.OrderIndex)
+                    .Select(s => new RouteStopInfo(
+                        s.Id,
+                        s.OrderIndex,
+                        s.City,
+                        s.Address,
+                        s.Latitude,
+                        s.Longitude,
+                        s.EstimatedOffsetMinutes,
+                        s.PriceFromStart))
+                    .ToList()
             })
             .FirstOrDefaultAsync(cancellationToken);
 
