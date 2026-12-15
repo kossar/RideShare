@@ -62,6 +62,10 @@ public static class DependencyInjection
         services.AddHostedService<IdempotencyCleanupBackgroundService>();
         services.AddHostedService<FaqSeedingHostedService>();
 
+        var scheduleConflictOptions = new ScheduleConflictOptions();
+        configuration.GetSection(ScheduleConflictOptions.SectionName).Bind(scheduleConflictOptions);
+        services.AddSingleton(scheduleConflictOptions);
+
         var nominatimBaseUrl = configuration["Geocoding:BaseUrl"];
         var userAgent = configuration["Geocoding:UserAgent"];
 

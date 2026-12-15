@@ -23,7 +23,11 @@ import type {
 import { CVehicles } from "../../configuration";
 import { getUserIdFromToken } from "../../helpers/authStorage";
 import { useScrollOnError } from "../../hooks/useScrollOnError";
-import { BaseService, isEmailVerificationRequiredError } from "../../services/BaseService";
+import {
+  BaseService,
+  isEmailVerificationRequiredError,
+  isScheduleConflictError,
+} from "../../services/BaseService";
 import { RealtimeService } from "../../services/RealtimeService";
 import { TransportService } from "../../services/TransportService";
 import type { OfferFormValues, RequestFormValues } from "../../validation/schemas";
@@ -639,6 +643,8 @@ const RideMatchingSection = ({
         return t("matching.instantBookFallbackMinRatingNotMet", { rating: ratingValue });
       case "EmailNotVerifiedAndMinRatingNotMet":
         return t("matching.instantBookFallbackBoth", { rating: ratingValue });
+      case "ScheduleConflict":
+        return t("matching.instantBookFallbackScheduleConflict");
       default:
         return t("matching.instantBookFallbackGeneric");
     }
@@ -728,6 +734,8 @@ const RideMatchingSection = ({
       );
       await loadMatches();
       onMatchesChanged?.();
+    } else if (isScheduleConflictError(res)) {
+      reportActionErrors([t("matching.scheduleConflictError")]);
     } else {
       reportActionErrors(res.messages ?? [t("matching.actionFailed")]);
     }

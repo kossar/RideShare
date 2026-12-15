@@ -391,7 +391,7 @@ public class PaginationIntegrationTests : IClassFixture<RideShareWebApplicationF
             AvailableSeatCount = 5,
             Price = 10m,
             IsAd = true,
-            StartAt = startAt,
+            StartAt = startAt.AddHours(3),
             Vehicle = new CreateUpdateVehicleModel { Make = "VW", Model = "Golf", Number = "111AAA" },
             StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 2" },
             DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 2" }

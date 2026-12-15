@@ -620,4 +620,75 @@ public class InstantBookingIntegrationTests : IClassFixture<RideShareWebApplicat
         omitMatch.ContactUnlocked.Should().BeTrue();
         omitMatch.InstantBookFallback.Should().BeFalse();
     }
+
+    [Fact]
+    public async Task InstantBook_WhenPassengerHasOverlappingAcceptedMatch_FallsBackToSubmittedWithScheduleConflict()
+    {
+        var (factory, emailRecorder, _, realtimeRecorder) = CreateFactoryWithRecorders();
+        using var _f = factory;
+
+        var (driver1Client, _, _) = await CreateRegisteredClientAsync(factory, "Driver", "One", emailConfirmed: true);
+        var (driver2Client, _, driver2Email) = await CreateRegisteredClientAsync(factory, "Driver", "Two", emailConfirmed: true);
+        var (passengerClient, _, _) = await CreateRegisteredClientAsync(factory, "Rider", "Overlap", emailConfirmed: true);
+        using var _d1 = driver1Client;
+        using var _d2 = driver2Client;
+        using var _p = passengerClient;
+
+        var baseStartAt = DateTime.UtcNow.AddDays(6);
+
+        var offer1Req = BuildOfferRequest(seats: 2, instantBookEnabled: true);
+        offer1Req.StartAt = baseStartAt;
+        var offer1 = (await (await driver1Client.PostAsJsonAsync("api/v1/TransportOffers", offer1Req))
+            .Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var offer2Req = BuildOfferRequest(originCity: "Tallinn", destCity: "Pärnu", seats: 2, instantBookEnabled: true);
+        offer2Req.StartAt = baseStartAt.AddHours(1);
+        var offer2 = (await (await driver2Client.PostAsJsonAsync("api/v1/TransportOffers", offer2Req))
+            .Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var offer3Req = BuildOfferRequest(originCity: "Pärnu", destCity: "Tallinn", seats: 2, instantBookEnabled: true);
+        offer3Req.StartAt = baseStartAt.AddHours(3);
+        var offer3 = (await (await driver2Client.PostAsJsonAsync("api/v1/TransportOffers", offer3Req))
+            .Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        // 1. Passenger Instant Books Offer 1 -> Accepted
+        var firstResp = await passengerClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer1.Id}",
+            new RequestForOfferRequest { PersonCount = 1 });
+        firstResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var firstMatch = (await firstResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        firstMatch.Status.Should().Be("Accepted");
+        firstMatch.InstantBookFallback.Should().BeFalse();
+
+        // 2. Passenger Instant Books overlapping Offer 2 (+1h) -> falls back to Submitted with ScheduleConflict & PII masked
+        var overlapResp = await passengerClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer2.Id}",
+            new RequestForOfferRequest { PersonCount = 1 });
+        overlapResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var overlapMatch = (await overlapResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        overlapMatch.Status.Should().Be("Submitted");
+        overlapMatch.ContactUnlocked.Should().BeFalse();
+        overlapMatch.InstantBookFallback.Should().BeTrue();
+        overlapMatch.InstantBookFallbackReason.Should().Be("ScheduleConflict");
+
+        var offer2View = await passengerClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer2.Id}");
+        offer2View!.RemainingSeatCount.Should().Be(2);
+        offer2View.ContactUnlocked.Should().BeFalse();
+        offer2View.Poster!.Email.Should().BeNull();
+        offer2View.Poster.PhoneNumber.Should().BeNull();
+
+        emailRecorder.Sent.Should().Contain(e => e.ToEmail == driver2Email && e.Subject.Contains("New seat request received"));
+        realtimeRecorder.MatchEvents.Should().Contain(e => e.Event.TransportId == overlapMatch.Id && e.Event.Status == "Submitted");
+
+        // 3. Passenger Instant Books non-overlapping Offer 3 (+3h) -> Accepted
+        var nonOverlapResp = await passengerClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offer3.Id}",
+            new RequestForOfferRequest { PersonCount = 1 });
+        nonOverlapResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var nonOverlapMatch = (await nonOverlapResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        nonOverlapMatch.Status.Should().Be("Accepted");
+        nonOverlapMatch.ContactUnlocked.Should().BeTrue();
+        nonOverlapMatch.InstantBookFallback.Should().BeFalse();
+        nonOverlapMatch.InstantBookFallbackReason.Should().BeNull();
+    }
 }

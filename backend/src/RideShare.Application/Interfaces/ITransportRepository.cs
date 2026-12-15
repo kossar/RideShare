@@ -191,6 +191,13 @@ public interface ITransportRepository
         Task.CompletedTask;
     Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default);
     Task<bool> HasActiveSubmissionForOfferAsync(Guid offerId, Guid userId, CancellationToken cancellationToken = default);
+    Task<bool> HasOverlappingAcceptedMatchAsync(
+        Guid userId,
+        DateTime startAtUtc,
+        TimeSpan conflictWindow,
+        Guid? excludeOfferIdForDriver = null,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
     Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default);
     Task<int?> GetAcceptedOfferSeatCountForNeedAsync(Guid needId, CancellationToken cancellationToken = default);
     Task<int> GetAcceptedSeatCountForOfferAsync(Guid offerId, CancellationToken cancellationToken = default);

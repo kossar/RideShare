@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -1026,6 +1027,150 @@ public class TransportMatchingTests : IClassFixture<RideShareWebApplicationFacto
             $"api/v1/Transports/{match.Id}",
             new UpdateTransportRequest { PersonCount = 1, Price = 15m }))
             .StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task Accept_EnforcesScheduleOverlapGuard_WithSameOfferMultiPassengerExemption()
+    {
+        using var driver1Client = CreateClient();
+        using var driver2Client = CreateClient();
+        using var passenger1Client = CreateClient();
+        using var passenger2Client = CreateClient();
+        using var passenger3Client = CreateClient();
+
+        var driver1Token = await RegisterAsync(driver1Client, $"ov-d1-{Guid.NewGuid():N}@rideshare.ee", "+372 5600 0001", "Jaan", "Tamm");
+        var driver2Token = await RegisterAsync(driver2Client, $"ov-d2-{Guid.NewGuid():N}@rideshare.ee", "+372 5600 0002", "Peeter", "Paju");
+        var p1Token = await RegisterAsync(passenger1Client, $"ov-p1-{Guid.NewGuid():N}@rideshare.ee", "+372 5600 0003", "Kati", "Kask");
+        var p2Token = await RegisterAsync(passenger2Client, $"ov-p2-{Guid.NewGuid():N}@rideshare.ee", "+372 5600 0004", "Mari", "Maasik");
+        var p3Token = await RegisterAsync(passenger3Client, $"ov-p3-{Guid.NewGuid():N}@rideshare.ee", "+372 5600 0005", "Juri", "Sepp");
+
+        driver1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driver1Token);
+        driver2Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driver2Token);
+        passenger1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p1Token);
+        passenger2Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p2Token);
+        passenger3Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p3Token);
+
+        var baseStartAt = DateTime.UtcNow.AddDays(5);
+
+        // Driver 1 creates Offer A at T (3 seats), Offer B at T+1h (overlapping), and Offer C at T+3h (non-overlapping)
+        var offerAResp = await driver1Client.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111OVL" },
+            AvailableSeatCount = 3,
+            Price = 15m,
+            IsAd = true,
+            StartAt = baseStartAt
+        });
+        offerAResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offerA = (await offerAResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var offerBResp = await driver1Client.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 2" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 5" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111OVL" },
+            AvailableSeatCount = 2,
+            Price = 12m,
+            IsAd = true,
+            StartAt = baseStartAt.AddHours(1)
+        });
+        offerBResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offerB = (await offerBResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var offerCResp = await driver1Client.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111OVL" },
+            AvailableSeatCount = 2,
+            Price = 15m,
+            IsAd = true,
+            StartAt = baseStartAt.AddHours(3)
+        });
+        offerCResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offerC = (await offerCResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        // Driver 2 creates Offer D at T+90m (overlapping for Passenger 1)
+        var offerDResp = await driver2Client.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Ülemiste 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Narva", Address = "Peetri 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "222OVL" },
+            AvailableSeatCount = 2,
+            Price = 18m,
+            IsAd = true,
+            StartAt = baseStartAt.AddMinutes(90)
+        });
+        offerDResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offerD = (await offerDResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        // Passenger 1 & Passenger 2 request seats on Offer A; Driver 1 accepts BOTH (same-offer exemption)
+        var mA1 = (await (await passenger1Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offerA.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        var mA2 = (await (await passenger2Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offerA.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        (await driver1Client.PostAsync($"api/v1/Transports/{mA1.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await driver1Client.PostAsync($"api/v1/Transports/{mA2.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Passenger 3 requests on overlapping Offer B -> Driver 1 accept is rejected with 409 schedule_conflict
+        var mB3 = (await (await passenger3Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offerB.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        var driverOverlapResp = await driver1Client.PostAsync($"api/v1/Transports/{mB3.Id}/accept", null);
+        driverOverlapResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var driverOverlapProblem = await driverOverlapResp.Content.ReadFromJsonAsync<ProblemDetails>();
+        driverOverlapProblem!.Extensions["code"]?.ToString().Should().Be("schedule_conflict");
+
+        // Passenger 3 requests on non-overlapping Offer C (T+3h) -> Driver 1 accept succeeds
+        var mC3 = (await (await passenger3Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offerC.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        (await driver1Client.PostAsync($"api/v1/Transports/{mC3.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Passenger 1 (already accepted on Offer A at T) requests on Driver 2's Offer D (T+90m) -> Driver 2 accept rejected with 409 schedule_conflict
+        var mD1 = (await (await passenger1Client.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offerD.Id}",
+            new RequestForOfferRequest { PersonCount = 1 })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        var passengerOverlapResp = await driver2Client.PostAsync($"api/v1/Transports/{mD1.Id}/accept", null);
+        passengerOverlapResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var passengerOverlapProblem = await passengerOverlapResp.Content.ReadFromJsonAsync<ProblemDetails>();
+        passengerOverlapProblem!.Extensions["code"]?.ToString().Should().Be("schedule_conflict");
+
+        // Passenger 1 creates a Need at T-1h and Driver 2 submits an offer on it -> Passenger 1 accept is rejected with 409 schedule_conflict
+        var needResp = await passenger1Client.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Haapsalu", Address = "Posti 1" },
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = true,
+            StartAt = baseStartAt.AddHours(-1)
+        });
+        needResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var need1 = (await needResp.Content.ReadFromJsonAsync<TransportNeedModel>())!;
+        var mNeed = (await (await driver2Client.PostAsJsonAsync(
+            $"api/v1/Transports/offer-for-need/{need1.Id}",
+            new OfferForNeedRequest
+            {
+                Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "222OVL" },
+                AvailableSeatCount = 2,
+                Price = 10m
+            })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        var needOwnerOverlapResp = await passenger1Client.PostAsync($"api/v1/Transports/{mNeed.Id}/accept", null);
+        needOwnerOverlapResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var needOwnerProblem = await needOwnerOverlapResp.Content.ReadFromJsonAsync<ProblemDetails>();
+        needOwnerProblem!.Extensions["code"]?.ToString().Should().Be("schedule_conflict");
+
+        // Once Passenger 1 cancels mA1, Driver 2 can accept mD1
+        (await passenger1Client.PostAsJsonAsync($"api/v1/Transports/{mA1.Id}/cancel", new CancelTransportRequest { Reason = "Switch ride" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        (await driver2Client.PostAsync($"api/v1/Transports/{mD1.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     private sealed class MutableTimeProvider : TimeProvider

@@ -428,6 +428,46 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 cancellationToken);
     }
 
+    public Task<bool> HasOverlappingAcceptedMatchAsync(
+        Guid userId,
+        DateTime startAtUtc,
+        TimeSpan conflictWindow,
+        Guid? excludeOfferIdForDriver = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (conflictWindow < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(conflictWindow), "Conflict window cannot be negative.");
+        }
+
+        var normalizedStartAtUtc = startAtUtc.Kind switch
+        {
+            DateTimeKind.Utc => startAtUtc,
+            DateTimeKind.Local => startAtUtc.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(startAtUtc, DateTimeKind.Utc)
+        };
+        var windowStartUtc = normalizedStartAtUtc - conflictWindow;
+        var windowEndUtc = normalizedStartAtUtc + conflictWindow;
+
+        var query = ReadOnlyQueryable
+            .Where(t => t.Status == ETransportStatus.Accepted
+                        && t.TransportNeed != null
+                        && !t.TransportNeed.IsDeleted
+                        && t.TransportOffer != null
+                        && !t.TransportOffer.IsDeleted
+                        && (t.TransportNeed.UserId == userId || t.TransportOffer.UserId == userId)
+                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) >= windowStartUtc
+                        && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= windowEndUtc);
+
+        if (excludeOfferIdForDriver.HasValue)
+        {
+            var excludedOfferId = excludeOfferIdForDriver.Value;
+            query = query.Where(t => t.TransportOfferId != excludedOfferId || t.TransportOffer!.UserId != userId);
+        }
+
+        return query.AnyAsync(cancellationToken);
+    }
+
     public Task<bool> HasAcceptedMatchForNeedAsync(Guid needId, CancellationToken cancellationToken = default)
     {
         return ReadOnlyQueryable

@@ -968,6 +968,111 @@ public class TransportServiceTests
         harness.Realtime.StatusEvents.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task AcceptAsync_WhenDriverHasOverlappingAcceptedMatchOnDifferentOffer_ReturnsConflictWithScheduleConflictCode()
+    {
+        var harness = CreateOfferMatchHarness(ETransportStatus.Submitted);
+        harness.UnitOfWork.TransportRepo.OverlappingUserIds.Add(harness.DriverId);
+
+        var result = await harness.Service.AcceptAsync(harness.Transport.Id, harness.DriverId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        result.ErrorCode.Should().Be(ApiErrorCodes.ScheduleConflict);
+        harness.UnitOfWork.TransportRepo.TransitionCalls.Should().Be(0);
+        harness.Notifications.SentCalls.Should().Be(0);
+        harness.UnitOfWork.TransportRepo.OverlapChecks.Should().ContainSingle(c =>
+            c.UserId == harness.DriverId
+            && c.ExcludeOfferIdForDriver == harness.Transport.TransportOfferId
+            && c.ConflictWindow == ScheduleConflictOptions.DefaultDepartureWindow);
+    }
+
+    [Fact]
+    public async Task AcceptAsync_WhenPassengerHasOverlappingAcceptedMatch_ReturnsConflictWithScheduleConflictCode()
+    {
+        var harness = CreateOfferMatchHarness(ETransportStatus.Submitted);
+        harness.UnitOfWork.TransportRepo.OverlappingUserIds.Add(harness.PassengerId);
+
+        var result = await harness.Service.AcceptAsync(harness.Transport.Id, harness.DriverId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        result.ErrorCode.Should().Be(ApiErrorCodes.ScheduleConflict);
+        harness.UnitOfWork.TransportRepo.TransitionCalls.Should().Be(0);
+        harness.Notifications.SentCalls.Should().Be(0);
+        harness.UnitOfWork.TransportRepo.OverlapChecks.Should().Contain(c =>
+            c.UserId == harness.PassengerId
+            && c.ExcludeOfferIdForDriver == null);
+    }
+
+    [Fact]
+    public async Task AcceptAsync_WhenNeedListingOwnerAcceptsAndDriverHasOverlap_ReturnsConflictWithScheduleConflictCode()
+    {
+        var harness = CreateMatchHarness(ETransportStatus.Submitted, startAt: null, isNeedAd: true, timeProvider: null);
+        harness.UnitOfWork.TransportRepo.OverlappingUserIds.Add(harness.DriverId);
+
+        var result = await harness.Service.AcceptAsync(harness.Transport.Id, harness.PassengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Conflict);
+        result.ErrorCode.Should().Be(ApiErrorCodes.ScheduleConflict);
+        harness.UnitOfWork.TransportRepo.TransitionCalls.Should().Be(0);
+        harness.UnitOfWork.TransportRepo.OverlapChecks.Should().Contain(c =>
+            c.UserId == harness.PassengerId && c.ExcludeOfferIdForDriver == null);
+        harness.UnitOfWork.TransportRepo.OverlapChecks.Should().Contain(c =>
+            c.UserId == harness.DriverId && c.ExcludeOfferIdForDriver == harness.Transport.TransportOfferId);
+    }
+
+    [Fact]
+    public async Task AcceptAsync_WhenSiblingMatchOnSameOfferExistsForDriver_SucceedsWithOfferExemption()
+    {
+        var harness = CreateOfferMatchHarness(ETransportStatus.Submitted);
+        harness.UnitOfWork.TransportRepo.ExcludedDriverOffers.Add((harness.DriverId, harness.Transport.TransportOfferId));
+
+        var result = await harness.Service.AcceptAsync(harness.Transport.Id, harness.DriverId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        result.Data!.Status.Should().Be("Accepted");
+        harness.UnitOfWork.TransportRepo.TransitionCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task RequestForOfferAsync_InstantBookWithOverlappingAcceptedMatch_FallsBackToSubmittedWithScheduleConflict()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 12, 10, 0, 0, TimeSpan.Zero);
+        var timeProvider = new MutableTimeProvider(fixedNow);
+        var harness = CreateMatchHarness(
+            ETransportStatus.Submitted,
+            startAt: fixedNow.UtcDateTime.AddHours(6),
+            isNeedAd: false,
+            timeProvider: timeProvider);
+        var offer = harness.Transport.TransportOffer!;
+        offer.InstantBookEnabled = true;
+        offer.InstantBookVerifiedOnly = false;
+        offer.Price = 15m;
+        harness.UnitOfWork.TransportOfferRepo.OfferForUpdate = offer;
+        harness.UnitOfWork.TransportRepo.OverlappingUserIds.Add(harness.PassengerId);
+
+        var customService = new TransportService(
+            harness.UnitOfWork,
+            harness.Notifications,
+            harness.Realtime,
+            timeProvider: timeProvider,
+            scheduleConflictOptions: new ScheduleConflictOptions { DepartureWindow = TimeSpan.FromMinutes(90) });
+
+        var result = await customService.RequestForOfferAsync(
+            offer.Id,
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m },
+            harness.PassengerId);
+
+        result.Outcome.Should().Be(ServiceOutcome.Success);
+        result.Data!.Status.Should().Be("Submitted");
+        result.Data.InstantBookFallback.Should().BeTrue();
+        result.Data.InstantBookFallbackReason.Should().Be("ScheduleConflict");
+        harness.UnitOfWork.TransportRepo.OverlapChecks.Should().ContainSingle(c =>
+            c.UserId == harness.PassengerId
+            && c.StartAtUtc == offer.StartAt
+            && c.ConflictWindow == TimeSpan.FromMinutes(90)
+            && c.ExcludeOfferIdForDriver == null);
+    }
+
     private static TestHarness CreateMatchHarness(
         ETransportStatus initialStatus,
         DateTime? startAt,
@@ -1136,6 +1241,8 @@ public class TransportServiceTests
 
     private sealed class StubTransportOfferRepository : ITransportOfferRepository
     {
+        public TransportOffer? OfferForUpdate { get; set; }
+
         public Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, int page, int pageSize, AdFilterParams? filter = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, int page, int pageSize, AdFilterParams? filter, Guid? excludeUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<int> CountActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, AdFilterParams? filter = null, Guid? excludeUserId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -1144,10 +1251,11 @@ public class TransportServiceTests
         public Task<IReadOnlyList<TransportAdListModel>> GetLatestActiveAdsAsync(int count, Guid? viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<TransportOfferModel?> GetDtoByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<TransportOffer?> GetActiveEntityByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<TransportOffer?> GetActiveEntityForUpdateAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportOffer?> GetActiveEntityForUpdateAsync(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult(OfferForUpdate?.Id == id ? OfferForUpdate : null);
         public Task<TransportOffer?> GetActiveEntityForDeleteAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<TransportOffer?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task LockForUpdateAsync(TransportOffer offer, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task LockForUpdateAsync(TransportOffer offer, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task<TransportOffer?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<TransportOffer>> GetFutureByScheduleForDeleteAsync(Guid scheduleId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<TransportOffer>> GetFutureOpenAdsForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -1162,6 +1270,7 @@ public class TransportServiceTests
     private sealed class StubTransportRepository(Transport transport) : ITransportRepository
     {
         private readonly object _reminderSync = new();
+        private Transport? _addedTransport;
         public int LockCalls { get; private set; }
         public int TransitionCalls { get; private set; }
         public bool RejectTransition { get; set; }
@@ -1169,6 +1278,9 @@ public class TransportServiceTests
         public IReadOnlyList<BookedSegmentInfo> AcceptedSegments { get; set; } = [];
         public int LateCancellationCountInWindow { get; set; }
         public DateTime? LastLateCancelWindowStartUtc { get; private set; }
+        public HashSet<Guid> OverlappingUserIds { get; } = [];
+        public HashSet<(Guid DriverId, Guid OfferId)> ExcludedDriverOffers { get; } = [];
+        public List<(Guid UserId, DateTime StartAtUtc, TimeSpan ConflictWindow, Guid? ExcludeOfferIdForDriver)> OverlapChecks { get; } = [];
 
         public Task<Transport?> GetByIdForDecisionAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult<Transport?>(id == transport.Id ? transport : null);
@@ -1243,28 +1355,33 @@ public class TransportServiceTests
 
         public Task<TransportMatchModel?> GetMatchDtoByIdAsync(Guid id, Guid viewerUserId, CancellationToken cancellationToken = default)
         {
-            if (id != transport.Id)
+            var match = id == transport.Id
+                ? transport
+                : _addedTransport?.Id == id
+                    ? _addedTransport
+                    : null;
+            if (match == null)
             {
                 return Task.FromResult<TransportMatchModel?>(null);
             }
 
             return Task.FromResult<TransportMatchModel?>(new TransportMatchModel
             {
-                Id = transport.Id,
-                TransportNeedId = transport.TransportNeedId,
-                TransportOfferId = transport.TransportOfferId,
-                SubmitterUserId = transport.UserId,
-                Status = transport.Status.ToString(),
-                PersonCount = transport.TransportNeed?.PersonCount ?? 0,
-                AvailableSeatCount = transport.TransportOffer?.AvailableSeatCount ?? 0,
-                Price = transport.TransportNeed?.IsAd == true
-                    ? (transport.TransportOffer?.Price ?? 0)
-                    : (transport.TransportNeed?.Price ?? 0),
-                Description = transport.TransportNeed?.IsAd == true
-                    ? transport.TransportOffer?.Description
-                    : transport.TransportNeed?.Description,
-                CancellationReason = transport.CancellationReason,
-                NoShowReason = transport.NoShowReason
+                Id = match.Id,
+                TransportNeedId = match.TransportNeedId,
+                TransportOfferId = match.TransportOfferId,
+                SubmitterUserId = match.UserId,
+                Status = match.Status.ToString(),
+                PersonCount = match.TransportNeed?.PersonCount ?? 0,
+                AvailableSeatCount = match.TransportOffer?.AvailableSeatCount ?? 0,
+                Price = match.TransportNeed?.IsAd == true
+                    ? (match.TransportOffer?.Price ?? 0)
+                    : (match.TransportNeed?.Price ?? 0),
+                Description = match.TransportNeed?.IsAd == true
+                    ? match.TransportOffer?.Description
+                    : match.TransportNeed?.Description,
+                CancellationReason = match.CancellationReason,
+                NoShowReason = match.NoShowReason
             });
         }
 
@@ -1298,8 +1415,23 @@ public class TransportServiceTests
                 transport.TransportNeed.IsAd));
         }
         public Task<TransportReviewAccessInfo?> GetReviewAccessInfoAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<bool> HasActiveSubmissionForOfferAsync(Guid offerId, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> HasActiveSubmissionForNeedAsync(Guid needId, Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<bool> HasActiveSubmissionForOfferAsync(Guid offerId, Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<bool> HasOverlappingAcceptedMatchAsync(
+            Guid userId,
+            DateTime startAtUtc,
+            TimeSpan conflictWindow,
+            Guid? excludeOfferIdForDriver = null,
+            CancellationToken cancellationToken = default)
+        {
+            OverlapChecks.Add((userId, startAtUtc, conflictWindow, excludeOfferIdForDriver));
+            if (excludeOfferIdForDriver.HasValue && ExcludedDriverOffers.Contains((userId, excludeOfferIdForDriver.Value)))
+            {
+                return Task.FromResult(false);
+            }
+
+            return Task.FromResult(OverlappingUserIds.Contains(userId));
+        }
         public Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(Guid userId, int page, int pageSize, bool includePast = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ConversationsResponse> GetConversationsPagedAsync(Guid userId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<OfferBroadcastInfo?> GetOfferBroadcastInfoAsync(Guid offerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -1449,7 +1581,16 @@ public class TransportServiceTests
         public Task<TransportCalendarExportInfo?> GetCalendarExportInfoAsync(Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<TransportShareAccessInfo?> GetShareAccessInfoAsync(Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<DueDepartureReminderCandidate>> GetAcceptedRidesForDepartureRemindersAsync(DateTime minStartAtUtc, DateTime maxStartAtUtc, int batchSize, DateTime? afterStartAtUtc = null, Guid? afterTransportId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Transport Add(Transport entity) => throw new NotSupportedException();
+        public Transport Add(Transport entity)
+        {
+            if (entity.Id == Guid.Empty)
+            {
+                entity.Id = Guid.NewGuid();
+            }
+
+            _addedTransport = entity;
+            return entity;
+        }
 
         public Task<PagedResult<ScheduleItemModel>> GetSchedulePagedAsync(Guid userId, int page, int pageSize, bool includePast = false, ScheduleTimeframeFilter? timeframe = null, ScheduleStatusFilter? status = null, bool needsReview = false, CancellationToken cancellationToken = default)
         {

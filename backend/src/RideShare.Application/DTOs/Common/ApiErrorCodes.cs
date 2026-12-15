@@ -16,6 +16,7 @@ public static class ApiErrorCodes
     public const string NotFound = "not_found";
     public const string MethodNotAllowed = "method_not_allowed";
     public const string Conflict = "conflict";
+    public const string ScheduleConflict = "schedule_conflict";
     public const string AlreadyAccepted = "already_accepted";
     public const string AlreadyDeclined = "already_declined";
     public const string AlreadyCancelled = "already_cancelled";
@@ -51,6 +52,7 @@ public sealed record ApiErrorCode
     public static readonly ApiErrorCode NotFound = new(ApiErrorCodes.NotFound);
     public static readonly ApiErrorCode MethodNotAllowed = new(ApiErrorCodes.MethodNotAllowed);
     public static readonly ApiErrorCode Conflict = new(ApiErrorCodes.Conflict);
+    public static readonly ApiErrorCode ScheduleConflict = new(ApiErrorCodes.ScheduleConflict);
     public static readonly ApiErrorCode AlreadyAccepted = new(ApiErrorCodes.AlreadyAccepted);
     public static readonly ApiErrorCode AlreadyDeclined = new(ApiErrorCodes.AlreadyDeclined);
     public static readonly ApiErrorCode AlreadyCancelled = new(ApiErrorCodes.AlreadyCancelled);

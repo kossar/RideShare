@@ -567,9 +567,9 @@ public class UserBlockIntegrationTests : IClassFixture<RideShareWebApplicationFa
         var completedOffer = await CreateTestOfferAsync(alice, "Tallinn", "Narva", daysAhead: 4);
         var unmatchedOffer = await CreateTestOfferAsync(alice, "Tallinn", "Pärnu", daysAhead: 5);
 
-        var acceptedNeed = await CreateTestNeedAsync(alice, "Tartu", "Tallinn", daysAhead: 3);
-        var completedNeed = await CreateTestNeedAsync(alice, "Narva", "Tallinn", daysAhead: 4);
-        var unmatchedNeed = await CreateTestNeedAsync(alice, "Pärnu", "Tallinn", daysAhead: 5);
+        var acceptedNeed = await CreateTestNeedAsync(alice, "Tartu", "Tallinn", daysAhead: 6);
+        var completedNeed = await CreateTestNeedAsync(alice, "Narva", "Tallinn", daysAhead: 7);
+        var unmatchedNeed = await CreateTestNeedAsync(alice, "Pärnu", "Tallinn", daysAhead: 8);
 
         // Create and accept matches on acceptedOffer, completedOffer, acceptedNeed, completedNeed
         var reqAcceptedResp = await bob.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{acceptedOffer.Id}", new RequestForOfferRequest

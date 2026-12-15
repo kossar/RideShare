@@ -448,7 +448,7 @@ public class MatchCascadeAndGuardrailsTests : IClassFixture<RideShareWebApplicat
         })).Content.ReadFromJsonAsync<TransportMatchModel>();
         (await driverClient.PostAsync($"api/v1/Transports/{completedMatch!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
 
-        var noShowNeed = await (await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", BuildNeedRequest(startAt: baseNow.AddHours(6))))
+        var noShowNeed = await (await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", BuildNeedRequest(startAt: baseNow.AddHours(9))))
             .Content.ReadFromJsonAsync<TransportNeedModel>();
         var noShowMatch = await (await driverClient.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{noShowNeed!.Id}", new OfferForNeedRequest
         {
