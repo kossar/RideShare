@@ -472,6 +472,7 @@
       "editDialogDescription": "Muudad olulisi andmeid kuulutusel, millel on juba aktiivseid osalejaid. Kas oled kindel, et soovid muudatused salvestada?",
       "editAffectedMatchesWarning_one": "{{count}} eelseisva aktiivse sõidubroneeringu osapoolt teavitatakse nendest muudatustest.",
       "editAffectedMatchesWarning_other": "{{count}} eelseisva aktiivse sõidubroneeringu osapooli teavitatakse nendest muudatustest.",
+      "editAgreedFareNote": "Olemasolevate broneeringutega reisijatele jääb kehtima kokkulepitud hind; hinnamuudatused kehtivad ainult uutele taotlustele.",
       "deletedSuccess": "Kuulutus on kustutatud.",
       "copyLink": "Kopeeri link",
       "linkCopied": "Kuulutuse link on lõikelauale kopeeritud.",
@@ -502,6 +503,8 @@
       "personCount": "Inimeste arv",
       "availableSeatCount": "Vabade kohtade arv",
       "availableSeatsShort": "Vabu kohti",
+      "occupiedSeatsMinHint_one": "Hetkel hõivatud {{count}} koht (miinimum {{min}})",
+      "occupiedSeatsMinHint_other": "Hetkel hõivatud {{count}} kohta (miinimum {{min}})",
       "price": "Hind",
       "pricePerSeat": "Hind koha kohta",
       "pricePerSeatValue": "{{price}} € / koht",
@@ -572,7 +575,8 @@
       "manifestOccupancy": "{{occupied}} / {{total}} kohta hõivatud",
       "moveUp": "Liiguta peatus üles",
       "moveDown": "Liiguta peatus alla",
-      "removeStop": "Eemalda peatus"
+      "removeStop": "Eemalda peatus",
+      "lockedByBooking": "Broneeringuga lukustatud"
     },
     "instantBook": {
       "badge": "Kiirbroneerimine",
@@ -930,6 +934,10 @@
     "seatCountNumber": "Kohtade arv peab olema number",
     "seatCountMin": "Kohti peab olema vähemalt {{min}}",
     "availableSeatsMin": "Vabade kohtade arv peab olema vähemalt 1",
+    "availableSeatsOccupiedMin_one": "Peab olema vähemalt {{min}} ({{count}} koht on juba broneeritud)",
+    "availableSeatsOccupiedMin_other": "Peab olema vähemalt {{min}} ({{count}} kohta on juba broneeritud)",
+    "bookedStopsRemoved": "Aktiivsete broneeringutega vahepeatusi ei saa eemaldada.",
+    "bookedStopsReordered": "Aktiivsete broneeringutega vahepeatuste järjekorda ei saa omavahel vahetada.",
     "priceNumber": "Hind peab olema number",
     "priceNonNegative": "Hind ei saa olla negatiivne",
     "paymentMethodRequired": "Vali vähemalt üks makseviis, kui hind on suurem kui 0",

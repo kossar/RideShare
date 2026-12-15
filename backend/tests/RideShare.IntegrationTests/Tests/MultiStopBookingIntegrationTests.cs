@@ -874,4 +874,112 @@ public class MultiStopBookingIntegrationTests : IClassFixture<RideShareWebApplic
         globalSearch!.Items.Select(i => i.Id).Should().NotContain(offerA.Id);
         globalSearch.Items.Select(i => i.Id).Should().NotContain(offerC.Id);
     }
+
+    [Fact]
+    public async Task OfferDetail_ExposesOwnerOnlyBookedStopIds_ForSubmittedAndAcceptedMatchesOnly()
+    {
+        var driverClient = CreateClient();
+        var driverJwt = await RegisterAsync(driverClient, "Driver", $"ms-bookedids-drv-{Guid.NewGuid():N}@test.ee");
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverJwt);
+
+        var passAClient = CreateClient();
+        var passAJwt = await RegisterAsync(passAClient, "Alice", $"ms-bookedids-a-{Guid.NewGuid():N}@test.ee");
+        passAClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passAJwt);
+
+        var passBClient = CreateClient();
+        var passBJwt = await RegisterAsync(passBClient, "Bob", $"ms-bookedids-b-{Guid.NewGuid():N}@test.ee");
+        passBClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passBJwt);
+
+        var anonClient = CreateClient();
+        var departure = DateTime.UtcNow.AddDays(27);
+
+        var createResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Viru 1",
+                Latitude = 59.4370,
+                Longitude = 24.7536
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tartu",
+                Address = "Raekoja 1",
+                Latitude = 58.3780,
+                Longitude = 26.7290
+            },
+            StopLocations =
+            [
+                new StopLocationModel { OrderIndex = 0, City = "Kose", Address = "Kesk 1" },
+                new StopLocationModel { OrderIndex = 1, City = "Paide", Address = "Keskväljak 2" },
+                new StopLocationModel { OrderIndex = 2, City = "Põltsamaa", Address = "Jõe 3" }
+            ],
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "404BKD" },
+            AvailableSeatCount = 2,
+            Price = 20m,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            InstantBookEnabled = false,
+            StartAt = departure
+        });
+        createResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = (await createResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        var koseId = offer.StopLocations![0].Id!.Value;
+        var paideId = offer.StopLocations[1].Id!.Value;
+
+        // Before any matches: owner sees empty BookedStopIds, non-owners/anonymous see null
+        var initialOwner = await driverClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        initialOwner!.IsOwner.Should().BeTrue();
+        initialOwner.BookedStopIds.Should().NotBeNull().And.BeEmpty();
+
+        var initialAnon = await anonClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        initialAnon!.IsOwner.Should().BeFalse();
+        initialAnon.BookedStopIds.Should().BeNull();
+
+        // Alice submits a request Tallinn -> Kose (Submitted)
+        var aliceReqResp = await passAClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            DropoffStopId = koseId
+        });
+        aliceReqResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var aliceMatch = (await aliceReqResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        aliceMatch.Status.Should().Be("Submitted");
+
+        var afterSubmitOwner = await driverClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        afterSubmitOwner!.BookedStopIds.Should().Equal([koseId]);
+
+        // Even the submitting passenger and other users must not see BookedStopIds
+        var afterSubmitAlice = await passAClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        afterSubmitAlice!.BookedStopIds.Should().BeNull();
+        var afterSubmitBob = await passBClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        afterSubmitBob!.BookedStopIds.Should().BeNull();
+
+        // Driver accepts Alice's match (Accepted) and Bob submits Paide -> Tartu (Submitted)
+        (await driverClient.PostAsync($"api/v1/Transports/{aliceMatch.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var bobReqResp = await passBClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            PickupStopId = paideId
+        });
+        bobReqResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var bobMatch = (await bobReqResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        var mixedOwner = await driverClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        mixedOwner!.BookedStopIds.Should().Equal([koseId, paideId]);
+
+        // Accepted passenger and anonymous still do not receive BookedStopIds
+        var mixedAlice = await passAClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        mixedAlice!.BookedStopIds.Should().BeNull();
+        var mixedAnon = await anonClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        mixedAnon!.BookedStopIds.Should().BeNull();
+
+        // Declining Bob's match removes Paide from BookedStopIds while keeping Kose
+        (await driverClient.PostAsync($"api/v1/Transports/{bobMatch.Id}/decline", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var afterDeclineOwner = await driverClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        afterDeclineOwner!.BookedStopIds.Should().Equal([koseId]);
+    }
 }

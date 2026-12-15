@@ -1243,6 +1243,41 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             dto.LegRemainingSeatCounts = legRemaining.ToList();
             dto.RemainingSeatCount = legRemaining.Length > 0 ? legRemaining.Min() : dto.AvailableSeatCount;
 
+            if (isOwner)
+            {
+                var activeStopPairs = await ReadOnlyQueryableFor<Transport>()
+                    .Where(t => t.TransportOfferId == id
+                                && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted)
+                                && t.TransportNeed != null
+                                && !t.TransportNeed.IsDeleted
+                                && (t.PickupStopId != null || t.DropoffStopId != null))
+                    .Select(t => new { t.PickupStopId, t.DropoffStopId })
+                    .ToListAsync(cancellationToken);
+
+                var bookedStopSet = new HashSet<Guid>();
+                foreach (var pair in activeStopPairs)
+                {
+                    if (pair.PickupStopId.HasValue)
+                    {
+                        bookedStopSet.Add(pair.PickupStopId.Value);
+                    }
+
+                    if (pair.DropoffStopId.HasValue)
+                    {
+                        bookedStopSet.Add(pair.DropoffStopId.Value);
+                    }
+                }
+
+                dto.BookedStopIds = stopInfos
+                    .Where(s => s.Id != Guid.Empty && bookedStopSet.Contains(s.Id))
+                    .Select(s => s.Id)
+                    .ToList();
+            }
+            else
+            {
+                dto.BookedStopIds = null;
+            }
+
             var activePassengerRows = confirmedRows
                 .Where(r => r.HasActiveUser)
                 .ToList();

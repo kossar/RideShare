@@ -34,6 +34,7 @@ public class TransportOfferModel
     public bool IsOwner { get; set; }
     public bool ContactUnlocked { get; set; }
     public int ActiveMatchCount { get; set; }
+    public List<Guid>? BookedStopIds { get; set; }
     public PosterContactModel? Poster { get; set; }
     public List<ConfirmedPassengerModel>? ConfirmedPassengers { get; set; }
     public bool? HasBlockedCoPassenger { get; set; }

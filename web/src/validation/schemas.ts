@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import { z } from "zod";
 import type { ReportCategory } from "../api/types";
 import { areWizardLocationsIdentical } from "../helpers/adWizardHelpers";
+import { validateBookedStopsIntegrity } from "../helpers/multiStopHelpers";
 import { ValidationInitializer } from "../helpers/ValidationInitializer";
 import i18n from "../i18n";
 import type {
@@ -337,7 +338,21 @@ export function validateStopLocations(
   return { valid, rowErrors };
 }
 
-export function createEditAdSchema(isNeed: boolean, t: TFunction = defaultT) {
+export function createEditAdSchema(
+  isNeed: boolean,
+  t: TFunction = defaultT,
+  minEditableSeats = 1,
+  orderedBookedStopIds: ReadonlyArray<string> = []
+) {
+  const effectiveMinCount = !isNeed && minEditableSeats > 1 ? minEditableSeats : 1;
+  const countMinMessage =
+    !isNeed && minEditableSeats > 1
+      ? t("validation.availableSeatsOccupiedMin", {
+          count: minEditableSeats,
+          min: minEditableSeats,
+        })
+      : t("validation.countMin");
+
   return z
     .object({
       startLocationId: z.string().optional(),
@@ -359,7 +374,7 @@ export function createEditAdSchema(isNeed: boolean, t: TFunction = defaultT) {
       count: z
         .number({ message: t("validation.countNumber") })
         .int()
-        .min(1, t("validation.countMin"))
+        .min(effectiveMinCount, countMinMessage)
         .max(50),
       price: z
         .number({ message: t("validation.priceNumber") })
@@ -431,6 +446,28 @@ export function createEditAdSchema(isNeed: boolean, t: TFunction = defaultT) {
     .refine((data) => isNeed || data.price <= 0 || (data.acceptedPaymentMethods?.length ?? 0) > 0, {
       message: t("validation.paymentMethodRequired"),
       path: ["acceptedPaymentMethods"],
+    })
+    .superRefine((data, ctx) => {
+      if (isNeed || orderedBookedStopIds.length === 0) {
+        return;
+      }
+      const violation = validateBookedStopsIntegrity(
+        data.stopLocations ?? [],
+        orderedBookedStopIds
+      );
+      if (violation === "removed") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: t("validation.bookedStopsRemoved"),
+          path: ["stopLocations"],
+        });
+      } else if (violation === "reordered") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: t("validation.bookedStopsReordered"),
+          path: ["stopLocations"],
+        });
+      }
     });
 }
 

@@ -36,6 +36,7 @@ import {
   formatLocationLabel,
   formatVehicleTitle,
 } from "../../helpers/adWizardHelpers";
+import { computeOfferEditSeatFloor, getOrderedBookedStopIds } from "../../helpers/multiStopHelpers";
 import { normalizeLanguage } from "../../i18n";
 import { BaseService } from "../../services/BaseService";
 import { createEditAdSchema, type EditAdFormValues } from "../../validation/schemas";
@@ -123,7 +124,25 @@ const AdEditForm = ({ ad, isNeed, onSave, onCancel }: AdEditFormProps) => {
   const { t, i18n } = useTranslation();
   const { auth } = useContext(AppContext);
   const dateLocale = normalizeLanguage(i18n.language) === "en" ? enUS : et;
-  const schema = useMemo(() => createEditAdSchema(isNeed, t), [isNeed, t]);
+  const offerAd = !isNeed ? (ad as TransportOfferModel) : null;
+  const { occupiedSeats, minEditableSeats } = useMemo(
+    () =>
+      offerAd ? computeOfferEditSeatFloor(offerAd) : { occupiedSeats: 0, minEditableSeats: 1 },
+    [offerAd]
+  );
+  const bookedStopIds = useMemo(
+    () => offerAd?.bookedStopIds?.filter((id): id is string => Boolean(id)) ?? [],
+    [offerAd?.bookedStopIds]
+  );
+  const originalBookedStopOrder = useMemo(
+    () => (offerAd ? getOrderedBookedStopIds(offerAd) : []),
+    [offerAd]
+  );
+
+  const schema = useMemo(
+    () => createEditAdSchema(isNeed, t, minEditableSeats, originalBookedStopOrder),
+    [isNeed, t, minEditableSeats, originalBookedStopOrder]
+  );
 
   const [savedLocations, setSavedLocations] = useState<LocationModel[]>([]);
   const [savedVehicles, setSavedVehicles] = useState<VehicleModel[]>([]);
@@ -252,6 +271,9 @@ const AdEditForm = ({ ad, isNeed, onSave, onCancel }: AdEditFormProps) => {
         priceError: item?.priceFromStart?.message,
       }))
     : [];
+  const stopListError =
+    errors.stopLocations?.message ??
+    (errors.stopLocations as { root?: { message?: string } } | undefined)?.root?.message;
 
   const prevAdRef = useRef<{ ad: TransportNeedModel | TransportOfferModel; isNeed: boolean }>({
     ad,
@@ -639,10 +661,19 @@ const AdEditForm = ({ ad, isNeed, onSave, onCancel }: AdEditFormProps) => {
             required
             type="number"
             label={isNeed ? t("ads.fields.personCount") : t("ads.fields.availableSeatCount")}
+            inputProps={{ min: !isNeed ? minEditableSeats : 1, max: 50 }}
             fullWidth
             size="small"
             error={Boolean(errors.count)}
-            helperText={errors.count?.message}
+            helperText={
+              errors.count?.message ??
+              (!isNeed && occupiedSeats > 0
+                ? t("ads.fields.occupiedSeatsMinHint", {
+                    count: occupiedSeats,
+                    min: minEditableSeats,
+                  })
+                : undefined)
+            }
             {...register("count", { valueAsNumber: true })}
           />
         </Grid>
@@ -778,6 +809,8 @@ const AdEditForm = ({ ad, isNeed, onSave, onCancel }: AdEditFormProps) => {
               <StopLocationsEditor
                 stops={stopLocations}
                 errors={stopRowErrors}
+                bookedStopIds={bookedStopIds}
+                listError={stopListError}
                 onChange={(nextStops) =>
                   setValue("stopLocations", nextStops, { shouldDirty: true, shouldValidate: true })
                 }
