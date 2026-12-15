@@ -1247,5 +1247,31 @@
     "publicUnavailable": "This trip safety link is invalid, revoked, or has expired.",
     "publicUnavailableHint": "Ask the ride participant to share an updated link if the trip is still active.",
     "publicLoadFailed": "Failed to load trip safety details."
+  },
+  "repeatRide": {
+    "rideAgain": "Ride again",
+    "postReturnTrip": "Post return trip",
+    "dialogTitle": "Repeat ride",
+    "dialogTitleReturn": "Post return trip",
+    "dialogDescription": "Creates a new active listing from your saved route without changing past trips or matches.",
+    "departureLabel": "New departure date & time",
+    "reverseRouteLabel": "Reverse route (return trip)",
+    "copyStopsLabel": "Copy intermediate stops",
+    "reversedStopsHint": "Stops will be reversed in order with departure offsets and segment fares cleared for you to adjust if needed.",
+    "submitButton": "Create listing",
+    "submitSuccess": "New ride listing created.",
+    "submitFailed": "Could not clone this ride listing.",
+    "startAtRequired": "Please choose a departure date and time.",
+    "startAtFuture": "Departure time must be in the future.",
+    "frequentRoutesTitle": "Repeat a recent route",
+    "frequentRoutesSubtitle": "1-tap re-post or return trip from your past rides",
+    "frequentRouteRoleDriver": "Driver",
+    "frequentRouteRolePassenger": "Passenger",
+    "frequentRouteTrips_one": "{{count}} trip",
+    "frequentRouteTrips_other": "{{count}} trips",
+    "frequentRouteMeta": "{{price}} € · {{seats}} {{unit}}"
+  },
+  "trust": {
+    "rodeTogetherBefore": "Rode together {{count}}x before"
   }
 }

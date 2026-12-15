@@ -106,20 +106,16 @@ public class TransportOfferService : ITransportOfferService
 
     public async Task<ServiceResult<TransportOfferModel>> CreateResultAsync(CreateUpdateTransportOfferModel model, Guid userId, CancellationToken cancellationToken = default)
     {
-        if (!await _unitOfWork.Users.IsEmailConfirmedAsync(userId, cancellationToken))
-        {
-            return ServiceResult.Forbidden<TransportOfferModel>(
-                "You must verify your email address before posting a ride offer.",
-                ApiErrorCode.EmailVerificationRequired);
-        }
-
         var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
-        var cooldownUntil = await _unitOfWork.Users.GetNoShowCooldownUntilAsync(userId, cancellationToken);
-        if (NoShowPolicyHelper.IsCooldownActive(cooldownUntil, utcNow))
+        var eligibilityError = await AdReferenceHelper.ValidateAdPostingEligibilityAsync<TransportOfferModel>(
+            _unitOfWork,
+            userId,
+            utcNow,
+            "You must verify your email address before posting a ride offer.",
+            cancellationToken);
+        if (eligibilityError != null)
         {
-            return ServiceResult.Forbidden<TransportOfferModel>(
-                NoShowPolicyHelper.FormatCooldownRestrictionMessage(cooldownUntil!.Value),
-                ApiErrorCode.NoShowCooldown);
+            return eligibilityError;
         }
 
         var created = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
@@ -249,49 +245,152 @@ public class TransportOfferService : ITransportOfferService
 
         if (model.IsAd && created.MatchOccurrences != null)
         {
-            var originCity = created.Dto.StartLocation?.City ?? string.Empty;
-            var destinationCity = created.Dto.DestinationLocation?.City ?? string.Empty;
-            var stopLocations = (created.Dto.StopLocations ?? [])
-                .OrderBy(s => s.OrderIndex)
-                .Select(s => new RouteStopInfo(
-                    s.Id ?? Guid.Empty,
-                    s.OrderIndex,
-                    s.City,
-                    s.Address,
-                    s.Latitude,
-                    s.Longitude,
-                    s.EstimatedOffsetMinutes,
-                    s.PriceFromStart))
-                .ToList();
-            try
-            {
-                await _savedAlertService.NotifyMatchingAlertsAsync(
-                    new AlertMatchContext(
-                        EAlertAdType.Offer,
-                        userId,
-                        originCity,
-                        destinationCity,
-                        model.Price,
-                        model.AvailableSeatCount,
-                        created.MatchOccurrences,
-                        RidePreferenceHelper.ParseNullableLuggageSize(model.LuggageSize),
-                        model.PetsAllowed,
-                        model.SmokingAllowed,
-                        model.FlexiblePickup,
-                        created.Dto.StartLocation?.Latitude,
-                        created.Dto.StartLocation?.Longitude,
-                        created.Dto.DestinationLocation?.Latitude,
-                        created.Dto.DestinationLocation?.Longitude,
-                        stopLocations),
-                    CancellationToken.None);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Saved alert matching failed for created transport offer {TransportOfferId}.", created.Dto.Id);
-            }
+            await NotifyMatchingAlertsForOfferAsync(created.Dto, userId, created.MatchOccurrences);
         }
 
         return ServiceResult.Ok(created.Dto);
+    }
+
+    public async Task<ServiceResult<TransportOfferModel>> CloneAsync(
+        Guid id,
+        CloneTransportAdRequest request,
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+        var eligibilityError = await AdReferenceHelper.ValidateAdPostingEligibilityAsync<TransportOfferModel>(
+            _unitOfWork,
+            userId,
+            utcNow,
+            "You must verify your email address before posting a ride offer.",
+            cancellationToken);
+        if (eligibilityError != null)
+        {
+            return eligibilityError;
+        }
+
+        var normalizedStartAt = AdFilterParams.ToUtc(request.StartAt);
+        if (normalizedStartAt <= utcNow)
+        {
+            return ServiceResult.BadRequest<TransportOfferModel>(
+                "Departure time must be in the future.",
+                ApiErrorCode.ValidationFailed);
+        }
+
+        var cloned = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var source = await _unitOfWork.TransportOffers.GetByIdForCloneAsync(id, ct);
+            if (source == null)
+            {
+                return (
+                    Dto: (TransportOfferModel?)null,
+                    Error: ServiceResult.NotFound<TransportOfferModel>("Ride offer listing not found."));
+            }
+
+            if (source.UserId != userId)
+            {
+                return (
+                    Dto: (TransportOfferModel?)null,
+                    Error: ServiceResult.Forbidden<TransportOfferModel>("You can only clone your own ride offer listings."));
+            }
+
+            if (source.StartLocation == null || source.DestinationLocation == null || source.Vehicle == null)
+            {
+                return (
+                    Dto: (TransportOfferModel?)null,
+                    Error: ServiceResult.BadRequest<TransportOfferModel>("Source listing is missing required route or vehicle details."));
+            }
+
+            var targetSourceStart = request.ReverseRoute ? source.DestinationLocation : source.StartLocation;
+            var targetSourceDest = request.ReverseRoute ? source.StartLocation : source.DestinationLocation;
+
+            var (startLocationId, startLocationSnapshot) = AdReferenceHelper.ResolveClonedLocation(targetSourceStart, userId);
+            var (destLocationId, destLocationSnapshot) = AdReferenceHelper.ResolveClonedLocation(targetSourceDest, userId);
+            var (vehicleId, vehicleSnapshot) = AdReferenceHelper.ResolveClonedVehicle(source.Vehicle, userId);
+
+            var entity = source.CloneAsActiveAd(
+                userId,
+                normalizedStartAt,
+                request.ReverseRoute,
+                request.CopyStopLocations,
+                startLocationId,
+                startLocationSnapshot,
+                destLocationId,
+                destLocationSnapshot,
+                vehicleId,
+                vehicleSnapshot);
+
+            var added = _unitOfWork.TransportOffers.Add(entity);
+            await _unitOfWork.SaveChangesAsync(ct);
+
+            var dto = await _unitOfWork.TransportOffers.GetDtoByIdAsync(added.Id, userId, ct)
+                      ?? added.ToDto();
+            return (Dto: (TransportOfferModel?)dto, Error: (ServiceResult<TransportOfferModel>?)null);
+        }, cancellationToken);
+
+        if (cloned.Error != null)
+        {
+            return cloned.Error;
+        }
+
+        if (cloned.Dto == null)
+        {
+            return ServiceResult.NotFound<TransportOfferModel>("Ride offer listing not found.");
+        }
+
+        await NotifyMatchingAlertsForOfferAsync(
+            cloned.Dto,
+            userId,
+            [new AlertMatchOccurrence(cloned.Dto.Id, cloned.Dto.StartAt)]);
+
+        return ServiceResult.Ok(cloned.Dto);
+    }
+
+    private async Task NotifyMatchingAlertsForOfferAsync(
+        TransportOfferModel dto,
+        Guid userId,
+        List<AlertMatchOccurrence> matchOccurrences)
+    {
+        var originCity = dto.StartLocation?.City ?? string.Empty;
+        var destinationCity = dto.DestinationLocation?.City ?? string.Empty;
+        var stopLocations = (dto.StopLocations ?? [])
+            .OrderBy(s => s.OrderIndex)
+            .Select(s => new RouteStopInfo(
+                s.Id ?? Guid.Empty,
+                s.OrderIndex,
+                s.City,
+                s.Address,
+                s.Latitude,
+                s.Longitude,
+                s.EstimatedOffsetMinutes,
+                s.PriceFromStart))
+            .ToList();
+        try
+        {
+            await _savedAlertService.NotifyMatchingAlertsAsync(
+                new AlertMatchContext(
+                    EAlertAdType.Offer,
+                    userId,
+                    originCity,
+                    destinationCity,
+                    dto.Price,
+                    dto.AvailableSeatCount,
+                    matchOccurrences,
+                    RidePreferenceHelper.ParseNullableLuggageSize(dto.LuggageSize),
+                    dto.PetsAllowed,
+                    dto.SmokingAllowed,
+                    dto.FlexiblePickup,
+                    dto.StartLocation?.Latitude,
+                    dto.StartLocation?.Longitude,
+                    dto.DestinationLocation?.Latitude,
+                    dto.DestinationLocation?.Longitude,
+                    stopLocations),
+                CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Saved alert matching failed for created transport offer {TransportOfferId}.", dto.Id);
+        }
     }
 
     public async Task<ServiceResult> UpdateAsync(Guid id, UpdateTransportOfferRequest model, Guid userId, CancellationToken cancellationToken = default)

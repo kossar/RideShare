@@ -623,6 +623,15 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
             }
         }
 
+        if (dto != null && hasViewer && dto.UserId != viewerId)
+        {
+            dto.PriorCompletedRidesWithViewer = await UserReliabilityQueryHelper.GetPriorCompletedRidesCountAsync(
+                DbContext,
+                viewerId,
+                dto.UserId,
+                cancellationToken);
+        }
+
         return dto;
     }
 
@@ -652,6 +661,14 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
             .Include(tn => tn.StartLocation)
             .Include(tn => tn.DestinationLocation)
             .FirstOrDefaultAsync(tn => tn.IsAd && tn.Id == id && tn.UserId == userId, cancellationToken);
+    }
+
+    public Task<TransportNeed?> GetByIdForCloneAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return ReadOnlyQueryable
+            .Include(tn => tn.StartLocation)
+            .Include(tn => tn.DestinationLocation)
+            .FirstOrDefaultAsync(tn => tn.Id == id, cancellationToken);
     }
 
     public async Task LockForUpdateAsync(TransportNeed need, CancellationToken cancellationToken = default)

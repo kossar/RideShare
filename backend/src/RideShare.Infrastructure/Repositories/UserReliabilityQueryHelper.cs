@@ -488,4 +488,124 @@ internal static class UserReliabilityQueryHelper
             }
         }
     }
+
+    public static async Task<int> GetPriorCompletedRidesCountAsync(
+        AppDbContext dbContext,
+        Guid viewerUserId,
+        Guid counterpartUserId,
+        CancellationToken cancellationToken = default)
+    {
+        if (viewerUserId == Guid.Empty
+            || counterpartUserId == Guid.Empty
+            || viewerUserId == counterpartUserId)
+        {
+            return 0;
+        }
+
+        return await dbContext.Transports
+            .AsNoTracking()
+            .Where(t => !t.IsDeleted
+                        && t.Status == ETransportStatus.Completed
+                        && t.TransportNeed != null
+                        && t.TransportOffer != null
+                        && ((t.TransportNeed.UserId == viewerUserId && t.TransportOffer.UserId == counterpartUserId)
+                            || (t.TransportNeed.UserId == counterpartUserId && t.TransportOffer.UserId == viewerUserId)))
+            .CountAsync(cancellationToken);
+    }
+
+    public static async Task<IReadOnlyDictionary<Guid, int>> GetPriorCompletedRidesCountsAsync(
+        AppDbContext dbContext,
+        Guid viewerUserId,
+        IReadOnlyCollection<Guid> counterpartUserIds,
+        CancellationToken cancellationToken = default)
+    {
+        var distinctCounterparts = counterpartUserIds
+            .Where(id => id != Guid.Empty && id != viewerUserId)
+            .Distinct()
+            .ToArray();
+
+        if (viewerUserId == Guid.Empty || distinctCounterparts.Length == 0)
+        {
+            return new Dictionary<Guid, int>();
+        }
+
+        return await dbContext.Transports
+            .AsNoTracking()
+            .Where(t => !t.IsDeleted
+                        && t.Status == ETransportStatus.Completed
+                        && t.TransportNeed != null
+                        && t.TransportOffer != null
+                        && ((t.TransportNeed.UserId == viewerUserId && distinctCounterparts.Contains(t.TransportOffer.UserId))
+                            || (t.TransportOffer.UserId == viewerUserId && distinctCounterparts.Contains(t.TransportNeed.UserId))))
+            .GroupBy(t => t.TransportNeed!.UserId == viewerUserId
+                ? t.TransportOffer!.UserId
+                : t.TransportNeed.UserId)
+            .Select(g => new { CounterpartUserId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.CounterpartUserId, x => x.Count, cancellationToken);
+    }
+
+    public static async Task PopulateMatchCoTravelerHistoryAsync(
+        AppDbContext dbContext,
+        IReadOnlyList<TransportMatchModel> items,
+        Guid viewerUserId,
+        CancellationToken cancellationToken = default)
+    {
+        if (items.Count == 0 || viewerUserId == Guid.Empty)
+        {
+            return;
+        }
+
+        var matchIds = items.Select(m => m.Id).Distinct().ToArray();
+        var participants = await dbContext.Transports
+            .AsNoTracking()
+            .Where(t => matchIds.Contains(t.Id)
+                        && t.TransportNeed != null
+                        && t.TransportOffer != null)
+            .Select(t => new
+            {
+                t.Id,
+                NeedUserId = t.TransportNeed!.UserId,
+                OfferUserId = t.TransportOffer!.UserId
+            })
+            .ToDictionaryAsync(x => x.Id, cancellationToken);
+
+        var counterpartByMatchId = new Dictionary<Guid, Guid>(items.Count);
+        foreach (var item in items)
+        {
+            if (!participants.TryGetValue(item.Id, out var p))
+            {
+                continue;
+            }
+
+            var counterpartId = p.NeedUserId == viewerUserId
+                ? p.OfferUserId
+                : p.OfferUserId == viewerUserId
+                    ? p.NeedUserId
+                    : Guid.Empty;
+            if (counterpartId != Guid.Empty && counterpartId != viewerUserId)
+            {
+                counterpartByMatchId[item.Id] = counterpartId;
+            }
+        }
+
+        if (counterpartByMatchId.Count == 0)
+        {
+            return;
+        }
+
+        var countsByCounterpart = await GetPriorCompletedRidesCountsAsync(
+            dbContext,
+            viewerUserId,
+            counterpartByMatchId.Values.ToArray(),
+            cancellationToken);
+
+        foreach (var item in items)
+        {
+            if (counterpartByMatchId.TryGetValue(item.Id, out var counterpartId)
+                && countsByCounterpart.TryGetValue(counterpartId, out var count))
+            {
+                item.PriorCompletedRidesWithViewer = count;
+            }
+        }
+    }
 }

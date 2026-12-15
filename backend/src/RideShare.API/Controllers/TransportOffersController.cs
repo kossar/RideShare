@@ -128,6 +128,29 @@ public class TransportOffersController : ControllerBase
     }
 
     /// <summary>
+    /// Clones an owned TransportOffer into a new future active listing without mutating the source ad.
+    /// </summary>
+    [HttpPost("{id:guid}/clone")]
+    [Idempotent]
+    [EnableRateLimiting("write")]
+    [Consumes("application/json")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(TransportOfferModel), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<TransportOfferModel>> CloneTransportOffer(
+        Guid id,
+        [FromBody] CloneTransportAdRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _transportOfferService.CloneAsync(id, request, User.GetUserId()!.Value, cancellationToken);
+        return this.ToCreatedActionResult(result, nameof(GetTransportOffer), created => new { id = created.Id });
+    }
+
+    /// <summary>
     /// Deletes a TransportOffer owned by the current user.
     /// </summary>
     [HttpDelete("{id:guid}")]

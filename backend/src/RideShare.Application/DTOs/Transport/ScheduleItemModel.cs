@@ -9,6 +9,7 @@ public class ScheduleItemModel
 {
     public Guid Id { get; set; }
     public Guid TargetAdId { get; set; }
+    public Guid? TransportNeedId { get; set; }
     public Guid? TransportOfferId { get; set; }
 
     [OpenApiStringEnum("Need", "Offer")]

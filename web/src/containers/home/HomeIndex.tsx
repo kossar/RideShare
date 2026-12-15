@@ -15,6 +15,7 @@ import { AppContext } from "../../context/AppContext";
 import HomeSearchBar from "../../components/home/HomeSearchBar";
 import Welcome from "../../components/home/Welcome";
 import CardContainer from "../../components/card/CardContainer";
+import FrequentRoutesStrip from "../../components/ads/FrequentRoutesStrip";
 import MobileNextRideCard from "../../components/schedule/MobileNextRideCard";
 import UpcomingRidesSidebar from "../../components/schedule/UpcomingRidesSidebar";
 import type { TransportAdListModel } from "../../api/types";
@@ -66,6 +67,7 @@ const HomeIndex = () => {
       {auth.token === null ? <Welcome /> : null}
       <Container maxWidth={auth.token ? "lg" : "md"} component="div" sx={{ my: 3 }}>
         <HomeSearchBar />
+        {auth.token ? <FrequentRoutesStrip /> : null}
         {showMobileNextRide ? <MobileNextRideCard /> : null}
         <Grid container spacing={3}>
           <Grid item xs={12} lg={showSidebar ? 8 : 12}>

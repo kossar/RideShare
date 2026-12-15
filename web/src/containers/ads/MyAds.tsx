@@ -7,6 +7,8 @@ import EditCalendarIcon from "@mui/icons-material/EditCalendar";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import PersonIcon from "@mui/icons-material/Person";
 import RepeatIcon from "@mui/icons-material/Repeat";
+import ReplayIcon from "@mui/icons-material/Replay";
+import SwapHorizIcon from "@mui/icons-material/SwapHoriz";
 import {
   Alert,
   Box,
@@ -41,6 +43,7 @@ import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { BaseService } from "../../services/BaseService";
 import { isDepartureWithin24Hours } from "../../components/ads/CancelMatchDialog";
+import CloneRideDialog, { type CloneRideTarget } from "../../components/ads/CloneRideDialog";
 import DeleteListingDialog from "../../components/ads/DeleteListingDialog";
 import InstantBookBadge from "../../components/ads/InstantBookBadge";
 
@@ -124,7 +127,20 @@ const MyAds = () => {
     anchorEl: HTMLElement;
     ad: TransportAdListModel;
   } | null>(null);
+  const [cloneTarget, setCloneTarget] = useState<CloneRideTarget | null>(null);
   const loadMoreControllerRef = useRef<AbortController | null>(null);
+
+  const openCloneTarget = (ad: TransportAdListModel, reverseRoute: boolean) => {
+    if (!ad.id) return;
+    setCloneTarget({
+      adId: ad.id,
+      adType: ad.isTransportNeed ? "Need" : "Offer",
+      originCity: ad.startLocationCity,
+      destinationCity: ad.destinationLocationCity,
+      reverseRoute,
+      hasStops: !ad.isTransportNeed && (ad.stopLocations?.length ?? 0) > 0,
+    });
+  };
 
   useEffect(() => {
     loadMoreControllerRef.current?.abort();
@@ -587,25 +603,50 @@ const MyAds = () => {
                     >
                       {t("common.view")}
                     </Button>
-                    <Button
-                      component={RouterLink}
-                      to={getAdDetailPath(ad, true)}
-                      size="small"
-                      variant={expired ? "contained" : "text"}
-                      color={expired ? "warning" : "primary"}
-                      startIcon={<EditCalendarIcon fontSize="small" />}
-                    >
-                      {expired ? t("myAds.reschedule") : t("common.edit")}
-                    </Button>
-                    {ad.scheduleId && !expired ? (
-                      <IconButton
-                        size="small"
-                        aria-label={t("myAds.moreActions")}
-                        onClick={(event) => setCardMenuState({ anchorEl: event.currentTarget, ad })}
-                      >
-                        <MoreVertIcon fontSize="small" />
-                      </IconButton>
-                    ) : null}
+                    {expired ? (
+                      <>
+                        <Button
+                          size="small"
+                          variant="contained"
+                          color="primary"
+                          startIcon={<ReplayIcon fontSize="small" />}
+                          onClick={() => openCloneTarget(ad, false)}
+                        >
+                          {t("repeatRide.rideAgain")}
+                        </Button>
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          color="primary"
+                          startIcon={<SwapHorizIcon fontSize="small" />}
+                          onClick={() => openCloneTarget(ad, true)}
+                        >
+                          {t("repeatRide.postReturnTrip")}
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        <Button
+                          component={RouterLink}
+                          to={getAdDetailPath(ad, true)}
+                          size="small"
+                          variant="text"
+                          color="primary"
+                          startIcon={<EditCalendarIcon fontSize="small" />}
+                        >
+                          {t("common.edit")}
+                        </Button>
+                        <IconButton
+                          size="small"
+                          aria-label={t("myAds.moreActions")}
+                          onClick={(event) =>
+                            setCardMenuState({ anchorEl: event.currentTarget, ad })
+                          }
+                        >
+                          <MoreVertIcon fontSize="small" />
+                        </IconButton>
+                      </>
+                    )}
                   </CardActions>
                 </Card>
               </Grid>
@@ -672,6 +713,34 @@ const MyAds = () => {
         open={Boolean(cardMenuState)}
         onClose={() => setCardMenuState(null)}
       >
+        {cardMenuState?.ad ? (
+          <MenuItem
+            onClick={() => {
+              const targetAd = cardMenuState.ad;
+              setCardMenuState(null);
+              openCloneTarget(targetAd, false);
+            }}
+          >
+            <ListItemIcon>
+              <ReplayIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText>{t("repeatRide.rideAgain")}</ListItemText>
+          </MenuItem>
+        ) : null}
+        {cardMenuState?.ad ? (
+          <MenuItem
+            onClick={() => {
+              const targetAd = cardMenuState.ad;
+              setCardMenuState(null);
+              openCloneTarget(targetAd, true);
+            }}
+          >
+            <ListItemIcon>
+              <SwapHorizIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText>{t("repeatRide.postReturnTrip")}</ListItemText>
+          </MenuItem>
+        ) : null}
         {cardMenuState?.ad.scheduleId ? (
           <MenuItem
             onClick={() => {
@@ -707,6 +776,7 @@ const MyAds = () => {
           </MenuItem>
         ) : null}
       </Menu>
+      <CloneRideDialog target={cloneTarget} jwt={auth.token} onClose={() => setCloneTarget(null)} />
     </Container>
   );
 };

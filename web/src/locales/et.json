@@ -1247,5 +1247,31 @@
     "publicUnavailable": "See sõidu turvalink on kehtetu, tühistatud või aegunud.",
     "publicUnavailableHint": "Kui sõit on endiselt aktiivne, palu sõiduosalisel jagada uut linki.",
     "publicLoadFailed": "Sõidu turvaandmete laadimine ebaõnnestus."
+  },
+  "repeatRide": {
+    "rideAgain": "Sõida uuesti",
+    "postReturnTrip": "Postita tagasisõit",
+    "dialogTitle": "Korda sõitu",
+    "dialogTitleReturn": "Postita tagasisõit",
+    "dialogDescription": "Loob uue aktiivse kuulutuse varasema marsruudi põhjal, jättes varasemad sõidud ja vasted muutmata.",
+    "departureLabel": "Uus väljumise kuupäev ja kellaaeg",
+    "reverseRouteLabel": "Pööra marsruut ümber (tagasisõit)",
+    "copyStopsLabel": "Kopeeri vahepeatused",
+    "reversedStopsHint": "Vahepeatused järjestatakse tagasisõiduks ümber ning kellaaja nihked ja lõiguhinnad tühjendatakse.",
+    "submitButton": "Loo kuulutus",
+    "submitSuccess": "Uus sõidukuulutus loodud.",
+    "submitFailed": "Sõidukuulutuse kordamine ebaõnnestus.",
+    "startAtRequired": "Vali väljumise kuupäev ja kellaaeg.",
+    "startAtFuture": "Väljumisaeg peab olema tulevikus.",
+    "frequentRoutesTitle": "Korda hiljutist marsruuti",
+    "frequentRoutesSubtitle": "Postita korduv- või tagasisõit ühe klõpsuga",
+    "frequentRouteRoleDriver": "Juht",
+    "frequentRouteRolePassenger": "Reisija",
+    "frequentRouteTrips_one": "{{count}} sõit",
+    "frequentRouteTrips_other": "{{count}} sõitu",
+    "frequentRouteMeta": "{{price}} € · {{seats}} {{unit}}"
+  },
+  "trust": {
+    "rodeTogetherBefore": "Koos sõitnud {{count}}x varem"
   }
 }

@@ -108,4 +108,9 @@ public interface ITransportService
         Guid userId,
         ScheduleRoleFilter? role = null,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<FrequentRouteModel>> GetFrequentRoutesAsync(
+        Guid userId,
+        int maxCount = 3,
+        CancellationToken cancellationToken = default);
 }

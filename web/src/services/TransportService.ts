@@ -4,8 +4,10 @@ import type {
   ChatMessageModel,
   ChatMessagesResponse,
   CheckInTransportRequest,
+  CloneTransportAdRequest,
   ConversationsResponse,
   DisputeNoShowRequest,
+  FrequentRouteModel,
   LiveLocationModel,
   MarkChatMessagesReadResponse,
   OfferForNeedRequest,
@@ -16,11 +18,13 @@ import type {
   SendChatMessageRequest,
   TransportAdListModel,
   TransportMatchModel,
+  TransportNeedModel,
+  TransportOfferModel,
   TripShareLinkModel,
   UpdateLiveLocationRequest,
   UpdateTransportRequest,
 } from "../api/types";
-import { CTransportOffers, CTransports } from "../configuration";
+import { CTransportNeeds, CTransportOffers, CTransports } from "../configuration";
 import { notifyUnreadMessagesChanged } from "../helpers/chatEvents";
 import { IFetchResponse } from "../types/IFetchResponse";
 import { BaseService, type IPagedResult } from "./BaseService";
@@ -381,5 +385,32 @@ export abstract class TransportService {
 
   static async stopLiveLocation(offerId: string, jwt: string): Promise<IFetchResponse<void>> {
     return BaseService.deleteResource<void>(`${CTransportOffers}/${offerId}/live-location`, jwt);
+  }
+
+  static async cloneOffer(
+    offerId: string,
+    payload: CloneTransportAdRequest,
+    jwt: string
+  ): Promise<IFetchResponse<TransportOfferModel>> {
+    return BaseService.post<TransportOfferModel>(
+      payload,
+      `${CTransportOffers}/${offerId}/clone`,
+      jwt
+    );
+  }
+
+  static async cloneNeed(
+    needId: string,
+    payload: CloneTransportAdRequest,
+    jwt: string
+  ): Promise<IFetchResponse<TransportNeedModel>> {
+    return BaseService.post<TransportNeedModel>(payload, `${CTransportNeeds}/${needId}/clone`, jwt);
+  }
+
+  static async getFrequentRoutes(
+    jwt: string,
+    signal?: AbortSignal
+  ): Promise<IFetchResponse<FrequentRouteModel[]>> {
+    return BaseService.getAll<FrequentRouteModel>(`${CTransports}/frequent-routes`, jwt, signal);
   }
 }

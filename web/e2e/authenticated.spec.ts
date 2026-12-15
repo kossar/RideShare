@@ -372,6 +372,10 @@ async function setupAuthenticatedMockApi(page: Page) {
       );
     }
 
+    if (path === "/Transports/frequent-routes" && method === "GET") {
+      return json(200, []);
+    }
+
     if (path === "/Transports/schedule" && method === "GET") {
       return json(200, {
         items: [],
@@ -470,6 +474,49 @@ async function setupAuthenticatedMockApi(page: Page) {
       });
     }
 
+    const offerCloneMatch = path.match(/^\/TransportOffers\/([^/]+)\/clone$/);
+    if (offerCloneMatch && method === "POST") {
+      const id = offerCloneMatch[1];
+      const existing = state.offers.find((o) => o.id === id);
+      if (!existing) {
+        return json(404, { title: "Not Found" });
+      }
+      const body = request.postDataJSON() as {
+        startAt: string;
+        reverseRoute?: boolean;
+        copyStopLocations?: boolean;
+      };
+      const startLoc = body.reverseRoute ? existing.destinationLocation : existing.startLocation;
+      const destLoc = body.reverseRoute ? existing.startLocation : existing.destinationLocation;
+      const created: MockNeed = {
+        ...existing,
+        id: state.nextId("offer"),
+        startLocation: { ...startLoc, id: state.nextId("loc") },
+        destinationLocation: { ...destLoc, id: state.nextId("loc") },
+        startAt: String(body.startAt),
+        createdAt: new Date().toISOString(),
+        isAd: true,
+        isOwner: true,
+      };
+      state.offers.unshift(created);
+      return json(201, {
+        ...created,
+        startLocationId: created.startLocation.id,
+        destinationLocationId: created.destinationLocation.id,
+        vehicleId: "veh-1",
+        priorCompletedRidesWithViewer: 0,
+      });
+    }
+
+    const offerMatch = path.match(/^\/TransportOffers\/([^/]+)$/);
+    if (offerMatch && method === "GET") {
+      const existing = state.offers.find((o) => o.id === offerMatch[1]);
+      if (!existing) {
+        return json(404, { title: "Not Found" });
+      }
+      return json(200, existing);
+    }
+
     if (path === "/TransportNeeds" && method === "GET") {
       const active = state.needs.filter((n) => new Date(n.startAt).getTime() > Date.now());
       return json(200, {
@@ -537,6 +584,40 @@ async function setupAuthenticatedMockApi(page: Page) {
         ...created,
         startLocationId: created.startLocation.id,
         destinationLocationId: created.destinationLocation.id,
+      });
+    }
+
+    const needCloneMatch = path.match(/^\/TransportNeeds\/([^/]+)\/clone$/);
+    if (needCloneMatch && method === "POST") {
+      const id = needCloneMatch[1];
+      const existing = state.needs.find((n) => n.id === id);
+      if (!existing) {
+        return json(404, { title: "Not Found" });
+      }
+      const body = request.postDataJSON() as {
+        startAt: string;
+        reverseRoute?: boolean;
+        copyStopLocations?: boolean;
+      };
+      const startLoc = body.reverseRoute ? existing.destinationLocation : existing.startLocation;
+      const destLoc = body.reverseRoute ? existing.startLocation : existing.destinationLocation;
+      const created: MockNeed = {
+        ...existing,
+        id: state.nextId("need"),
+        startLocation: { ...startLoc, id: state.nextId("loc") },
+        destinationLocation: { ...destLoc, id: state.nextId("loc") },
+        startAt: String(body.startAt),
+        createdAt: new Date().toISOString(),
+        isAd: true,
+        isOwner: true,
+      };
+      state.needs.unshift(created);
+      state.matchesByNeed[created.id] = [];
+      return json(201, {
+        ...created,
+        startLocationId: created.startLocation.id,
+        destinationLocationId: created.destinationLocation.id,
+        priorCompletedRidesWithViewer: 0,
       });
     }
 
@@ -858,7 +939,9 @@ test.describe("Authenticated RideShare user journeys", () => {
     expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);
   });
 
-  test("reschedule expired ad from My Ads past tab to active", async ({ page }) => {
+  test("clone expired ad from My Ads past tab to active without mutating past ad", async ({
+    page,
+  }) => {
     const { pageErrors, consoleErrors } = attachErrorTrackers(page);
     const state = await setupAuthenticatedMockApi(page);
     await seedAuthInBrowser(page);
@@ -868,17 +951,21 @@ test.describe("Authenticated RideShare user journeys", () => {
     await page.getByRole("tab", { name: "Ajalugu / Aegunud" }).click();
     await expect(page.getByText("Rakvere → Narva")).toBeVisible();
 
-    await page.getByRole("link", { name: "Muuda aega / Avalda uuesti" }).click();
-    await expect(page).toHaveURL(new RegExp(`/transportneeds/${state.expiredNeedId}\\?edit=1$`));
-    await expect(page.getByText(/See kuulutus on aegunud/i)).toBeVisible();
+    await page.getByRole("button", { name: "Sõida uuesti" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
 
-    await page.getByRole("button", { name: "Homme hommikul" }).click();
-    await page.getByRole("button", { name: "Salvesta" }).click();
+    await dialog.getByRole("button", { name: "Homme hommikul" }).click();
+    await dialog.getByRole("button", { name: "Loo kuulutus" }).click();
 
-    await expect(page.getByText("Kuulutus on uuendatud.")).toBeVisible();
+    await expect(page.getByText("Uus sõidukuulutus loodud.")).toBeVisible();
+    await expect(page).toHaveURL(/\/transportneeds\/need-\d+$/);
     await expect(page.getByText(/See kuulutus on aegunud/i)).toHaveCount(0);
+    await expect(page.getByText("Rakvere → Narva")).toBeVisible();
 
     await page.goto("/my-ads");
+    await expect(page.getByText("Rakvere → Narva")).toBeVisible();
+    await page.getByRole("tab", { name: "Ajalugu / Aegunud" }).click();
     await expect(page.getByText("Rakvere → Narva")).toBeVisible();
 
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join("\n")}`).toEqual([]);
@@ -1494,7 +1581,9 @@ test.describe("Authenticated RideShare user journeys", () => {
     // 2. SavedVehiclesSection
     await page.goto("/account/profile?tab=vehicles");
     const vehicleTitle = page.getByText("Škoda Octavia Combi Style Plus");
-    const editVehicleBtn = page.getByRole("button", { name: /Muuda Škoda Octavia Combi Style Plus/i });
+    const editVehicleBtn = page.getByRole("button", {
+      name: /Muuda Škoda Octavia Combi Style Plus/i,
+    });
     const deleteVehicleBtn = page.getByRole("button", {
       name: /Kustuta Škoda Octavia Combi Style Plus/i,
     });

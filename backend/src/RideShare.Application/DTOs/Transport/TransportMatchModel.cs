@@ -33,6 +33,7 @@ public class TransportMatchModel
     public string? NoShowReason { get; set; }
     public MaskedVehicleModel? Vehicle { get; set; }
     public PosterContactModel? Submitter { get; set; }
+    public int PriorCompletedRidesWithViewer { get; set; }
     public bool ContactUnlocked { get; set; }
     public bool CanDecide { get; set; }
     public bool CanCancel { get; set; }

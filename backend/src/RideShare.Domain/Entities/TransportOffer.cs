@@ -132,4 +132,80 @@ public class TransportOffer : DomainEntity, IRidePreferences, IUserOwned, IHasSt
             LiveLocationUpdatedAtUtc,
             LiveLocationExpiresAtUtc,
             utcNow);
+
+    public TransportOffer CloneAsActiveAd(
+        Guid ownerUserId,
+        DateTime startAtUtc,
+        bool reverseRoute,
+        bool copyStopLocations,
+        Guid startLocationId,
+        Location? startLocation,
+        Guid destinationLocationId,
+        Location? destinationLocation,
+        Guid vehicleId,
+        Vehicle? vehicle)
+    {
+        var clonedStops = new List<TransportOfferStop>();
+        if (copyStopLocations && StopLocations != null)
+        {
+            var orderedStops = StopLocations
+                .Where(s => !s.IsDeleted)
+                .OrderBy(s => s.OrderIndex)
+                .ToList();
+            if (reverseRoute)
+            {
+                orderedStops.Reverse();
+            }
+
+            for (var i = 0; i < orderedStops.Count; i++)
+            {
+                var stop = orderedStops[i];
+                clonedStops.Add(new TransportOfferStop
+                {
+                    Id = Guid.Empty,
+                    OrderIndex = i,
+                    City = stop.City,
+                    Address = stop.Address,
+                    Latitude = stop.Latitude,
+                    Longitude = stop.Longitude,
+                    EstimatedOffsetMinutes = reverseRoute ? null : stop.EstimatedOffsetMinutes,
+                    PriceFromStart = reverseRoute ? null : stop.PriceFromStart
+                });
+            }
+        }
+
+        var paymentMethods = GetAcceptedPaymentMethods();
+        if (Price > 0 && paymentMethods.Count == 0)
+        {
+            paymentMethods = [EPaymentMethod.Cash];
+        }
+
+        var clone = new TransportOffer
+        {
+            UserId = ownerUserId,
+            StartLocationId = startLocationId,
+            StartLocation = startLocation,
+            DestinationLocationId = destinationLocationId,
+            DestinationLocation = destinationLocation,
+            VehicleId = vehicleId,
+            Vehicle = vehicle,
+            StopLocations = clonedStops,
+            ScheduleId = null,
+            AvailableSeatCount = AvailableSeatCount,
+            Price = Price,
+            IsAd = true,
+            Description = Description,
+            StartAt = DateTime.SpecifyKind(startAtUtc, DateTimeKind.Utc),
+            LuggageSize = LuggageSize,
+            PetsAllowed = PetsAllowed,
+            SmokingAllowed = SmokingAllowed,
+            FlexiblePickup = FlexiblePickup,
+            InstantBookEnabled = InstantBookEnabled,
+            InstantBookVerifiedOnly = InstantBookEnabled && InstantBookVerifiedOnly,
+            InstantBookExcludeRecentNoShows = InstantBookEnabled && InstantBookExcludeRecentNoShows,
+            InstantBookMinRating = InstantBookEnabled ? InstantBookMinRating : null
+        };
+        clone.ConfigurePayment(Price, paymentMethods, PaymentInstructions);
+        return clone;
+    }
 }

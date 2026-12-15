@@ -20,4 +20,18 @@ public class Location : DomainEntity
     public ICollection<TransportOffer>? TransportOfferDestinationLocations { get; set; }
     public ICollection<TransportNeed>? TransportNeedStartLocations { get; set; }
     public ICollection<TransportNeed>? TransportNeedDestinationLocations { get; set; }
+
+    public Location CreateSnapshotCopyForUser(Guid userId) => new()
+    {
+        Id = Guid.Empty,
+        UserId = userId,
+        Country = Country,
+        Province = Province,
+        City = City,
+        Address = Address,
+        Description = Description,
+        Latitude = Latitude,
+        Longitude = Longitude,
+        IsSnapshot = true
+    };
 }

@@ -4411,6 +4411,125 @@
         ]
       }
     },
+    "/api/v1/TransportNeeds/{id}/clone": {
+      "post": {
+        "tags": [
+          "TransportNeeds"
+        ],
+        "summary": "Clones an owned TransportNeed into a new future active listing without mutating the source ad.",
+        "operationId": "TransportNeeds_CloneTransportNeed",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests.",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.CloneTransportAdRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportNeed.TransportNeedModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (in-progress or mismatched idempotency key payload).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/TransportNeeds/schedule/{scheduleId}": {
       "delete": {
         "tags": [
@@ -5150,6 +5269,125 @@
           },
           "409": {
             "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/TransportOffers/{id}/clone": {
+      "post": {
+        "tags": [
+          "TransportOffers"
+        ],
+        "summary": "Clones an owned TransportOffer into a new future active listing without mutating the source ad.",
+        "operationId": "TransportOffers_CloneTransportOffer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests.",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Ad.CloneTransportAdRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportOffer.TransportOfferModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (in-progress or mismatched idempotency key payload).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6260,6 +6498,45 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/Transports/frequent-routes": {
+      "get": {
+        "tags": [
+          "Transports"
+        ],
+        "summary": "Gets up to 3 top repeated route corridors derived from the authenticated user's past listings and completed rides.",
+        "operationId": "Transports_GetFrequentRoutes",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.FrequentRouteModel"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
       }
     },
     "/api/v1/Transports/suggestions": {
@@ -8431,6 +8708,27 @@
         },
         "additionalProperties": { }
       },
+      "RideShare.Application.DTOs.Ad.CloneTransportAdRequest": {
+        "required": [
+          "copyStopLocations",
+          "reverseRoute",
+          "startAt"
+        ],
+        "type": "object",
+        "properties": {
+          "startAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reverseRoute": {
+            "type": "boolean"
+          },
+          "copyStopLocations": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "RideShare.Application.DTOs.Ad.MatchedStopModel": {
         "required": [
           "city",
@@ -10568,6 +10866,7 @@
           "noShowCount",
           "passengerCompletedRidesCount",
           "passengerReviewCount",
+          "priorCompletedRidesWithViewer",
           "recentReviews",
           "reviewCount"
         ],
@@ -10592,6 +10891,10 @@
             "type": "boolean"
           },
           "completedRidesCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "priorCompletedRidesWithViewer": {
             "type": "integer",
             "format": "int32"
           },
@@ -12005,6 +12308,81 @@
         },
         "additionalProperties": false
       },
+      "RideShare.Application.DTOs.Transport.FrequentRouteModel": {
+        "required": [
+          "destinationCity",
+          "lastTraveledAt",
+          "originCity",
+          "role",
+          "sourceAdId",
+          "sourceAdType",
+          "tripCount",
+          "typicalPrice",
+          "typicalSeats"
+        ],
+        "type": "object",
+        "properties": {
+          "originLocationId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "originCity": {
+            "type": "string"
+          },
+          "originAddress": {
+            "type": "string",
+            "nullable": true
+          },
+          "destinationLocationId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "destinationCity": {
+            "type": "string"
+          },
+          "destinationAddress": {
+            "type": "string",
+            "nullable": true
+          },
+          "role": {
+            "enum": [
+              "Driver",
+              "Passenger"
+            ],
+            "type": "string"
+          },
+          "sourceAdType": {
+            "enum": [
+              "Offer",
+              "Need"
+            ],
+            "type": "string"
+          },
+          "sourceAdId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "typicalPrice": {
+            "type": "number",
+            "format": "double"
+          },
+          "typicalSeats": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "tripCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lastTraveledAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
       "RideShare.Application.DTOs.Transport.LiveLocationModel": {
         "required": [
           "expiresAtUtc",
@@ -12422,6 +12800,11 @@
             "type": "string",
             "format": "uuid"
           },
+          "transportNeedId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "transportOfferId": {
             "type": "string",
             "format": "uuid",
@@ -12659,6 +13042,7 @@
           "instantBookFallback",
           "personCount",
           "price",
+          "priorCompletedRidesWithViewer",
           "status",
           "submitterUserId",
           "transportNeedId",
@@ -12788,6 +13172,10 @@
               }
             ],
             "nullable": true
+          },
+          "priorCompletedRidesWithViewer": {
+            "type": "integer",
+            "format": "int32"
           },
           "contactUnlocked": {
             "type": "boolean"
@@ -13018,6 +13406,7 @@
           "isOwner",
           "personCount",
           "price",
+          "priorCompletedRidesWithViewer",
           "startAt",
           "userId"
         ],
@@ -13087,6 +13476,10 @@
           },
           "isOwner": {
             "type": "boolean"
+          },
+          "priorCompletedRidesWithViewer": {
+            "type": "integer",
+            "format": "int32"
           },
           "contactUnlocked": {
             "type": "boolean"
@@ -13471,6 +13864,7 @@
           "isAd",
           "isOwner",
           "price",
+          "priorCompletedRidesWithViewer",
           "remainingSeatCount",
           "startAt",
           "userId"
@@ -13587,6 +13981,10 @@
           },
           "isOwner": {
             "type": "boolean"
+          },
+          "priorCompletedRidesWithViewer": {
+            "type": "integer",
+            "format": "int32"
           },
           "contactUnlocked": {
             "type": "boolean"

@@ -82,6 +82,7 @@ describe("UserAvatar and ride avatars", () => {
       startAt: "2027-01-01T10:00:00Z",
       createdAt: "2026-12-01T10:00:00Z",
       isOwner: false,
+      priorCompletedRidesWithViewer: 0,
       contactUnlocked: false,
       activeMatchCount: 0,
       instantBookEnabled: false,

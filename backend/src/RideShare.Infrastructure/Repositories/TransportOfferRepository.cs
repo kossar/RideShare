@@ -1399,6 +1399,15 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                     UserRatingMapper.Apply(dto.Poster, ratingStats);
                 }
             }
+
+            if (hasViewer && dto.UserId != viewerId)
+            {
+                dto.PriorCompletedRidesWithViewer = await UserReliabilityQueryHelper.GetPriorCompletedRidesCountAsync(
+                    DbContext,
+                    viewerId,
+                    dto.UserId,
+                    cancellationToken);
+            }
         }
 
         return dto;
@@ -1590,6 +1599,16 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             .Include(to => to.Vehicle)
             .Include(to => to.StopLocations!.Where(s => !s.IsDeleted))
             .FirstOrDefaultAsync(to => to.IsAd && to.Id == id && to.UserId == userId, cancellationToken);
+    }
+
+    public Task<TransportOffer?> GetByIdForCloneAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return ReadOnlyQueryable
+            .Include(to => to.StartLocation)
+            .Include(to => to.DestinationLocation)
+            .Include(to => to.Vehicle)
+            .Include(to => to.StopLocations!.Where(s => !s.IsDeleted))
+            .FirstOrDefaultAsync(to => to.Id == id, cancellationToken);
     }
 
     public async Task LockForUpdateAsync(TransportOffer offer, CancellationToken cancellationToken = default)

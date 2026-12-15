@@ -2000,6 +2000,12 @@ public class TransportService : ITransportService
         return new ScheduleNeedsActionCountModel { Count = count };
     }
 
+    public Task<IReadOnlyList<FrequentRouteModel>> GetFrequentRoutesAsync(
+        Guid userId,
+        int maxCount = 3,
+        CancellationToken cancellationToken = default) =>
+        _unitOfWork.Transports.GetFrequentRoutesAsync(userId, Math.Clamp(maxCount, 1, 10), cancellationToken);
+
     public async Task<ServiceResult<PagedResult<TransportAdListModel>>> GetSuggestionsAsync(
         EAlertAdType adType,
         Guid adId,

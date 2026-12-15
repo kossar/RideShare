@@ -3,9 +3,11 @@ import type {
   ApiPaths,
   BlockedUserModel,
   CheckInTransportRequest,
+  CloneTransportAdRequest,
   CreateSavedAlertRequest,
   CreateReportRequest,
   CreateUserBlockRequest,
+  FrequentRouteModel,
   JwtResponse,
   LoginRequest,
   LogoutRequest,
@@ -46,8 +48,11 @@ describe("OpenAPI generated contract types", () => {
       "/api/v1/Account/Blocks",
       "/api/v1/Account/Blocks/{blockedUserId}",
       "/api/v1/TransportNeeds",
+      "/api/v1/TransportNeeds/{id}/clone",
       "/api/v1/TransportOffers",
+      "/api/v1/TransportOffers/{id}/clone",
       "/api/v1/Transports/Latest",
+      "/api/v1/Transports/frequent-routes",
       "/api/v1/Transports/suggestions",
       "/api/v1/Transports/{id}",
       "/api/v1/Transports/{id}/complete",
@@ -64,7 +69,7 @@ describe("OpenAPI generated contract types", () => {
       "/api/v1/Devices/{id}",
     ];
 
-    expect(expectedRoutes).toHaveLength(26);
+    expect(expectedRoutes).toHaveLength(29);
   });
 
   it("keeps auth and alert request/response DTOs compatible with generated schema", () => {
@@ -247,6 +252,7 @@ describe("OpenAPI generated contract types", () => {
       personCount: 1,
       availableSeatCount: 3,
       price: 10,
+      priorCompletedRidesWithViewer: 2,
       contactUnlocked: false,
       canDecide: false,
       canCancel: false,
@@ -324,6 +330,7 @@ describe("OpenAPI generated contract types", () => {
       startAt: "2026-12-10T10:00:00Z",
       createdAt: "2026-12-08T10:00:00Z",
       isOwner: false,
+      priorCompletedRidesWithViewer: 1,
       contactUnlocked: false,
       activeMatchCount: 0,
       confirmedPassengers: [
@@ -376,6 +383,24 @@ describe("OpenAPI generated contract types", () => {
     expect(updateOfferReq.availableSeatCount).toBe(3);
     expect(updateOfferReq.instantBookExcludeRecentNoShows).toBe(true);
     expect(updateVehicleReq.number).toBe("123ABC");
+    const cloneReq: CloneTransportAdRequest = {
+      startAt: "2026-12-11T10:00:00Z",
+      reverseRoute: true,
+      copyStopLocations: true,
+    };
+    const frequentRoute: FrequentRouteModel = {
+      originCity: "Tallinn",
+      destinationCity: "Tartu",
+      role: "Driver",
+      sourceAdType: "Offer",
+      sourceAdId: "offer-1",
+      typicalPrice: 12,
+      typicalSeats: 3,
+      tripCount: 4,
+      lastTraveledAt: "2026-12-01T10:00:00Z",
+    };
+    expect(cloneReq.reverseRoute).toBe(true);
+    expect(frequentRoute.tripCount).toBe(4);
     expect(updateTransportReq.personCount).toBe(2);
   });
 });

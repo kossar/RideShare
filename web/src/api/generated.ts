@@ -808,6 +808,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/TransportNeeds/{id}/clone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clones an owned TransportNeed into a new future active listing without mutating the source ad. */
+        post: operations["TransportNeeds_CloneTransportNeed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/TransportNeeds/schedule/{scheduleId}": {
         parameters: {
             query?: never;
@@ -874,6 +891,23 @@ export interface paths {
         post?: never;
         /** Deletes a TransportOffer owned by the current user. */
         delete: operations["TransportOffers_DeleteTransportOffer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/TransportOffers/{id}/clone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clones an owned TransportOffer into a new future active listing without mutating the source ad. */
+        post: operations["TransportOffers_CloneTransportOffer"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1043,6 +1077,23 @@ export interface paths {
         };
         /** Gets the latest public transport offers and transport needs (count clamped to 1..50). */
         get: operations["Transports_GetTransports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/Transports/frequent-routes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gets up to 3 top repeated route corridors derived from the authenticated user's past listings and completed rides. */
+        get: operations["Transports_GetFrequentRoutes"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1405,6 +1456,12 @@ export interface components {
             };
         } & {
             [key: string]: unknown;
+        };
+        "RideShare.Application.DTOs.Ad.CloneTransportAdRequest": {
+            /** Format: date-time */
+            startAt: string;
+            reverseRoute: boolean;
+            copyStopLocations: boolean;
         };
         "RideShare.Application.DTOs.Ad.MatchedStopModel": {
             /** Format: uuid */
@@ -2032,6 +2089,8 @@ export interface components {
             /** Format: int32 */
             completedRidesCount: number;
             /** Format: int32 */
+            priorCompletedRidesWithViewer: number;
+            /** Format: int32 */
             driverCompletedRidesCount: number;
             /** Format: int32 */
             passengerCompletedRidesCount: number;
@@ -2445,6 +2504,30 @@ export interface components {
         "RideShare.Application.DTOs.Transport.DisputeNoShowRequest": {
             reason: string;
         };
+        "RideShare.Application.DTOs.Transport.FrequentRouteModel": {
+            /** Format: uuid */
+            originLocationId?: string | null;
+            originCity: string;
+            originAddress?: string | null;
+            /** Format: uuid */
+            destinationLocationId?: string | null;
+            destinationCity: string;
+            destinationAddress?: string | null;
+            /** @enum {string} */
+            role: "Driver" | "Passenger";
+            /** @enum {string} */
+            sourceAdType: "Offer" | "Need";
+            /** Format: uuid */
+            sourceAdId: string;
+            /** Format: double */
+            typicalPrice: number;
+            /** Format: int32 */
+            typicalSeats: number;
+            /** Format: int32 */
+            tripCount: number;
+            /** Format: date-time */
+            lastTraveledAt: string;
+        };
         "RideShare.Application.DTOs.Transport.LiveLocationModel": {
             /** Format: double */
             latitude: number;
@@ -2566,6 +2649,8 @@ export interface components {
             /** Format: uuid */
             targetAdId: string;
             /** Format: uuid */
+            transportNeedId?: string | null;
+            /** Format: uuid */
             transportOfferId?: string | null;
             /** @enum {string} */
             targetAdType: "Need" | "Offer";
@@ -2660,6 +2745,8 @@ export interface components {
             noShowReason?: string | null;
             vehicle?: components["schemas"]["RideShare.Application.DTOs.Vehicle.MaskedVehicleModel"] | null;
             submitter?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"] | null;
+            /** Format: int32 */
+            priorCompletedRidesWithViewer: number;
             contactUnlocked: boolean;
             canDecide: boolean;
             canCancel: boolean;
@@ -2743,6 +2830,8 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             isOwner: boolean;
+            /** Format: int32 */
+            priorCompletedRidesWithViewer: number;
             contactUnlocked: boolean;
             /** Format: int32 */
             activeMatchCount: number;
@@ -2876,6 +2965,8 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             isOwner: boolean;
+            /** Format: int32 */
+            priorCompletedRidesWithViewer: number;
             contactUnlocked: boolean;
             /** Format: int32 */
             activeMatchCount: number;
@@ -5996,6 +6087,89 @@ export interface operations {
             };
         };
     };
+    TransportNeeds_CloneTransportNeed: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests. */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RideShare.Application.DTOs.Ad.CloneTransportAdRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.TransportNeed.TransportNeedModel"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Conflict (in-progress or mismatched idempotency key payload). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+        };
+    };
     TransportNeeds_DeleteTransportNeedSchedule: {
         parameters: {
             query?: never;
@@ -6372,6 +6546,89 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+        };
+    };
+    TransportOffers_CloneTransportOffer: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests. */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RideShare.Application.DTOs.Ad.CloneTransportAdRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.TransportOffer.TransportOfferModel"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Conflict (in-progress or mismatched idempotency key payload). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7040,6 +7297,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RideShare.Application.DTOs.Ad.TransportAdListModel"][];
+                };
+            };
+        };
+    };
+    Transports_GetFrequentRoutes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.FrequentRouteModel"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
                 };
             };
         };

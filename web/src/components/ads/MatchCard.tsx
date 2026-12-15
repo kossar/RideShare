@@ -25,6 +25,7 @@ import { formatVehicleTitle } from "../../helpers/adWizardHelpers";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import UserAvatar from "../common/UserAvatar";
+import CoTravelerBadge from "../reviews/CoTravelerBadge";
 import RatingBadge, { RoleRatingBadge } from "../reviews/RatingBadge";
 import ReliabilityBadges from "../reviews/ReliabilityBadges";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
@@ -235,6 +236,7 @@ export const MatchCard = ({
                   passengerReviewCount={match.submitter.passengerReviewCount}
                 />
                 <VerifiedEmailBadge verified={match.submitter.emailConfirmed} />
+                <CoTravelerBadge count={match.priorCompletedRidesWithViewer} />
               </>
             ) : null}
           </Stack>

@@ -24,6 +24,7 @@ public interface ITransportOfferRepository
     Task<TransportOffer?> GetActiveEntityForUpdateAsync(Guid id, CancellationToken cancellationToken = default);
     Task<TransportOffer?> GetActiveEntityForDeleteAsync(Guid id, CancellationToken cancellationToken = default);
     Task<TransportOffer?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
+    Task<TransportOffer?> GetByIdForCloneAsync(Guid id, CancellationToken cancellationToken = default) => Task.FromResult<TransportOffer?>(null);
     Task<OfferRouteData?> GetRouteDataForBookingAsync(Guid offerId, CancellationToken cancellationToken = default) => Task.FromResult<OfferRouteData?>(null);
     Task LockForUpdateAsync(TransportOffer offer, CancellationToken cancellationToken = default);
     Task<TransportOffer?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
