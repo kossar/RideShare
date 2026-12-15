@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.Logging;
 using RideShare.Application.Common;
 using RideShare.Application.DTOs.Transport;
@@ -20,19 +21,22 @@ public class RideCompletionService : IRideCompletionService
     private readonly ILogger<RideCompletionService> _logger;
     private readonly IRealtimeNotifier _realtimeNotifier;
     private readonly TimeProvider _timeProvider;
+    private readonly TimeSpan _decisionCutoff;
 
     public RideCompletionService(
         IUnitOfWork unitOfWork,
         INotificationService notificationService,
         ILogger<RideCompletionService> logger,
         IRealtimeNotifier? realtimeNotifier = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        PendingMatchTimingOptions? pendingMatchTimingOptions = null)
     {
         _unitOfWork = unitOfWork;
         _notificationService = notificationService;
         _logger = logger;
         _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _decisionCutoff = (pendingMatchTimingOptions ?? new PendingMatchTimingOptions()).ResolveDecisionCutoff();
     }
 
     public async Task<int> CompleteDueRidesAsync(
@@ -250,13 +254,14 @@ public class RideCompletionService : IRideCompletionService
         CancellationToken cancellationToken)
     {
         var totalExpired = 0;
+        var expiryStartAtCutoffUtc = nowUtc + _decisionCutoff;
 
         for (var batchIndex = 0; batchIndex < MaxBatchesPerSweep; batchIndex++)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
             var overdueMatches = await _unitOfWork.Transports.GetOverdueSubmittedAsync(
-                nowUtc,
+                expiryStartAtCutoffUtc,
                 effectiveBatchSize,
                 cancellationToken);
 
@@ -374,7 +379,10 @@ public class RideCompletionService : IRideCompletionService
         try
         {
             var isDriverOffer = match.SubmitterUserId == match.OfferUserId;
-            var templateParams = new Dictionary<string, string>();
+            var templateParams = new Dictionary<string, string>
+            {
+                ["cutoffMinutes"] = ((int)Math.Round(_decisionCutoff.TotalMinutes)).ToString(CultureInfo.InvariantCulture)
+            };
             if (!string.IsNullOrWhiteSpace(match.OriginCity) && !string.IsNullOrWhiteSpace(match.DestinationCity))
             {
                 templateParams["originCity"] = match.OriginCity.Trim();

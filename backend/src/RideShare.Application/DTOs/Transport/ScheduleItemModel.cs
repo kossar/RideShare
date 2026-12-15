@@ -22,6 +22,7 @@ public class ScheduleItemModel
     public string DestinationCity { get; set; } = default!;
     public string DestinationAddress { get; set; } = default!;
     public DateTime StartAt { get; set; }
+    public DateTime? DecisionCutoffAtUtc { get; set; }
     public MatchedStopModel? MatchedPickupStop { get; set; }
     public MatchedStopModel? MatchedDropoffStop { get; set; }
     public DateTime? EstimatedPickupAt { get; set; }

@@ -1659,4 +1659,67 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       await screen.findByText(/ühel osapoolel on sellel väljumisajal juba teine kinnitatud sõit/i)
     ).toBeInTheDocument();
   });
+
+  it("renders response deadline badge on Submitted schedule items using decisionCutoffAtUtc", async () => {
+    const ownerPending: ScheduleItemModel = {
+      id: "match-deadline-owner",
+      targetAdId: "offer-1",
+      targetAdType: "Offer",
+      role: "Driver",
+      status: "Submitted",
+      originCity: "Tallinn",
+      originAddress: "Viru 1",
+      destinationCity: "Tartu",
+      destinationAddress: "Raekoja 1",
+      startAt: "2099-12-20T10:00:00Z",
+      decisionCutoffAtUtc: "2099-12-20T09:00:00Z",
+      price: 15,
+      seatCount: 1,
+      counterpartUserId: "user-p1",
+      counterpartName: "Mari Maasik",
+      unreadMessageCount: 0,
+      canDecide: true,
+      canReview: false,
+      hasReviewed: false,
+      canComplete: false,
+      canReportNoShow: false,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
+      canCheckIn: false,
+    };
+    const submitterPending: ScheduleItemModel = {
+      ...ownerPending,
+      id: "match-deadline-submitter",
+      role: "Passenger",
+      canDecide: false,
+    };
+
+    vi.spyOn(TransportService, "getSchedulePaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [ownerPending, submitterPending],
+        page: 1,
+        pageSize: 50,
+        totalCount: 2,
+        totalPages: 1,
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/my-schedule"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <MySchedule />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect((await screen.findAllByText(/Vasta hiljemalt/i)).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Aegub/i).length).toBeGreaterThanOrEqual(1);
+  });
 });

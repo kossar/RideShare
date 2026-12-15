@@ -241,6 +241,7 @@ describe("OpenAPI generated contract types", () => {
       submitterUserId: "user-1",
       status: "NoShow",
       createdAt: "2026-12-08T00:00:00Z",
+      decisionCutoffAtUtc: null,
       personCount: 1,
       availableSeatCount: 3,
       price: 10,

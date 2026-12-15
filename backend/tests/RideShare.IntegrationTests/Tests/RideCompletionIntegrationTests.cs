@@ -888,4 +888,94 @@ public class RideCompletionIntegrationTests : IClassFixture<RideShareWebApplicat
             return base.SavingChangesAsync(eventData, result, cancellationToken);
         }
     }
+
+    [Fact]
+    public async Task BackgroundSweep_ExpiresSubmittedMatchesAtPreDepartureCutoff_WithLocalizedNotifications()
+    {
+        var (factory, _) = CreateFactoryWithEmailRecorder();
+        using var _f = factory;
+        using var driver = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passengerEt = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passengerEn = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var driverToken = await RegisterAsync(factory, driver, $"cut-drv-{Guid.NewGuid():N}@rideshare.ee", "Marten", "Mägi");
+        var etEmail = $"cut-et-{Guid.NewGuid():N}@rideshare.ee";
+        var passengerEtToken = await RegisterAsync(factory, passengerEt, etEmail, "Liis", "Lepp");
+        var passengerEnToken = await RegisterAsync(factory, passengerEn, $"cut-en-{Guid.NewGuid():N}@rideshare.ee", "John", "Doe");
+
+        driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+        passengerEt.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerEtToken);
+        passengerEn.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerEnToken);
+
+        using (var localeScope = factory.Services.CreateScope())
+        {
+            var db = localeScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var etUser = await db.Users.SingleAsync(u => u.Email == etEmail);
+            etUser.PreferredLocale = "et";
+            await db.SaveChangesAsync();
+        }
+
+        // Offer 1: created in future, then moved to +45m (within 60m pre-departure cutoff -> should expire!)
+        var cutoffOffer = (await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111CUT" },
+            AvailableSeatCount = 3,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddHours(3)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var etMatch = (await (await passengerEt.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{cutoffOffer.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 12m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        // Offer 2: +2h out (outside 60m cutoff -> stays Submitted)
+        var futureOffer = (await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "222CUT" },
+            AvailableSeatCount = 2,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddHours(2)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var enMatch = (await (await passengerEn.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{futureOffer.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 10m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        await BackdateOfferAsync(factory, cutoffOffer.Id, DateTime.UtcNow.AddMinutes(45));
+
+        var backgroundService = factory.Services.GetServices<IHostedService>()
+            .OfType<RideCompletionBackgroundService>()
+            .Single();
+
+        var expiredCount = await backgroundService.RunSweepOnceAsync();
+        expiredCount.Should().Be(1);
+
+        var etMatchAfter = await (await passengerEt.GetAsync($"api/v1/Transports/{etMatch.Id}"))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        etMatchAfter!.Status.Should().Be("Expired");
+        etMatchAfter.DecisionCutoffAtUtc.Should().BeNull();
+
+        var enMatchAfter = await (await passengerEn.GetAsync($"api/v1/Transports/{enMatch.Id}"))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        enMatchAfter!.Status.Should().Be("Submitted");
+        enMatchAfter.DecisionCutoffAtUtc.Should().NotBeNull();
+
+        var etNotifs = await (await passengerEt.GetAsync("api/v1/Notifications"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        var etExpiredNotif = etNotifs!.Items.Should().ContainSingle(n =>
+            n.Type == "RideUpdated" && n.RelatedTransportId == etMatch.Id).Subject;
+        etExpiredNotif.Title.Should().Contain("Kohasoov aegus");
+        etExpiredNotif.Body.Should().Contain("enne väljumist");
+
+        // Second sweep is idempotent
+        (await backgroundService.RunSweepOnceAsync()).Should().Be(0);
+    }
 }

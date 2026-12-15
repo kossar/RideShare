@@ -41,7 +41,11 @@ import { Link as RouterLink, useSearchParams } from "react-router-dom";
 import type { ReviewModel, ScheduleItemModel } from "../../api/types";
 import CancelMatchDialog from "../../components/ads/CancelMatchDialog";
 import DisputeNoShowDialog from "../../components/ads/DisputeNoShowDialog";
-import { getMatchStatusBadge, isMatchChatReadOnly } from "../../components/ads/MatchCard";
+import {
+  DecisionDeadlineChip,
+  getMatchStatusBadge,
+  isMatchChatReadOnly,
+} from "../../components/ads/MatchCard";
 import RideCheckInControls, {
   applyRideCheckInEvent,
   type CheckInActionStatus,
@@ -453,12 +457,19 @@ const MySchedule = () => {
       if (
         event.status === "Completed" ||
         event.status === "Cancelled" ||
-        event.status === "NoShow"
+        event.status === "NoShow" ||
+        event.status === "Expired"
       ) {
         setItems((prev) =>
           prev.map((item) =>
             item.id === event.transportId
-              ? { ...item, status: event.status, canCheckIn: false }
+              ? {
+                  ...item,
+                  status: event.status,
+                  canCheckIn: false,
+                  canDecide: false,
+                  decisionCutoffAtUtc: null,
+                }
               : item
           )
         );
@@ -1014,6 +1025,11 @@ const MySchedule = () => {
                           useFlexGap
                         >
                           <Chip label={badge.label} color={badge.color} size="small" />
+                          <DecisionDeadlineChip
+                            status={item.status}
+                            decisionCutoffAtUtc={item.decisionCutoffAtUtc}
+                            canDecide={item.canDecide}
+                          />
                           {item.hasDisputedNoShow ? (
                             <Chip
                               label={t("matching.noShowDisputedBadge")}
@@ -1102,6 +1118,9 @@ const MySchedule = () => {
                       direction="row"
                       justifyContent="space-between"
                       alignItems="center"
+                      spacing={0.75}
+                      flexWrap="wrap"
+                      useFlexGap
                       sx={{ mb: 1 }}
                     >
                       <Chip
@@ -1112,7 +1131,13 @@ const MySchedule = () => {
                           color: isPassenger ? "primary.contrastText" : "info.contrastText",
                         }}
                       />
-                      <Stack direction="row" spacing={0.75} alignItems="center">
+                      <Stack
+                        direction="row"
+                        spacing={0.75}
+                        alignItems="center"
+                        flexWrap="wrap"
+                        useFlexGap
+                      >
                         {item.hasDisputedNoShow ? (
                           <Chip
                             label={t("matching.noShowDisputedBadge")}
@@ -1130,6 +1155,11 @@ const MySchedule = () => {
                             icon={<StarIcon fontSize="small" />}
                           />
                         ) : null}
+                        <DecisionDeadlineChip
+                          status={item.status}
+                          decisionCutoffAtUtc={item.decisionCutoffAtUtc}
+                          canDecide={item.canDecide}
+                        />
                         <Chip label={badge.label} color={badge.color} size="small" />
                       </Stack>
                     </Stack>

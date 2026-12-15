@@ -66,6 +66,10 @@ public static class DependencyInjection
         configuration.GetSection(ScheduleConflictOptions.SectionName).Bind(scheduleConflictOptions);
         services.AddSingleton(scheduleConflictOptions);
 
+        var pendingMatchTimingOptions = new PendingMatchTimingOptions();
+        configuration.GetSection(PendingMatchTimingOptions.SectionName).Bind(pendingMatchTimingOptions);
+        services.AddSingleton(pendingMatchTimingOptions);
+
         var nominatimBaseUrl = configuration["Geocoding:BaseUrl"];
         var userAgent = configuration["Geocoding:UserAgent"];
 

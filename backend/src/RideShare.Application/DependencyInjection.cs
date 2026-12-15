@@ -14,6 +14,7 @@ public static class DependencyInjection
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
 
         services.TryAddSingleton(new ScheduleConflictOptions());
+        services.TryAddSingleton(new PendingMatchTimingOptions());
         services.TryAddScoped<IRealtimeNotifier, NullRealtimeNotifier>();
         services.TryAddSingleton<IRealtimeSessionRevoker>(NullRealtimeSessionRevoker.Instance);
         services.TryAddScoped<IPushNotificationSender, NullPushNotificationSender>();

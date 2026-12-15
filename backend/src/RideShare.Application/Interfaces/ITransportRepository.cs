@@ -135,6 +135,19 @@ public sealed record DueDepartureReminderCandidate(
     string? DriverDepartureReminderMinutes,
     bool DriverIsActive);
 
+public sealed record PendingMatchTriageCandidate(
+    Guid TransportId,
+    Guid TargetAdId,
+    bool IsNeedAd,
+    DateTime StartAtUtc,
+    string OriginCity,
+    string DestinationCity,
+    Guid OwnerUserId,
+    string? OwnerEmail,
+    string OwnerFullName,
+    string? OwnerPreferredLocale,
+    bool OwnerIsActive);
+
 public interface ITransportRepository
 {
     Task<PagedResult<TransportMatchModel>> GetMatchesForNeedAsync(
@@ -459,6 +472,15 @@ public interface ITransportRepository
         DateTime? afterStartAtUtc = null,
         Guid? afterTransportId = null,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<PendingMatchTriageCandidate>> GetPendingMatchesForTriageRemindersAsync(
+        DateTime minStartAtUtc,
+        DateTime maxStartAtUtc,
+        int batchSize,
+        DateTime? afterStartAtUtc = null,
+        Guid? afterTransportId = null,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<PendingMatchTriageCandidate>>([]);
 
     Transport Add(Transport transport);
 }
