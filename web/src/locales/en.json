@@ -738,6 +738,25 @@
       "statusRunningLate": "Running late",
       "statusRunningLateMinutes": "Running ~{{minutes}} min late",
       "pillLabel": "{{role}}: {{status}}"
+    },
+    "liveLocation": {
+      "shareToggle": "Share live location",
+      "stopSharing": "Stop sharing location",
+      "sharingActive": "Sharing live location",
+      "shareHint": "Latest position only — automatically clears when the trip ends.",
+      "driverLiveTitle": "Live driver location",
+      "driverMarkerLabel": "Driver ({{name}})",
+      "driverMarkerDefault": "Driver",
+      "pickupMarkerLabel": "Pickup: {{city}}",
+      "dropoffMarkerLabel": "Drop-off: {{city}}",
+      "updatedAt": "Updated {{time}}",
+      "mapAriaLabel": "Live driver location map",
+      "geolocationUnsupported": "Live location sharing is not supported by your browser.",
+      "geolocationPermissionDenied": "Location permission was denied. Allow location access in your browser settings to share your live position.",
+      "geolocationUnavailable": "Unable to read your current location. Check GPS or location settings and try again.",
+      "shareStartFailed": "Failed to share live location.",
+      "shareStopFailed": "Failed to stop live location sharing.",
+      "shareStopped": "Live location sharing stopped."
     }
   },
   "schedule": {

@@ -258,6 +258,20 @@ public class MatchLifecycleService : IMatchLifecycleService
             cancelledIdList,
             now + TripShareService.PostTerminalGracePeriod,
             cancellationToken);
+
+        var cancelledAcceptedOfferIds = uniqueMatches
+            .Where(m => cancelledIds.Contains(m.TransportId) && m.Status == ETransportStatus.Accepted)
+            .Select(m => m.TransportOfferId)
+            .Distinct()
+            .ToArray();
+        if (cancelledAcceptedOfferIds.Length > 0)
+        {
+            await _unitOfWork.TransportOffers.ClearLiveLocationIfNoAcceptedMatchesAsync(
+                cancelledAcceptedOfferIds,
+                now,
+                cancellationToken);
+        }
+
         return new MatchCascadeResult(notifications, realtimeEvents);
     }
 

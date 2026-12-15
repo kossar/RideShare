@@ -13,6 +13,7 @@ import {
   CardContent,
   Chip,
   Container,
+  FormControlLabel,
   IconButton,
   Link,
   ListItemText,
@@ -22,6 +23,7 @@ import {
   Paper,
   Skeleton,
   Stack,
+  Switch,
   Tab,
   Table,
   TableBody,
@@ -35,10 +37,20 @@ import {
   Typography,
 } from "@mui/material";
 import { alpha } from "@mui/material/styles";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  lazy,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink, useSearchParams } from "react-router-dom";
-import type { ReviewModel, ScheduleItemModel } from "../../api/types";
+import type { ReviewModel, RideLocationUpdatedEvent, ScheduleItemModel } from "../../api/types";
 import CancelMatchDialog from "../../components/ads/CancelMatchDialog";
 import DisputeNoShowDialog from "../../components/ads/DisputeNoShowDialog";
 import {
@@ -65,7 +77,40 @@ import { isScheduleConflictError } from "../../services/BaseService";
 import { RealtimeService } from "../../services/RealtimeService";
 import { TransportService } from "../../services/TransportService";
 
+const LiveDriverMap = lazy(() => import("../../components/map/LiveDriverMap"));
+
 const PAGE_SIZE = 50;
+const LIVE_LOCATION_THROTTLE_MS = 10_000;
+
+function applyRideLocationEvent(
+  item: ScheduleItemModel,
+  event: RideLocationUpdatedEvent
+): ScheduleItemModel {
+  if (item.transportOfferId !== event.transportOfferId || item.status !== "Accepted") {
+    return item;
+  }
+
+  if (
+    !event.isActive ||
+    typeof event.latitude !== "number" ||
+    typeof event.longitude !== "number" ||
+    !event.updatedAtUtc ||
+    !event.expiresAtUtc
+  ) {
+    return { ...item, liveLocation: null };
+  }
+
+  return {
+    ...item,
+    liveLocation: {
+      latitude: event.latitude,
+      longitude: event.longitude,
+      heading: event.heading ?? null,
+      updatedAtUtc: event.updatedAtUtc,
+      expiresAtUtc: event.expiresAtUtc,
+    },
+  };
+}
 
 type ScheduleTab = "upcoming" | "needsAction" | "past" | "cancelledDeclined" | "needsReview";
 type RoleFilter = "all" | "Driver" | "Passenger";
@@ -165,6 +210,164 @@ const MySchedule = () => {
     transportId: string;
     routeLabel: string;
   } | null>(null);
+  const [sharingOfferIds, setSharingOfferIds] = useState<Set<string>>(() => new Set());
+  const [togglingOfferId, setTogglingOfferId] = useState<string | null>(null);
+  const watchIdsRef = useRef<Map<string, number>>(new Map());
+  const watchTokensRef = useRef<Map<string, symbol>>(new Map());
+  const lastSentAtRef = useRef<Map<string, number>>(new Map());
+  const authTokenRef = useRef<string | null>(auth.token);
+  authTokenRef.current = auth.token;
+
+  const stopWatchingOffer = useCallback((offerId: string) => {
+    watchTokensRef.current.delete(offerId);
+    const watchId = watchIdsRef.current.get(offerId);
+    if (watchId !== undefined && typeof navigator !== "undefined" && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchId);
+    }
+    watchIdsRef.current.delete(offerId);
+    lastSentAtRef.current.delete(offerId);
+    setSharingOfferIds((prev) => {
+      if (!prev.has(offerId)) return prev;
+      const next = new Set(prev);
+      next.delete(offerId);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    const watchMap = watchIdsRef.current;
+    const tokenMap = watchTokensRef.current;
+    const sentMap = lastSentAtRef.current;
+    return () => {
+      tokenMap.clear();
+      if (typeof navigator !== "undefined" && navigator.geolocation) {
+        for (const watchId of watchMap.values()) {
+          navigator.geolocation.clearWatch(watchId);
+        }
+      }
+      watchMap.clear();
+      sentMap.clear();
+    };
+  }, []);
+
+  const handleToggleLiveLocation = useCallback(
+    async (offerId: string, currentlySharing: boolean) => {
+      const token = authTokenRef.current;
+      if (!token) return;
+
+      setLifecycleSuccess(null);
+      setLifecycleError(null);
+
+      if (currentlySharing) {
+        stopWatchingOffer(offerId);
+        setTogglingOfferId(offerId);
+        const res = await TransportService.stopLiveLocation(offerId, token);
+        setTogglingOfferId(null);
+
+        if (res.ok) {
+          setItems((prev) =>
+            prev.map((item) =>
+              item.transportOfferId === offerId ? { ...item, liveLocation: null } : item
+            )
+          );
+          setLifecycleSuccess(t("matching.liveLocation.shareStopped"));
+        } else {
+          setLifecycleError(
+            res.messages?.filter(Boolean).join(" ") || t("matching.liveLocation.shareStopFailed")
+          );
+        }
+        return;
+      }
+
+      if (typeof navigator === "undefined" || !navigator.geolocation) {
+        setLifecycleError(t("matching.liveLocation.geolocationUnsupported"));
+        return;
+      }
+
+      stopWatchingOffer(offerId);
+      const watchToken = Symbol(offerId);
+      watchTokensRef.current.set(offerId, watchToken);
+      setSharingOfferIds((prev) => {
+        const next = new Set(prev);
+        next.add(offerId);
+        return next;
+      });
+
+      const watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const currentToken = authTokenRef.current;
+          if (!currentToken || watchTokensRef.current.get(offerId) !== watchToken) {
+            return;
+          }
+
+          const nowMs = Date.now();
+          const lastSentMs = lastSentAtRef.current.get(offerId);
+          if (lastSentMs !== undefined && nowMs - lastSentMs < LIVE_LOCATION_THROTTLE_MS) {
+            return;
+          }
+          lastSentAtRef.current.set(offerId, nowMs);
+
+          const rawHeading = pos.coords.heading;
+          const heading =
+            typeof rawHeading === "number" &&
+            Number.isFinite(rawHeading) &&
+            rawHeading >= 0 &&
+            rawHeading <= 360
+              ? rawHeading
+              : null;
+
+          void TransportService.updateLiveLocation(
+            offerId,
+            {
+              latitude: pos.coords.latitude,
+              longitude: pos.coords.longitude,
+              heading,
+            },
+            currentToken
+          ).then((res) => {
+            if (watchTokensRef.current.get(offerId) !== watchToken) {
+              return;
+            }
+            if (res.ok && res.data) {
+              const updatedLoc = res.data;
+              setItems((prev) =>
+                prev.map((item) =>
+                  item.transportOfferId === offerId && item.status === "Accepted"
+                    ? { ...item, liveLocation: updatedLoc }
+                    : item
+                )
+              );
+            } else {
+              stopWatchingOffer(offerId);
+              setLifecycleError(
+                res.messages?.filter(Boolean).join(" ") ||
+                  t("matching.liveLocation.shareStartFailed")
+              );
+            }
+          });
+        },
+        (err) => {
+          if (watchTokensRef.current.get(offerId) !== watchToken) {
+            return;
+          }
+          stopWatchingOffer(offerId);
+          setLifecycleError(
+            err.code === 1
+              ? t("matching.liveLocation.geolocationPermissionDenied")
+              : t("matching.liveLocation.geolocationUnavailable")
+          );
+        },
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+      );
+
+      if (watchTokensRef.current.get(offerId) === watchToken) {
+        watchIdsRef.current.set(offerId, watchId);
+      } else {
+        navigator.geolocation.clearWatch(watchId);
+      }
+    },
+    [stopWatchingOffer, t]
+  );
 
   const handleChatRead = useCallback((transportId: string) => {
     setItems((prev) =>
@@ -454,6 +657,10 @@ const MySchedule = () => {
       setItems((prev) => prev.map((item) => applyRideCheckInEvent(item, event)));
     });
 
+    const unsubLiveLocation = RealtimeService.subscribeRideLocationUpdated(auth.token, (event) => {
+      setItems((prev) => prev.map((item) => applyRideLocationEvent(item, event)));
+    });
+
     const unsubMatchStatus = RealtimeService.subscribeMatchStatusChanged(auth.token, (event) => {
       if (
         event.status === "Completed" ||
@@ -461,19 +668,31 @@ const MySchedule = () => {
         event.status === "NoShow" ||
         event.status === "Expired"
       ) {
-        setItems((prev) =>
-          prev.map((item) =>
+        setItems((prev) => {
+          const next = prev.map((item) =>
             item.id === event.transportId
               ? {
                   ...item,
                   status: event.status,
                   canCheckIn: false,
+                  canShareLiveLocation: false,
+                  liveLocation: null,
                   canDecide: false,
                   decisionCutoffAtUtc: null,
                 }
               : item
-          )
-        );
+          );
+          const stillAcceptedForOffer = next.some(
+            (item) =>
+              item.transportOfferId === event.transportOfferId &&
+              item.status === "Accepted" &&
+              item.canShareLiveLocation
+          );
+          if (!stillAcceptedForOffer && event.transportOfferId) {
+            stopWatchingOffer(event.transportOfferId);
+          }
+          return next;
+        });
       }
       void loadSchedule();
       void loadNeedsActionCount();
@@ -486,10 +705,11 @@ const MySchedule = () => {
 
     return () => {
       unsubCheckIn();
+      unsubLiveLocation();
       unsubMatchStatus();
       unsubReconnect();
     };
-  }, [auth.token, loadNeedsActionCount, loadSchedule]);
+  }, [auth.token, loadNeedsActionCount, loadSchedule, stopWatchingOffer]);
 
   useEffect(() => {
     if (loading || !reviewTransportId) {
@@ -906,207 +1126,261 @@ const MySchedule = () => {
                   const badge = scheduleStatusInfo(item.status);
                   const addressesText = formatScheduleAddresses(item);
                   const vehicleText = formatScheduleVehicle(item);
+                  const offerId = item.transportOfferId;
+                  const isSharingLive =
+                    Boolean(item.liveLocation) || (offerId ? sharingOfferIds.has(offerId) : false);
+                  const showPassengerLiveMap =
+                    isPassenger && item.status === "Accepted" && Boolean(item.liveLocation);
                   return (
-                    <TableRow
-                      key={`${item.id}-${item.targetAdType}`}
-                      sx={{
-                        borderLeft: 4,
-                        borderLeftColor: item.canReview
-                          ? "warning.main"
-                          : isPassenger
-                            ? "primary.main"
-                            : "info.main",
-                        bgcolor: item.canReview
-                          ? (theme) => alpha(theme.palette.warning.main, 0.08)
-                          : undefined,
-                      }}
-                    >
-                      <TableCell>
-                        <Chip
-                          label={
-                            isPassenger ? t("schedule.rolePassenger") : t("schedule.roleDriver")
-                          }
-                          size="small"
-                          sx={{
-                            bgcolor: isPassenger ? "primary.main" : "info.main",
-                            color: isPassenger ? "primary.contrastText" : "info.contrastText",
-                          }}
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <Typography variant="body2" fontWeight={600}>
-                          {item.originCity} &rarr; {item.destinationCity}
-                        </Typography>
-                        {item.matchedPickupStop || item.matchedDropoffStop ? (
-                          <Typography variant="caption" color="info.main" display="block">
-                            {t("schedule.bookedSegment", {
-                              from:
-                                formatMatchedStopLabel(item.matchedPickupStop) || item.originCity,
-                              to:
-                                formatMatchedStopLabel(item.matchedDropoffStop) ||
-                                item.destinationCity,
-                            })}
-                          </Typography>
-                        ) : null}
-                        {addressesText ? (
-                          <Typography variant="caption" color="text.secondary" display="block">
-                            {addressesText}
-                          </Typography>
-                        ) : null}
-                        {vehicleText ? (
-                          <Stack
-                            direction="row"
-                            spacing={0.5}
-                            alignItems="center"
-                            sx={{ mt: 0.25 }}
-                          >
-                            <DirectionsCarIcon fontSize="inherit" color="action" />
-                            <Typography variant="caption" color="text.secondary">
-                              {vehicleText}
-                            </Typography>
-                          </Stack>
-                        ) : null}
-                      </TableCell>
-                      <TableCell>
-                        {item.startAt ? ToTextHelper.dateToText(item.startAt, lang) : "-"}
-                        {item.estimatedPickupAt ? (
-                          <Typography variant="caption" color="text.secondary" display="block">
-                            {t("schedule.estimatedPickup", {
-                              time: ToTextHelper.dateToText(item.estimatedPickupAt, lang),
-                            })}
-                          </Typography>
-                        ) : null}
-                      </TableCell>
-                      <TableCell>
-                        {item.counterpartName ? (
-                          item.counterpartUserId ? (
-                            <Link
-                              component={RouterLink}
-                              to={`/users/${item.counterpartUserId}`}
-                              underline="hover"
-                            >
-                              {item.counterpartName}
-                            </Link>
-                          ) : (
-                            item.counterpartName
-                          )
-                        ) : (
-                          t("schedule.waitingForCounterpart")
-                        )}
-                        {item.counterpartPhoneNumber ? (
-                          <Stack
-                            direction="row"
-                            spacing={0.5}
-                            alignItems="center"
-                            sx={{ mt: 0.25 }}
-                          >
-                            <PhoneIcon fontSize="inherit" color="action" />
-                            <Link
-                              href={`tel:${item.counterpartPhoneNumber}`}
-                              variant="caption"
-                              underline="hover"
-                            >
-                              {item.counterpartPhoneNumber}
-                            </Link>
-                          </Stack>
-                        ) : null}
-                      </TableCell>
-                      <TableCell>
-                        <Typography variant="body2" noWrap>
-                          {item.seatCount} {t("common.seat", { count: item.seatCount })} &bull;{" "}
-                          {item.price ?? 0} €
-                        </Typography>
-                        {(item.acceptedPaymentMethods?.length ?? 0) > 0 ? (
-                          <Box sx={{ mt: 0.5 }}>
-                            <PaymentMethodChips
-                              methods={item.acceptedPaymentMethods}
-                              size="small"
-                            />
-                          </Box>
-                        ) : null}
-                        {(item.status === "Accepted" ||
-                          item.status === "Completed" ||
-                          item.status === "Open") &&
-                        item.paymentInstructions ? (
-                          <Typography
-                            variant="caption"
-                            color="text.secondary"
-                            display="block"
-                            sx={{ mt: 0.5 }}
-                          >
-                            <strong>{t("ads.payment.instructionsTitle")}</strong>{" "}
-                            {item.paymentInstructions}
-                          </Typography>
-                        ) : null}
-                      </TableCell>
-                      <TableCell>
-                        <Stack
-                          direction="row"
-                          spacing={0.75}
-                          alignItems="center"
-                          flexWrap="wrap"
-                          useFlexGap
-                        >
-                          <Chip label={badge.label} color={badge.color} size="small" />
-                          <DecisionDeadlineChip
-                            status={item.status}
-                            decisionCutoffAtUtc={item.decisionCutoffAtUtc}
-                            canDecide={item.canDecide}
+                    <Fragment key={`${item.id}-${item.targetAdType}`}>
+                      <TableRow
+                        sx={{
+                          borderLeft: 4,
+                          borderLeftColor: item.canReview
+                            ? "warning.main"
+                            : isPassenger
+                              ? "primary.main"
+                              : "info.main",
+                          bgcolor: item.canReview
+                            ? (theme) => alpha(theme.palette.warning.main, 0.08)
+                            : undefined,
+                        }}
+                      >
+                        <TableCell>
+                          <Chip
+                            label={
+                              isPassenger ? t("schedule.rolePassenger") : t("schedule.roleDriver")
+                            }
+                            size="small"
+                            sx={{
+                              bgcolor: isPassenger ? "primary.main" : "info.main",
+                              color: isPassenger ? "primary.contrastText" : "info.contrastText",
+                            }}
                           />
-                          {item.hasDisputedNoShow ? (
-                            <Chip
-                              label={t("matching.noShowDisputedBadge")}
-                              color="warning"
-                              size="small"
-                              variant="outlined"
-                            />
-                          ) : null}
-                          {item.canReview ? (
-                            <Chip
-                              label={t("reviews.pendingBadge")}
-                              color="warning"
-                              size="small"
-                              variant="outlined"
-                              icon={<StarIcon fontSize="small" />}
-                            />
-                          ) : null}
-                        </Stack>
-                        {item.status === "Cancelled" && item.cancellationReason ? (
-                          <Typography
-                            variant="caption"
-                            color="text.secondary"
-                            display="block"
-                            sx={{ mt: 0.5 }}
-                          >
-                            <strong>{t("matching.cancellationReasonLabel")}</strong>{" "}
-                            {item.cancellationReason}
+                        </TableCell>
+                        <TableCell>
+                          <Typography variant="body2" fontWeight={600}>
+                            {item.originCity} &rarr; {item.destinationCity}
                           </Typography>
-                        ) : null}
-                        {item.status === "NoShow" && item.noShowReason ? (
-                          <Typography
-                            variant="caption"
-                            color="text.secondary"
-                            display="block"
-                            sx={{ mt: 0.5 }}
-                          >
-                            <strong>{t("matching.noShowNoteLabel")}</strong> {item.noShowReason}
+                          {item.matchedPickupStop || item.matchedDropoffStop ? (
+                            <Typography variant="caption" color="info.main" display="block">
+                              {t("schedule.bookedSegment", {
+                                from:
+                                  formatMatchedStopLabel(item.matchedPickupStop) || item.originCity,
+                                to:
+                                  formatMatchedStopLabel(item.matchedDropoffStop) ||
+                                  item.destinationCity,
+                              })}
+                            </Typography>
+                          ) : null}
+                          {addressesText ? (
+                            <Typography variant="caption" color="text.secondary" display="block">
+                              {addressesText}
+                            </Typography>
+                          ) : null}
+                          {vehicleText ? (
+                            <Stack
+                              direction="row"
+                              spacing={0.5}
+                              alignItems="center"
+                              sx={{ mt: 0.25 }}
+                            >
+                              <DirectionsCarIcon fontSize="inherit" color="action" />
+                              <Typography variant="caption" color="text.secondary">
+                                {vehicleText}
+                              </Typography>
+                            </Stack>
+                          ) : null}
+                        </TableCell>
+                        <TableCell>
+                          {item.startAt ? ToTextHelper.dateToText(item.startAt, lang) : "-"}
+                          {item.estimatedPickupAt ? (
+                            <Typography variant="caption" color="text.secondary" display="block">
+                              {t("schedule.estimatedPickup", {
+                                time: ToTextHelper.dateToText(item.estimatedPickupAt, lang),
+                              })}
+                            </Typography>
+                          ) : null}
+                        </TableCell>
+                        <TableCell>
+                          {item.counterpartName ? (
+                            item.counterpartUserId ? (
+                              <Link
+                                component={RouterLink}
+                                to={`/users/${item.counterpartUserId}`}
+                                underline="hover"
+                              >
+                                {item.counterpartName}
+                              </Link>
+                            ) : (
+                              item.counterpartName
+                            )
+                          ) : (
+                            t("schedule.waitingForCounterpart")
+                          )}
+                          {item.counterpartPhoneNumber ? (
+                            <Stack
+                              direction="row"
+                              spacing={0.5}
+                              alignItems="center"
+                              sx={{ mt: 0.25 }}
+                            >
+                              <PhoneIcon fontSize="inherit" color="action" />
+                              <Link
+                                href={`tel:${item.counterpartPhoneNumber}`}
+                                variant="caption"
+                                underline="hover"
+                              >
+                                {item.counterpartPhoneNumber}
+                              </Link>
+                            </Stack>
+                          ) : null}
+                        </TableCell>
+                        <TableCell>
+                          <Typography variant="body2" noWrap>
+                            {item.seatCount} {t("common.seat", { count: item.seatCount })} &bull;{" "}
+                            {item.price ?? 0} €
                           </Typography>
-                        ) : null}
-                        <RideCheckInControls
-                          transportId={item.id}
-                          status={item.status}
-                          canCheckIn={item.canCheckIn}
-                          ownCheckIn={isPassenger ? item.passengerCheckIn : item.driverCheckIn}
-                          counterpartCheckIn={
-                            isPassenger ? item.driverCheckIn : item.passengerCheckIn
-                          }
-                          counterpartRole={isPassenger ? "Driver" : "Passenger"}
-                          disabled={checkingInId === item.id}
-                          onCheckIn={handleCheckIn}
-                        />
-                      </TableCell>
-                      <TableCell align="right">{renderScheduleActions(item, false)}</TableCell>
-                    </TableRow>
+                          {(item.acceptedPaymentMethods?.length ?? 0) > 0 ? (
+                            <Box sx={{ mt: 0.5 }}>
+                              <PaymentMethodChips
+                                methods={item.acceptedPaymentMethods}
+                                size="small"
+                              />
+                            </Box>
+                          ) : null}
+                          {(item.status === "Accepted" ||
+                            item.status === "Completed" ||
+                            item.status === "Open") &&
+                          item.paymentInstructions ? (
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              display="block"
+                              sx={{ mt: 0.5 }}
+                            >
+                              <strong>{t("ads.payment.instructionsTitle")}</strong>{" "}
+                              {item.paymentInstructions}
+                            </Typography>
+                          ) : null}
+                        </TableCell>
+                        <TableCell>
+                          <Stack
+                            direction="row"
+                            spacing={0.75}
+                            alignItems="center"
+                            flexWrap="wrap"
+                            useFlexGap
+                          >
+                            <Chip label={badge.label} color={badge.color} size="small" />
+                            <DecisionDeadlineChip
+                              status={item.status}
+                              decisionCutoffAtUtc={item.decisionCutoffAtUtc}
+                              canDecide={item.canDecide}
+                            />
+                            {item.hasDisputedNoShow ? (
+                              <Chip
+                                label={t("matching.noShowDisputedBadge")}
+                                color="warning"
+                                size="small"
+                                variant="outlined"
+                              />
+                            ) : null}
+                            {item.canReview ? (
+                              <Chip
+                                label={t("reviews.pendingBadge")}
+                                color="warning"
+                                size="small"
+                                variant="outlined"
+                                icon={<StarIcon fontSize="small" />}
+                              />
+                            ) : null}
+                          </Stack>
+                          {item.status === "Cancelled" && item.cancellationReason ? (
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              display="block"
+                              sx={{ mt: 0.5 }}
+                            >
+                              <strong>{t("matching.cancellationReasonLabel")}</strong>{" "}
+                              {item.cancellationReason}
+                            </Typography>
+                          ) : null}
+                          {item.status === "NoShow" && item.noShowReason ? (
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              display="block"
+                              sx={{ mt: 0.5 }}
+                            >
+                              <strong>{t("matching.noShowNoteLabel")}</strong> {item.noShowReason}
+                            </Typography>
+                          ) : null}
+                          <RideCheckInControls
+                            transportId={item.id}
+                            status={item.status}
+                            canCheckIn={item.canCheckIn}
+                            ownCheckIn={isPassenger ? item.passengerCheckIn : item.driverCheckIn}
+                            counterpartCheckIn={
+                              isPassenger ? item.driverCheckIn : item.passengerCheckIn
+                            }
+                            counterpartRole={isPassenger ? "Driver" : "Passenger"}
+                            disabled={checkingInId === item.id}
+                            onCheckIn={handleCheckIn}
+                          />
+                          {item.canShareLiveLocation && offerId ? (
+                            <Box sx={{ mt: 1 }}>
+                              <FormControlLabel
+                                control={
+                                  <Switch
+                                    size="small"
+                                    inputProps={{ role: "switch" }}
+                                    checked={isSharingLive}
+                                    disabled={togglingOfferId === offerId}
+                                    onChange={() =>
+                                      void handleToggleLiveLocation(offerId, isSharingLive)
+                                    }
+                                  />
+                                }
+                                label={
+                                  <Typography variant="caption" color="text.secondary">
+                                    {isSharingLive
+                                      ? t("matching.liveLocation.sharingActive")
+                                      : t("matching.liveLocation.shareToggle")}
+                                  </Typography>
+                                }
+                              />
+                              {isSharingLive ? (
+                                <Typography
+                                  variant="caption"
+                                  color="text.secondary"
+                                  display="block"
+                                >
+                                  {t("matching.liveLocation.shareHint")}
+                                </Typography>
+                              ) : null}
+                            </Box>
+                          ) : null}
+                        </TableCell>
+                        <TableCell align="right">{renderScheduleActions(item, false)}</TableCell>
+                      </TableRow>
+                      {showPassengerLiveMap && item.liveLocation ? (
+                        <TableRow>
+                          <TableCell colSpan={7} sx={{ pt: 0, pb: 2, borderTop: 0 }}>
+                            <Suspense fallback={<Skeleton variant="rounded" height={200} />}>
+                              <LiveDriverMap
+                                liveLocation={item.liveLocation}
+                                driverLabel={item.counterpartName}
+                                pickupPoint={item.matchedPickupStop}
+                                dropoffPoint={item.matchedDropoffStop}
+                                compact
+                              />
+                            </Suspense>
+                          </TableCell>
+                        </TableRow>
+                      ) : null}
+                    </Fragment>
                   );
                 })}
               </TableBody>
@@ -1120,6 +1394,11 @@ const MySchedule = () => {
               const badge = scheduleStatusInfo(item.status);
               const addressesText = formatScheduleAddresses(item);
               const vehicleText = formatScheduleVehicle(item);
+              const offerId = item.transportOfferId;
+              const isSharingLive =
+                Boolean(item.liveLocation) || (offerId ? sharingOfferIds.has(offerId) : false);
+              const showPassengerLiveMap =
+                isPassenger && item.status === "Accepted" && Boolean(item.liveLocation);
               return (
                 <Card
                   key={`${item.id}-${item.targetAdType}-mobile`}
@@ -1286,6 +1565,46 @@ const MySchedule = () => {
                       disabled={checkingInId === item.id}
                       onCheckIn={handleCheckIn}
                     />
+                    {item.canShareLiveLocation && offerId ? (
+                      <Box sx={{ mt: 1 }}>
+                        <FormControlLabel
+                          control={
+                            <Switch
+                              size="small"
+                              inputProps={{ role: "switch" }}
+                              checked={isSharingLive}
+                              disabled={togglingOfferId === offerId}
+                              onChange={() => void handleToggleLiveLocation(offerId, isSharingLive)}
+                            />
+                          }
+                          label={
+                            <Typography variant="caption" color="text.secondary">
+                              {isSharingLive
+                                ? t("matching.liveLocation.sharingActive")
+                                : t("matching.liveLocation.shareToggle")}
+                            </Typography>
+                          }
+                        />
+                        {isSharingLive ? (
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            {t("matching.liveLocation.shareHint")}
+                          </Typography>
+                        ) : null}
+                      </Box>
+                    ) : null}
+                    {showPassengerLiveMap && item.liveLocation ? (
+                      <Box sx={{ mt: 1.5 }}>
+                        <Suspense fallback={<Skeleton variant="rounded" height={180} />}>
+                          <LiveDriverMap
+                            liveLocation={item.liveLocation}
+                            driverLabel={item.counterpartName}
+                            pickupPoint={item.matchedPickupStop}
+                            dropoffPoint={item.matchedDropoffStop}
+                            compact
+                          />
+                        </Suspense>
+                      </Box>
+                    ) : null}
                     {renderScheduleActions(item, true)}
                   </CardContent>
                 </Card>

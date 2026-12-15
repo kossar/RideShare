@@ -14,5 +14,6 @@ public sealed class SignalREventSchemasDocumentFilter : IDocumentFilter
     {
         context.SchemaGenerator.GenerateSchema(typeof(MatchStatusChangedEvent), context.SchemaRepository);
         context.SchemaGenerator.GenerateSchema(typeof(RideCheckInUpdatedEvent), context.SchemaRepository);
+        context.SchemaGenerator.GenerateSchema(typeof(RideLocationUpdatedEvent), context.SchemaRepository);
     }
 }

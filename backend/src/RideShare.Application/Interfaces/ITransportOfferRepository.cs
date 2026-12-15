@@ -35,4 +35,15 @@ public interface ITransportOfferRepository
     void Remove(TransportOffer transportOffer);
     void RemoveRange(IEnumerable<TransportOffer> transportOffers);
     void RemoveStopLocations(IEnumerable<TransportOfferStop> stopLocations);
+
+    Task<int> ClearLiveLocationIfNoAcceptedMatchesAsync(
+        IReadOnlyCollection<Guid> offerIds,
+        DateTime modifiedAtUtc,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(0);
+
+    Task<int> ClearExpiredLiveLocationsAsync(
+        DateTime utcNow,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(0);
 }

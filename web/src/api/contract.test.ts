@@ -285,6 +285,7 @@ describe("OpenAPI generated contract types", () => {
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
       canCheckIn: false,
+      canShareLiveLocation: false,
     };
     const matchEvent: MatchStatusChangedEvent = {
       transportId: "match-1",

@@ -1,6 +1,7 @@
 using RideShare.Domain.Common;
 using RideShare.Domain.Enums;
 using RideShare.Domain.Identity;
+using RideShare.Domain.ValueObjects;
 
 namespace RideShare.Domain.Entities;
 
@@ -34,6 +35,11 @@ public class TransportOffer : DomainEntity, IRidePreferences, IUserOwned, IHasSt
     public bool InstantBookVerifiedOnly { get; set; }
     public bool InstantBookExcludeRecentNoShows { get; set; }
     public decimal? InstantBookMinRating { get; set; }
+    public double? LiveLatitude { get; private set; }
+    public double? LiveLongitude { get; private set; }
+    public double? LiveHeading { get; private set; }
+    public DateTime? LiveLocationUpdatedAtUtc { get; private set; }
+    public DateTime? LiveLocationExpiresAtUtc { get; private set; }
 
     public ICollection<Transport>? Transports { get; set; }
     public ICollection<TransportOfferStop>? StopLocations { get; set; }
@@ -98,4 +104,32 @@ public class TransportOffer : DomainEntity, IRidePreferences, IUserOwned, IHasSt
         AcceptsBankTransfer = distinctMethods.Contains(EPaymentMethod.BankTransfer);
         PaymentInstructions = trimmedInstructions;
     }
+
+    public void UpdateLiveLocation(LiveDriverLocation location)
+    {
+        ArgumentNullException.ThrowIfNull(location);
+        LiveLatitude = location.Latitude;
+        LiveLongitude = location.Longitude;
+        LiveHeading = location.Heading;
+        LiveLocationUpdatedAtUtc = location.UpdatedAtUtc;
+        LiveLocationExpiresAtUtc = location.ExpiresAtUtc;
+    }
+
+    public void ClearLiveLocation()
+    {
+        LiveLatitude = null;
+        LiveLongitude = null;
+        LiveHeading = null;
+        LiveLocationUpdatedAtUtc = null;
+        LiveLocationExpiresAtUtc = null;
+    }
+
+    public LiveDriverLocation? GetActiveLiveLocation(DateTime utcNow) =>
+        LiveDriverLocation.FromPersisted(
+            LiveLatitude,
+            LiveLongitude,
+            LiveHeading,
+            LiveLocationUpdatedAtUtc,
+            LiveLocationExpiresAtUtc,
+            utcNow);
 }

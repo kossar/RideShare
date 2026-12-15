@@ -738,6 +738,25 @@
       "statusRunningLate": "Hilineb",
       "statusRunningLateMinutes": "Hilineb ~{{minutes}} min",
       "pillLabel": "{{role}}: {{status}}"
+    },
+    "liveLocation": {
+      "shareToggle": "Jaga reaalajas asukohta",
+      "stopSharing": "Lõpeta asukoha jagamine",
+      "sharingActive": "Asukoha jagamine aktiivne",
+      "shareHint": "Ainult viimane asukoht — kustutatakse automaatselt sõidu lõppedes.",
+      "driverLiveTitle": "Juhi reaalajas asukoht",
+      "driverMarkerLabel": "Juht ({{name}})",
+      "driverMarkerDefault": "Juht",
+      "pickupMarkerLabel": "Pealevõtt: {{city}}",
+      "dropoffMarkerLabel": "Mahapanek: {{city}}",
+      "updatedAt": "Uuendatud {{time}}",
+      "mapAriaLabel": "Juhi reaalajas asukoha kaart",
+      "geolocationUnsupported": "Sinu brauser ei toeta reaalajas asukoha jagamist.",
+      "geolocationPermissionDenied": "Asukohale juurdepääs keelati. Luba brauseri seadetes asukoha jagamine.",
+      "geolocationUnavailable": "Praegust asukohta ei õnnestunud määrata. Kontrolli GPS-i või asukohaseadeid ja proovi uuesti.",
+      "shareStartFailed": "Reaalajas asukoha jagamine ebaõnnestus.",
+      "shareStopFailed": "Asukoha jagamise lõpetamine ebaõnnestus.",
+      "shareStopped": "Reaalajas asukoha jagamine lõpetatud."
     }
   },
   "schedule": {

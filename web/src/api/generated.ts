@@ -913,6 +913,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/TransportOffers/{id}/live-location": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Updates the driver's latest-only live location for an active offer with at least one accepted passenger. */
+        post: operations["TransportOffers_UpdateLiveLocation"];
+        /** Stops live location sharing for an active offer owned by the driver and clears stored coordinates. */
+        delete: operations["TransportOffers_StopLiveLocation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/Transports/conversations": {
         parameters: {
             query?: never;
@@ -2427,6 +2445,18 @@ export interface components {
         "RideShare.Application.DTOs.Transport.DisputeNoShowRequest": {
             reason: string;
         };
+        "RideShare.Application.DTOs.Transport.LiveLocationModel": {
+            /** Format: double */
+            latitude: number;
+            /** Format: double */
+            longitude: number;
+            /** Format: double */
+            heading?: number | null;
+            /** Format: date-time */
+            updatedAtUtc: string;
+            /** Format: date-time */
+            expiresAtUtc: string;
+        };
         "RideShare.Application.DTOs.Transport.MarkChatMessagesReadResponse": {
             /** Format: int32 */
             markedCount: number;
@@ -2473,6 +2503,7 @@ export interface components {
             vehiclePlate?: string | null;
             /** Format: date-time */
             expiresAtUtc: string;
+            liveLocation?: components["schemas"]["RideShare.Application.DTOs.Transport.LiveLocationModel"] | null;
         };
         "RideShare.Application.DTOs.Transport.ReportNoShowRequest": {
             reason?: string | null;
@@ -2514,11 +2545,28 @@ export interface components {
             /** Format: date-time */
             updatedAtUtc: string;
         };
+        "RideShare.Application.DTOs.Transport.RideLocationUpdatedEvent": {
+            /** Format: uuid */
+            transportOfferId: string;
+            isActive: boolean;
+            /** Format: double */
+            latitude?: number | null;
+            /** Format: double */
+            longitude?: number | null;
+            /** Format: double */
+            heading?: number | null;
+            /** Format: date-time */
+            updatedAtUtc?: string | null;
+            /** Format: date-time */
+            expiresAtUtc?: string | null;
+        };
         "RideShare.Application.DTOs.Transport.ScheduleItemModel": {
             /** Format: uuid */
             id: string;
             /** Format: uuid */
             targetAdId: string;
+            /** Format: uuid */
+            transportOfferId?: string | null;
             /** @enum {string} */
             targetAdType: "Need" | "Offer";
             /** @enum {string} */
@@ -2566,6 +2614,8 @@ export interface components {
             canCheckIn: boolean;
             driverCheckIn?: components["schemas"]["RideShare.Application.DTOs.Transport.RideCheckInModel"] | null;
             passengerCheckIn?: components["schemas"]["RideShare.Application.DTOs.Transport.RideCheckInModel"] | null;
+            canShareLiveLocation: boolean;
+            liveLocation?: components["schemas"]["RideShare.Application.DTOs.Transport.LiveLocationModel"] | null;
         };
         "RideShare.Application.DTOs.Transport.ScheduleNeedsActionCountModel": {
             /** Format: int32 */
@@ -2845,6 +2895,14 @@ export interface components {
             instantBookEligible?: boolean | null;
             /** @enum {string|null} */
             instantBookIneligibleReason?: "EmailNotVerified" | "MinRatingNotMet" | "EmailNotVerifiedAndMinRatingNotMet" | "ReliabilityGuardrailNotMet" | null;
+        };
+        "RideShare.Application.DTOs.TransportOffer.UpdateLiveLocationRequest": {
+            /** Format: double */
+            latitude: number;
+            /** Format: double */
+            longitude: number;
+            /** Format: double */
+            heading?: number | null;
         };
         "RideShare.Application.DTOs.TransportOffer.UpdateTransportOfferRequest": {
             /** Format: uuid */
@@ -6410,6 +6468,151 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
                 };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+        };
+    };
+    TransportOffers_UpdateLiveLocation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RideShare.Application.DTOs.TransportOffer.UpdateLiveLocationRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.LiveLocationModel"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+        };
+    };
+    TransportOffers_StopLiveLocation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Unauthorized */
             401: {

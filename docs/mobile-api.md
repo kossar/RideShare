@@ -189,6 +189,39 @@ Payload (`RideCheckInUpdatedEvent`, exposed in OpenAPI `components/schemas/RideS
 - `delayMinutes`: Optional integer (`5`..`60`), only valid when `status` is `"RunningLate"`.
 - Also dispatches a localized `RideUpdated` notification (`templateKey: "notification.rideCheckInUpdated"`) and push notification to the counterpart's registered `UserDevice`s when the status or delay changes.
 
+#### 5. `RideLocationUpdated`
+Broadcast to `user:<passengerUserId>` for each **accepted** passenger on the `TransportOffer` whenever the driver updates or stops live location sharing via `POST /api/v1/TransportOffers/{id}/live-location` or `DELETE /api/v1/TransportOffers/{id}/live-location` (available within `[StartAt - 1h, StartAt + 6h]` when at least one `Accepted` match exists; rate-limited to `30` requests per `60` seconds per user + endpoint by default).
+
+Payload (`RideLocationUpdatedEvent`, exposed in OpenAPI `components/schemas/RideShare.Application.DTOs.Transport.RideLocationUpdatedEvent`):
+```json
+{
+  "transportOfferId": "22222222-2222-2222-2222-222222222222",
+  "isActive": true,
+  "latitude": 59.43696,
+  "longitude": 24.75353,
+  "heading": 142.5,
+  "updatedAtUtc": "2026-12-09T09:10:00Z",
+  "expiresAtUtc": "2026-12-09T09:25:00Z"
+}
+```
+When the driver stops sharing (`DELETE /api/v1/TransportOffers/{id}/live-location`), `isActive` is `false`, `latitude`/`longitude`/`heading`/`expiresAtUtc` are `null`, and `updatedAtUtc` reflects the stop timestamp:
+```json
+{
+  "transportOfferId": "22222222-2222-2222-2222-222222222222",
+  "isActive": false,
+  "latitude": null,
+  "longitude": null,
+  "heading": null,
+  "updatedAtUtc": "2026-12-09T09:18:00Z",
+  "expiresAtUtc": null
+}
+```
+- `transportOfferId`: UUID of the `TransportOffer` (also exposed as `ScheduleItemModel.transportOfferId` on matched schedule items, including driver offers on ride requests).
+- `isActive`: `true` while live sharing is active; `false` when the driver explicitly stops sharing.
+- `latitude`, `longitude`: Latest-only WGS84 coordinates (`-90..90`, `-180..180`); no historical GPS breadcrumbs are stored.
+- `heading`: Optional compass bearing in degrees (`0..360`).
+- `updatedAtUtc`, `expiresAtUtc`: Server UTC timestamps. Each `POST` refreshes a 15-minute ephemeral TTL capped at `StartAt + 6h`. Live coordinates are automatically cleared when all accepted matches complete/cancel/no-show or when `expiresAtUtc` passes, and are exposed on `ScheduleItemModel.liveLocation` (active `Accepted` matches) and `PublicTripShareModel.liveLocation` (active non-revoked/non-expired `/trip/{token}` links).
+
 ---
 
 ## 4. Push Device Registration (`/api/v1/Devices`) & Notification Preferences
@@ -408,4 +441,17 @@ All fields are non-null. When optional settings are omitted in server configurat
 - `AppConfig:SupportEmail` (`APP_CONFIG_SUPPORT_EMAIL`)
 - `AppConfig:PrivacyPolicyUrl` (`APP_CONFIG_PRIVACY_POLICY_URL`)
 - `AppConfig:TermsOfServiceUrl` (`APP_CONFIG_TERMS_OF_SERVICE_URL`)
+
+---
+
+## 8. Ephemeral Live Ride-Day Location Sharing
+
+| Operation | Method & Path | Auth & Gating | Request / Response |
+| --- | --- | --- | --- |
+| `TransportOffers_UpdateLiveLocation` | `POST /api/v1/TransportOffers/{id}/live-location` | Bearer JWT; offer owner (driver) only; `>= 1` `Accepted` match within `[StartAt - 1h, StartAt + 6h]`; rate-limited (`live-location`: `30` / `60s`) | Body: `UpdateLiveLocationRequest` (`latitude`, `longitude`, optional `heading`) -> `200 OK` (`LiveLocationModel`) |
+| `TransportOffers_StopLiveLocation` | `DELETE /api/v1/TransportOffers/{id}/live-location` | Bearer JWT; offer owner (driver) only; `>= 1` `Accepted` match within `[StartAt - 1h, StartAt + 6h]`; rate-limited (`live-location`: `30` / `60s`) | `204 No Content` |
+
+- **Latest-Only Storage:** Only the latest coordinates, optional heading, `updatedAtUtc`, and `expiresAtUtc` are stored on the `TransportOffer`. Zero location history is retained.
+- **Read Surfaces:** Active coordinates (`expiresAtUtc > utcNow` within the active window for `Accepted` matches) are included on `ScheduleItemModel.liveLocation` and `PublicTripShareModel.liveLocation`, and pushed in real time to accepted passengers over SignalR via `RideLocationUpdated`. Public `/trip/{token}` viewers poll `GET /api/v1/TripShares/{token}` when a link is active.
+
 

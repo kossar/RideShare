@@ -17,7 +17,7 @@ import {
   Stack,
   Typography,
 } from "@mui/material";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink, useParams } from "react-router-dom";
 import type { PublicTripShareModel } from "../../api/types";
@@ -26,6 +26,9 @@ import { formatVehicleTitle } from "../../helpers/adWizardHelpers";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { TripShareService } from "../../services/TripShareService";
+
+const LiveDriverMap = lazy(() => import("../../components/map/LiveDriverMap"));
+const LIVE_LOCATION_POLL_MS = 15_000;
 
 const PublicTripShare = () => {
   const { t, i18n } = useTranslation();
@@ -74,6 +77,40 @@ const PublicTripShare = () => {
       controllerRef.current?.abort();
     };
   }, [loadTrip]);
+
+  const shouldPollLiveLocation =
+    Boolean(token) &&
+    !loading &&
+    !notFound &&
+    trip?.status === "Accepted" &&
+    (!trip.expiresAtUtc || Date.parse(trip.expiresAtUtc) > Date.now());
+
+  useEffect(() => {
+    if (!shouldPollLiveLocation || !token) {
+      return;
+    }
+
+    const pollController = new AbortController();
+    const intervalId = window.setInterval(async () => {
+      if (pollController.signal.aborted) {
+        return;
+      }
+      const res = await TripShareService.getByToken(token, pollController.signal);
+      if (pollController.signal.aborted || res.aborted) {
+        return;
+      }
+      if (res.ok && res.data) {
+        setTrip(res.data);
+      } else if (res.statusCode === 404) {
+        setNotFound(true);
+      }
+    }, LIVE_LOCATION_POLL_MS);
+
+    return () => {
+      pollController.abort();
+      window.clearInterval(intervalId);
+    };
+  }, [shouldPollLiveLocation, token]);
 
   const statusBadge = trip ? getMatchStatusBadge(trip.status, t) : null;
   const vehicleTitle = trip
@@ -245,6 +282,15 @@ const PublicTripShare = () => {
                     </Typography>
                   </Box>
                 </Stack>
+              ) : null}
+
+              {trip.status === "Accepted" && trip.liveLocation ? (
+                <Suspense fallback={<Skeleton variant="rounded" height={220} />}>
+                  <LiveDriverMap
+                    liveLocation={trip.liveLocation}
+                    driverLabel={trip.driverFirstName}
+                  />
+                </Suspense>
               ) : null}
 
               <Alert severity="info" variant="outlined">

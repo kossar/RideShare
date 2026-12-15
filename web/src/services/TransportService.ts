@@ -6,6 +6,7 @@ import type {
   CheckInTransportRequest,
   ConversationsResponse,
   DisputeNoShowRequest,
+  LiveLocationModel,
   MarkChatMessagesReadResponse,
   OfferForNeedRequest,
   ReportNoShowRequest,
@@ -16,6 +17,7 @@ import type {
   TransportAdListModel,
   TransportMatchModel,
   TripShareLinkModel,
+  UpdateLiveLocationRequest,
   UpdateTransportRequest,
 } from "../api/types";
 import { CTransportOffers, CTransports } from "../configuration";
@@ -363,5 +365,21 @@ export abstract class TransportService {
 
   static async revokeShareLink(transportId: string, jwt: string): Promise<IFetchResponse<void>> {
     return BaseService.deleteResource<void>(`${CTransports}/${transportId}/share-link`, jwt);
+  }
+
+  static async updateLiveLocation(
+    offerId: string,
+    payload: UpdateLiveLocationRequest,
+    jwt: string
+  ): Promise<IFetchResponse<LiveLocationModel>> {
+    return BaseService.post<LiveLocationModel>(
+      payload,
+      `${CTransportOffers}/${offerId}/live-location`,
+      jwt
+    );
+  }
+
+  static async stopLiveLocation(offerId: string, jwt: string): Promise<IFetchResponse<void>> {
+    return BaseService.deleteResource<void>(`${CTransportOffers}/${offerId}/live-location`, jwt);
   }
 }

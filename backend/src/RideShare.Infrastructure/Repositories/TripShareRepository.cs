@@ -3,6 +3,7 @@ using RideShare.Application.DTOs.Transport;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
+using RideShare.Domain.ValueObjects;
 using RideShare.Infrastructure.Persistence;
 
 namespace RideShare.Infrastructure.Repositories;
@@ -33,6 +34,8 @@ public class TripShareRepository : BaseRepository<TripShare>, ITripShareReposito
         DateTime utcNow,
         CancellationToken cancellationToken = default)
     {
+        var liveLocLatestStartAt = utcNow.Add(LiveDriverLocation.BeforeDepartureWindow);
+        var liveLocEarliestStartAt = utcNow.Subtract(LiveDriverLocation.AfterDepartureGraceWindow);
         return ReadOnlyQueryable
             .Where(s => s.Token == token
                         && s.RevokedAtUtc == null
@@ -101,7 +104,24 @@ public class TripShareRepository : BaseRepository<TripShare>, ITripShareReposito
                 VehiclePlate = s.Transport.TransportOffer.Vehicle != null
                     ? s.Transport.TransportOffer.Vehicle.Number
                     : null,
-                ExpiresAtUtc = s.ExpiresAtUtc
+                ExpiresAtUtc = s.ExpiresAtUtc,
+                LiveLocation = s.Transport.Status == ETransportStatus.Accepted
+                               && (s.Transport.TransportNeed.IsAd ? s.Transport.TransportNeed.StartAt : s.Transport.TransportOffer.StartAt) <= liveLocLatestStartAt
+                               && (s.Transport.TransportNeed.IsAd ? s.Transport.TransportNeed.StartAt : s.Transport.TransportOffer.StartAt) >= liveLocEarliestStartAt
+                               && s.Transport.TransportOffer.LiveLatitude != null
+                               && s.Transport.TransportOffer.LiveLongitude != null
+                               && s.Transport.TransportOffer.LiveLocationUpdatedAtUtc != null
+                               && s.Transport.TransportOffer.LiveLocationExpiresAtUtc != null
+                               && s.Transport.TransportOffer.LiveLocationExpiresAtUtc > utcNow
+                    ? new LiveLocationModel
+                    {
+                        Latitude = s.Transport.TransportOffer.LiveLatitude.Value,
+                        Longitude = s.Transport.TransportOffer.LiveLongitude.Value,
+                        Heading = s.Transport.TransportOffer.LiveHeading,
+                        UpdatedAtUtc = s.Transport.TransportOffer.LiveLocationUpdatedAtUtc.Value,
+                        ExpiresAtUtc = s.Transport.TransportOffer.LiveLocationExpiresAtUtc.Value
+                    }
+                    : null
             })
             .FirstOrDefaultAsync(cancellationToken);
     }

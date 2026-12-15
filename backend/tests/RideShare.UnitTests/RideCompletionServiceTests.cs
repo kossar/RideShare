@@ -1,10 +1,12 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using RideShare.Application.Common;
+using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Notification;
 using RideShare.Application.DTOs.Review;
 using RideShare.Application.DTOs.Transport;
+using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.Interfaces;
 using RideShare.Application.Services;
 using RideShare.Domain.Entities;
@@ -500,6 +502,38 @@ public class RideCompletionServiceTests
         uow.ClearChangeTrackerCalls.Should().Be(1);
     }
 
+    [Fact]
+    public async Task CompleteDueRidesAsync_ClearsCompletedOfferLiveLocationAndSweepsExpiredLiveLocations()
+    {
+        var transportId = Guid.NewGuid();
+        var offerId = Guid.NewGuid();
+        var uow = new StubUnitOfWork();
+        uow.TransportRepo.DueRides.Add(new DueRideCompletionInfo(
+            transportId,
+            Guid.NewGuid(),
+            "p@test.ee",
+            "P",
+            false,
+            Guid.NewGuid(),
+            "d@test.ee",
+            "D",
+            false,
+            "Tallinn",
+            "Tartu",
+            FixedNow.AddHours(-7),
+            TransportNeedId: Guid.NewGuid(),
+            TransportOfferId: offerId));
+
+        var notifier = new RecordingNotificationService();
+        var service = new RideCompletionService(uow, notifier, NullLogger<RideCompletionService>.Instance);
+
+        var count = await service.CompleteDueRidesAsync(TimeSpan.FromHours(6), 100, FixedNow);
+
+        count.Should().Be(1);
+        uow.TransportOfferRepo.ClearedOfferIds.Should().ContainSingle().Which.Should().Be(offerId);
+        uow.TransportOfferRepo.ExpiredSweepTimestamps.Should().ContainSingle().Which.Should().Be(FixedNow);
+    }
+
     private sealed class RecordingRealtimeNotifier : IRealtimeNotifier
     {
         public List<(IReadOnlyCollection<Guid> Participants, MatchStatusChangedEvent Event)> StatusEvents { get; } = [];
@@ -569,13 +603,14 @@ public class RideCompletionServiceTests
     private sealed class StubUnitOfWork : IUnitOfWork
     {
         public StubTransportRepository TransportRepo { get; } = new();
+        public StubTransportOfferRepository TransportOfferRepo { get; } = new();
         public StubNotificationRepository NotificationRepo { get; } = new();
         public StubReviewRepository ReviewRepo { get; } = new();
 
         public ILocationRepository Locations => throw new NotSupportedException();
         public IVehicleRepository Vehicles => throw new NotSupportedException();
         public ITransportNeedRepository TransportNeeds => throw new NotSupportedException();
-        public ITransportOfferRepository TransportOffers => throw new NotSupportedException();
+        public ITransportOfferRepository TransportOffers => TransportOfferRepo;
         public ITransportRepository Transports => TransportRepo;
         public IChatMessageRepository ChatMessages => throw new NotSupportedException();
         public INotificationRepository Notifications => NotificationRepo;
@@ -803,6 +838,51 @@ public class RideCompletionServiceTests
         public Task<int> RevokeAllForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult(0);
         public Task<int> ExpireActiveForTransportsAsync(IReadOnlyCollection<Guid> transportIds, DateTime maxExpiresAtUtc, CancellationToken cancellationToken = default) => Task.FromResult(0);
         public TripShare Add(TripShare share) => share;
+    }
+
+    private sealed class StubTransportOfferRepository : ITransportOfferRepository
+    {
+        public List<Guid> ClearedOfferIds { get; } = [];
+        public List<DateTime> ExpiredSweepTimestamps { get; } = [];
+
+        public Task<int> ClearLiveLocationIfNoAcceptedMatchesAsync(
+            IReadOnlyCollection<Guid> offerIds,
+            DateTime modifiedAtUtc,
+            CancellationToken cancellationToken = default)
+        {
+            ClearedOfferIds.AddRange(offerIds);
+            return Task.FromResult(offerIds.Count);
+        }
+
+        public Task<int> ClearExpiredLiveLocationsAsync(
+            DateTime utcNow,
+            CancellationToken cancellationToken = default)
+        {
+            ExpiredSweepTimestamps.Add(utcNow);
+            return Task.FromResult(0);
+        }
+
+        public Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, int page, int pageSize, AdFilterParams? filter = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<TransportAdListModel>> GetPagedActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, int page, int pageSize, AdFilterParams? filter, Guid? excludeUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> CountActiveAdsAsync(Guid? filterUserId, Guid? viewerUserId, AdFilterParams? filter = null, Guid? excludeUserId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyDictionary<Guid, int>> CountActiveAdsByAlertIdsAsync(Guid viewerUserId, IReadOnlyCollection<Guid> alertIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<TransportAdListModel>> GetPagedUserAdsAsync(Guid userId, int page, int pageSize, string? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TransportAdListModel>> GetLatestActiveAdsAsync(int count, Guid? viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportOfferModel?> GetDtoByIdAsync(Guid id, Guid? viewerUserId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportOffer?> GetActiveEntityByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportOffer?> GetActiveEntityForUpdateAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportOffer?> GetActiveEntityForDeleteAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportOffer?> GetByIdForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task LockForUpdateAsync(TransportOffer offer, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransportOffer?> GetByIdForDeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TransportOffer>> GetFutureByScheduleForDeleteAsync(Guid scheduleId, Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TransportOffer>> GetFutureOpenAdsForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public TransportOffer Add(TransportOffer transportOffer) => throw new NotSupportedException();
+        public void Update(TransportOffer transportOffer) => throw new NotSupportedException();
+        public void Remove(TransportOffer transportOffer) => throw new NotSupportedException();
+        public void RemoveRange(IEnumerable<TransportOffer> transportOffers) => throw new NotSupportedException();
+        public void RemoveStopLocations(IEnumerable<TransportOfferStop> stopLocations) => throw new NotSupportedException();
     }
 
     private sealed class StubNotificationRepository : INotificationRepository

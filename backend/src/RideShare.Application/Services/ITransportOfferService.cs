@@ -19,4 +19,13 @@ public interface ITransportOfferService
     Task<ServiceResult> DeleteScheduleAsync(Guid scheduleId, Guid userId, CancellationToken cancellationToken = default) =>
         DeleteScheduleAsync(scheduleId, userId, request: null, cancellationToken);
     Task<ServiceResult> DeleteScheduleAsync(Guid scheduleId, Guid userId, CancelTransportRequest? request, CancellationToken cancellationToken = default);
+    Task<ServiceResult<LiveLocationModel>> UpdateLiveLocationAsync(
+        Guid id,
+        UpdateLiveLocationRequest request,
+        Guid actingUserId,
+        CancellationToken cancellationToken = default);
+    Task<ServiceResult> StopLiveLocationAsync(
+        Guid id,
+        Guid actingUserId,
+        CancellationToken cancellationToken = default);
 }

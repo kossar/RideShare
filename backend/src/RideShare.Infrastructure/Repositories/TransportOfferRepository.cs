@@ -1678,4 +1678,99 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
     {
         DbContext.Set<TransportOfferStop>().RemoveRange(stopLocations);
     }
+
+    public async Task<int> ClearLiveLocationIfNoAcceptedMatchesAsync(
+        IReadOnlyCollection<Guid> offerIds,
+        DateTime modifiedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        var distinctIds = offerIds.Where(id => id != Guid.Empty).Distinct().ToArray();
+        if (distinctIds.Length == 0)
+        {
+            return 0;
+        }
+
+        if (DbContext.Database.IsRelational())
+        {
+            return await DbSet
+                .Where(o => distinctIds.Contains(o.Id)
+                            && !o.IsDeleted
+                            && (o.LiveLatitude != null
+                                || o.LiveLongitude != null
+                                || o.LiveHeading != null
+                                || o.LiveLocationUpdatedAtUtc != null
+                                || o.LiveLocationExpiresAtUtc != null)
+                            && !o.Transports!.Any(t => !t.IsDeleted && t.Status == ETransportStatus.Accepted))
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(o => o.LiveLatitude, (double?)null)
+                        .SetProperty(o => o.LiveLongitude, (double?)null)
+                        .SetProperty(o => o.LiveHeading, (double?)null)
+                        .SetProperty(o => o.LiveLocationUpdatedAtUtc, (DateTime?)null)
+                        .SetProperty(o => o.LiveLocationExpiresAtUtc, (DateTime?)null)
+                        .SetProperty(o => o.ModifiedAt, modifiedAtUtc),
+                    cancellationToken);
+        }
+
+        var offersToClear = await Queryable
+            .Where(o => distinctIds.Contains(o.Id)
+                        && (o.LiveLatitude != null
+                            || o.LiveLongitude != null
+                            || o.LiveHeading != null
+                            || o.LiveLocationUpdatedAtUtc != null
+                            || o.LiveLocationExpiresAtUtc != null)
+                        && !o.Transports!.Any(t => !t.IsDeleted && t.Status == ETransportStatus.Accepted))
+            .ToListAsync(cancellationToken);
+
+        foreach (var offer in offersToClear)
+        {
+            offer.ClearLiveLocation();
+        }
+
+        if (offersToClear.Count > 0)
+        {
+            await DbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        return offersToClear.Count;
+    }
+
+    public async Task<int> ClearExpiredLiveLocationsAsync(
+        DateTime utcNow,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedNow = DateTime.SpecifyKind(utcNow, DateTimeKind.Utc);
+        if (DbContext.Database.IsRelational())
+        {
+            return await DbSet
+                .Where(o => !o.IsDeleted
+                            && o.LiveLocationExpiresAtUtc != null
+                            && o.LiveLocationExpiresAtUtc <= normalizedNow)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(o => o.LiveLatitude, (double?)null)
+                        .SetProperty(o => o.LiveLongitude, (double?)null)
+                        .SetProperty(o => o.LiveHeading, (double?)null)
+                        .SetProperty(o => o.LiveLocationUpdatedAtUtc, (DateTime?)null)
+                        .SetProperty(o => o.LiveLocationExpiresAtUtc, (DateTime?)null)
+                        .SetProperty(o => o.ModifiedAt, normalizedNow),
+                    cancellationToken);
+        }
+
+        var expiredOffers = await Queryable
+            .Where(o => o.LiveLocationExpiresAtUtc != null && o.LiveLocationExpiresAtUtc <= normalizedNow)
+            .ToListAsync(cancellationToken);
+
+        foreach (var offer in expiredOffers)
+        {
+            offer.ClearLiveLocation();
+        }
+
+        if (expiredOffers.Count > 0)
+        {
+            await DbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        return expiredOffers.Count;
+    }
 }

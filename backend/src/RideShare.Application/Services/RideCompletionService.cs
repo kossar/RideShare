@@ -66,6 +66,10 @@ public class RideCompletionService : IRideCompletionService
             effectiveBatchSize,
             cancellationToken);
 
+        await ClearExpiredLiveLocationsSafelyAsync(
+            nowUtc,
+            cancellationToken);
+
         await PublishExpiredWindowReviewsAsync(
             nowUtc,
             effectiveBatchSize,
@@ -212,6 +216,11 @@ public class RideCompletionService : IRideCompletionService
                 await ExpireTripSharesSafelyAsync(
                     ride.TransportId,
                     nowUtc + TripShareService.PostTerminalGracePeriod,
+                    cancellationToken);
+
+                await ClearLiveLocationSafelyAsync(
+                    ride.TransportOfferId,
+                    nowUtc,
                     cancellationToken);
 
                 await BroadcastMatchStatusChangedSafelyAsync(
@@ -468,6 +477,61 @@ public class RideCompletionService : IRideCompletionService
                 ex,
                 "Failed to expire trip shares for completed transport {TransportId}.",
                 transportId);
+        }
+    }
+
+    private async Task ClearLiveLocationSafelyAsync(
+        Guid transportOfferId,
+        DateTime nowUtc,
+        CancellationToken cancellationToken)
+    {
+        if (transportOfferId == Guid.Empty)
+        {
+            return;
+        }
+
+        try
+        {
+            await _unitOfWork.TransportOffers.ClearLiveLocationIfNoAcceptedMatchesAsync(
+                [transportOfferId],
+                nowUtc,
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _unitOfWork.ClearChangeTracker();
+            _logger.LogWarning(
+                ex,
+                "Failed to clear live location for completed transport offer {TransportOfferId}.",
+                transportOfferId);
+        }
+    }
+
+    private async Task ClearExpiredLiveLocationsSafelyAsync(
+        DateTime nowUtc,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _unitOfWork.TransportOffers.ClearExpiredLiveLocationsAsync(
+                nowUtc,
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _unitOfWork.ClearChangeTracker();
+            _logger.LogWarning(
+                ex,
+                "Failed to clear expired live locations at {UtcNow}.",
+                nowUtc);
         }
     }
 }

@@ -1010,6 +1010,21 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
+                    b.Property<double?>("LiveHeading")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("LiveLatitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTime?>("LiveLocationExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("LiveLocationUpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<double?>("LiveLongitude")
+                        .HasColumnType("double precision");
+
                     b.Property<int?>("LuggageSize")
                         .HasColumnType("integer");
 
@@ -1064,6 +1079,9 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.HasIndex("IsDeleted", "IsAd", "InstantBookEnabled", "StartAt", "CreatedAt");
 
                     b.HasIndex("IsDeleted", "IsAd", "LuggageSize", "PetsAllowed", "SmokingAllowed", "FlexiblePickup", "StartAt");
+
+                    b.HasIndex(new[] { "LiveLocationExpiresAtUtc" }, "IX_TransportOffer_LiveLocationExpiresAtUtc")
+                        .HasFilter("\"LiveLocationExpiresAtUtc\" IS NOT NULL");
 
                     b.ToTable("TransportOffer");
                 });
