@@ -85,4 +85,27 @@ public class UserRepository : IUserRepository
         user.ModifiedAt = _timeProvider.GetUtcNow().UtcDateTime;
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
+
+    public async Task LockUsersForUpdateAsync(
+        IReadOnlyCollection<Guid> userIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_dbContext.Database.IsNpgsql() || userIds.Count == 0)
+        {
+            return;
+        }
+
+        var orderedIds = userIds
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .OrderBy(id => id)
+            .ToArray();
+
+        foreach (var userId in orderedIds)
+        {
+            await _dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM \"User\" WHERE \"Id\" = {userId} FOR UPDATE",
+                cancellationToken);
+        }
+    }
 }

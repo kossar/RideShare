@@ -31,4 +31,9 @@ public interface IUserRepository
         DateTime? cooldownUntilUtc,
         CancellationToken cancellationToken = default) =>
         Task.CompletedTask;
+
+    Task LockUsersForUpdateAsync(
+        IReadOnlyCollection<Guid> userIds,
+        CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
 }

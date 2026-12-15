@@ -377,6 +377,7 @@ public class TransportService : ITransportService
 
                 if (offer.InstantBookEnabled)
                 {
+                    await _unitOfWork.Users.LockUsersForUpdateAsync([passengerUserId], ct);
                     (status, instantBookFallback, instantBookFallbackReason) =
                         await EvaluateInstantBookEligibilityAsync(offer, passengerUserId, request.Price, expectedFare, ct);
                 }
@@ -831,6 +832,13 @@ public class TransportService : ITransportService
                 var driverUserId = transport.TransportOffer.UserId;
                 var passengerUserId = transport.TransportNeed.UserId;
                 var startAtUtc = ResolveStartAt(transport);
+
+                await _unitOfWork.Users.LockUsersForUpdateAsync(
+                    driverUserId.CompareTo(passengerUserId) <= 0
+                        ? [driverUserId, passengerUserId]
+                        : [passengerUserId, driverUserId],
+                    ct);
+
                 var participantChecks = actingUserId == driverUserId
                     ? new (Guid UserId, Guid? ExcludeOfferId, string Message)[]
                     {

@@ -691,4 +691,141 @@ public class InstantBookingIntegrationTests : IClassFixture<RideShareWebApplicat
         nonOverlapMatch.InstantBookFallback.Should().BeFalse();
         nonOverlapMatch.InstantBookFallbackReason.Should().BeNull();
     }
+
+    [Fact]
+    public async Task InstantBook_ConcurrentOverlappingRequestsBySamePassenger_AutoAcceptsOnlyOneAndFallsBackOther()
+    {
+        var (factory, _, _, _) = CreateFactoryWithRecorders();
+        using var _f = factory;
+
+        var (driver1Client, _, _) = await CreateRegisteredClientAsync(factory, "Drv", "RaceOne", emailConfirmed: true);
+        var (driver2Client, _, _) = await CreateRegisteredClientAsync(factory, "Drv", "RaceTwo", emailConfirmed: true);
+        var (passengerClient, passengerId, _) = await CreateRegisteredClientAsync(factory, "Pas", "Race", emailConfirmed: true);
+        using var _d1 = driver1Client;
+        using var _d2 = driver2Client;
+        using var _p = passengerClient;
+
+        var baseStartAt = DateTime.UtcNow.AddDays(9);
+
+        var offer1Req = BuildOfferRequest(seats: 2, instantBookEnabled: true);
+        offer1Req.StartAt = baseStartAt;
+        var offer1 = (await (await driver1Client.PostAsJsonAsync("api/v1/TransportOffers", offer1Req))
+            .Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var offer2Req = BuildOfferRequest(originCity: "Tallinn", destCity: "Pärnu", seats: 2, instantBookEnabled: true);
+        offer2Req.StartAt = baseStartAt.AddHours(1);
+        var offer2 = (await (await driver2Client.PostAsJsonAsync("api/v1/TransportOffers", offer2Req))
+            .Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var payload = new RequestForOfferRequest { PersonCount = 1, Price = 15m };
+
+        HttpResponseMessage[] responses;
+        if (IsPostgres(factory))
+        {
+            responses = await Task.WhenAll(
+                passengerClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer1.Id}", payload),
+                passengerClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer2.Id}", payload));
+        }
+        else
+        {
+            responses =
+            [
+                await passengerClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer1.Id}", payload),
+                await passengerClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer2.Id}", payload)
+            ];
+        }
+
+        responses.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.Created);
+        var matches = (await Task.WhenAll(responses.Select(r => r.Content.ReadFromJsonAsync<TransportMatchModel>())))
+            .Select(m => m!)
+            .ToArray();
+
+        matches.Should().ContainSingle(m =>
+            m.Status == "Accepted" && !m.InstantBookFallback && m.InstantBookFallbackReason == null);
+        matches.Should().ContainSingle(m =>
+            m.Status == "Submitted" && m.InstantBookFallback && m.InstantBookFallbackReason == "ScheduleConflict");
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var acceptedCount = await db.Transports
+            .AsNoTracking()
+            .CountAsync(t => !t.IsDeleted && t.UserId == passengerId && t.Status == ETransportStatus.Accepted);
+        acceptedCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task InstantBook_ConcurrentWithManualAcceptForSamePassenger_AllowsAtMostOneAcceptedMatch()
+    {
+        var (factory, _, _, _) = CreateFactoryWithRecorders();
+        using var _f = factory;
+
+        var (driver1Client, _, _) = await CreateRegisteredClientAsync(factory, "Drv", "Manual", emailConfirmed: true);
+        var (driver2Client, _, _) = await CreateRegisteredClientAsync(factory, "Drv", "Instant", emailConfirmed: true);
+        var (passengerClient, passengerId, _) = await CreateRegisteredClientAsync(factory, "Pas", "Hybrid", emailConfirmed: true);
+        using var _d1 = driver1Client;
+        using var _d2 = driver2Client;
+        using var _p = passengerClient;
+
+        var baseStartAt = DateTime.UtcNow.AddDays(10);
+
+        var manualOfferReq = BuildOfferRequest(seats: 2, instantBookEnabled: false);
+        manualOfferReq.StartAt = baseStartAt;
+        var manualOffer = (await (await driver1Client.PostAsJsonAsync("api/v1/TransportOffers", manualOfferReq))
+            .Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        var manualMatch = (await (await passengerClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{manualOffer.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m })).Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        manualMatch.Status.Should().Be("Submitted");
+
+        var instantOfferReq = BuildOfferRequest(originCity: "Tallinn", destCity: "Pärnu", seats: 2, instantBookEnabled: true);
+        instantOfferReq.StartAt = baseStartAt.AddHours(1);
+        var instantOffer = (await (await driver2Client.PostAsJsonAsync("api/v1/TransportOffers", instantOfferReq))
+            .Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        HttpResponseMessage acceptResp;
+        HttpResponseMessage instantResp;
+        if (IsPostgres(factory))
+        {
+            var acceptTask = driver1Client.PostAsync($"api/v1/Transports/{manualMatch.Id}/accept", null);
+            var instantTask = passengerClient.PostAsJsonAsync(
+                $"api/v1/Transports/request-for-offer/{instantOffer.Id}",
+                new RequestForOfferRequest { PersonCount = 1, Price = 15m });
+            var results = await Task.WhenAll(acceptTask, instantTask);
+            acceptResp = results[0];
+            instantResp = results[1];
+        }
+        else
+        {
+            acceptResp = await driver1Client.PostAsync($"api/v1/Transports/{manualMatch.Id}/accept", null);
+            instantResp = await passengerClient.PostAsJsonAsync(
+                $"api/v1/Transports/request-for-offer/{instantOffer.Id}",
+                new RequestForOfferRequest { PersonCount = 1, Price = 15m });
+        }
+
+        instantResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var instantMatch = (await instantResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        if (acceptResp.StatusCode == HttpStatusCode.OK)
+        {
+            instantMatch.Status.Should().Be("Submitted");
+            instantMatch.InstantBookFallback.Should().BeTrue();
+            instantMatch.InstantBookFallbackReason.Should().Be("ScheduleConflict");
+        }
+        else
+        {
+            acceptResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            var conflictProblem = await acceptResp.Content.ReadFromJsonAsync<ProblemDetails>();
+            conflictProblem!.Extensions["code"]?.ToString().Should().Be("schedule_conflict");
+            instantMatch.Status.Should().Be("Accepted");
+            instantMatch.InstantBookFallback.Should().BeFalse();
+        }
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var acceptedCount = await db.Transports
+            .AsNoTracking()
+            .CountAsync(t => !t.IsDeleted && t.UserId == passengerId && t.Status == ETransportStatus.Accepted);
+        acceptedCount.Should().Be(1);
+    }
 }

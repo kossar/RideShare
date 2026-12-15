@@ -905,7 +905,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
                 PersonCount = 1,
                 Price = 15m,
                 IsAd = true,
-                StartAt = DateTime.UtcNow.AddDays(3)
+                StartAt = DateTime.UtcNow.AddDays(3 + i)
             })).Content.ReadFromJsonAsync<TransportNeedModel>();
 
             var offerPayload = new OfferForNeedRequest
@@ -1153,7 +1153,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
                 PersonCount = 1,
                 Price = 15m,
                 IsAd = true,
-                StartAt = DateTime.UtcNow.AddDays(3)
+                StartAt = DateTime.UtcNow.AddDays(3 + i)
             })).Content.ReadFromJsonAsync<TransportNeedModel>();
 
             var match1 = await (await d1.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need!.Id}", new OfferForNeedRequest
@@ -1209,7 +1209,7 @@ public class BackendIntegrityAndConcurrencyTests : IClassFixture<RideShareWebApp
         var iterations = IsPostgres() ? 5 : 1;
         for (var i = 0; i < iterations; i++)
         {
-            var startAt = DateTime.UtcNow.AddDays(3);
+            var startAt = DateTime.UtcNow.AddDays(3 + i);
             var offer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
             {
                 StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = $"Gonsiori {i + 1}" },
