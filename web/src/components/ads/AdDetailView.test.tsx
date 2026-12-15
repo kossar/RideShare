@@ -1,11 +1,12 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { vi } from "vitest";
-import type { TransportNeedModel, TransportOfferModel } from "../../api/types";
+import type { TransportMatchModel, TransportNeedModel, TransportOfferModel } from "../../api/types";
 import { setAppLanguage } from "../../i18n";
 import { BaseService } from "../../services/BaseService";
 import { TransportService } from "../../services/TransportService";
 import AdDetailView, { type AdDetailViewProps } from "./AdDetailView";
+import { MatchCard } from "./MatchCard";
 
 vi.mock("../../services/RealtimeService", () => ({
   RealtimeService: {
@@ -48,6 +49,9 @@ const baseOffer: TransportOfferModel = {
     emailConfirmed: true,
     averageRating: 4.9,
     reviewCount: 5,
+    driverAverageRating: 4.9,
+    driverReviewCount: 5,
+    passengerReviewCount: 0,
     driverCompletedRidesCount: 5,
     passengerCompletedRidesCount: 0,
     acceptedCancellationCount: 0,
@@ -136,6 +140,8 @@ describe("AdDetailView confirmed co-passengers trust strip", () => {
     renderAdDetailView({ ad: baseOffer, jwt: "jwt-token" });
 
     expect(screen.getByTestId("confirmed-passengers-section")).toBeInTheDocument();
+    expect(screen.getByText("4.9 (5)")).toBeInTheDocument();
+    expect(screen.getByText("Juhina: 4.9 (5)")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Kinnitatud kaassõitjad" })).toBeInTheDocument();
 
     expect(screen.getByRole("link", { name: "Kati" })).toHaveAttribute("href", "/users/pass-1");
@@ -182,6 +188,8 @@ describe("AdDetailView confirmed co-passengers trust strip", () => {
     renderAdDetailView({ ad: onlyBlockedOffer, jwt: "jwt-token" });
 
     expect(screen.getByTestId("confirmed-passengers-section")).toBeInTheDocument();
+    expect(screen.getByText("4.9 (5)")).toBeInTheDocument();
+    expect(screen.getByText("Juhina: 4.9 (5)")).toBeInTheDocument();
     expect(
       screen.getByText(/Turvahoiatus: sellele sõidule on juba kinnitatud kasutaja/i)
     ).toBeInTheDocument();
@@ -205,5 +213,123 @@ describe("AdDetailView confirmed co-passengers trust strip", () => {
     renderAdDetailView({ ad: emptyOffer, jwt: "jwt-token" });
 
     expect(screen.queryByTestId("confirmed-passengers-section")).not.toBeInTheDocument();
+  });
+
+  it("surfaces context-appropriate role ratings alongside overall rating in AdDetailView and MatchCard", async () => {
+    await act(async () => {
+      await setAppLanguage("en");
+    });
+
+    // Offer where poster has strong passenger rating (4.9 from 4) but 0 driver reviews
+    const offerWithPassengerOnlyPoster: TransportOfferModel = {
+      ...baseOffer,
+      confirmedPassengers: [],
+      poster: {
+        ...baseOffer.poster!,
+        averageRating: 4.9,
+        reviewCount: 4,
+        driverAverageRating: null,
+        driverReviewCount: 0,
+        passengerAverageRating: 4.9,
+        passengerReviewCount: 4,
+      },
+    };
+    const { unmount } = renderAdDetailView({ ad: offerWithPassengerOnlyPoster, jwt: "jwt-token" });
+    expect(screen.getByText("4.9 (4)")).toBeInTheDocument();
+    expect(screen.getByText("As driver: 0 reviews")).toBeInTheDocument();
+    unmount();
+
+    // Need where poster has passenger rating 4.3 (2) alongside overall 4.6 (5)
+    const needAd: TransportNeedModel = {
+      id: "need-role-1",
+      userId: "pass-poster-1",
+      createdAt: "2026-12-01T10:00:00Z",
+      isOwner: false,
+      contactUnlocked: false,
+      personCount: 1,
+      price: 12,
+      isAd: true,
+      startAt: "2099-05-11T10:30:00Z",
+      activeMatchCount: 0,
+      startLocation: { id: "loc-1", country: "Estonia", city: "Tallinn", address: null },
+      destinationLocation: { id: "loc-2", country: "Estonia", city: "Tartu", address: null },
+      poster: {
+        ...baseOffer.poster!,
+        averageRating: 4.6,
+        reviewCount: 5,
+        driverAverageRating: 4.8,
+        driverReviewCount: 3,
+        passengerAverageRating: 4.3,
+        passengerReviewCount: 2,
+      },
+    };
+    const { unmount: unmountNeed } = renderAdDetailView({ ad: needAd, type: "need", count: 1 });
+    expect(screen.getByText("4.6 (5)")).toBeInTheDocument();
+    expect(screen.getByText("As passenger: 4.3 (2)")).toBeInTheDocument();
+    unmountNeed();
+
+    // MatchCard: on an offer (isNeed=false), submitter is Passenger; on a need (isNeed=true), submitter is Driver
+    const matchItem: TransportMatchModel = {
+      id: "match-role-1",
+      transportNeedId: "need-1",
+      transportOfferId: "offer-1",
+      submitterUserId: "sub-1",
+      status: "Submitted",
+      createdAt: "2026-12-01T10:00:00Z",
+      personCount: 1,
+      availableSeatCount: 3,
+      price: 12,
+      contactUnlocked: false,
+      canDecide: true,
+      canCancel: false,
+      canComplete: false,
+      canReportNoShow: false,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
+      canReview: false,
+      hasReviewed: false,
+      canCheckIn: false,
+      unreadMessageCount: 0,
+      instantBookFallback: false,
+      submitter: {
+        ...baseOffer.poster!,
+        averageRating: 4.6,
+        reviewCount: 5,
+        driverAverageRating: 4.8,
+        driverReviewCount: 3,
+        passengerAverageRating: 4.3,
+        passengerReviewCount: 2,
+      },
+    };
+
+    const { rerender } = render(
+      <MemoryRouter>
+        <MatchCard
+          match={matchItem}
+          isNeed={false}
+          isBusy={false}
+          onOpenChat={vi.fn()}
+          onDecision={vi.fn()}
+          onRequestCancel={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+    expect(screen.getByText("4.6 (5)")).toBeInTheDocument();
+    expect(screen.getByText("As passenger: 4.3 (2)")).toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter>
+        <MatchCard
+          match={matchItem}
+          isNeed
+          isBusy={false}
+          onOpenChat={vi.fn()}
+          onDecision={vi.fn()}
+          onRequestCancel={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+    expect(screen.getByText("4.6 (5)")).toBeInTheDocument();
+    expect(screen.getByText("As driver: 4.8 (3)")).toBeInTheDocument();
   });
 });

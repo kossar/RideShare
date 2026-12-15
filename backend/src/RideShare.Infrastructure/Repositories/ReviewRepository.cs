@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Review;
+using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
 using RideShare.Infrastructure.Persistence;
@@ -132,6 +133,7 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
         int page,
         int pageSize,
         bool includeReviewerLastName = false,
+        ReviewRoleFilter? role = null,
         CancellationToken cancellationToken = default)
     {
         var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
@@ -142,19 +144,20 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
             .Select(u => u.EmailConfirmed)
             .FirstOrDefaultAsync(cancellationToken);
 
-        var (avg, count) = await GetRatingStatsForUserAsync(revieweeUserId, cancellationToken);
-        if (count == 0)
+        var stats = await GetRoleSplitRatingStatsForUserAsync(revieweeUserId, cancellationToken);
+        var filteredCount = stats.GetReviewCountForRole(role);
+        if (filteredCount == 0)
         {
-            return new UserRatingSummaryModel
+            var emptySummary = new UserRatingSummaryModel
             {
-                AverageRating = null,
-                ReviewCount = 0,
                 EmailConfirmed = emailConfirmed,
                 RecentReviews = Array.Empty<ReviewModel>(),
                 Page = normalizedPage,
                 PageSize = normalizedPageSize,
                 TotalCount = 0
             };
+            UserRatingMapper.Apply(emptySummary, stats);
+            return emptySummary;
         }
 
         var paged = await GetPagedForUserAsync(
@@ -162,18 +165,19 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
             normalizedPage,
             normalizedPageSize,
             includeReviewerLastName,
+            role,
             cancellationToken);
 
-        return new UserRatingSummaryModel
+        var summary = new UserRatingSummaryModel
         {
-            AverageRating = avg,
-            ReviewCount = count,
             EmailConfirmed = emailConfirmed,
             RecentReviews = paged.Items,
             Page = paged.Page,
             PageSize = paged.PageSize,
             TotalCount = paged.TotalCount
         };
+        UserRatingMapper.Apply(summary, stats);
+        return summary;
     }
 
     public async Task<PagedResult<ReviewModel>> GetPagedForUserAsync(
@@ -181,12 +185,15 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
         int page,
         int pageSize,
         bool includeReviewerLastName = false,
+        ReviewRoleFilter? role = null,
         CancellationToken cancellationToken = default)
     {
         var (normalizedPage, normalizedPageSize) = PaginationParams.Normalize(page, pageSize);
         var skip = PaginationParams.CalculateSkip(normalizedPage, normalizedPageSize);
 
-        var query = ReadOnlyQueryable.Where(r => r.RevieweeId == revieweeUserId && r.IsPublished);
+        var query = ApplyRoleFilter(
+            ReadOnlyQueryable.Where(r => r.RevieweeId == revieweeUserId && r.IsPublished),
+            role);
         var totalCount = await query.CountAsync(cancellationToken);
         if (totalCount == 0 || skip >= totalCount)
         {
@@ -210,6 +217,25 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
             TotalCount = totalCount
         };
     }
+
+    internal static IQueryable<Review> ApplyRoleFilter(
+        IQueryable<Review> query,
+        ReviewRoleFilter? role) =>
+        role switch
+        {
+            ReviewRoleFilter.Driver => query.Where(r =>
+                r.Transport != null
+                && r.Transport.TransportOffer != null
+                && r.Transport.TransportOffer.UserId == r.RevieweeId),
+            ReviewRoleFilter.Passenger => query.Where(r =>
+                !(r.Transport != null
+                  && r.Transport.TransportOffer != null
+                  && r.Transport.TransportOffer.UserId == r.RevieweeId)
+                && r.Transport != null
+                && r.Transport.TransportNeed != null
+                && r.Transport.TransportNeed.UserId == r.RevieweeId),
+            _ => query
+        };
 
     private static IQueryable<ReviewModel> ProjectToModel(
         IQueryable<Review> query,
@@ -255,21 +281,26 @@ public class ReviewRepository : BaseRepository<Review>, IReviewRepository
         Guid revieweeUserId,
         CancellationToken cancellationToken = default)
     {
-        var stats = await ReadOnlyQueryable
-            .Where(r => r.RevieweeId == revieweeUserId && r.IsPublished)
-            .GroupBy(_ => 1)
-            .Select(g => new
-            {
-                Count = g.Count(),
-                Average = g.Average(r => (double)r.Rating)
-            })
-            .FirstOrDefaultAsync(cancellationToken);
+        var stats = await GetRoleSplitRatingStatsForUserAsync(revieweeUserId, cancellationToken);
+        return (stats.AverageRating, stats.ReviewCount);
+    }
 
-        if (stats == null || stats.Count == 0)
+    public async Task<UserRatingStats> GetRoleSplitRatingStatsForUserAsync(
+        Guid revieweeUserId,
+        CancellationToken cancellationToken = default)
+    {
+        if (revieweeUserId == Guid.Empty)
         {
-            return (null, 0);
+            return UserRatingStats.Empty;
         }
 
-        return (Math.Round(stats.Average, 1), stats.Count);
+        var statsByUser = await UserRatingQueryHelper.GetStatsForUsersAsync(
+            DbContext,
+            [revieweeUserId],
+            cancellationToken);
+
+        return statsByUser.TryGetValue(revieweeUserId, out var stats)
+            ? stats
+            : UserRatingStats.Empty;
     }
 }

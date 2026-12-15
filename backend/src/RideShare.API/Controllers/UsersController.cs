@@ -3,8 +3,8 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using RideShare.API.Configuration;
-using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
+using RideShare.Application.DTOs.Review;
 using RideShare.Application.Services;
 
 namespace RideShare.API.Controllers;
@@ -35,18 +35,19 @@ public class UsersController : ControllerBase
     [AllowAnonymous]
     [Produces("application/json")]
     [ProducesResponseType(typeof(PublicUserProfileModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<PublicUserProfileModel>> GetPublicProfile(
         Guid id,
-        [FromQuery] int page = PaginationParams.DefaultPage,
-        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
+        [FromQuery] UserReviewsQueryParams query,
         CancellationToken cancellationToken = default)
     {
         var result = await _userProfileService.GetPublicProfileAsync(
             id,
-            page,
-            pageSize,
+            query.Page,
+            query.PageSize,
             User.GetUserId(),
+            query.ParseRole(),
             cancellationToken);
         return this.ToActionResult(result);
     }

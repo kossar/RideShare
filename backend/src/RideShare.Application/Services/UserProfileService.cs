@@ -23,6 +23,7 @@ public class UserProfileService : IUserProfileService
         int page = PaginationParams.DefaultPage,
         int pageSize = PaginationParams.DefaultPageSize,
         Guid? viewerUserId = null,
+        ReviewRoleFilter? role = null,
         CancellationToken cancellationToken = default)
     {
         if (userId == Guid.Empty)
@@ -46,24 +47,20 @@ public class UserProfileService : IUserProfileService
         var reliabilityMetrics = await _unitOfWork.Transports.GetReliabilityMetricsForUserAsync(
             userId,
             cancellationToken);
-        var (averageRating, reviewCount) = await _unitOfWork.Reviews.GetRatingStatsForUserAsync(
+        var ratingStats = await _unitOfWork.Reviews.GetRoleSplitRatingStatsForUserAsync(
             userId,
             cancellationToken);
 
-        var recentReviews = reviewCount > 0
+        var filteredReviewCount = ratingStats.GetReviewCountForRole(role);
+        var recentReviews = filteredReviewCount > 0
             ? await _unitOfWork.Reviews.GetPagedForUserAsync(
                 userId,
                 normalizedPage,
                 normalizedPageSize,
                 includeReviewerLastName: viewerUserId.HasValue,
+                role: role,
                 cancellationToken)
-            : new PagedResult<ReviewModel>
-            {
-                Items = Array.Empty<ReviewModel>(),
-                Page = normalizedPage,
-                PageSize = normalizedPageSize,
-                TotalCount = 0
-            };
+            : PaginationParams.EmptyResult<ReviewModel>(normalizedPage, normalizedPageSize, 0);
 
         var profile = new PublicUserProfileModel
         {
@@ -74,10 +71,9 @@ public class UserProfileService : IUserProfileService
             EmailConfirmed = userInfo.EmailConfirmed,
             CompletedRidesCount = completedRidesCount,
             NoShowCount = noShowCount,
-            AverageRating = averageRating,
-            ReviewCount = reviewCount,
             RecentReviews = recentReviews
         };
+        UserRatingMapper.Apply(profile, ratingStats);
         UserReliabilityMapper.Apply(profile, reliabilityMetrics);
 
         return ServiceResult.Ok(profile);

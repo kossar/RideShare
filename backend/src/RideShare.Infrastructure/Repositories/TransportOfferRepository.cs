@@ -1340,6 +1340,15 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                 {
                     UserReliabilityMapper.Apply(dto.Poster, metrics);
                 }
+
+                var ratingsByUser = await UserRatingQueryHelper.GetStatsForUsersAsync(
+                    DbContext,
+                    [dto.UserId],
+                    cancellationToken);
+                if (ratingsByUser.TryGetValue(dto.UserId, out var ratingStats))
+                {
+                    UserRatingMapper.Apply(dto.Poster, ratingStats);
+                }
             }
         }
 

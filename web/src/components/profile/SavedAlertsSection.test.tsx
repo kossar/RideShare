@@ -237,6 +237,8 @@ describe("Saved Route Alerts management in Profile", () => {
             userCanView: true,
             posterEmailConfirmed: true,
             posterReviewCount: 0,
+            driverReviewCount: 0,
+            passengerReviewCount: 0,
             driverCompletedRidesCount: 0,
             passengerCompletedRidesCount: 0,
             acceptedCancellationCount: 0,

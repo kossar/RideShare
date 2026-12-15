@@ -1690,8 +1690,8 @@ public class TransportServiceTests
             Task.FromResult(new HashSet<Guid>());
         public Task<bool> ExistsAsync(Guid reviewerId, Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<RideShare.Application.DTOs.Review.ReviewModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<RideShare.Application.DTOs.Review.UserRatingSummaryModel> GetSummaryForUserAsync(Guid revieweeUserId, int page, int pageSize, bool includeReviewerLastName = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<PagedResult<RideShare.Application.DTOs.Review.ReviewModel>> GetPagedForUserAsync(Guid revieweeUserId, int page, int pageSize, bool includeReviewerLastName = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<RideShare.Application.DTOs.Review.UserRatingSummaryModel> GetSummaryForUserAsync(Guid revieweeUserId, int page, int pageSize, bool includeReviewerLastName = false, RideShare.Application.DTOs.Review.ReviewRoleFilter? role = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<RideShare.Application.DTOs.Review.ReviewModel>> GetPagedForUserAsync(Guid revieweeUserId, int page, int pageSize, bool includeReviewerLastName = false, RideShare.Application.DTOs.Review.ReviewRoleFilter? role = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<(double? AverageRating, int ReviewCount)> GetRatingStatsForUserAsync(Guid revieweeUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Review Add(Review review) => throw new NotSupportedException();
     }

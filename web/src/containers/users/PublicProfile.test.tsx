@@ -26,6 +26,10 @@ const sampleProfile: PublicUserProfileModel = {
   noShowCount: 0,
   averageRating: 4.8,
   reviewCount: 2,
+  driverAverageRating: 5.0,
+  driverReviewCount: 1,
+  passengerAverageRating: 4.0,
+  passengerReviewCount: 1,
   recentReviews: {
     items: [
       {
@@ -108,6 +112,8 @@ describe("PublicProfile page", () => {
     expect(spy).toHaveBeenCalledWith("user-42", "jwt-123", 1, 10, expect.any(AbortSignal));
 
     expect(screen.getByText(/4\.8 \(2\)/)).toBeInTheDocument();
+    expect(screen.getByText("Juhina: 5.0 (1)")).toBeInTheDocument();
+    expect(screen.getByText("Reisijana: 4.0 (1)")).toBeInTheDocument();
     expect(screen.getByText(/E-mail kinnitatud/i)).toBeInTheDocument();
     expect(screen.queryByText(/mitteilmum/i)).not.toBeInTheDocument();
     expect(screen.getByText("15.11.2025")).toBeInTheDocument();
@@ -130,6 +136,8 @@ describe("PublicProfile page", () => {
       await setAppLanguage("en");
     });
     expect(screen.getByText("5 as driver · 2 as passenger")).toBeInTheDocument();
+    expect(screen.getByText("As driver: 5.0 (1)")).toBeInTheDocument();
+    expect(screen.getByText("As passenger: 4.0 (1)")).toBeInTheDocument();
     expect(screen.getByText("As driver")).toBeInTheDocument();
     expect(screen.getByText("As passenger")).toBeInTheDocument();
   });
@@ -142,6 +150,10 @@ describe("PublicProfile page", () => {
         ...sampleProfile,
         averageRating: null,
         reviewCount: 0,
+        driverAverageRating: null,
+        driverReviewCount: 0,
+        passengerAverageRating: null,
+        passengerReviewCount: 0,
         recentReviews: {
           items: [],
           page: 1,
@@ -337,5 +349,120 @@ describe("PublicProfile page", () => {
     expect(screen.getByText("Liis")).toBeInTheDocument();
     expect(screen.queryByText("Liis Lepp")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Teata arvustusest$/i })).not.toBeInTheDocument();
+  });
+
+  it("filters reviews by All / As Driver / As Passenger and resets pagination to page 1 on filter change", async () => {
+    const user = userEvent.setup();
+    const driverOnlyReview = sampleProfile.recentReviews!.items![0];
+    const passengerOnlyReview = sampleProfile.recentReviews!.items![1];
+
+    const spy = vi
+      .spyOn(UserService, "getPublicProfile")
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          ...sampleProfile,
+          recentReviews: {
+            items: [driverOnlyReview],
+            page: 1,
+            pageSize: 10,
+            totalCount: 2,
+            totalPages: 2,
+            hasMore: true,
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          ...sampleProfile,
+          recentReviews: {
+            items: [passengerOnlyReview],
+            page: 2,
+            pageSize: 10,
+            totalCount: 2,
+            totalPages: 2,
+            hasMore: false,
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          ...sampleProfile,
+          recentReviews: {
+            items: [driverOnlyReview],
+            page: 1,
+            pageSize: 10,
+            totalCount: 1,
+            totalPages: 1,
+            hasMore: false,
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        statusCode: 200,
+        data: {
+          ...sampleProfile,
+          driverAverageRating: 5.0,
+          driverReviewCount: 1,
+          passengerAverageRating: null,
+          passengerReviewCount: 0,
+          recentReviews: {
+            items: [],
+            page: 1,
+            pageSize: 10,
+            totalCount: 0,
+            totalPages: 0,
+            hasMore: false,
+          },
+        },
+      });
+
+    renderPublicProfile();
+
+    expect(await screen.findByText("Väga täpne ja sõbralik juht.")).toBeInTheDocument();
+
+    // Advance to page 2 first
+    await user.click(screen.getByRole("button", { name: /Go to page 2/i }));
+    await waitFor(() => {
+      expect(spy).toHaveBeenLastCalledWith("user-42", "jwt-123", 2, 10, expect.any(AbortSignal));
+    });
+    expect(await screen.findByText("Rasmus Rand")).toBeInTheDocument();
+
+    // Switch to "As driver" -> must reset page to 1 and pass "Driver"
+    await user.click(screen.getByRole("button", { name: /Juhina \(1\)/i }));
+    await waitFor(() => {
+      expect(spy).toHaveBeenLastCalledWith(
+        "user-42",
+        "jwt-123",
+        1,
+        10,
+        expect.any(AbortSignal),
+        "Driver"
+      );
+    });
+    expect(await screen.findByText("Väga täpne ja sõbralik juht.")).toBeInTheDocument();
+    expect(screen.queryByText("Rasmus Rand")).not.toBeInTheDocument();
+
+    // Switch to "As passenger" -> shows empty-for-role message when 0 passenger reviews
+    await user.click(screen.getByRole("button", { name: /Reisijana \(1\)/i }));
+    await waitFor(() => {
+      expect(spy).toHaveBeenLastCalledWith(
+        "user-42",
+        "jwt-123",
+        1,
+        10,
+        expect.any(AbortSignal),
+        "Passenger"
+      );
+    });
+    expect(
+      await screen.findByText(/Selles rollis pole veel kirjalikke hinnanguid\./i)
+    ).toBeInTheDocument();
   });
 });

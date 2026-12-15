@@ -218,6 +218,7 @@ public class ReviewService : IReviewService
         int page = PaginationParams.DefaultPage,
         int pageSize = PaginationParams.DefaultPageSize,
         Guid? viewerUserId = null,
+        ReviewRoleFilter? role = null,
         CancellationToken cancellationToken = default)
     {
         if (userId == Guid.Empty || !await _unitOfWork.Users.IsActiveAsync(userId, cancellationToken))
@@ -231,6 +232,7 @@ public class ReviewService : IReviewService
             normalizedPage,
             normalizedPageSize,
             includeReviewerLastName: viewerUserId.HasValue,
+            role: role,
             cancellationToken);
         return ServiceResult.Ok(summary);
     }

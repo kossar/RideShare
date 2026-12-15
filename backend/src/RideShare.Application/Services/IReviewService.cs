@@ -16,6 +16,7 @@ public interface IReviewService
         int page = PaginationParams.DefaultPage,
         int pageSize = PaginationParams.DefaultPageSize,
         Guid? viewerUserId = null,
+        ReviewRoleFilter? role = null,
         CancellationToken cancellationToken = default);
 
     Task<(double? AverageRating, int ReviewCount)> GetRatingStatsForUserAsync(

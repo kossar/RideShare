@@ -3671,7 +3671,7 @@
         "tags": [
           "Reviews"
         ],
-        "summary": "Gets a user's average rating, review count, and paginated reviews (reviewer last names are omitted for anonymous callers).",
+        "summary": "Gets a user's average rating, role-split rating breakdown, review count, and paginated reviews (reviewer last names are omitted for anonymous callers).",
         "operationId": "Reviews_GetForUser",
         "parameters": [
           {
@@ -3681,6 +3681,17 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "role",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "Driver",
+                "Passenger"
+              ],
+              "type": "string"
             }
           },
           {
@@ -3709,6 +3720,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RideShare.Application.DTOs.Review.UserRatingSummaryModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
@@ -7761,6 +7782,17 @@
             }
           },
           {
+            "name": "role",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "Driver",
+                "Passenger"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "schema": {
@@ -7786,6 +7818,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RideShare.Application.DTOs.Identity.PublicUserProfileModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
                 }
               }
             }
@@ -8233,10 +8275,12 @@
           "acceptedCancellationCount",
           "contactUnlocked",
           "driverCompletedRidesCount",
+          "driverReviewCount",
           "emailConfirmed",
           "firstName",
           "lateCancellationCount",
           "passengerCompletedRidesCount",
+          "passengerReviewCount",
           "reviewCount"
         ],
         "type": "object",
@@ -8275,6 +8319,24 @@
             "type": "integer",
             "format": "int32"
           },
+          "driverAverageRating": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "driverReviewCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "passengerAverageRating": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "passengerReviewCount": {
+            "type": "integer",
+            "format": "int32"
+          },
           "driverCompletedRidesCount": {
             "type": "integer",
             "format": "int32"
@@ -8310,12 +8372,14 @@
           "createdAt",
           "destinationLocationCity",
           "driverCompletedRidesCount",
+          "driverReviewCount",
           "id",
           "instantBookEnabled",
           "instantBookVerifiedOnly",
           "isTransportNeed",
           "lateCancellationCount",
           "passengerCompletedRidesCount",
+          "passengerReviewCount",
           "pendingRequestCount",
           "personSeatCount",
           "posterEmailConfirmed",
@@ -8449,6 +8513,24 @@
             "nullable": true
           },
           "posterReviewCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "driverAverageRating": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "driverReviewCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "passengerAverageRating": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "passengerReviewCount": {
             "type": "integer",
             "format": "int32"
           },
@@ -10226,6 +10308,7 @@
           "acceptedCancellationCount",
           "completedRidesCount",
           "driverCompletedRidesCount",
+          "driverReviewCount",
           "emailConfirmed",
           "firstName",
           "id",
@@ -10233,6 +10316,7 @@
           "memberSince",
           "noShowCount",
           "passengerCompletedRidesCount",
+          "passengerReviewCount",
           "recentReviews",
           "reviewCount"
         ],
@@ -10296,6 +10380,24 @@
             "nullable": true
           },
           "reviewCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "driverAverageRating": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "driverReviewCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "passengerAverageRating": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "passengerReviewCount": {
             "type": "integer",
             "format": "int32"
           },
@@ -11279,10 +11381,12 @@
       },
       "RideShare.Application.DTOs.Review.UserRatingSummaryModel": {
         "required": [
+          "driverReviewCount",
           "emailConfirmed",
           "hasMore",
           "page",
           "pageSize",
+          "passengerReviewCount",
           "recentReviews",
           "reviewCount",
           "totalCount",
@@ -11296,6 +11400,24 @@
             "nullable": true
           },
           "reviewCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "driverAverageRating": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "driverReviewCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "passengerAverageRating": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "passengerReviewCount": {
             "type": "integer",
             "format": "int32"
           },

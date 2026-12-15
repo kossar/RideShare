@@ -19,6 +19,8 @@ import {
   Pagination,
   Skeleton,
   Stack,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from "@mui/material";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -27,7 +29,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import type { PublicUserProfileModel } from "../../api/types";
 import ReportDialog from "../../components/moderation/ReportDialog";
 import UserAvatar from "../../components/common/UserAvatar";
-import RatingBadge from "../../components/reviews/RatingBadge";
+import RatingBadge, { RoleRatingBadge } from "../../components/reviews/RatingBadge";
 import ReviewCard from "../../components/reviews/ReviewCard";
 import {
   formatCompletionRate,
@@ -41,6 +43,7 @@ import { normalizeLanguage } from "../../i18n";
 import { UserService } from "../../services/UserService";
 
 const REVIEWS_PAGE_SIZE = 10;
+type ProfileReviewRoleFilter = "all" | "Driver" | "Passenger";
 
 const PublicProfile = () => {
   const { t, i18n } = useTranslation();
@@ -51,6 +54,7 @@ const PublicProfile = () => {
 
   const [profile, setProfile] = useState<PublicUserProfileModel | null>(null);
   const [page, setPage] = useState(1);
+  const [roleFilter, setRoleFilter] = useState<ProfileReviewRoleFilter>("all");
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -61,7 +65,16 @@ const PublicProfile = () => {
 
   useEffect(() => {
     setPage(1);
+    setRoleFilter("all");
   }, [id]);
+
+  const handleRoleFilterChange = (nextRole: ProfileReviewRoleFilter | null) => {
+    if (!nextRole || nextRole === roleFilter) {
+      return;
+    }
+    setRoleFilter(nextRole);
+    setPage(1);
+  };
 
   const loadProfile = useCallback(async () => {
     if (!id) {
@@ -78,13 +91,23 @@ const PublicProfile = () => {
     setNotFound(false);
     setLoadError(null);
 
-    const res = await UserService.getPublicProfile(
-      id,
-      auth.token,
-      page,
-      REVIEWS_PAGE_SIZE,
-      controller.signal
-    );
+    const res =
+      roleFilter === "all"
+        ? await UserService.getPublicProfile(
+            id,
+            auth.token,
+            page,
+            REVIEWS_PAGE_SIZE,
+            controller.signal
+          )
+        : await UserService.getPublicProfile(
+            id,
+            auth.token,
+            page,
+            REVIEWS_PAGE_SIZE,
+            controller.signal,
+            roleFilter
+          );
 
     if (controller.signal.aborted || res.aborted) {
       return;
@@ -101,7 +124,7 @@ const PublicProfile = () => {
     }
 
     setLoading(false);
-  }, [auth.token, id, page]);
+  }, [auth.token, id, page, roleFilter]);
 
   useEffect(() => {
     void loadProfile();
@@ -121,6 +144,13 @@ const PublicProfile = () => {
   const reviews = profile?.recentReviews?.items ?? [];
   const totalPages = profile?.recentReviews?.totalPages ?? 0;
   const totalReviews = profile?.reviewCount ?? profile?.recentReviews?.totalCount ?? 0;
+  const driverReviewsCount = profile?.driverReviewCount ?? 0;
+  const passengerReviewsCount = profile?.passengerReviewCount ?? 0;
+  const displayedReviewsCount =
+    roleFilter === "all"
+      ? totalReviews
+      : (profile?.recentReviews?.totalCount ??
+        (roleFilter === "Driver" ? driverReviewsCount : passengerReviewsCount));
 
   return (
     <Container maxWidth="md" sx={{ my: 4 }}>
@@ -189,6 +219,29 @@ const PublicProfile = () => {
                         label={t("publicProfile.noShowsBadge", { count: profile.noShowCount })}
                       />
                     ) : null}
+                  </Stack>
+                  <Stack
+                    direction="row"
+                    spacing={1}
+                    alignItems="center"
+                    flexWrap="wrap"
+                    useFlexGap
+                    sx={{ mt: 1 }}
+                  >
+                    <RoleRatingBadge
+                      reviewRole="Driver"
+                      overallReviewCount={profile.reviewCount}
+                      driverAverageRating={profile.driverAverageRating}
+                      driverReviewCount={profile.driverReviewCount}
+                      alwaysShow
+                    />
+                    <RoleRatingBadge
+                      reviewRole="Passenger"
+                      overallReviewCount={profile.reviewCount}
+                      passengerAverageRating={profile.passengerAverageRating}
+                      passengerReviewCount={profile.passengerReviewCount}
+                      alwaysShow
+                    />
                   </Stack>
                 </Box>
               </Stack>
@@ -311,9 +364,38 @@ const PublicProfile = () => {
 
           <Card>
             <CardContent>
-              <Typography variant="h6" component="h2" gutterBottom>
-                {t("publicProfile.reviewsTitle", { count: totalReviews })}
-              </Typography>
+              <Stack
+                direction={{ xs: "column", sm: "row" }}
+                justifyContent="space-between"
+                alignItems={{ xs: "flex-start", sm: "center" }}
+                spacing={1.5}
+                sx={{ mb: 2 }}
+              >
+                <Typography variant="h6" component="h2">
+                  {t("publicProfile.reviewsTitle", { count: displayedReviewsCount })}
+                </Typography>
+
+                <ToggleButtonGroup
+                  size="small"
+                  exclusive
+                  value={roleFilter}
+                  onChange={(_e, value: ProfileReviewRoleFilter | null) =>
+                    handleRoleFilterChange(value)
+                  }
+                  aria-label={t("publicProfile.reviewRoleFilterAria")}
+                  sx={{ flexWrap: "wrap" }}
+                >
+                  <ToggleButton value="all">
+                    {t("publicProfile.filterAll", { count: totalReviews })}
+                  </ToggleButton>
+                  <ToggleButton value="Driver">
+                    {t("publicProfile.filterDriver", { count: driverReviewsCount })}
+                  </ToggleButton>
+                  <ToggleButton value="Passenger">
+                    {t("publicProfile.filterPassenger", { count: passengerReviewsCount })}
+                  </ToggleButton>
+                </ToggleButtonGroup>
+              </Stack>
 
               {reportSuccess ? (
                 <Alert severity="success" onClose={() => setReportSuccess(false)} sx={{ mb: 2 }}>
@@ -323,7 +405,9 @@ const PublicProfile = () => {
 
               {reviews.length === 0 ? (
                 <Typography variant="body2" color="text.secondary">
-                  {t("publicProfile.noReviews")}
+                  {roleFilter === "all"
+                    ? t("publicProfile.noReviews")
+                    : t("publicProfile.noReviewsForRole")}
                 </Typography>
               ) : (
                 <Stack spacing={2}>

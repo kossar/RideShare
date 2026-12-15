@@ -744,7 +744,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Gets a user's average rating, review count, and paginated reviews (reviewer last names are omitted for anonymous callers). */
+        /** Gets a user's average rating, role-split rating breakdown, review count, and paginated reviews (reviewer last names are omitted for anonymous callers). */
         get: operations["Reviews_GetForUser"];
         put?: never;
         post?: never;
@@ -1416,6 +1416,14 @@ export interface components {
             averageRating?: number | null;
             /** Format: int32 */
             reviewCount: number;
+            /** Format: double */
+            driverAverageRating?: number | null;
+            /** Format: int32 */
+            driverReviewCount: number;
+            /** Format: double */
+            passengerAverageRating?: number | null;
+            /** Format: int32 */
+            passengerReviewCount: number;
             /** Format: int32 */
             driverCompletedRidesCount: number;
             /** Format: int32 */
@@ -1473,6 +1481,14 @@ export interface components {
             posterAverageRating?: number | null;
             /** Format: int32 */
             posterReviewCount: number;
+            /** Format: double */
+            driverAverageRating?: number | null;
+            /** Format: int32 */
+            driverReviewCount: number;
+            /** Format: double */
+            passengerAverageRating?: number | null;
+            /** Format: int32 */
+            passengerReviewCount: number;
             /** Format: int32 */
             driverCompletedRidesCount: number;
             /** Format: int32 */
@@ -2010,6 +2026,14 @@ export interface components {
             averageRating?: number | null;
             /** Format: int32 */
             reviewCount: number;
+            /** Format: double */
+            driverAverageRating?: number | null;
+            /** Format: int32 */
+            driverReviewCount: number;
+            /** Format: double */
+            passengerAverageRating?: number | null;
+            /** Format: int32 */
+            passengerReviewCount: number;
             recentReviews: components["schemas"]["RideShare.Application.DTOs.Common.PagedResult_ReviewModel"];
         };
         "RideShare.Application.DTOs.Identity.RefreshTokenRequest": {
@@ -2288,6 +2312,14 @@ export interface components {
             averageRating?: number | null;
             /** Format: int32 */
             reviewCount: number;
+            /** Format: double */
+            driverAverageRating?: number | null;
+            /** Format: int32 */
+            driverReviewCount: number;
+            /** Format: double */
+            passengerAverageRating?: number | null;
+            /** Format: int32 */
+            passengerReviewCount: number;
             emailConfirmed: boolean;
             recentReviews: components["schemas"]["RideShare.Application.DTOs.Review.ReviewModel"][];
             /** Format: int32 */
@@ -5514,6 +5546,7 @@ export interface operations {
     Reviews_GetForUser: {
         parameters: {
             query?: {
+                role?: "Driver" | "Passenger";
                 page?: number;
                 pageSize?: number;
             };
@@ -5532,6 +5565,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RideShare.Application.DTOs.Review.UserRatingSummaryModel"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
                 };
             };
             /** @description Not Found */
@@ -7923,6 +7965,7 @@ export interface operations {
     Users_GetPublicProfile: {
         parameters: {
             query?: {
+                role?: "Driver" | "Passenger";
                 page?: number;
                 pageSize?: number;
             };
@@ -7941,6 +7984,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.PublicUserProfileModel"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
                 };
             };
             /** @description Not Found */
