@@ -98,7 +98,7 @@ describe("Zod validation schemas", () => {
       destAddress: "Raekoja 1",
       count: 2,
       price: 15,
-      startAt: "2026-12-20T12:00",
+      startAt: "2099-12-20T12:00",
     };
 
     expect(createEditAdSchema(true).safeParse(basePayload).success).toBe(true);
@@ -115,6 +115,28 @@ describe("Zod validation schemas", () => {
         destAddress: " viru 1 ",
       }).success
     ).toBe(false);
+
+    const pastResult = createEditAdSchema(true).safeParse({
+      ...basePayload,
+      startAt: "2020-01-01T10:00",
+    });
+    expect(pastResult.success).toBe(false);
+    if (!pastResult.success) {
+      expect(pastResult.error.flatten().fieldErrors.startAt).toEqual([
+        "Algusaeg peab olema tulevikus",
+      ]);
+    }
+
+    const emptyStartAtResult = createEditAdSchema(true).safeParse({
+      ...basePayload,
+      startAt: "",
+    });
+    expect(emptyStartAtResult.success).toBe(false);
+    if (!emptyStartAtResult.success) {
+      expect(emptyStartAtResult.error.flatten().fieldErrors.startAt).toEqual([
+        "Algusaeg on kohustuslik",
+      ]);
+    }
   });
 
   it("validates offer and request matching form schemas", () => {

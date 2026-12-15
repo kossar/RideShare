@@ -1,8 +1,9 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TransportOfferModel } from "../../api/types";
 import { AppContextProvider } from "../../context/AppContext";
+import { setAppLanguage } from "../../i18n";
 import { BaseService } from "../../services/BaseService";
 import AdEditForm from "./AdEditForm";
 
@@ -50,8 +51,11 @@ const sampleOffer: TransportOfferModel = {
 };
 
 describe("AdEditForm wizard parity", () => {
-  afterEach(() => {
+  afterEach(async () => {
     cleanup();
+    await act(async () => {
+      await setAppLanguage("et");
+    });
     vi.restoreAllMocks();
   });
 
@@ -184,6 +188,63 @@ describe("AdEditForm wizard parity", () => {
         }),
         expect.anything()
       );
+    });
+  });
+
+  it("rejects past departure times inline on DateTimePicker, re-evaluates on ET/EN switch, and clears once a future time is picked", async () => {
+    const user = userEvent.setup({ delay: null });
+
+    vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+    });
+
+    const expiredOffer: TransportOfferModel = {
+      ...sampleOffer,
+      startAt: new Date(Date.now() - 86_400_000).toISOString(),
+    };
+
+    const onSave = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <AppContextProvider
+        value={{
+          auth: { token: "jwt-owner", firstname: "Jaan", lastname: "Tamm" },
+          setState: vi.fn(),
+        }}
+      >
+        <AdEditForm ad={expiredOffer} isNeed={false} onSave={onSave} onCancel={vi.fn()} />
+      </AppContextProvider>
+    );
+
+    await user.click(screen.getByRole("button", { name: /^Salvesta$/i }));
+
+    expect(await screen.findByText("Algusaeg peab olema tulevikus")).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
+
+    const startAtInputEt = screen.getByLabelText(/Algusaeg/i);
+    expect(startAtInputEt).toHaveAttribute("aria-invalid", "true");
+
+    await act(async () => {
+      await setAppLanguage("en");
+    });
+
+    expect(await screen.findByText("Departure time must be in the future")).toBeInTheDocument();
+    expect(screen.queryByText("Algusaeg peab olema tulevikus")).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Departure time/i)).toHaveAttribute("aria-invalid", "true");
+
+    // Pick a future preset and verify error clears and Save succeeds
+    await user.click(screen.getByRole("button", { name: /Tomorrow morning/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByText("Departure time must be in the future")).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: /^Save$/i }));
+
+    await waitFor(() => {
+      expect(onSave).toHaveBeenCalledTimes(1);
     });
   });
 });

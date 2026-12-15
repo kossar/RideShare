@@ -348,7 +348,14 @@ export function createEditAdSchema(isNeed: boolean, t: TFunction = defaultT) {
       price: z
         .number({ message: t("validation.priceNumber") })
         .min(0, t("validation.priceNonNegative")),
-      startAt: z.string().min(1, t("validation.startAtRequired")),
+      startAt: z
+        .string()
+        .min(1, t("validation.startAtRequired"))
+        .refine((v) => {
+          if (!v.trim()) return true;
+          const parsed = new Date(v);
+          return Number.isNaN(parsed.getTime()) || parsed.getTime() > Date.now();
+        }, t("validation.startAtFuture")),
       description: z.string().trim().max(512).optional(),
       luggageSize: z.enum(["None", "Small", "Medium", "Large"]).nullable().optional(),
       petsAllowed: z.boolean().nullable().optional(),

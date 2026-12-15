@@ -210,10 +210,10 @@ describe("MyAds history & reschedule flow", () => {
       expect(screen.getByText(/Muuda kuulutust/i)).toBeInTheDocument();
     });
 
-    // Submitting without changing past StartAt shows future-date validation error
+    // Submitting without changing past StartAt shows inline future-date validation error
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: /^Salvesta$/i }));
-    expect(await screen.findByText(/Väljumisaeg peab olema tulevikus/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Algusaeg peab olema tulevikus/i)).toBeInTheDocument();
   });
 
   it("does not open edit mode when a non-owner visits AdDetail with ?edit=1", async () => {
