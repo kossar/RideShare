@@ -2879,6 +2879,7 @@ export interface components {
             contactUnlocked: boolean;
             /** Format: int32 */
             activeMatchCount: number;
+            bookedStopIds?: string[] | null;
             poster?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"] | null;
             confirmedPassengers?: components["schemas"]["RideShare.Application.DTOs.TransportOffer.ConfirmedPassengerModel"][] | null;
             hasBlockedCoPassenger?: boolean | null;

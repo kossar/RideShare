@@ -829,6 +829,9 @@ describe("AdDetail page", () => {
     expect(
       screen.getByText(/1 eelseisva aktiivse sõidubroneeringu osapoolt teavitatakse/i)
     ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Olemasolevate broneeringutega reisijatele jääb kehtima kokkulepitud hind/i)
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Salvesta muudatused/i }));
     await waitFor(() => {
@@ -845,6 +848,71 @@ describe("AdDetail page", () => {
     expect(putPayload).not.toHaveProperty("isOwner");
     expect(putPayload).not.toHaveProperty("remainingSeatCount");
     expect(putPayload).not.toHaveProperty("poster");
+  }, 30_000);
+
+  it("does not open the notify-matched-users dialog when local seat-floor validation fails", async () => {
+    const user = userEvent.setup();
+    const bookedOwnerOffer: TransportOfferModel = {
+      ...baseOffer,
+      isOwner: true,
+      availableSeatCount: 3,
+      remainingSeatCount: 1,
+      legRemainingSeatCounts: [1, 2],
+      activeMatchCount: 1,
+      bookedStopIds: ["stop-paide"],
+      stopLocations: [{ id: "stop-paide", orderIndex: 0, city: "Paide", address: "Keskväljak 5" }],
+      startAt: "2099-12-20T12:00:00Z",
+    };
+
+    vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: bookedOwnerOffer,
+    });
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [],
+        page: 1,
+        pageSize: 50,
+        totalCount: 0,
+        totalPages: 0,
+        hasMore: false,
+      },
+    });
+    const putSpy = vi.spyOn(BaseService, "put").mockResolvedValue({
+      ok: true,
+      statusCode: 204,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123?edit=1"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-owner", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <SnackbarProvider>
+            <Routes>
+              <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+            </Routes>
+          </SnackbarProvider>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const seatInput = await screen.findByLabelText(/Vabade kohtade arv/i);
+    await user.clear(seatInput);
+    await user.type(seatInput, "1");
+    await user.click(screen.getByRole("button", { name: /^Salvesta$/i }));
+
+    expect(
+      await screen.findByText(/Peab olema vähemalt 2 \(2 kohta on juba broneeritud\)/i)
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(putSpy).not.toHaveBeenCalled();
   }, 30_000);
 
   it("displays vehicle color alongside make/model while gating plate before acceptance", async () => {

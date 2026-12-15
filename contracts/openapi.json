@@ -13595,6 +13595,14 @@
             "type": "integer",
             "format": "int32"
           },
+          "bookedStopIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "nullable": true
+          },
           "poster": {
             "allOf": [
               {

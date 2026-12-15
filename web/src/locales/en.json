@@ -472,6 +472,7 @@
       "editDialogDescription": "You are updating material details on a listing with active participants. Are you sure you want to save these changes?",
       "editAffectedMatchesWarning_one": "{{count}} upcoming active match will be notified about these changes.",
       "editAffectedMatchesWarning_other": "{{count}} upcoming active matches will be notified about these changes.",
+      "editAgreedFareNote": "Existing booked passengers keep their agreed fare; price changes apply only to new requests.",
       "deletedSuccess": "Listing has been deleted.",
       "copyLink": "Copy link",
       "linkCopied": "Listing link copied to clipboard.",
@@ -502,6 +503,8 @@
       "personCount": "Passengers",
       "availableSeatCount": "Available seats",
       "availableSeatsShort": "Available seats",
+      "occupiedSeatsMinHint_one": "{{count}} seat currently occupied (minimum {{min}})",
+      "occupiedSeatsMinHint_other": "{{count}} seats currently occupied (minimum {{min}})",
       "price": "Price",
       "pricePerSeat": "Price per seat",
       "pricePerSeatValue": "{{price}} € / seat",
@@ -572,7 +575,8 @@
       "manifestOccupancy": "{{occupied}} / {{total}} seats occupied",
       "moveUp": "Move stop up",
       "moveDown": "Move stop down",
-      "removeStop": "Remove stop"
+      "removeStop": "Remove stop",
+      "lockedByBooking": "Locked by booking"
     },
     "instantBook": {
       "badge": "Instant Book",
@@ -930,6 +934,10 @@
     "seatCountNumber": "Seat count must be a number",
     "seatCountMin": "Must have at least {{min}} seats",
     "availableSeatsMin": "Available seats must be at least 1",
+    "availableSeatsOccupiedMin_one": "Must be at least {{min}} ({{count}} seat is already occupied)",
+    "availableSeatsOccupiedMin_other": "Must be at least {{min}} ({{count}} seats are already occupied)",
+    "bookedStopsRemoved": "Stops with active bookings cannot be removed.",
+    "bookedStopsReordered": "Stops with active bookings cannot be reordered past each other.",
     "priceNumber": "Price must be a number",
     "priceNonNegative": "Price cannot be negative",
     "paymentMethodRequired": "Select at least one payment method when price is greater than 0",

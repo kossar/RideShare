@@ -3,10 +3,12 @@ import ArrowDownwardOutlinedIcon from "@mui/icons-material/ArrowDownwardOutlined
 import ArrowUpwardOutlinedIcon from "@mui/icons-material/ArrowUpwardOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import LocationOnRoundedIcon from "@mui/icons-material/LocationOnRounded";
+import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
 import {
   Box,
   Button,
   Chip,
+  FormHelperText,
   Grid,
   IconButton,
   Paper,
@@ -14,8 +16,10 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { GeocodeSuggestionModel } from "../../api/types";
+import { canSwapAdjacentStops } from "../../helpers/multiStopHelpers";
 import type { StopLocationDraft } from "../../types/adWizardTypes";
 import LocationAutocomplete from "../LocationAutocomplete";
 
@@ -32,6 +36,8 @@ export interface StopLocationsEditorProps {
   onChange: (stops: StopLocationDraft[]) => void;
   errors?: StopRowError[];
   maxStops?: number;
+  bookedStopIds?: ReadonlyArray<string> | null;
+  listError?: string;
 }
 
 const StopLocationsEditor = ({
@@ -39,8 +45,14 @@ const StopLocationsEditor = ({
   onChange,
   errors,
   maxStops = MAX_STOP_LOCATIONS,
+  bookedStopIds,
+  listError,
 }: StopLocationsEditorProps) => {
   const { t } = useTranslation();
+  const bookedStopIdSet = useMemo(
+    () => new Set((bookedStopIds ?? []).filter((id): id is string => Boolean(id))),
+    [bookedStopIds]
+  );
 
   const handleAddStop = () => {
     if (stops.length >= maxStops) return;
@@ -63,12 +75,14 @@ const StopLocationsEditor = ({
   };
 
   const handleRemoveStop = (index: number) => {
+    const target = stops[index];
+    if (target?.id && bookedStopIdSet.has(target.id)) return;
     onChange(stops.filter((_, i) => i !== index));
   };
 
   const handleMoveStop = (index: number, direction: -1 | 1) => {
+    if (!canSwapAdjacentStops(stops, index, direction, bookedStopIdSet)) return;
     const targetIndex = index + direction;
-    if (targetIndex < 0 || targetIndex >= stops.length) return;
     const next = [...stops];
     const [moved] = next.splice(index, 1);
     next.splice(targetIndex, 0, moved);
@@ -108,6 +122,12 @@ const StopLocationsEditor = ({
         </Button>
       </Stack>
 
+      {listError ? (
+        <FormHelperText error sx={{ mb: 1 }}>
+          {listError}
+        </FormHelperText>
+      ) : null}
+
       {stops.length === 0 ? (
         <Typography variant="caption" color="text.secondary" display="block">
           {t("ads.stops.emptyHint")}
@@ -118,19 +138,47 @@ const StopLocationsEditor = ({
             const rowErr = errors?.[index];
             const hasCoords =
               typeof stop.latitude === "number" && typeof stop.longitude === "number";
+            const isStopLocked = Boolean(stop.id && bookedStopIdSet.has(stop.id));
+            const canMoveUp = index > 0 && canSwapAdjacentStops(stops, index, -1, bookedStopIdSet);
+            const canMoveDown =
+              index < stops.length - 1 && canSwapAdjacentStops(stops, index, 1, bookedStopIdSet);
 
             return (
-              <Paper key={`stop-${index}`} variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
+              <Paper
+                key={stop.id ?? `stop-${index}`}
+                variant="outlined"
+                sx={{ p: 1.5, borderRadius: 2 }}
+              >
                 <Stack
                   direction="row"
                   justifyContent="space-between"
                   alignItems="center"
+                  flexWrap="wrap"
+                  useFlexGap
+                  gap={1}
                   sx={{ mb: 1 }}
                 >
-                  <Typography variant="caption" fontWeight={600} color="primary">
-                    {t("ads.stops.stopNumber", { index: index + 1 })}
-                  </Typography>
-                  <Stack direction="row" spacing={0.5} alignItems="center">
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                    <Typography variant="caption" fontWeight={600} color="primary">
+                      {t("ads.stops.stopNumber", { index: index + 1 })}
+                    </Typography>
+                    {isStopLocked ? (
+                      <Chip
+                        icon={<LockOutlinedIcon fontSize="small" />}
+                        size="small"
+                        color="warning"
+                        variant="outlined"
+                        label={t("ads.stops.lockedByBooking")}
+                      />
+                    ) : null}
+                  </Stack>
+                  <Stack
+                    direction="row"
+                    spacing={0.5}
+                    alignItems="center"
+                    flexWrap="wrap"
+                    useFlexGap
+                  >
                     {hasCoords ? (
                       <Chip
                         icon={<LocationOnRoundedIcon fontSize="small" />}
@@ -149,7 +197,7 @@ const StopLocationsEditor = ({
                     <IconButton
                       size="small"
                       aria-label={t("ads.stops.moveUp")}
-                      disabled={index === 0}
+                      disabled={!canMoveUp}
                       onClick={() => handleMoveStop(index, -1)}
                     >
                       <ArrowUpwardOutlinedIcon fontSize="small" />
@@ -157,7 +205,7 @@ const StopLocationsEditor = ({
                     <IconButton
                       size="small"
                       aria-label={t("ads.stops.moveDown")}
-                      disabled={index === stops.length - 1}
+                      disabled={!canMoveDown}
                       onClick={() => handleMoveStop(index, 1)}
                     >
                       <ArrowDownwardOutlinedIcon fontSize="small" />
@@ -166,6 +214,7 @@ const StopLocationsEditor = ({
                       size="small"
                       color="error"
                       aria-label={t("ads.stops.removeStop")}
+                      disabled={isStopLocked}
                       onClick={() => handleRemoveStop(index)}
                     >
                       <DeleteOutlineIcon fontSize="small" />

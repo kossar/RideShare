@@ -41,6 +41,11 @@ import { AppContext } from "../../context/AppContext";
 import { useSnackbar } from "../../context/SnackbarContext";
 import { toStopLocationPayloads } from "../../helpers/adWizardHelpers";
 import { getUserIdFromToken } from "../../helpers/authStorage";
+import {
+  computeOfferEditSeatFloor,
+  getOrderedBookedStopIds,
+  validateBookedStopsIntegrity,
+} from "../../helpers/multiStopHelpers";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { BaseService } from "../../services/BaseService";
@@ -289,6 +294,36 @@ const AdDetail = ({ type }: AdDetailProps) => {
     if (parsedDate.getTime() <= Date.now()) {
       setActionErrors([t("ads.detail.startAtMustBeFuture")]);
       return;
+    }
+
+    if (!isNeed) {
+      const offerAd = ad as TransportOfferModel;
+      const { minEditableSeats } = computeOfferEditSeatFloor(offerAd);
+      if (!Number.isInteger(values.count) || values.count < minEditableSeats) {
+        setActionErrors([
+          t("validation.availableSeatsOccupiedMin", {
+            count: minEditableSeats,
+            min: minEditableSeats,
+          }),
+        ]);
+        return;
+      }
+
+      const orderedBookedIds = getOrderedBookedStopIds(offerAd);
+      if (orderedBookedIds.length > 0) {
+        const stopViolation = validateBookedStopsIntegrity(
+          values.stopLocations ?? [],
+          orderedBookedIds
+        );
+        if (stopViolation === "removed") {
+          setActionErrors([t("validation.bookedStopsRemoved")]);
+          return;
+        }
+        if (stopViolation === "reordered") {
+          setActionErrors([t("validation.bookedStopsReordered")]);
+          return;
+        }
+      }
     }
 
     const selectedStartLocationId = values.startLocationId?.trim() || null;
@@ -670,6 +705,11 @@ const AdDetail = ({ type }: AdDetailProps) => {
           <Alert severity="warning" sx={{ mt: 2 }}>
             {t("ads.detail.editAffectedMatchesWarning", { count: affectedUpcomingMatchCount })}
           </Alert>
+          {!isNeed ? (
+            <Alert severity="info" sx={{ mt: 1.5 }}>
+              {t("ads.detail.editAgreedFareNote")}
+            </Alert>
+          ) : null}
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setPendingEditPayload(null)} disabled={savingConfirmedEdit}>

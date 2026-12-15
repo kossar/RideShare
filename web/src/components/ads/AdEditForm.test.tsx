@@ -243,4 +243,76 @@ describe("AdEditForm wizard parity", () => {
       expect(onSave).toHaveBeenCalledTimes(1);
     });
   });
+
+  it("enforces occupied-seat floor from legRemainingSeatCounts and protects bookedStopIds", async () => {
+    vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+    });
+
+    const bookedOffer: TransportOfferModel = {
+      ...sampleOffer,
+      availableSeatCount: 3,
+      remainingSeatCount: 1,
+      legRemainingSeatCounts: [1, 2, 3],
+      activeMatchCount: 2,
+      bookedStopIds: ["stop-paide", "stop-poltsamaa"],
+      stopLocations: [
+        { id: "stop-paide", orderIndex: 0, city: "Paide", address: "Keskväljak 5" },
+        { id: "stop-poltsamaa", orderIndex: 1, city: "Põltsamaa", address: "Kesk 2" },
+        { id: "stop-puurmani", orderIndex: 2, city: "Puurmani", address: "Tallinna mnt 1" },
+      ],
+    };
+
+    const onSave = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <AppContextProvider
+        value={{
+          auth: { token: "jwt-owner", firstname: "Jaan", lastname: "Tamm" },
+          setState: vi.fn(),
+        }}
+      >
+        <AdEditForm ad={bookedOffer} isNeed={false} onSave={onSave} onCancel={vi.fn()} />
+      </AppContextProvider>
+    );
+
+    // Occupied-seat floor helper text (3 - min([1, 2, 3]) = 2 occupied -> min 2)
+    expect(screen.getByText(/Hetkel hõivatud 2 kohta \(miinimum 2\)/i)).toBeInTheDocument();
+
+    // Booked stops show locked indicator and disable removal / invalid swapping
+    expect(screen.getAllByText(/Broneeringuga lukustatud/i)).toHaveLength(2);
+    const removeButtons = screen.getAllByRole("button", { name: /Eemalda peatus/i });
+    expect(removeButtons[0]).toBeDisabled();
+    expect(removeButtons[1]).toBeDisabled();
+    expect(removeButtons[2]).toBeEnabled();
+
+    const moveDownButtons = screen.getAllByRole("button", { name: /Liiguta peatus alla/i });
+    const moveUpButtons = screen.getAllByRole("button", { name: /Liiguta peatus üles/i });
+    // Paide (booked) cannot swap down with Põltsamaa (booked); Põltsamaa cannot swap up with Paide
+    expect(moveDownButtons[0]).toBeDisabled();
+    expect(moveUpButtons[1]).toBeDisabled();
+    // Unbooked Puurmani can move up past Põltsamaa
+    expect(moveUpButtons[2]).toBeEnabled();
+
+    // Lowering seats below 2 shows inline error and blocks onSave
+    const seatInput = screen.getByLabelText(/Vabade kohtade arv/i);
+    fireEvent.change(seatInput, { target: { value: "1" } });
+    fireEvent.click(screen.getByText(/^Salvesta$/i));
+
+    expect(
+      await screen.findByText(/Peab olema vähemalt 2 \(2 kohta on juba broneeritud\)/i)
+    ).toBeInTheDocument();
+    expect(seatInput).toHaveAttribute("aria-invalid", "true");
+    expect(onSave).not.toHaveBeenCalled();
+
+    // Raising seats back to minimum allowed (2) succeeds
+    fireEvent.change(seatInput, { target: { value: "2" } });
+    fireEvent.click(screen.getByText(/^Salvesta$/i));
+
+    await waitFor(() => {
+      expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ count: 2 }), expect.anything());
+    });
+  });
 });

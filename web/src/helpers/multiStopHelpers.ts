@@ -1,4 +1,10 @@
-import type { MatchedStopModel, StopLocationModel, TransportAdListModel } from "../api/types";
+import type {
+  MatchedStopModel,
+  StopLocationModel,
+  TransportAdListModel,
+  TransportOfferModel,
+} from "../api/types";
+import type { StopLocationDraft } from "../types/adWizardTypes";
 import { haversineDistanceKm } from "./routeMetrics";
 
 export interface RouteCoordPoint {
@@ -238,4 +244,91 @@ export function resolveInitialSegmentStopIds(
   }
 
   return { pickupStopId, dropoffStopId };
+}
+
+export function computeOfferEditSeatFloor(
+  offer: Pick<
+    TransportOfferModel,
+    "availableSeatCount" | "legRemainingSeatCounts" | "remainingSeatCount"
+  >
+): { occupiedSeats: number; minEditableSeats: number } {
+  const totalSeats = Math.max(1, offer.availableSeatCount ?? 1);
+  const legRemaining = offer.legRemainingSeatCounts;
+  const minRemaining =
+    legRemaining && legRemaining.length > 0
+      ? Math.min(...legRemaining)
+      : typeof offer.remainingSeatCount === "number"
+        ? offer.remainingSeatCount
+        : totalSeats;
+  const occupiedSeats = Math.max(0, totalSeats - Math.max(0, minRemaining));
+  return {
+    occupiedSeats,
+    minEditableSeats: Math.max(1, occupiedSeats),
+  };
+}
+
+export function getOrderedBookedStopIds(
+  offer: Pick<TransportOfferModel, "bookedStopIds" | "stopLocations">
+): string[] {
+  const bookedIds = (offer.bookedStopIds ?? []).filter(
+    (id): id is string => typeof id === "string" && id.length > 0
+  );
+  if (bookedIds.length === 0) {
+    return [];
+  }
+  const bookedSet = new Set(bookedIds);
+  const orderedFromStops = [...(offer.stopLocations ?? [])]
+    .sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0))
+    .map((s) => s.id)
+    .filter((id): id is string => typeof id === "string" && bookedSet.has(id));
+  return orderedFromStops.length === bookedIds.length ? orderedFromStops : bookedIds;
+}
+
+export function canSwapAdjacentStops(
+  stops: ReadonlyArray<Pick<StopLocationDraft, "id">>,
+  index: number,
+  direction: -1 | 1,
+  bookedStopIdSet: ReadonlySet<string>
+): boolean {
+  const targetIndex = index + direction;
+  if (targetIndex < 0 || targetIndex >= stops.length) {
+    return false;
+  }
+  const currentId = stops[index]?.id;
+  const targetId = stops[targetIndex]?.id;
+  const currentBooked = Boolean(currentId && bookedStopIdSet.has(currentId));
+  const targetBooked = Boolean(targetId && bookedStopIdSet.has(targetId));
+  return !(currentBooked && targetBooked);
+}
+
+export type BookedStopViolation = "removed" | "reordered" | null;
+
+export function validateBookedStopsIntegrity(
+  stops: ReadonlyArray<Pick<StopLocationDraft, "id">>,
+  orderedBookedStopIds: ReadonlyArray<string>
+): BookedStopViolation {
+  if (orderedBookedStopIds.length === 0) {
+    return null;
+  }
+  const presentIds = new Set(
+    stops.map((s) => s.id).filter((id): id is string => typeof id === "string" && id.length > 0)
+  );
+  for (const bookedId of orderedBookedStopIds) {
+    if (!presentIds.has(bookedId)) {
+      return "removed";
+    }
+  }
+  const bookedSet = new Set(orderedBookedStopIds);
+  const currentBookedOrder = stops
+    .map((s) => s.id)
+    .filter((id): id is string => typeof id === "string" && bookedSet.has(id));
+  if (currentBookedOrder.length !== orderedBookedStopIds.length) {
+    return "removed";
+  }
+  for (let i = 0; i < orderedBookedStopIds.length; i += 1) {
+    if (currentBookedOrder[i] !== orderedBookedStopIds[i]) {
+      return "reordered";
+    }
+  }
+  return null;
 }
