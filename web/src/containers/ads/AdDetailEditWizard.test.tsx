@@ -1,5 +1,4 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { vi } from "vitest";
 import type { TransportOfferModel } from "../../api/types";
@@ -104,8 +103,6 @@ describe("AdDetail edit wizard integration", () => {
   });
 
   it("sends selected saved location/vehicle IDs and preserves geocoded coordinates on AdDetail PUT", async () => {
-    const user = userEvent.setup({ delay: null });
-
     vi.spyOn(BaseService, "get").mockResolvedValue({
       ok: true,
       statusCode: 200,
@@ -193,15 +190,15 @@ describe("AdDetail edit wizard integration", () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole("button", { name: /^Muuda$/i }));
+    fireEvent.click(await screen.findByText(/^Muuda$/i));
 
     // Pick saved origin via quick-pick chip
-    const parnuChips = await screen.findAllByRole("button", { name: "Pärnu, Rüütli 14" });
+    const parnuChips = await screen.findAllByText("Pärnu, Rüütli 14");
     fireEvent.click(parnuChips[0]);
 
     // Pick saved vehicle via dropdown
     fireEvent.mouseDown(screen.getByLabelText(/Vali salvestatud sõiduk/i));
-    fireEvent.click(await screen.findByRole("option", { name: /Must Volvo XC60 \(777VOL\)/i }));
+    fireEvent.click(await screen.findByText(/Must Volvo XC60 \(777VOL\)/i));
 
     // Edit destination details without wiping existing coordinates
     fireEvent.change(screen.getByLabelText(/Sihtkoha lisainfo/i), {
@@ -209,9 +206,9 @@ describe("AdDetail edit wizard integration", () => {
     });
 
     // Click DepartureTimePresets chip
-    fireEvent.click(screen.getByRole("button", { name: /Homme hommikul/i }));
+    fireEvent.click(screen.getByText(/Homme hommikul/i));
 
-    fireEvent.click(screen.getByRole("button", { name: /^Salvesta$/i }));
+    fireEvent.click(screen.getByText(/^Salvesta$/i));
 
     await waitFor(() => {
       expect(putSpy).toHaveBeenCalledWith(

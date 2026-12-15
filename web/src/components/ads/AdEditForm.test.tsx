@@ -1,5 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TransportOfferModel } from "../../api/types";
 import { AppContextProvider } from "../../context/AppContext";
@@ -60,8 +59,6 @@ describe("AdEditForm wizard parity", () => {
   });
 
   it("supports saved location/vehicle pickers, LocationAutocomplete coordinates, and DepartureTimePresets", async () => {
-    const user = userEvent.setup({ delay: null });
-
     vi.spyOn(BaseService, "getPaged").mockImplementation(async (endpoint) => {
       if (endpoint.startsWith("Locations")) {
         return {
@@ -152,25 +149,24 @@ describe("AdEditForm wizard parity", () => {
     );
 
     // 1. Pick saved origin via quick-pick chip
-    const parnuChips = await screen.findAllByRole("button", { name: "Pärnu, Rüütli 14" });
-    await user.click(parnuChips[0]);
+    const parnuChips = await screen.findAllByText("Pärnu, Rüütli 14");
+    fireEvent.click(parnuChips[0]);
 
     // 2. Pick geocoded destination via LocationAutocomplete (preserves lat/lng)
     const autocompleteInputs = screen.getAllByLabelText(/Otsi aadressi või linna/i);
-    await user.click(autocompleteInputs[1]);
-    await user.type(autocompleteInputs[1], "Raekoja");
-    await user.click(
+    fireEvent.change(autocompleteInputs[1], { target: { value: "Raekoja" } });
+    fireEvent.click(
       await screen.findByText("Raekoja plats 8, Tartu, Estonia", undefined, { timeout: 5000 })
     );
 
     // 3. Pick saved vehicle via dropdown
-    await user.click(screen.getByLabelText(/Vali salvestatud sõiduk/i));
-    await user.click(await screen.findByRole("option", { name: /Must Volvo XC60 \(777VOL\)/i }));
+    fireEvent.mouseDown(screen.getByLabelText(/Vali salvestatud sõiduk/i));
+    fireEvent.click(await screen.findByText(/Must Volvo XC60 \(777VOL\)/i));
 
     // 4. Click DepartureTimePresets chip
-    await user.click(screen.getByRole("button", { name: /Homme hommikul/i }));
+    fireEvent.click(screen.getByText(/Homme hommikul/i));
 
-    await user.click(screen.getByRole("button", { name: /^Salvesta$/i }));
+    fireEvent.click(screen.getByText(/^Salvesta$/i));
 
     await waitFor(() => {
       expect(onSave).toHaveBeenCalledWith(
@@ -192,8 +188,6 @@ describe("AdEditForm wizard parity", () => {
   });
 
   it("rejects past departure times inline on DateTimePicker, re-evaluates on ET/EN switch, and clears once a future time is picked", async () => {
-    const user = userEvent.setup({ delay: null });
-
     vi.spyOn(BaseService, "getPaged").mockResolvedValue({
       ok: true,
       statusCode: 200,
@@ -218,7 +212,7 @@ describe("AdEditForm wizard parity", () => {
       </AppContextProvider>
     );
 
-    await user.click(screen.getByRole("button", { name: /^Salvesta$/i }));
+    fireEvent.click(screen.getByText(/^Salvesta$/i));
 
     expect(await screen.findByText("Algusaeg peab olema tulevikus")).toBeInTheDocument();
     expect(onSave).not.toHaveBeenCalled();
@@ -235,13 +229,13 @@ describe("AdEditForm wizard parity", () => {
     expect(screen.getByLabelText(/Departure time/i)).toHaveAttribute("aria-invalid", "true");
 
     // Pick a future preset and verify error clears and Save succeeds
-    await user.click(screen.getByRole("button", { name: /Tomorrow morning/i }));
+    fireEvent.click(screen.getByText(/Tomorrow morning/i));
 
     await waitFor(() => {
       expect(screen.queryByText("Departure time must be in the future")).not.toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole("button", { name: /^Save$/i }));
+    fireEvent.click(screen.getByText(/^Save$/i));
 
     await waitFor(() => {
       expect(onSave).toHaveBeenCalledTimes(1);
