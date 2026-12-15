@@ -214,6 +214,7 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
       startAt: "2026-12-20T10:00:00Z",
       instantBookEnabled: false,
       instantBookVerifiedOnly: false,
+      instantBookExcludeRecentNoShows: false,
       startLocation: {
         id: "loc-start-1",
         country: "Estonia",
@@ -300,6 +301,7 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
       startAt: "2026-12-20T10:00:00Z",
       instantBookEnabled: false,
       instantBookVerifiedOnly: false,
+      instantBookExcludeRecentNoShows: false,
       startLocation: {
         id: "loc-start-1",
         country: "Estonia",
@@ -754,6 +756,7 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
       startAt: "2026-12-20T10:00:00Z",
       instantBookEnabled: false,
       instantBookVerifiedOnly: false,
+      instantBookExcludeRecentNoShows: false,
       startLocation: {
         id: "loc-start-1",
         country: "Estonia",

@@ -249,6 +249,7 @@ public static class DomainMappings
         FlexiblePickup = entity.FlexiblePickup,
         InstantBookEnabled = entity.InstantBookEnabled,
         InstantBookVerifiedOnly = entity.InstantBookVerifiedOnly,
+        InstantBookExcludeRecentNoShows = entity.InstantBookExcludeRecentNoShows,
         InstantBookMinRating = entity.InstantBookMinRating,
         ConfirmedPassengers = new List<ConfirmedPassengerModel>(),
         HasBlockedCoPassenger = false
@@ -275,6 +276,7 @@ public static class DomainMappings
         FlexiblePickup = dto.FlexiblePickup,
         InstantBookEnabled = dto.InstantBookEnabled,
         InstantBookVerifiedOnly = dto.InstantBookEnabled && dto.InstantBookVerifiedOnly,
+        InstantBookExcludeRecentNoShows = dto.InstantBookEnabled && dto.InstantBookExcludeRecentNoShows,
         InstantBookMinRating = dto.InstantBookEnabled ? dto.InstantBookMinRating : null
     };
 
@@ -297,6 +299,7 @@ public static class DomainMappings
         FlexiblePickup = dto.FlexiblePickup,
         InstantBookEnabled = dto.InstantBookEnabled,
         InstantBookVerifiedOnly = dto.InstantBookEnabled && dto.InstantBookVerifiedOnly,
+        InstantBookExcludeRecentNoShows = dto.InstantBookEnabled && dto.InstantBookExcludeRecentNoShows,
         InstantBookMinRating = dto.InstantBookEnabled ? dto.InstantBookMinRating : null
     };
 }

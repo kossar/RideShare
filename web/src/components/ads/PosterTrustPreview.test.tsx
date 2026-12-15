@@ -21,6 +21,7 @@ const sampleOffer: TransportOfferModel = {
   startAt: "2027-05-11T10:30:00Z",
   instantBookEnabled: false,
   instantBookVerifiedOnly: false,
+  instantBookExcludeRecentNoShows: false,
   startLocation: { id: "loc-1", country: "Estonia", city: "Tallinn", address: null },
   destinationLocation: { id: "loc-2", country: "Estonia", city: "Tartu", address: null },
   vehicle: { id: "veh-1", make: "Skoda", model: "Octavia", number: null },

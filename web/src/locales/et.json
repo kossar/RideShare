@@ -580,6 +580,9 @@
       "toggleLabel": "Luba kiirbroneerimine (automaatne kinnitus)",
       "toggleHint": "Sobivad reisijad kinnitatakse vabade kohtade olemasolul automaatselt ilma käsitsi kinnitamiseta.",
       "verifiedOnlyLabel": "Nõua kinnitatud e-posti",
+      "excludeRecentNoShowsLabel": "Välista reisijad hiljutiste ilmumata jäämiste või hiliste tühistamistega",
+      "excludeRecentNoShowsHint": "Viimase 90 päeva jooksul kinnitatud ilmumata jäämise või vähemalt 2 hilise tühistamisega reisijad suunatakse käsitsi kinnitamisele.",
+      "excludeRecentNoShowsShort": "Hiljutiste ilmumata jäämiste ja hiliste tühistamisteta",
       "minRatingLabel": "Reisija minimaalne hinne",
       "anyRating": "Kõik hinded",
       "ratingOption": "{{rating}}+ tähte",
@@ -594,6 +597,7 @@
       "ineligibleMinRatingNotMet": "Kiirbroneerimine ei kehti, kuna see sõit eeldab reisija keskmist hinnet vähemalt {{rating}}★ (esmakordsed ilma hinnanguteta reisijad vajavad juhi kinnitust). Esitamisel saadetakse tavataotlus juhi kinnitamiseks.",
       "ineligibleMinRatingGeneric": "Kiirbroneerimine ei kehti, kuna sa ei vasta juhi minimaalse reisija hinde nõudele (esmakordsed ilma hinnanguteta reisijad vajavad juhi kinnitust). Esitamisel saadetakse tavataotlus juhi kinnitamiseks.",
       "ineligibleBoth": "Kiirbroneerimine ei kehti, kuna see sõit eeldab kinnitatud e-posti aadressi ja reisija keskmist hinnet vähemalt {{rating}}★ (esmakordsed ilma hinnanguteta reisijad vajavad juhi kinnitust). Esitamisel saadetakse tavataotlus juhi kinnitamiseks.",
+      "ineligibleReliabilityGuardrail": "Kiirbroneerimine ei kehti, kuna see sõit eeldab puhast 90 päeva usaldusväärsust (ilma kinnitatud ilmumata jäämiste ja alla 2 hilise tühistamiseta). Esitamisel saadetakse tavataotlus juhi kinnitamiseks.",
       "ineligibleGeneric": "Kiirbroneerimine ei kehti sinu kontole selle sõidu puhul. Esitamisel saadetakse tavataotlus juhi kinnitamiseks."
     }
   },
@@ -681,6 +685,7 @@
     "instantBookFallbackMinRatingNotMet": "Sinu taotlus saadeti juhile käsitsi kinnitamiseks, kuna kiirbroneerimine eeldab reisija keskmist hinnet vähemalt {{rating}}★.",
     "instantBookFallbackBoth": "Sinu taotlus saadeti juhile käsitsi kinnitamiseks, kuna kiirbroneerimine eeldab kinnitatud e-posti aadressi ja hinnet vähemalt {{rating}}★.",
     "instantBookFallbackScheduleConflict": "Sinu taotlus saadeti juhile käsitsi kinnitamiseks, kuna sul on sellel väljumisajal juba teine kinnitatud sõit.",
+    "instantBookFallbackReliabilityGuardrail": "Sinu taotlus saadeti juhile käsitsi kinnitamiseks, kuna kiirbroneerimine välistab reisijad, kellel on viimase 90 päeva jooksul kinnitatud ilmumata jäämine või korduvaid hiliseid tühistamisi.",
     "instantBookFallbackGeneric": "Sinu taotlus ei vastanud juhi kiirbroneerimise tingimustele ja saadeti käsitsi kinnitamiseks.",
     "expiredOfferNotice": "See sõit on juba väljunud ega võta enam kohasoove vastu.",
     "expiredNeedNotice": "See sõidusoov on juba aegunud ega võta enam pakkumisi vastu.",

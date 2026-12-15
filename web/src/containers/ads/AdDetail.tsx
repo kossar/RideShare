@@ -367,6 +367,9 @@ const AdDetail = ({ type }: AdDetailProps) => {
           instantBookVerifiedOnly: Boolean(
             values.instantBookEnabled && values.instantBookVerifiedOnly
           ),
+          instantBookExcludeRecentNoShows: Boolean(
+            values.instantBookEnabled && values.instantBookExcludeRecentNoShows
+          ),
           instantBookMinRating: values.instantBookEnabled
             ? (values.instantBookMinRating ?? null)
             : null,

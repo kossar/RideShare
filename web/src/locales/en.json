@@ -580,6 +580,9 @@
       "toggleLabel": "Enable Instant Book (auto-accept)",
       "toggleHint": "Eligible passengers are confirmed automatically without manual approval when seats are available.",
       "verifiedOnlyLabel": "Require verified email",
+      "excludeRecentNoShowsLabel": "Exclude riders with recent no-shows or late cancellations",
+      "excludeRecentNoShowsHint": "Passengers with a confirmed no-show or 2+ late cancellations in the last 90 days fall back to manual approval.",
+      "excludeRecentNoShowsShort": "No recent no-shows or late cancels",
       "minRatingLabel": "Minimum passenger rating",
       "anyRating": "Any rating",
       "ratingOption": "{{rating}}+ stars",
@@ -594,6 +597,7 @@
       "ineligibleMinRatingNotMet": "Instant Book does not apply because this ride requires a minimum passenger rating of {{rating}}★ (first-time riders without reviews require manual approval). Submitting sends a standard request for driver approval.",
       "ineligibleMinRatingGeneric": "Instant Book does not apply because you do not meet the driver's minimum passenger rating requirement (first-time riders without reviews require manual approval). Submitting sends a standard request for driver approval.",
       "ineligibleBoth": "Instant Book does not apply because this ride requires a verified email address and a minimum passenger rating of {{rating}}★ (first-time riders without reviews require manual approval). Submitting sends a standard request for driver approval.",
+      "ineligibleReliabilityGuardrail": "Instant Book does not apply because this ride requires a clean 90-day reliability record (no confirmed no-shows and fewer than 2 late cancellations). Submitting sends a standard request for driver approval.",
       "ineligibleGeneric": "Instant Book does not apply to your account for this ride. Submitting sends a standard request for driver approval."
     }
   },
@@ -681,6 +685,7 @@
     "instantBookFallbackMinRatingNotMet": "Your request was sent for manual driver approval because Instant Book requires a minimum passenger rating of {{rating}}★.",
     "instantBookFallbackBoth": "Your request was sent for manual driver approval because Instant Book requires a verified email address and a minimum passenger rating of {{rating}}★.",
     "instantBookFallbackScheduleConflict": "Your request was sent for manual driver approval because you already have another confirmed ride around this departure time.",
+    "instantBookFallbackReliabilityGuardrail": "Your request was sent for manual driver approval because Instant Book excludes passengers with a recent confirmed no-show or repeated late cancellations (last 90 days).",
     "instantBookFallbackGeneric": "Your request did not meet the driver's Instant Book requirements and was sent for manual approval.",
     "expiredOfferNotice": "This ride has already departed and is no longer accepting seat requests.",
     "expiredNeedNotice": "This ride request has already departed and is no longer accepting offers.",

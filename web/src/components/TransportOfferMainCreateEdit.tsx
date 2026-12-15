@@ -125,6 +125,9 @@ const TransportOfferMainCreateEdit = (props: ITransportOfferCreateEditProps) => 
         value={{
           instantBookEnabled: Boolean(props.transportOffer.instantBookEnabled),
           instantBookVerifiedOnly: Boolean(props.transportOffer.instantBookVerifiedOnly),
+          instantBookExcludeRecentNoShows: Boolean(
+            props.transportOffer.instantBookExcludeRecentNoShows
+          ),
           instantBookMinRating: props.transportOffer.instantBookMinRating ?? null,
         }}
         onChange={(next) =>
@@ -132,6 +135,7 @@ const TransportOfferMainCreateEdit = (props: ITransportOfferCreateEditProps) => 
             ...props.transportOffer,
             instantBookEnabled: next.instantBookEnabled,
             instantBookVerifiedOnly: next.instantBookVerifiedOnly,
+            instantBookExcludeRecentNoShows: next.instantBookExcludeRecentNoShows,
             instantBookMinRating: next.instantBookMinRating,
           })
         }

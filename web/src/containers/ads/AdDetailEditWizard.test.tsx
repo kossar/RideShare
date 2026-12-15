@@ -80,6 +80,7 @@ const ownerOffer: TransportOfferModel = {
   startAt: "2099-12-20T12:00:00Z",
   instantBookEnabled: false,
   instantBookVerifiedOnly: false,
+  instantBookExcludeRecentNoShows: false,
 };
 
 describe("AdDetail edit wizard integration", () => {

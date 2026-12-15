@@ -239,6 +239,7 @@ export function createTransportNeedSchema(t: TFunction = defaultT) {
     description: z.string().max(512).nullable().optional(),
     instantBookEnabled: z.boolean().optional(),
     instantBookVerifiedOnly: z.boolean().optional(),
+    instantBookExcludeRecentNoShows: z.boolean().optional(),
     instantBookMinRating: z.number().min(1).max(5).nullable().optional(),
   });
 }
@@ -259,6 +260,7 @@ export function createTransportOfferSchema(t: TFunction = defaultT) {
     description: z.string().max(512).nullable().optional(),
     instantBookEnabled: z.boolean().optional(),
     instantBookVerifiedOnly: z.boolean().optional(),
+    instantBookExcludeRecentNoShows: z.boolean().optional(),
     instantBookMinRating: z.number().min(1).max(5).nullable().optional(),
   });
 }
@@ -373,6 +375,7 @@ export function createEditAdSchema(isNeed: boolean, t: TFunction = defaultT) {
         : z.string().trim().min(1, t("validation.vehicleNumberRequired")).max(32),
       instantBookEnabled: z.boolean().optional(),
       instantBookVerifiedOnly: z.boolean().optional(),
+      instantBookExcludeRecentNoShows: z.boolean().optional(),
       instantBookMinRating: z.number().min(1).max(5).nullable().optional(),
     })
     .refine(

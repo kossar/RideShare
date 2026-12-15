@@ -548,6 +548,9 @@ const TransportOfferCreateEdit = () => {
         instantBookVerifiedOnly: Boolean(
           transportOffer.instantBookEnabled && transportOffer.instantBookVerifiedOnly
         ),
+        instantBookExcludeRecentNoShows: Boolean(
+          transportOffer.instantBookEnabled && transportOffer.instantBookExcludeRecentNoShows
+        ),
         instantBookMinRating: transportOffer.instantBookEnabled
           ? (transportOffer.instantBookMinRating ?? null)
           : null,
@@ -619,6 +622,9 @@ const TransportOfferCreateEdit = () => {
         instantBookEnabled: Boolean(transportOffer.instantBookEnabled),
         instantBookVerifiedOnly: Boolean(
           transportOffer.instantBookEnabled && transportOffer.instantBookVerifiedOnly
+        ),
+        instantBookExcludeRecentNoShows: Boolean(
+          transportOffer.instantBookEnabled && transportOffer.instantBookExcludeRecentNoShows
         ),
         instantBookMinRating: transportOffer.instantBookEnabled
           ? (transportOffer.instantBookMinRating ?? null)

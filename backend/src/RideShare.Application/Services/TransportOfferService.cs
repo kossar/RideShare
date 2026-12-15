@@ -84,6 +84,8 @@ public class TransportOfferService : ITransportOfferService
                 viewerUserId.Value,
                 offer.InstantBookVerifiedOnly,
                 offer.InstantBookMinRating,
+                offer.InstantBookExcludeRecentNoShows,
+                _timeProvider.GetUtcNow().UtcDateTime,
                 cancellationToken);
             offer.InstantBookEligible = isEligible;
             offer.InstantBookIneligibleReason = ineligibleReason;
@@ -208,6 +210,7 @@ public class TransportOfferService : ITransportOfferService
                     FlexiblePickup = model.FlexiblePickup,
                     InstantBookEnabled = model.InstantBookEnabled,
                     InstantBookVerifiedOnly = model.InstantBookEnabled && model.InstantBookVerifiedOnly,
+                    InstantBookExcludeRecentNoShows = model.InstantBookEnabled && model.InstantBookExcludeRecentNoShows,
                     InstantBookMinRating = model.InstantBookEnabled ? model.InstantBookMinRating : null
                 };
 
@@ -456,6 +459,7 @@ public class TransportOfferService : ITransportOfferService
             existing.FlexiblePickup = model.FlexiblePickup;
             existing.InstantBookEnabled = model.InstantBookEnabled;
             existing.InstantBookVerifiedOnly = model.InstantBookEnabled && model.InstantBookVerifiedOnly;
+            existing.InstantBookExcludeRecentNoShows = model.InstantBookEnabled && model.InstantBookExcludeRecentNoShows;
             existing.InstantBookMinRating = model.InstantBookEnabled ? model.InstantBookMinRating : null;
 
             if (startResult.Location != null)

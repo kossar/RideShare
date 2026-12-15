@@ -74,6 +74,7 @@ const baseOffer: TransportOfferModel = {
   startAt: new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString(),
   instantBookEnabled: false,
   instantBookVerifiedOnly: false,
+  instantBookExcludeRecentNoShows: false,
 };
 
 describe("AdDetail delete confirmation dialog", () => {

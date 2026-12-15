@@ -12,11 +12,15 @@ export interface InstantBookBadgeProps {
 export function formatInstantBookGuardrailsSummary(
   verifiedOnly: boolean,
   minRating: number | null | undefined,
-  t: TFunction
+  t: TFunction,
+  excludeRecentNoShows = false
 ): string {
   const parts: string[] = [];
   if (verifiedOnly) {
     parts.push(t("ads.instantBook.verifiedOnlyLabel"));
+  }
+  if (excludeRecentNoShows) {
+    parts.push(t("ads.instantBook.excludeRecentNoShowsShort"));
   }
   if (typeof minRating === "number" && Number.isFinite(minRating)) {
     parts.push(t("ads.instantBook.minRatingShort", { rating: minRating }));
@@ -41,6 +45,8 @@ export function resolveInstantBookIneligibleMessage(
       return hasMinRating
         ? t("ads.instantBook.ineligibleBoth", { rating: minRating })
         : t("ads.instantBook.ineligibleGeneric");
+    case "ReliabilityGuardrailNotMet":
+      return t("ads.instantBook.ineligibleReliabilityGuardrail");
     default:
       return t("ads.instantBook.ineligibleGeneric");
   }

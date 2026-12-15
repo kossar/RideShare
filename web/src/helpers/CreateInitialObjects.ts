@@ -51,6 +51,7 @@ export class CreateInitialObjects {
       flexiblePickup: null,
       instantBookEnabled: false,
       instantBookVerifiedOnly: false,
+      instantBookExcludeRecentNoShows: false,
       instantBookMinRating: null,
     };
   }

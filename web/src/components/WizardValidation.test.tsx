@@ -208,6 +208,7 @@ describe("Wizard Step 3 validation display & AddStepper double-submit guard", ()
       expect.objectContaining({
         instantBookEnabled: true,
         instantBookVerifiedOnly: false,
+        instantBookExcludeRecentNoShows: true,
         instantBookMinRating: null,
       })
     );

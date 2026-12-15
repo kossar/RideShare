@@ -78,6 +78,7 @@ const baseOffer: TransportOfferModel = {
   startAt: "2099-12-20T12:00:00Z",
   instantBookEnabled: true,
   instantBookVerifiedOnly: true,
+  instantBookExcludeRecentNoShows: true,
   instantBookMinRating: 4.5,
 };
 
@@ -191,6 +192,7 @@ describe("Instant Booking UI flows", () => {
     const instantMatches = await screen.findAllByText("Instant Book");
     expect(instantMatches.length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/Require verified email/i)).toBeInTheDocument();
+    expect(screen.getByText(/No recent no-shows or late cancels/i)).toBeInTheDocument();
     expect(screen.getByText(/Min rating 4\.5★/i)).toBeInTheDocument();
 
     await user.click(await screen.findByRole("button", { name: "Instant Book" }));
@@ -232,6 +234,7 @@ describe("Instant Booking UI flows", () => {
       },
       instantBookEnabled: false,
       instantBookVerifiedOnly: false,
+      instantBookExcludeRecentNoShows: false,
       instantBookMinRating: null,
     };
 
@@ -268,6 +271,10 @@ describe("Instant Booking UI flows", () => {
 
     await user.click(await screen.findByRole("button", { name: "Edit" }));
     await user.click(screen.getByRole("switch", { name: /Enable Instant Book/i }));
+    const reliabilityCheckbox = screen.getByRole("checkbox", {
+      name: /Exclude riders with recent no-shows or late cancellations/i,
+    });
+    expect(reliabilityCheckbox).toBeChecked();
     await user.click(screen.getByRole("checkbox", { name: /Require verified email/i }));
     await user.click(screen.getByRole("combobox", { name: /Minimum passenger rating/i }));
     await user.click(await screen.findByRole("option", { name: "4+ stars" }));
@@ -281,6 +288,7 @@ describe("Instant Booking UI flows", () => {
         expect.objectContaining({
           instantBookEnabled: true,
           instantBookVerifiedOnly: true,
+          instantBookExcludeRecentNoShows: true,
           instantBookMinRating: 4,
         }),
         "jwt-owner"
@@ -303,6 +311,7 @@ describe("Instant Booking UI flows", () => {
       startAt: new Date("2099-12-20T12:00:00Z"),
       instantBookEnabled: true,
       instantBookVerifiedOnly: true,
+      instantBookExcludeRecentNoShows: true,
       instantBookMinRating: 4.5,
     };
 
@@ -311,6 +320,9 @@ describe("Instant Booking UI flows", () => {
     expect(screen.getByText("Kiirbroneerimine:")).toBeInTheDocument();
     expect(screen.getByText("Lubatud")).toBeInTheDocument();
     expect(screen.getByText(/Nõua kinnitatud e-posti/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Hiljutiste ilmumata jäämiste ja hiliste tühistamisteta/i)
+    ).toBeInTheDocument();
 
     await act(async () => {
       await setAppLanguage("en");
@@ -319,6 +331,7 @@ describe("Instant Booking UI flows", () => {
     expect(screen.getByText("Instant Booking:")).toBeInTheDocument();
     expect(screen.getByText("Enabled")).toBeInTheDocument();
     expect(screen.getByText(/Require verified email/i)).toBeInTheDocument();
+    expect(screen.getByText(/No recent no-shows or late cancels/i)).toBeInTheDocument();
   });
 
   it("shows Instant Book CTA for explicitly eligible passenger", async () => {
@@ -518,5 +531,92 @@ describe("Instant Booking UI flows", () => {
     ).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Request a seat" }));
     expect(screen.getByRole("button", { name: "Send request" })).toBeInTheDocument();
+  });
+
+  it("shows ReliabilityGuardrailNotMet inline notice and standard request CTAs in EN and ET, and explains fallback notice", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        ...baseOffer,
+        instantBookVerifiedOnly: false,
+        instantBookExcludeRecentNoShows: true,
+        instantBookMinRating: null,
+        instantBookEligible: false,
+        instantBookIneligibleReason: "ReliabilityGuardrailNotMet",
+      },
+    });
+    vi.spyOn(TransportService, "requestForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 201,
+      data: {
+        id: "match-rel-fb",
+        transportNeedId: "need-rel-1",
+        transportOfferId: "offer-123",
+        submitterUserId: "user-2",
+        status: "Submitted",
+        createdAt: "2026-12-01T10:00:00Z",
+        personCount: 1,
+        availableSeatCount: 3,
+        price: 15,
+        contactUnlocked: false,
+        canDecide: false,
+        canCancel: true,
+        canComplete: false,
+        canReportNoShow: false,
+        canDisputeNoShow: false,
+        hasDisputedNoShow: false,
+        canReview: false,
+        hasReviewed: false,
+        canCheckIn: false,
+        unreadMessageCount: 0,
+        instantBookFallback: true,
+        instantBookFallbackReason: "ReliabilityGuardrailNotMet",
+      },
+    });
+
+    await act(async () => {
+      await setAppLanguage("en");
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-token", firstname: "Mari", lastname: "Kask" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/clean 90-day reliability record/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Instant Book" })).not.toBeInTheDocument();
+
+    await user.click(await screen.findByRole("button", { name: "Request a seat" }));
+    expect(screen.getByRole("button", { name: "Send request" })).toBeInTheDocument();
+
+    await act(async () => {
+      await setAppLanguage("et");
+    });
+    expect(screen.getAllByText(/puhast 90 päeva usaldusväärsust/i).length).toBeGreaterThanOrEqual(
+      1
+    );
+
+    await act(async () => {
+      await setAppLanguage("en");
+    });
+    await user.click(screen.getByRole("button", { name: "Send request" }));
+
+    expect(
+      await screen.findByText(
+        /Instant Book excludes passengers with a recent confirmed no-show or repeated late cancellations/i
+      )
+    ).toBeInTheDocument();
   });
 });

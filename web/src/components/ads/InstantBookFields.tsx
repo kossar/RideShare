@@ -16,6 +16,7 @@ import { useTranslation } from "react-i18next";
 export interface InstantBookValue {
   instantBookEnabled: boolean;
   instantBookVerifiedOnly: boolean;
+  instantBookExcludeRecentNoShows: boolean;
   instantBookMinRating: number | null;
 }
 
@@ -67,6 +68,11 @@ const InstantBookFields = ({ value, onChange }: InstantBookFieldsProps) => {
               onChange({
                 instantBookEnabled: checked,
                 instantBookVerifiedOnly: checked ? value.instantBookVerifiedOnly : false,
+                instantBookExcludeRecentNoShows: checked
+                  ? value.instantBookEnabled
+                    ? value.instantBookExcludeRecentNoShows
+                    : true
+                  : false,
                 instantBookMinRating: checked ? value.instantBookMinRating : null,
               })
             }
@@ -95,6 +101,26 @@ const InstantBookFields = ({ value, onChange }: InstantBookFieldsProps) => {
             }
             label={t("ads.instantBook.verifiedOnlyLabel")}
           />
+
+          <Box>
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={value.instantBookExcludeRecentNoShows}
+                  onChange={(_e, checked) =>
+                    onChange({
+                      ...value,
+                      instantBookExcludeRecentNoShows: checked,
+                    })
+                  }
+                />
+              }
+              label={t("ads.instantBook.excludeRecentNoShowsLabel")}
+            />
+            <Typography variant="caption" color="text.secondary" display="block" sx={{ ml: 4 }}>
+              {t("ads.instantBook.excludeRecentNoShowsHint")}
+            </Typography>
+          </Box>
 
           <FormControl size="small" fullWidth>
             <InputLabel id="instant-book-min-rating-label">

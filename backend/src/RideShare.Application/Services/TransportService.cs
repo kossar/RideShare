@@ -669,6 +669,8 @@ public class TransportService : ITransportService
             passengerUserId,
             offer.InstantBookVerifiedOnly,
             offer.InstantBookMinRating,
+            offer.InstantBookExcludeRecentNoShows,
+            _timeProvider.GetUtcNow().UtcDateTime,
             cancellationToken);
 
         if (!isEligible)

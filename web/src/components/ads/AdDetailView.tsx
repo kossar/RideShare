@@ -115,12 +115,18 @@ const AdDetailView = ({
   const hasBlockedCoPassenger = Boolean(offerModel?.hasBlockedCoPassenger);
   const instantBookEnabled = Boolean(offerModel?.instantBookEnabled);
   const instantBookVerifiedOnly = Boolean(offerModel?.instantBookVerifiedOnly);
+  const instantBookExcludeRecentNoShows = Boolean(offerModel?.instantBookExcludeRecentNoShows);
   const instantBookMinRating = offerModel?.instantBookMinRating ?? null;
   const instantBookEligible = offerModel?.instantBookEligible ?? null;
   const instantBookIneligibleReason = offerModel?.instantBookIneligibleReason ?? null;
   const isInstantBookIneligible = instantBookEnabled && instantBookEligible === false;
   const instantBookRules = instantBookEnabled
-    ? formatInstantBookGuardrailsSummary(instantBookVerifiedOnly, instantBookMinRating, t)
+    ? formatInstantBookGuardrailsSummary(
+        instantBookVerifiedOnly,
+        instantBookMinRating,
+        t,
+        instantBookExcludeRecentNoShows
+      )
     : "";
   const hasRemaining = !isNeed && typeof remainingSeatCount === "number";
   const posterName = ad.poster

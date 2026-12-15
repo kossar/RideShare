@@ -650,6 +650,8 @@ const RideMatchingSection = ({
         return t("matching.instantBookFallbackBoth", { rating: ratingValue });
       case "ScheduleConflict":
         return t("matching.instantBookFallbackScheduleConflict");
+      case "ReliabilityGuardrailNotMet":
+        return t("matching.instantBookFallbackReliabilityGuardrail");
       default:
         return t("matching.instantBookFallbackGeneric");
     }

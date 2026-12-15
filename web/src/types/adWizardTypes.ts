@@ -62,5 +62,6 @@ export interface TransportOfferDraft {
   flexiblePickup?: boolean | null;
   instantBookEnabled: boolean;
   instantBookVerifiedOnly: boolean;
+  instantBookExcludeRecentNoShows: boolean;
   instantBookMinRating?: number | null;
 }

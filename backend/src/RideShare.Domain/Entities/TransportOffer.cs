@@ -27,6 +27,7 @@ public class TransportOffer : DomainEntity, IRidePreferences, IUserOwned, IHasSt
     public bool? FlexiblePickup { get; set; }
     public bool InstantBookEnabled { get; set; }
     public bool InstantBookVerifiedOnly { get; set; }
+    public bool InstantBookExcludeRecentNoShows { get; set; }
     public decimal? InstantBookMinRating { get; set; }
 
     public ICollection<Transport>? Transports { get; set; }

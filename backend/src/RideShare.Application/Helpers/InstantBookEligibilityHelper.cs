@@ -10,15 +10,39 @@ public static class InstantBookEligibilityHelper
     public const string EmailNotVerifiedReason = "EmailNotVerified";
     public const string MinRatingNotMetReason = "MinRatingNotMet";
     public const string EmailNotVerifiedAndMinRatingNotMetReason = "EmailNotVerifiedAndMinRatingNotMet";
+    public const string ReliabilityGuardrailNotMetReason = "ReliabilityGuardrailNotMet";
+    public static readonly TimeSpan ReliabilityWindow = TimeSpan.FromDays(90);
+    public const int ConfirmedNoShowThreshold = 1;
+    public const int LateCancellationThreshold = 2;
 
     /// <summary>
     /// Evaluates verified-email and minimum-rating Instant Book guardrails for a viewer.
+    /// </summary>
+    public static Task<(bool IsEligible, string? IneligibleReason)> EvaluateViewerEligibilityAsync(
+        IUnitOfWork unitOfWork,
+        Guid viewerUserId,
+        bool instantBookVerifiedOnly,
+        decimal? instantBookMinRating,
+        CancellationToken cancellationToken = default) =>
+        EvaluateViewerEligibilityAsync(
+            unitOfWork,
+            viewerUserId,
+            instantBookVerifiedOnly,
+            instantBookMinRating,
+            instantBookExcludeRecentNoShows: false,
+            utcNow: DateTime.MinValue,
+            cancellationToken);
+
+    /// <summary>
+    /// Evaluates verified-email, minimum-rating, and recent reliability Instant Book guardrails for a viewer.
     /// </summary>
     public static async Task<(bool IsEligible, string? IneligibleReason)> EvaluateViewerEligibilityAsync(
         IUnitOfWork unitOfWork,
         Guid viewerUserId,
         bool instantBookVerifiedOnly,
         decimal? instantBookMinRating,
+        bool instantBookExcludeRecentNoShows,
+        DateTime utcNow,
         CancellationToken cancellationToken = default)
     {
         var emailVerifiedOk = true;
@@ -48,6 +72,27 @@ public static class InstantBookEligibilityHelper
             };
 
             return (false, reason);
+        }
+
+        if (instantBookExcludeRecentNoShows)
+        {
+            var windowStartUtc = utcNow - ReliabilityWindow;
+            var confirmedNoShowCount = await unitOfWork.Transports.GetConfirmedNoShowCountInWindowAsync(
+                viewerUserId,
+                windowStartUtc,
+                cancellationToken);
+            if (confirmedNoShowCount >= ConfirmedNoShowThreshold)
+            {
+                return (false, ReliabilityGuardrailNotMetReason);
+            }
+
+            var reliabilityMetrics = await unitOfWork.Transports.GetReliabilityMetricsForUserAsync(
+                viewerUserId,
+                cancellationToken);
+            if (reliabilityMetrics.LateCancellationCount >= LateCancellationThreshold)
+            {
+                return (false, ReliabilityGuardrailNotMetReason);
+            }
         }
 
         return (true, null);

@@ -337,6 +337,7 @@ describe("OpenAPI generated contract types", () => {
       hasBlockedCoPassenger: false,
       instantBookEnabled: true,
       instantBookVerifiedOnly: true,
+      instantBookExcludeRecentNoShows: true,
       instantBookMinRating: 4.5,
       instantBookEligible: false,
       instantBookIneligibleReason: "MinRatingNotMet",
@@ -347,6 +348,7 @@ describe("OpenAPI generated contract types", () => {
       startAt: "2026-12-10T10:00:00Z",
       instantBookEnabled: true,
       instantBookVerifiedOnly: true,
+      instantBookExcludeRecentNoShows: true,
       instantBookMinRating: 4.5,
     };
     const updateVehicleReq: UpdateVehicleRequest = {
@@ -365,8 +367,10 @@ describe("OpenAPI generated contract types", () => {
     expect(checkInEvent.participantRole).toBe("Driver");
     expect(updateNeedReq.personCount).toBe(2);
     expect(offerModel.instantBookEligible).toBe(false);
+    expect(offerModel.instantBookExcludeRecentNoShows).toBe(true);
     expect(offerModel.instantBookIneligibleReason).toBe("MinRatingNotMet");
     expect(updateOfferReq.availableSeatCount).toBe(3);
+    expect(updateOfferReq.instantBookExcludeRecentNoShows).toBe(true);
     expect(updateVehicleReq.number).toBe("123ABC");
     expect(updateTransportReq.personCount).toBe(2);
   });

@@ -246,6 +246,7 @@ public class InstantBookingIntegrationTests : IClassFixture<RideShareWebApplicat
         var ibOffer = await ibResp.Content.ReadFromJsonAsync<TransportOfferModel>();
         ibOffer!.InstantBookEnabled.Should().BeTrue();
         ibOffer.InstantBookVerifiedOnly.Should().BeTrue();
+        ibOffer.InstantBookExcludeRecentNoShows.Should().BeTrue();
         ibOffer.InstantBookMinRating.Should().Be(4.5m);
 
         // Create regular offer without Instant Book
@@ -265,6 +266,33 @@ public class InstantBookingIntegrationTests : IClassFixture<RideShareWebApplicat
         filtered.Items[0].InstantBookVerifiedOnly.Should().BeTrue();
         filtered.Items[0].InstantBookMinRating.Should().Be(4.5m);
 
+        // Create Instant Book offer omitting InstantBookExcludeRecentNoShows -> defaults to true
+        var defaultedPayload = new
+        {
+            StartLocation = new { Country = "Estonia", City = originCity, Address = "Viru 1" },
+            DestinationLocation = new { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new { Make = "Skoda", Model = "Octavia", Number = "123DEF" },
+            AvailableSeatCount = 3,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(5),
+            InstantBookEnabled = true,
+            InstantBookVerifiedOnly = false
+        };
+        var defaultedResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", defaultedPayload);
+        defaultedResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var defaultedOffer = await defaultedResp.Content.ReadFromJsonAsync<TransportOfferModel>();
+        defaultedOffer!.InstantBookExcludeRecentNoShows.Should().BeTrue();
+
+        // Update offer to opt out of reliability guardrail while keeping Instant Book enabled
+        defaultedOffer.InstantBookExcludeRecentNoShows = false;
+        (await driverClient.PutAsJsonAsync($"api/v1/TransportOffers/{defaultedOffer.Id}", defaultedOffer))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var optedOutOffer = await (await driverClient.GetAsync($"api/v1/TransportOffers/{defaultedOffer.Id}"))
+            .Content.ReadFromJsonAsync<TransportOfferModel>();
+        optedOutOffer!.InstantBookEnabled.Should().BeTrue();
+        optedOutOffer.InstantBookExcludeRecentNoShows.Should().BeFalse();
+
         // Update offer to disable Instant Book -> clears guardrails cleanly
         var detail = await (await driverClient.GetAsync($"api/v1/TransportOffers/{ibOffer.Id}"))
             .Content.ReadFromJsonAsync<TransportOfferModel>();
@@ -276,6 +304,7 @@ public class InstantBookingIntegrationTests : IClassFixture<RideShareWebApplicat
             .Content.ReadFromJsonAsync<TransportOfferModel>();
         updatedDetail!.InstantBookEnabled.Should().BeFalse();
         updatedDetail.InstantBookVerifiedOnly.Should().BeFalse();
+        updatedDetail.InstantBookExcludeRecentNoShows.Should().BeFalse();
         updatedDetail.InstantBookMinRating.Should().BeNull();
     }
 
@@ -903,5 +932,254 @@ public class InstantBookingIntegrationTests : IClassFixture<RideShareWebApplicat
         var regularView = await eligibleClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{regularOffer.Id}");
         regularView!.InstantBookEligible.Should().BeNull();
         regularView.InstantBookIneligibleReason.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task InstantBook_ReliabilityGuardrail_FallsBackForConfirmedNoShowAndLateCancels_AndAllowsDismissedOrOptOut()
+    {
+        var (factory, _, _, _) = CreateFactoryWithRecorders();
+        using var _f = factory;
+
+        var (driverClient, driverId, _) = await CreateRegisteredClientAsync(factory, "Jaan", "Driver", emailConfirmed: true);
+        var (noShowRiderClient, noShowRiderId, _) = await CreateRegisteredClientAsync(factory, "NoShow", "Rider", emailConfirmed: true);
+        var (lateCancelRiderClient, lateCancelRiderId, _) = await CreateRegisteredClientAsync(factory, "Late", "Rider", emailConfirmed: true);
+        var (dismissedNoShowRiderClient, dismissedNoShowRiderId, _) = await CreateRegisteredClientAsync(factory, "Cleared", "Rider", emailConfirmed: true);
+        var (disputedNoShowRiderClient, disputedNoShowRiderId, _) = await CreateRegisteredClientAsync(factory, "Disputed", "Rider", emailConfirmed: true);
+        var (reliableRiderClient, reliableRiderId, _) = await CreateRegisteredClientAsync(factory, "Reliable", "Rider", emailConfirmed: true);
+        using var _dc = driverClient;
+        using var _nc = noShowRiderClient;
+        using var _lc = lateCancelRiderClient;
+        using var _cc = dismissedNoShowRiderClient;
+        using var _pc = disputedNoShowRiderClient;
+        using var _rc = reliableRiderClient;
+
+        // All riders have 5.0 star ratings so only the reliability guardrail differentiates them
+        await SeedCompletedReviewForUserAsync(factory, driverId, noShowRiderId, rating: 5);
+        await SeedCompletedReviewForUserAsync(factory, driverId, lateCancelRiderId, rating: 5);
+        await SeedCompletedReviewForUserAsync(factory, driverId, dismissedNoShowRiderId, rating: 5);
+        await SeedCompletedReviewForUserAsync(factory, driverId, disputedNoShowRiderId, rating: 5);
+        await SeedCompletedReviewForUserAsync(factory, driverId, reliableRiderId, rating: 5);
+
+        await SeedPastNoShowAsync(factory, driverId, noShowRiderId, DateTime.UtcNow.AddDays(-45), reportStatus: null);
+        await SeedPastLateCancellationAsync(factory, driverId, lateCancelRiderId, DateTime.UtcNow.AddDays(-20));
+        await SeedPastLateCancellationAsync(factory, driverId, lateCancelRiderId, DateTime.UtcNow.AddDays(-10));
+        await SeedPastNoShowAsync(factory, driverId, dismissedNoShowRiderId, DateTime.UtcNow.AddDays(-15), reportStatus: EReportStatus.Dismissed, restoredCompleted: true);
+        await SeedPastNoShowAsync(factory, driverId, disputedNoShowRiderId, DateTime.UtcNow.AddDays(-15), reportStatus: EReportStatus.Open, disputedAtUtc: DateTime.UtcNow.AddDays(-14));
+        // 1 late cancellation (< 2) and an older (>90d) no-show should NOT trigger the guardrail
+        await SeedPastLateCancellationAsync(factory, driverId, reliableRiderId, DateTime.UtcNow.AddDays(-5));
+        await SeedPastNoShowAsync(factory, driverId, reliableRiderId, DateTime.UtcNow.AddDays(-95), reportStatus: null);
+
+        var guardedOffer = (await (await driverClient.PostAsJsonAsync(
+            "api/v1/TransportOffers",
+            BuildOfferRequest(seats: 6, instantBookEnabled: true, instantBookVerifiedOnly: true, instantBookMinRating: 4.5m)))
+            .Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        guardedOffer.InstantBookExcludeRecentNoShows.Should().BeTrue();
+
+        var optOutReq = BuildOfferRequest(seats: 4, instantBookEnabled: true, instantBookVerifiedOnly: true, instantBookMinRating: 4.5m);
+        optOutReq.StartAt = DateTime.UtcNow.AddDays(6);
+        optOutReq.InstantBookExcludeRecentNoShows = false;
+        var optOutOffer = (await (await driverClient.PostAsJsonAsync("api/v1/TransportOffers", optOutReq))
+            .Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        optOutOffer.InstantBookExcludeRecentNoShows.Should().BeFalse();
+
+        // Detail endpoint reflects viewer eligibility accurately
+        var noShowView = await noShowRiderClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{guardedOffer.Id}");
+        noShowView!.InstantBookEligible.Should().BeFalse();
+        noShowView.InstantBookIneligibleReason.Should().Be("ReliabilityGuardrailNotMet");
+
+        var lateCancelView = await lateCancelRiderClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{guardedOffer.Id}");
+        lateCancelView!.InstantBookEligible.Should().BeFalse();
+        lateCancelView.InstantBookIneligibleReason.Should().Be("ReliabilityGuardrailNotMet");
+
+        var dismissedView = await dismissedNoShowRiderClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{guardedOffer.Id}");
+        dismissedView!.InstantBookEligible.Should().BeTrue();
+        dismissedView.InstantBookIneligibleReason.Should().BeNull();
+
+        var disputedView = await disputedNoShowRiderClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{guardedOffer.Id}");
+        disputedView!.InstantBookEligible.Should().BeTrue();
+        disputedView.InstantBookIneligibleReason.Should().BeNull();
+
+        // 1. Confirmed no-show in 90 days -> Submitted fallback, driver notified, driver can accept manually
+        var noShowResp = await noShowRiderClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{guardedOffer.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m });
+        noShowResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var noShowMatch = (await noShowResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        noShowMatch.Status.Should().Be("Submitted");
+        noShowMatch.InstantBookFallback.Should().BeTrue();
+        noShowMatch.InstantBookFallbackReason.Should().Be("ReliabilityGuardrailNotMet");
+
+        var driverNotifs = await (await driverClient.GetAsync("api/v1/Notifications"))
+            .Content.ReadFromJsonAsync<NotificationsResponse>();
+        driverNotifs!.Items.Should().Contain(n => n.Type == "RequestReceived" && n.RelatedTransportId == noShowMatch.Id);
+
+        var manualAcceptResp = await driverClient.PostAsync($"api/v1/Transports/{noShowMatch.Id}/Accept", content: null);
+        manualAcceptResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var acceptedManually = (await manualAcceptResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        acceptedManually.Status.Should().Be("Accepted");
+
+        // 2. >= 2 late cancellations in 90 days -> Submitted fallback
+        var lateCancelResp = await lateCancelRiderClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{guardedOffer.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m });
+        lateCancelResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var lateCancelMatch = (await lateCancelResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        lateCancelMatch.Status.Should().Be("Submitted");
+        lateCancelMatch.InstantBookFallback.Should().BeTrue();
+        lateCancelMatch.InstantBookFallbackReason.Should().Be("ReliabilityGuardrailNotMet");
+
+        // 3. Reversed/dismissed no-show, disputed-open no-show, and reliable passenger -> Accepted
+        var dismissedMatch = (await (await dismissedNoShowRiderClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{guardedOffer.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        dismissedMatch.Status.Should().Be("Accepted");
+        dismissedMatch.InstantBookFallback.Should().BeFalse();
+
+        var disputedMatch = (await (await disputedNoShowRiderClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{guardedOffer.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        disputedMatch.Status.Should().Be("Accepted");
+        disputedMatch.InstantBookFallback.Should().BeFalse();
+
+        var reliableMatch = (await (await reliableRiderClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{guardedOffer.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        reliableMatch.Status.Should().Be("Accepted");
+        reliableMatch.InstantBookFallback.Should().BeFalse();
+
+        // 4. When InstantBookExcludeRecentNoShows is disabled, rider with confirmed no-show still Instant Books
+        var optOutMatch = (await (await noShowRiderClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{optOutOffer.Id}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 15m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>())!;
+        optOutMatch.Status.Should().Be("Accepted");
+        optOutMatch.InstantBookFallback.Should().BeFalse();
+    }
+
+    private static async Task SeedPastNoShowAsync(
+        WebApplicationFactory<Program> factory,
+        Guid reporterDriverId,
+        Guid accusedPassengerId,
+        DateTime noShowReportedAtUtc,
+        EReportStatus? reportStatus,
+        DateTime? disputedAtUtc = null,
+        bool restoredCompleted = false)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var loc1 = new Location { UserId = reporterDriverId, Country = "Estonia", City = "Tallinn", Address = "Viru 1" };
+        var loc2 = new Location { UserId = reporterDriverId, Country = "Estonia", City = "Tartu", Address = "Riia 1" };
+        var veh = new Vehicle { UserId = reporterDriverId, Make = "Skoda", Model = "Octavia", Number = $"NSH{Guid.NewGuid():N}"[..8] };
+        var need = new TransportNeed
+        {
+            UserId = accusedPassengerId,
+            StartLocation = loc1,
+            DestinationLocation = loc2,
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = false,
+            StartAt = noShowReportedAtUtc.AddHours(-2)
+        };
+        var offer = new TransportOffer
+        {
+            UserId = reporterDriverId,
+            StartLocation = loc1,
+            DestinationLocation = loc2,
+            Vehicle = veh,
+            AvailableSeatCount = 2,
+            Price = 10m,
+            IsAd = false,
+            StartAt = noShowReportedAtUtc.AddHours(-2)
+        };
+        var transport = new Transport
+        {
+            UserId = accusedPassengerId,
+            TransportNeed = need,
+            TransportOffer = offer
+        };
+        transport.Accept(noShowReportedAtUtc.AddDays(-1));
+        transport.ReportNoShow(reporterDriverId, noShowReportedAtUtc, "Did not show up");
+        if (restoredCompleted)
+        {
+            transport.RestoreCompletedFromNoShow();
+        }
+        db.Transports.Add(transport);
+        await db.SaveChangesAsync();
+
+        if (reportStatus.HasValue)
+        {
+            var report = Report.CreateForNoShow(
+                reporterDriverId,
+                transport.Id,
+                accusedPassengerId,
+                targetAdId: null,
+                targetAdType: null,
+                reason: "NoShow");
+            if (disputedAtUtc.HasValue)
+            {
+                report.FileNoShowDispute(accusedPassengerId, "Was at wrong stop", disputedAtUtc.Value);
+            }
+
+            if (reportStatus.Value == EReportStatus.Dismissed)
+            {
+                report.Dismiss(reporterDriverId, "Reversed by moderator", noShowReportedAtUtc.AddHours(1));
+            }
+            else if (reportStatus.Value == EReportStatus.Resolved)
+            {
+                report.Resolve(reporterDriverId, "Upheld by moderator", noShowReportedAtUtc.AddHours(1));
+            }
+
+            db.Reports.Add(report);
+            await db.SaveChangesAsync();
+        }
+    }
+
+    private static async Task SeedPastLateCancellationAsync(
+        WebApplicationFactory<Program> factory,
+        Guid driverId,
+        Guid passengerId,
+        DateTime cancelledAtUtc)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var loc1 = new Location { UserId = driverId, Country = "Estonia", City = "Tallinn", Address = "Viru 1" };
+        var loc2 = new Location { UserId = driverId, Country = "Estonia", City = "Tartu", Address = "Riia 1" };
+        var veh = new Vehicle { UserId = driverId, Make = "Skoda", Model = "Octavia", Number = $"LTC{Guid.NewGuid():N}"[..8] };
+        var need = new TransportNeed
+        {
+            UserId = passengerId,
+            StartLocation = loc1,
+            DestinationLocation = loc2,
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = false,
+            StartAt = cancelledAtUtc.AddHours(6)
+        };
+        var offer = new TransportOffer
+        {
+            UserId = driverId,
+            StartLocation = loc1,
+            DestinationLocation = loc2,
+            Vehicle = veh,
+            AvailableSeatCount = 2,
+            Price = 10m,
+            IsAd = false,
+            StartAt = cancelledAtUtc.AddHours(6)
+        };
+        var transport = new Transport
+        {
+            UserId = passengerId,
+            TransportNeed = need,
+            TransportOffer = offer
+        };
+        transport.Accept(cancelledAtUtc.AddDays(-1));
+        transport.Cancel("Last minute change", passengerId, cancelledAtUtc, isLateCancellation: true);
+        db.Transports.Add(transport);
+        await db.SaveChangesAsync();
     }
 }

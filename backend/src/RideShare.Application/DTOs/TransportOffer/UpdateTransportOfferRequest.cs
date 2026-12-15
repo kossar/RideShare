@@ -22,6 +22,7 @@ public interface ITransportOfferRequest
     string? LuggageSize { get; }
     bool InstantBookEnabled { get; }
     bool InstantBookVerifiedOnly { get; }
+    bool InstantBookExcludeRecentNoShows { get; }
     decimal? InstantBookMinRating { get; }
 }
 
@@ -47,5 +48,6 @@ public class UpdateTransportOfferRequest : ITransportOfferRequest, IHasOptionalI
     public bool? FlexiblePickup { get; set; }
     public bool InstantBookEnabled { get; set; }
     public bool InstantBookVerifiedOnly { get; set; }
+    public bool InstantBookExcludeRecentNoShows { get; set; } = true;
     public decimal? InstantBookMinRating { get; set; }
 }
