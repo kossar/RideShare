@@ -1551,6 +1551,20 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .CountAsync(cancellationToken);
     }
 
+    public Task<int> GetLateCancellationCountInWindowAsync(
+        Guid userId,
+        DateTime windowStartUtc,
+        CancellationToken cancellationToken = default)
+    {
+        return ReadOnlyQueryable
+            .Where(t => t.Status == ETransportStatus.Cancelled
+                        && t.IsLateCancellation
+                        && t.CancelledByUserId == userId
+                        && t.CancelledAt != null
+                        && t.CancelledAt.Value >= windowStartUtc)
+            .CountAsync(cancellationToken);
+    }
+
     public async Task<bool> TryRestoreCompletedFromNoShowAsync(
         Transport transport,
         DateTime restoredAtUtc,

@@ -6,6 +6,7 @@ import { MemoryRouter } from "react-router-dom";
 import { vi } from "vitest";
 import { AppContextProvider } from "../../context/AppContext";
 import { EMPTY_AUTH } from "../../helpers/authStorage";
+import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { AccountService } from "../../services/AccountService";
 import { BaseService } from "../../services/BaseService";
 import { NotificationService } from "../../services/NotificationService";
@@ -1011,5 +1012,84 @@ describe("Profile page", () => {
       axiosInstance.defaults.adapter = originalAdapter;
       BaseService.setTokenRefreshHandler(undefined);
     }
+  });
+
+  it("displays an active cooldown warning banner with expiry timestamp and hides it when null or expired", async () => {
+    const activeUntil = "2099-05-15T09:30:00Z";
+    const expectedFormattedDate = ToTextHelper.dateToText(activeUntil, "et");
+
+    const getProfileSpy = vi.spyOn(AccountService, "getProfile").mockResolvedValueOnce({
+      ok: true,
+      statusCode: 200,
+      data: {
+        id: "user-1",
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+        noShowCooldownUntilUtc: activeUntil,
+        roles: [],
+      },
+    });
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <Profile />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(
+      await screen.findByText(/Ajutine broneerimis- ja kuulutamispiirang/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(new RegExp(expectedFormattedDate.replace(/\./g, "\\.")))
+    ).toBeInTheDocument();
+
+    unmount();
+
+    getProfileSpy.mockResolvedValueOnce({
+      ok: true,
+      statusCode: 200,
+      data: {
+        id: "user-1",
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+        noShowCooldownUntilUtc: "2020-01-01T00:00:00Z",
+        roles: [],
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <Profile />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByLabelText(/Eesnimi/i);
+    expect(
+      screen.queryByText(/Ajutine broneerimis- ja kuulutamispiirang/i)
+    ).not.toBeInTheDocument();
   });
 });

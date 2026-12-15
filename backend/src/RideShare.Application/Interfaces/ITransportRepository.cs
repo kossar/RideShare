@@ -340,6 +340,12 @@ public interface ITransportRepository
         CancellationToken cancellationToken = default) =>
         Task.FromResult(0);
 
+    Task<int> GetLateCancellationCountInWindowAsync(
+        Guid userId,
+        DateTime windowStartUtc,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(0);
+
     Task<bool> TryRestoreCompletedFromNoShowAsync(
         Transport transport,
         DateTime restoredAtUtc,

@@ -895,7 +895,7 @@ public class TransportService : ITransportService
             cancellationToken);
     }
 
-    public Task<ServiceResult<TransportMatchModel>> CancelAsync(
+    public async Task<ServiceResult<TransportMatchModel>> CancelAsync(
         Guid transportId,
         CancelTransportRequest? request,
         Guid actingUserId,
@@ -909,31 +909,37 @@ public class TransportService : ITransportService
             : new Dictionary<string, string> { ["reason"] = normalizedReason };
         var cancelTemplate = new NotificationTemplate(NotificationContentKey.MatchCancelled, cancelParams);
 
-        return ExecuteDecisionAsync(
+        var outcome = await ExecuteLockedParticipantActionAsync<DecisionCommitInfo>(
             transportId,
             actingUserId,
             allowSubmitter: true,
             forbiddenMessage: "You are not authorized to cancel this match.",
-            applyTransitionAsync: async (transport, ct) =>
+            actionAsync: async (transport, deciderUserId, ct) =>
             {
                 if (transport.Status == ETransportStatus.Cancelled)
                 {
-                    return ServiceResult.Conflict<TransportMatchModel>(
-                        "Transport match is already cancelled.",
-                        ApiErrorCode.AlreadyCancelled);
+                    return (
+                        Failure: ServiceResult.Conflict<TransportMatchModel>(
+                            "Transport match is already cancelled.",
+                            ApiErrorCode.AlreadyCancelled),
+                        CommitInfo: null);
                 }
 
                 if (transport.Status != ETransportStatus.Submitted && transport.Status != ETransportStatus.Accepted)
                 {
-                    return ServiceResult.Conflict<TransportMatchModel>($"Cannot cancel a match in status '{transport.Status}'.");
+                    return (
+                        Failure: ServiceResult.Conflict<TransportMatchModel>($"Cannot cancel a match in status '{transport.Status}'."),
+                        CommitInfo: null);
                 }
 
                 var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
                 var startAt = ResolveStartAt(transport);
                 if (transport.Status == ETransportStatus.Accepted && startAt <= utcNow)
                 {
-                    return ServiceResult.Conflict<TransportMatchModel>(
-                        "Cannot cancel an accepted match after the scheduled departure time.");
+                    return (
+                        Failure: ServiceResult.Conflict<TransportMatchModel>(
+                            "Cannot cancel an accepted match after the scheduled departure time."),
+                        CommitInfo: null);
                 }
 
                 var wasAccepted = transport.Status == ETransportStatus.Accepted;
@@ -951,28 +957,93 @@ public class TransportService : ITransportService
                     cancellationToken: ct);
                 if (!transitioned)
                 {
-                    return ServiceResult.Conflict<TransportMatchModel>("Transport match status changed concurrently. Please refresh and try again.");
+                    return (
+                        Failure: ServiceResult.Conflict<TransportMatchModel>("Transport match status changed concurrently. Please refresh and try again."),
+                        CommitInfo: null);
                 }
 
                 await _unitOfWork.TripShares.ExpireActiveForTransportsAsync(
                     [transport.Id],
-                    _timeProvider.GetUtcNow().UtcDateTime + TripShareService.PostTerminalGracePeriod,
+                    utcNow + TripShareService.PostTerminalGracePeriod,
                     ct);
 
-                return null;
+                NotificationTemplate? cooldownWarningTemplate = null;
+                if (isLateCancellation)
+                {
+                    var lateCancelCount = await _unitOfWork.Transports.GetLateCancellationCountInWindowAsync(
+                        actingUserId,
+                        utcNow - NoShowPolicyHelper.RollingWindow,
+                        ct);
+                    if (lateCancelCount >= NoShowPolicyHelper.LateCancellationCooldownThreshold)
+                    {
+                        cooldownWarningTemplate = await NoShowPolicyHelper.ApplyCooldownAsync(
+                            _unitOfWork.Users,
+                            actingUserId,
+                            utcNow,
+                            NotificationContentKey.LateCancellationCooldownWarning,
+                            ct);
+                    }
+                }
+
+                return (
+                    Failure: null,
+                    CommitInfo: new DecisionCommitInfo(
+                        actingUserId == transport.UserId ? deciderUserId : transport.UserId,
+                        ENotificationType.MatchCancelled,
+                        cancelTemplate,
+                        ResolveTargetAdLink(transport),
+                        transport.Id,
+                        transport.TransportNeedId,
+                        transport.TransportOfferId,
+                        ETransportStatus.Cancelled,
+                        transport.TransportNeed!.UserId,
+                        transport.TransportOffer!.UserId,
+                        SecondaryTemplate: cooldownWarningTemplate,
+                        SecondaryNotifyRecipientId: cooldownWarningTemplate != null ? actingUserId : null,
+                        SecondaryNotifyLink: cooldownWarningTemplate != null ? "/profile" : null));
             },
-            buildCommitInfo: (transport, deciderUserId) => new DecisionCommitInfo(
-                actingUserId == transport.UserId ? deciderUserId : transport.UserId,
-                ENotificationType.MatchCancelled,
-                cancelTemplate,
-                ResolveTargetAdLink(transport),
-                transport.Id,
-                transport.TransportNeedId,
-                transport.TransportOfferId,
-                ETransportStatus.Cancelled,
-                transport.TransportNeed!.UserId,
-                transport.TransportOffer!.UserId),
+            allowDeletedParentAds: false,
             cancellationToken);
+
+        if (outcome.Failure != null)
+        {
+            return outcome.Failure;
+        }
+
+        var commitInfo = outcome.CommitInfo!;
+        if (commitInfo.Template != null)
+        {
+            await NotifyTemplatedSafelyAsync(
+                commitInfo.NotifyRecipientId,
+                commitInfo.NotificationType,
+                commitInfo.Template,
+                commitInfo.NotifyLink,
+                commitInfo.TransportId,
+                CancellationToken.None);
+        }
+
+        if (commitInfo.SecondaryTemplate != null && commitInfo.SecondaryNotifyRecipientId.HasValue)
+        {
+            await NotifyTemplatedSafelyAsync(
+                commitInfo.SecondaryNotifyRecipientId.Value,
+                ENotificationType.RideUpdated,
+                commitInfo.SecondaryTemplate,
+                commitInfo.SecondaryNotifyLink ?? "/profile",
+                commitInfo.TransportId,
+                CancellationToken.None);
+        }
+
+        await BroadcastMatchStatusChangedSafelyAsync(
+            commitInfo.TransportId,
+            commitInfo.TransportNeedId,
+            commitInfo.TransportOfferId,
+            ETransportStatus.Cancelled,
+            commitInfo.NeedOwnerUserId,
+            commitInfo.OfferOwnerUserId,
+            CancellationToken.None);
+
+        var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(commitInfo.TransportId, actingUserId, CancellationToken.None);
+        return ServiceResult.Ok(dto!);
     }
 
     public async Task<ServiceResult<TransportMatchModel>> CompleteAsync(
@@ -1222,18 +1293,12 @@ public class TransportService : ITransportService
                         ct);
                     if (confirmedCount >= NoShowPolicyHelper.CooldownThreshold)
                     {
-                        var existingCooldown = await _unitOfWork.Users.GetNoShowCooldownUntilAsync(counterpartUserId, ct);
-                        var cooldownUntil = utcNow + NoShowPolicyHelper.CooldownDuration;
-                        await _unitOfWork.Users.SetNoShowCooldownUntilAsync(counterpartUserId, cooldownUntil, ct);
-                        if (!NoShowPolicyHelper.IsCooldownActive(existingCooldown, utcNow))
-                        {
-                            cooldownWarningTemplate = new NotificationTemplate(
-                                NotificationContentKey.NoShowCooldownWarning,
-                                new Dictionary<string, string>
-                                {
-                                    ["untilUtc"] = $"{cooldownUntil:yyyy-MM-dd HH:mm} UTC"
-                                });
-                        }
+                        cooldownWarningTemplate = await NoShowPolicyHelper.ApplyCooldownAsync(
+                            _unitOfWork.Users,
+                            counterpartUserId,
+                            utcNow,
+                            NotificationContentKey.NoShowCooldownWarning,
+                            ct);
                     }
                 }
 
@@ -1467,7 +1532,9 @@ public class TransportService : ITransportService
         Guid NeedOwnerUserId,
         Guid OfferOwnerUserId,
         NotificationTemplate? SecondaryTemplate = null,
-        bool ReviewRemindersClaimed = false);
+        bool ReviewRemindersClaimed = false,
+        Guid? SecondaryNotifyRecipientId = null,
+        string? SecondaryNotifyLink = null);
 
     private sealed record CheckInCommitInfo(
         Guid TransportId,
