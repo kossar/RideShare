@@ -37,7 +37,7 @@ import { estimateRouteMetrics, hasValidRouteCoordinates } from "../../helpers/ro
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import UserAvatar from "../common/UserAvatar";
-import RatingBadge from "../reviews/RatingBadge";
+import RatingBadge, { RoleRatingBadge } from "../reviews/RatingBadge";
 import ReliabilityBadges from "../reviews/ReliabilityBadges";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
 import InstantBookBadge, {
@@ -649,6 +649,14 @@ const AdDetailView = ({
               <RatingBadge
                 averageRating={ad.poster.averageRating}
                 reviewCount={ad.poster.reviewCount}
+              />
+              <RoleRatingBadge
+                reviewRole={isNeed ? "Passenger" : "Driver"}
+                overallReviewCount={ad.poster.reviewCount}
+                driverAverageRating={ad.poster.driverAverageRating}
+                driverReviewCount={ad.poster.driverReviewCount}
+                passengerAverageRating={ad.poster.passengerAverageRating}
+                passengerReviewCount={ad.poster.passengerReviewCount}
               />
               <VerifiedEmailBadge verified={ad.poster.emailConfirmed} />
             </Stack>

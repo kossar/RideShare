@@ -389,7 +389,7 @@ public class AvatarStorageAndProcessorTests : IDisposable
     private sealed class StubReviewService : IReviewService
     {
         public Task<ServiceResult<RideShare.Application.DTOs.Review.ReviewModel>> CreateAsync(RideShare.Application.DTOs.Review.CreateReviewRequest request, Guid reviewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<ServiceResult<RideShare.Application.DTOs.Review.UserRatingSummaryModel>> GetForUserAsync(Guid userId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, Guid? viewerUserId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ServiceResult<RideShare.Application.DTOs.Review.UserRatingSummaryModel>> GetForUserAsync(Guid userId, int page = PaginationParams.DefaultPage, int pageSize = PaginationParams.DefaultPageSize, Guid? viewerUserId = null, RideShare.Application.DTOs.Review.ReviewRoleFilter? role = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<(double? AverageRating, int ReviewCount)> GetRatingStatsForUserAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult<(double?, int)>((null, 0));
     }
 

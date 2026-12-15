@@ -25,7 +25,7 @@ import { formatVehicleTitle } from "../../helpers/adWizardHelpers";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import UserAvatar from "../common/UserAvatar";
-import RatingBadge from "../reviews/RatingBadge";
+import RatingBadge, { RoleRatingBadge } from "../reviews/RatingBadge";
 import ReliabilityBadges from "../reviews/ReliabilityBadges";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
 import AddToCalendarMenu from "../trips/AddToCalendarMenu";
@@ -224,6 +224,14 @@ export const MatchCard = ({
                 <RatingBadge
                   averageRating={match.submitter.averageRating}
                   reviewCount={match.submitter.reviewCount}
+                />
+                <RoleRatingBadge
+                  reviewRole={isNeed ? "Driver" : "Passenger"}
+                  overallReviewCount={match.submitter.reviewCount}
+                  driverAverageRating={match.submitter.driverAverageRating}
+                  driverReviewCount={match.submitter.driverReviewCount}
+                  passengerAverageRating={match.submitter.passengerAverageRating}
+                  passengerReviewCount={match.submitter.passengerReviewCount}
                 />
                 <VerifiedEmailBadge verified={match.submitter.emailConfirmed} />
               </>

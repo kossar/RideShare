@@ -348,4 +348,228 @@ public class PublicUserProfileTests : IClassFixture<RideShareWebApplicationFacto
         clampedProfile.RecentReviews.PageSize.Should().Be(PaginationParams.MaxPageSize);
         clampedProfile.RecentReviews.Items.Should().HaveCount(2);
     }
+
+    [Fact]
+    public async Task RoleSplitRatings_AreComputedAcrossProfilesListingsAndMatches_AndRoleFilterValidates400()
+    {
+        using var factory = _factory.WithWebHostBuilder(b =>
+            b.UseSetting("test_database_name", Guid.NewGuid().ToString()));
+
+        var (subject, subjectId) = await CreateUserClientAsync(
+            factory,
+            $"split-subj-{Guid.NewGuid():N}@rideshare.ee",
+            "Karl",
+            "Karu");
+        using var _s = subject;
+
+        var (peer1, _) = await CreateUserClientAsync(
+            factory,
+            $"split-p1-{Guid.NewGuid():N}@rideshare.ee",
+            "Pille",
+            "Paju");
+        using var _p1 = peer1;
+
+        var (peer2, _) = await CreateUserClientAsync(
+            factory,
+            $"split-p2-{Guid.NewGuid():N}@rideshare.ee",
+            "Oskar",
+            "Oja");
+        using var _p2 = peer2;
+
+        // 1. Subject as Driver on two past rides (ratings 5 and 4 -> driver avg 4.5, count 2)
+        var need1 = await (await peer1.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddHours(2)
+        })).Content.ReadFromJsonAsync<TransportNeedModel>();
+        var driverMatch1 = await (await subject.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need1!.Id}", new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111AAA" },
+            AvailableSeatCount = 3,
+            Price = 10m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await peer1.PostAsync($"api/v1/Transports/{driverMatch1!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var need2 = await (await peer2.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 2" },
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddHours(8)
+        })).Content.ReadFromJsonAsync<TransportNeedModel>();
+        var driverMatch2 = await (await subject.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need2!.Id}", new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111AAA" },
+            AvailableSeatCount = 3,
+            Price = 10m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await peer2.PostAsync($"api/v1/Transports/{driverMatch2!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 2. Subject as Passenger on one past ride (rating 2 -> passenger avg 2.0, count 1)
+        var offer3 = await (await peer1.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 2" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Narva", Address = "Kesk 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "222BBB" },
+            AvailableSeatCount = 3,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddHours(14)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+        var passengerMatch = await (await subject.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offer3!.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            Price = 12m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await peer1.PostAsync($"api/v1/Transports/{passengerMatch!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Backdate all three listings so reviews can be submitted
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await db.TransportNeed.SingleAsync(n => n.Id == need1.Id)).StartAt = DateTime.UtcNow.AddHours(-6);
+            (await db.TransportNeed.SingleAsync(n => n.Id == need2.Id)).StartAt = DateTime.UtcNow.AddHours(-5);
+            (await db.TransportOffer.SingleAsync(o => o.Id == offer3.Id)).StartAt = DateTime.UtcNow.AddHours(-4);
+            await db.SaveChangesAsync();
+        }
+
+        // Submit double-blind reviews so all 3 reviews for subject are published immediately
+        (await peer1.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest { TransportId = driverMatch1.Id, Rating = 5, Comment = "Driver review 1" })).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await subject.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest { TransportId = driverMatch1.Id, Rating = 5 })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        (await peer2.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest { TransportId = driverMatch2.Id, Rating = 4, Comment = "Driver review 2" })).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await subject.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest { TransportId = driverMatch2.Id, Rating = 5 })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        (await peer1.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest { TransportId = passengerMatch.Id, Rating = 2, Comment = "Passenger review 1" })).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await subject.PostAsJsonAsync("api/v1/Reviews", new CreateReviewRequest { TransportId = passengerMatch.Id, Rating = 4 })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Create an upcoming offer & upcoming need by subject, plus a submitted match by subject, to verify PosterContactModel and TransportAdListModel
+        var upcomingOffer = await (await subject.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 5" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 5" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "111AAA" },
+            AvailableSeatCount = 3,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+        var upcomingNeed = await (await subject.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 6" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 6" },
+            PersonCount = 1,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(4)
+        })).Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        var peerUpcomingOffer = await (await peer2.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 7" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 7" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A4", Number = "333CCC" },
+            AvailableSeatCount = 2,
+            Price = 11m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(5)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+        var submittedMatch = await (await subject.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{peerUpcomingOffer!.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            Price = 11m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        // Verify PublicUserProfileModel (unfiltered, Driver, Passenger)
+        var fullProfile = await peer1.GetFromJsonAsync<PublicUserProfileModel>($"api/v1/Users/{subjectId}/public-profile");
+        fullProfile!.AverageRating.Should().Be(3.7);
+        fullProfile.ReviewCount.Should().Be(3);
+        fullProfile.DriverAverageRating.Should().Be(4.5);
+        fullProfile.DriverReviewCount.Should().Be(2);
+        fullProfile.PassengerAverageRating.Should().Be(2.0);
+        fullProfile.PassengerReviewCount.Should().Be(1);
+        fullProfile.RecentReviews.TotalCount.Should().Be(3);
+        fullProfile.RecentReviews.Items.Should().HaveCount(3);
+
+        var driverProfile = await peer1.GetFromJsonAsync<PublicUserProfileModel>($"api/v1/Users/{subjectId}/public-profile?role=Driver");
+        driverProfile!.AverageRating.Should().Be(3.7);
+        driverProfile.ReviewCount.Should().Be(3);
+        driverProfile.DriverAverageRating.Should().Be(4.5);
+        driverProfile.DriverReviewCount.Should().Be(2);
+        driverProfile.PassengerAverageRating.Should().Be(2.0);
+        driverProfile.PassengerReviewCount.Should().Be(1);
+        driverProfile.RecentReviews.TotalCount.Should().Be(2);
+        driverProfile.RecentReviews.Items.Should().OnlyContain(r => r.RevieweeRole == "Driver");
+
+        var passengerProfile = await peer1.GetFromJsonAsync<PublicUserProfileModel>($"api/v1/Users/{subjectId}/public-profile?role=passenger");
+        passengerProfile!.RecentReviews.TotalCount.Should().Be(1);
+        passengerProfile.RecentReviews.Items.Should().ContainSingle(r => r.RevieweeRole == "Passenger" && r.Comment == "Passenger review 1");
+
+        // Verify UserRatingSummaryModel (unfiltered, Driver, Passenger)
+        var driverSummary = await peer1.GetFromJsonAsync<UserRatingSummaryModel>($"api/v1/Reviews/user/{subjectId}?role=Driver");
+        driverSummary!.AverageRating.Should().Be(3.7);
+        driverSummary.ReviewCount.Should().Be(3);
+        driverSummary.DriverAverageRating.Should().Be(4.5);
+        driverSummary.DriverReviewCount.Should().Be(2);
+        driverSummary.PassengerAverageRating.Should().Be(2.0);
+        driverSummary.PassengerReviewCount.Should().Be(1);
+        driverSummary.TotalCount.Should().Be(2);
+        driverSummary.RecentReviews.Should().HaveCount(2).And.OnlyContain(r => r.RevieweeRole == "Driver");
+
+        var passengerSummary = await peer1.GetFromJsonAsync<UserRatingSummaryModel>($"api/v1/Reviews/user/{subjectId}?role=Passenger");
+        passengerSummary!.TotalCount.Should().Be(1);
+        passengerSummary.RecentReviews.Should().ContainSingle(r => r.RevieweeRole == "Passenger");
+
+        // Verify invalid role returns 400 ValidationProblemDetails on both endpoints
+        var badProfileResp = await peer1.GetAsync($"api/v1/Users/{subjectId}/public-profile?role=InvalidRole");
+        badProfileResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var badProfileProblem = await badProfileResp.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ValidationProblemDetails>();
+        badProfileProblem!.Errors.Should().ContainKey("role");
+
+        var badReviewsResp = await peer1.GetAsync($"api/v1/Reviews/user/{subjectId}?role=0");
+        badReviewsResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var badReviewsProblem = await badReviewsResp.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ValidationProblemDetails>();
+        badReviewsProblem!.Errors.Should().ContainKey("role");
+
+        // Verify TransportAdListModel & PosterContactModel on offers, needs, and match submitter
+        var offerList = await peer1.GetFromJsonAsync<PagedResult<RideShare.Application.DTOs.Ad.TransportAdListModel>>("api/v1/TransportOffers?pageSize=50");
+        var listedOffer = offerList!.Items.Single(o => o.Id == upcomingOffer!.Id);
+        listedOffer.PosterAverageRating.Should().Be(3.7);
+        listedOffer.PosterReviewCount.Should().Be(3);
+        listedOffer.DriverAverageRating.Should().Be(4.5);
+        listedOffer.DriverReviewCount.Should().Be(2);
+        listedOffer.PassengerAverageRating.Should().Be(2.0);
+        listedOffer.PassengerReviewCount.Should().Be(1);
+
+        var needList = await peer1.GetFromJsonAsync<PagedResult<RideShare.Application.DTOs.Ad.TransportAdListModel>>("api/v1/TransportNeeds?pageSize=50");
+        var listedNeed = needList!.Items.Single(n => n.Id == upcomingNeed!.Id);
+        listedNeed.DriverAverageRating.Should().Be(4.5);
+        listedNeed.DriverReviewCount.Should().Be(2);
+        listedNeed.PassengerAverageRating.Should().Be(2.0);
+        listedNeed.PassengerReviewCount.Should().Be(1);
+
+        var offerDetail = await peer1.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{upcomingOffer!.Id}");
+        offerDetail!.Poster!.DriverAverageRating.Should().Be(4.5);
+        offerDetail.Poster.DriverReviewCount.Should().Be(2);
+        offerDetail.Poster.PassengerAverageRating.Should().Be(2.0);
+        offerDetail.Poster.PassengerReviewCount.Should().Be(1);
+
+        var needDetail = await peer1.GetFromJsonAsync<TransportNeedModel>($"api/v1/TransportNeeds/{upcomingNeed!.Id}");
+        needDetail!.Poster!.DriverAverageRating.Should().Be(4.5);
+        needDetail.Poster.DriverReviewCount.Should().Be(2);
+        needDetail.Poster.PassengerAverageRating.Should().Be(2.0);
+        needDetail.Poster.PassengerReviewCount.Should().Be(1);
+
+        var matchDetail = await peer2.GetFromJsonAsync<TransportMatchModel>($"api/v1/Transports/{submittedMatch!.Id}");
+        matchDetail!.Submitter!.DriverAverageRating.Should().Be(4.5);
+        matchDetail.Submitter.DriverReviewCount.Should().Be(2);
+        matchDetail.Submitter.PassengerAverageRating.Should().Be(2.0);
+        matchDetail.Submitter.PassengerReviewCount.Should().Be(1);
+    }
 }

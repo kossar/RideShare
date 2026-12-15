@@ -424,18 +424,30 @@ internal static class UserReliabilityQueryHelper
             return;
         }
 
+        var distinctPosterIds = adIdToPosterUserId.Values.Distinct().ToList();
         var metricsByUser = await GetMetricsForUsersAsync(
             dbContext,
-            adIdToPosterUserId.Values.Distinct().ToList(),
+            distinctPosterIds,
             utcNow,
+            cancellationToken);
+        var ratingsByUser = await UserRatingQueryHelper.GetStatsForUsersAsync(
+            dbContext,
+            distinctPosterIds,
             cancellationToken);
 
         foreach (var item in items)
         {
-            if (adIdToPosterUserId.TryGetValue(item.Id, out var posterUserId)
-                && metricsByUser.TryGetValue(posterUserId, out var metrics))
+            if (adIdToPosterUserId.TryGetValue(item.Id, out var posterUserId))
             {
-                UserReliabilityMapper.Apply(item, metrics);
+                if (metricsByUser.TryGetValue(posterUserId, out var metrics))
+                {
+                    UserReliabilityMapper.Apply(item, metrics);
+                }
+
+                if (ratingsByUser.TryGetValue(posterUserId, out var ratingStats))
+                {
+                    UserRatingMapper.Apply(item, ratingStats);
+                }
             }
         }
     }
@@ -458,12 +470,21 @@ internal static class UserReliabilityQueryHelper
         }
 
         var metricsByUser = await GetMetricsForUsersAsync(dbContext, userIds, utcNow, cancellationToken);
+        var ratingsByUser = await UserRatingQueryHelper.GetStatsForUsersAsync(dbContext, userIds, cancellationToken);
 
         foreach (var item in items)
         {
-            if (item.Submitter != null && metricsByUser.TryGetValue(item.SubmitterUserId, out var metrics))
+            if (item.Submitter != null)
             {
-                UserReliabilityMapper.Apply(item.Submitter, metrics);
+                if (metricsByUser.TryGetValue(item.SubmitterUserId, out var metrics))
+                {
+                    UserReliabilityMapper.Apply(item.Submitter, metrics);
+                }
+
+                if (ratingsByUser.TryGetValue(item.SubmitterUserId, out var ratingStats))
+                {
+                    UserRatingMapper.Apply(item.Submitter, ratingStats);
+                }
             }
         }
     }

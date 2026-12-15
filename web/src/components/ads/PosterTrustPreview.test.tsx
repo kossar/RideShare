@@ -33,6 +33,10 @@ const sampleOffer: TransportOfferModel = {
     emailConfirmed: true,
     averageRating: 4.8,
     reviewCount: 2,
+    driverAverageRating: 5.0,
+    driverReviewCount: 1,
+    passengerAverageRating: 4.6,
+    passengerReviewCount: 1,
     driverCompletedRidesCount: 5,
     passengerCompletedRidesCount: 1,
     acceptedCancellationCount: 0,
@@ -55,6 +59,10 @@ const sampleTrustProfile: PublicUserProfileModel = {
   noShowCount: 1,
   averageRating: 4.8,
   reviewCount: 2,
+  driverAverageRating: 5.0,
+  driverReviewCount: 1,
+  passengerAverageRating: 4.6,
+  passengerReviewCount: 1,
   recentReviews: {
     items: [
       {

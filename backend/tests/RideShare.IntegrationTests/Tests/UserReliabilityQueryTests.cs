@@ -123,6 +123,12 @@ public class UserReliabilityQueryTests : IClassFixture<RideShareWebApplicationFa
             "batch need-owner response latency query must bound samples per user");
         batchNeedLatencySql.Should().NotContain("\"CancelledByUserId\"");
         AssertNoUnrelatedTransportColumns(batchNeedLatencySql);
+
+        var ratingSplitSql = UserRatingQueryHelper
+            .BuildRoleSplitStatsQuery(db, userIds)
+            .ToQueryString();
+        ratingSplitSql.Should().Contain("GROUP BY");
+        ratingSplitSql.Should().NotContain("\"Comment\"");
     }
 
     private static void AssertNoUnrelatedTransportColumns(string sql)

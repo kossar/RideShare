@@ -33,13 +33,22 @@ public interface IReviewRepository
         int page,
         int pageSize,
         bool includeReviewerLastName = false,
+        ReviewRoleFilter? role = null,
         CancellationToken cancellationToken = default);
     Task<PagedResult<ReviewModel>> GetPagedForUserAsync(
         Guid revieweeUserId,
         int page,
         int pageSize,
         bool includeReviewerLastName = false,
+        ReviewRoleFilter? role = null,
         CancellationToken cancellationToken = default);
     Task<(double? AverageRating, int ReviewCount)> GetRatingStatsForUserAsync(Guid revieweeUserId, CancellationToken cancellationToken = default);
+    async Task<UserRatingStats> GetRoleSplitRatingStatsForUserAsync(
+        Guid revieweeUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var (averageRating, reviewCount) = await GetRatingStatsForUserAsync(revieweeUserId, cancellationToken);
+        return new UserRatingStats(averageRating, reviewCount, null, 0, null, 0);
+    }
     Review Add(Review review);
 }

@@ -53,3 +53,34 @@ public class ReviewValidatorTests
         result.IsValid.Should().BeFalse();
     }
 }
+
+public class UserReviewsQueryParamsValidatorTests
+{
+    private readonly UserReviewsQueryParamsValidator _validator = new();
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("Driver")]
+    [InlineData("Passenger")]
+    [InlineData("driver")]
+    [InlineData("PASSENGER")]
+    public void Role_AcceptsNullBlankAndValidNamedRoles(string? role)
+    {
+        var result = _validator.Validate(new UserReviewsQueryParams { Role = role });
+        result.IsValid.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("Admin")]
+    [InlineData("Rider")]
+    [InlineData("0")]
+    [InlineData("1")]
+    public void Role_RejectsInvalidOrNumericValues(string role)
+    {
+        var result = _validator.Validate(new UserReviewsQueryParams { Role = role });
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().Contain(e => e.PropertyName == "role");
+    }
+}

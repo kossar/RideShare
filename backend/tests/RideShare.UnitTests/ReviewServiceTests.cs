@@ -126,6 +126,11 @@ public class ReviewServiceTests
         var authResult = await service.GetForUserAsync(activeUserId, viewerUserId: Guid.NewGuid());
         authResult.Outcome.Should().Be(ServiceOutcome.Success);
         uow.ReviewRepo.LastIncludeReviewerLastName.Should().BeTrue();
+        uow.ReviewRepo.LastRoleFilter.Should().BeNull();
+
+        var driverResult = await service.GetForUserAsync(activeUserId, role: ReviewRoleFilter.Driver);
+        driverResult.Outcome.Should().Be(ServiceOutcome.Success);
+        uow.ReviewRepo.LastRoleFilter.Should().Be(ReviewRoleFilter.Driver);
     }
 
     [Fact]
@@ -429,6 +434,7 @@ public class ReviewServiceTests
         public List<Review> AddedReviews { get; } = [];
         public List<Review> PersistedReviews { get; } = [];
         public bool? LastIncludeReviewerLastName { get; private set; }
+        public ReviewRoleFilter? LastRoleFilter { get; private set; }
 
         public Task<bool> ExistsAsync(Guid reviewerId, Guid transportId, CancellationToken cancellationToken = default) =>
             Task.FromResult(PersistedReviews.Any(r => !r.IsDeleted && r.ReviewerId == reviewerId && r.TransportId == transportId));
@@ -470,9 +476,10 @@ public class ReviewServiceTests
                 });
         }
 
-        public Task<UserRatingSummaryModel> GetSummaryForUserAsync(Guid revieweeUserId, int page, int pageSize, bool includeReviewerLastName = false, CancellationToken cancellationToken = default)
+        public Task<UserRatingSummaryModel> GetSummaryForUserAsync(Guid revieweeUserId, int page, int pageSize, bool includeReviewerLastName = false, ReviewRoleFilter? role = null, CancellationToken cancellationToken = default)
         {
             LastIncludeReviewerLastName = includeReviewerLastName;
+            LastRoleFilter = role;
             return Task.FromResult(new UserRatingSummaryModel
             {
                 Page = page,
@@ -480,7 +487,7 @@ public class ReviewServiceTests
             });
         }
 
-        public Task<PagedResult<ReviewModel>> GetPagedForUserAsync(Guid revieweeUserId, int page, int pageSize, bool includeReviewerLastName = false, CancellationToken cancellationToken = default) =>
+        public Task<PagedResult<ReviewModel>> GetPagedForUserAsync(Guid revieweeUserId, int page, int pageSize, bool includeReviewerLastName = false, ReviewRoleFilter? role = null, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
         public Task<(double? AverageRating, int ReviewCount)> GetRatingStatsForUserAsync(Guid revieweeUserId, CancellationToken cancellationToken = default) =>

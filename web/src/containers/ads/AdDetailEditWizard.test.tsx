@@ -41,6 +41,8 @@ const ownerOffer: TransportOfferModel = {
     contactUnlocked: true,
     emailConfirmed: true,
     reviewCount: 0,
+    driverReviewCount: 0,
+    passengerReviewCount: 0,
     driverCompletedRidesCount: 0,
     passengerCompletedRidesCount: 0,
     acceptedCancellationCount: 0,

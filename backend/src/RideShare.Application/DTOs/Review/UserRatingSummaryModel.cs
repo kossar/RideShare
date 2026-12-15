@@ -4,6 +4,10 @@ public class UserRatingSummaryModel
 {
     public double? AverageRating { get; set; }
     public int ReviewCount { get; set; }
+    public double? DriverAverageRating { get; set; }
+    public int DriverReviewCount { get; set; }
+    public double? PassengerAverageRating { get; set; }
+    public int PassengerReviewCount { get; set; }
     public bool EmailConfirmed { get; set; }
     public IReadOnlyList<ReviewModel> RecentReviews { get; set; } = Array.Empty<ReviewModel>();
     public int Page { get; set; }

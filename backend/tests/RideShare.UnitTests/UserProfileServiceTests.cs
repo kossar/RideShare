@@ -80,17 +80,51 @@ public class UserProfileServiceTests
         uow.ReviewRepo.LastIncludeReviewerLastName.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task GetPublicProfileAsync_ExposesRoleSplitRatings_AndForwardsRoleFilterAndSkipsPagedWhenFilteredCountIsZero()
+    {
+        var userId = Guid.NewGuid();
+        var uow = new StubUnitOfWork
+        {
+            UserInfo = new PublicUserBasicInfo(userId, "Mari", DateTime.UtcNow.AddDays(-10), true),
+            RoleSplitRatingStats = new UserRatingStats(4.7, 3, 4.7, 3, null, 0)
+        };
+        var service = new UserProfileService(uow);
+
+        var driverResult = await service.GetPublicProfileAsync(userId, page: 1, pageSize: 10, role: ReviewRoleFilter.Driver);
+        driverResult.Outcome.Should().Be(ServiceOutcome.Success);
+        driverResult.Data!.AverageRating.Should().Be(4.7);
+        driverResult.Data.ReviewCount.Should().Be(3);
+        driverResult.Data.DriverAverageRating.Should().Be(4.7);
+        driverResult.Data.DriverReviewCount.Should().Be(3);
+        driverResult.Data.PassengerAverageRating.Should().BeNull();
+        driverResult.Data.PassengerReviewCount.Should().Be(0);
+        uow.ReviewRepo.LastRoleFilter.Should().Be(ReviewRoleFilter.Driver);
+        uow.ReviewRepo.PagedCalls.Should().Be(1);
+
+        var passengerResult = await service.GetPublicProfileAsync(userId, page: 1, pageSize: 10, role: ReviewRoleFilter.Passenger);
+        passengerResult.Outcome.Should().Be(ServiceOutcome.Success);
+        passengerResult.Data!.AverageRating.Should().Be(4.7);
+        passengerResult.Data.ReviewCount.Should().Be(3);
+        passengerResult.Data.RecentReviews.Items.Should().BeEmpty();
+        passengerResult.Data.RecentReviews.TotalCount.Should().Be(0);
+        uow.ReviewRepo.PagedCalls.Should().Be(1);
+    }
+
     private sealed class StubUnitOfWork : IUnitOfWork
     {
         public PublicUserBasicInfo? UserInfo { get; set; }
         public int CompletedRides { get; set; }
         public UserReliabilityMetrics ReliabilityMetrics { get; set; } = UserReliabilityMetrics.Empty;
         public (double? AverageRating, int ReviewCount) RatingStats { get; set; }
+        public UserRatingStats? RoleSplitRatingStats { get; set; }
         public StubReviewRepository ReviewRepo { get; } = new();
 
         public IUserRepository Users => new StubUserRepository(UserInfo);
         public ITransportRepository Transports => new StubTransportRepository(CompletedRides, ReliabilityMetrics);
-        public IReviewRepository Reviews => ReviewRepo.WithStats(RatingStats);
+        public IReviewRepository Reviews => RoleSplitRatingStats != null
+            ? ReviewRepo.WithRoleSplitStats(RoleSplitRatingStats)
+            : ReviewRepo.WithStats(RatingStats);
 
         public ILocationRepository Locations => throw new NotSupportedException();
         public IVehicleRepository Vehicles => throw new NotSupportedException();
@@ -189,8 +223,10 @@ public class UserProfileServiceTests
     private sealed class StubReviewRepository : IReviewRepository
     {
         private (double? AverageRating, int ReviewCount) _stats;
+        private UserRatingStats? _roleSplitStats;
         public int PagedCalls { get; private set; }
         public bool? LastIncludeReviewerLastName { get; private set; }
+        public ReviewRoleFilter? LastRoleFilter { get; private set; }
 
         public StubReviewRepository WithStats((double? AverageRating, int ReviewCount) stats)
         {
@@ -198,20 +234,31 @@ public class UserProfileServiceTests
             return this;
         }
 
+        public StubReviewRepository WithRoleSplitStats(UserRatingStats stats)
+        {
+            _roleSplitStats = stats;
+            _stats = (stats.AverageRating, stats.ReviewCount);
+            return this;
+        }
+
         public Task<(double? AverageRating, int ReviewCount)> GetRatingStatsForUserAsync(Guid revieweeUserId, CancellationToken cancellationToken = default) =>
             Task.FromResult(_stats);
 
-        public Task<PagedResult<ReviewModel>> GetPagedForUserAsync(Guid revieweeUserId, int page, int pageSize, bool includeReviewerLastName = false, CancellationToken cancellationToken = default)
+        public Task<UserRatingStats> GetRoleSplitRatingStatsForUserAsync(Guid revieweeUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_roleSplitStats ?? new UserRatingStats(_stats.AverageRating, _stats.ReviewCount, null, 0, null, 0));
+
+        public Task<PagedResult<ReviewModel>> GetPagedForUserAsync(Guid revieweeUserId, int page, int pageSize, bool includeReviewerLastName = false, ReviewRoleFilter? role = null, CancellationToken cancellationToken = default)
         {
             PagedCalls++;
             LastIncludeReviewerLastName = includeReviewerLastName;
+            LastRoleFilter = role;
             return Task.FromResult(new PagedResult<ReviewModel> { Page = page, PageSize = pageSize });
         }
 
         public Task<bool> ExistsAsync(Guid reviewerId, Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<HashSet<Guid>> GetReviewerIdsForTransportAsync(Guid transportId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ReviewModel?> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<UserRatingSummaryModel> GetSummaryForUserAsync(Guid revieweeUserId, int page, int pageSize, bool includeReviewerLastName = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<UserRatingSummaryModel> GetSummaryForUserAsync(Guid revieweeUserId, int page, int pageSize, bool includeReviewerLastName = false, ReviewRoleFilter? role = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Review Add(Review review) => throw new NotSupportedException();
     }
 }

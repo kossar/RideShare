@@ -51,24 +51,25 @@ public class ReviewsController : ControllerBase
     }
 
     /// <summary>
-    /// Gets a user's average rating, review count, and paginated reviews (reviewer last names are omitted for anonymous callers).
+    /// Gets a user's average rating, role-split rating breakdown, review count, and paginated reviews (reviewer last names are omitted for anonymous callers).
     /// </summary>
     [HttpGet("user/{userId:guid}")]
     [AllowAnonymous]
     [Produces("application/json")]
     [ProducesResponseType(typeof(UserRatingSummaryModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<UserRatingSummaryModel>> GetForUser(
         Guid userId,
-        [FromQuery] int page = PaginationParams.DefaultPage,
-        [FromQuery] int pageSize = PaginationParams.DefaultPageSize,
+        [FromQuery] UserReviewsQueryParams query,
         CancellationToken cancellationToken = default)
     {
         var result = await _reviewService.GetForUserAsync(
             userId,
-            page,
-            pageSize,
+            query.Page,
+            query.PageSize,
             User.GetUserId(),
+            query.ParseRole(),
             cancellationToken);
         return this.ToActionResult(result);
     }
