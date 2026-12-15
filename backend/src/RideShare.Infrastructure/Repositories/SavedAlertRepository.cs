@@ -1,6 +1,8 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using RideShare.Application.DTOs.Alert;
 using RideShare.Application.DTOs.Common;
+using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
@@ -176,9 +178,31 @@ public class SavedAlertRepository : BaseRepository<SavedAlert>, ISavedAlertRepos
         bool? petsAllowed = null,
         bool? smokingAllowed = null,
         bool? flexiblePickup = null,
+        IReadOnlyList<RouteStopInfo>? stopLocations = null,
         CancellationToken cancellationToken = default)
     {
-        var minDateFloor = minStartAtUtc.Date.AddDays(-2);
+        var orderedStops = stopLocations?
+            .OrderBy(s => s.OrderIndex)
+            .ToList() ?? [];
+        var hasStops = orderedStops.Count > 0;
+
+        var minStopOffsetMinutes = hasStops
+            ? orderedStops
+                .Where(s => s.EstimatedOffsetMinutes.HasValue)
+                .Select(s => Math.Min(0, s.EstimatedOffsetMinutes!.Value))
+                .DefaultIfEmpty(0)
+                .Min()
+            : 0;
+        var maxStopOffsetMinutes = hasStops
+            ? orderedStops
+                .Where(s => s.EstimatedOffsetMinutes.HasValue)
+                .Select(s => Math.Max(0, s.EstimatedOffsetMinutes!.Value))
+                .DefaultIfEmpty(0)
+                .Max()
+            : 0;
+
+        var minDateFloor = minStartAtUtc.AddMinutes(minStopOffsetMinutes).Date.AddDays(-2);
+        var effectiveMaxStartAtUtc = maxStartAtUtc.AddMinutes(maxStopOffsetMinutes);
 
         var query = ReadOnlyQueryable
             .Where(a => a.IsActive
@@ -190,10 +214,14 @@ public class SavedAlertRepository : BaseRepository<SavedAlert>, ISavedAlertRepos
                             && ((b.BlockerId == posterUserId && b.BlockedUserId == a.UserId)
                                 || (b.BlockerId == a.UserId && b.BlockedUserId == posterUserId)))
                         && (a.AdType == EAlertAdType.Any || a.AdType == targetAdType)
-                        && (a.MaxPrice == null || a.MaxPrice >= price)
                         && (a.MinSeats == null || a.MinSeats <= seatOrPersonCount)
-                        && (a.FromDate == null || a.FromDate <= maxStartAtUtc)
+                        && (a.FromDate == null || a.FromDate <= effectiveMaxStartAtUtc)
                         && (a.ToDate == null || a.ToDate >= minDateFloor));
+
+        if (!hasStops)
+        {
+            query = query.Where(a => a.MaxPrice == null || a.MaxPrice >= price);
+        }
 
         if (luggageSize.HasValue)
         {
@@ -242,7 +270,15 @@ public class SavedAlertRepository : BaseRepository<SavedAlert>, ISavedAlertRepos
             query = query.Where(a => a.FlexiblePickup == null);
         }
 
-        if (DbContext.Database.IsNpgsql())
+        var isNpgsql = DbContext.Database.IsNpgsql();
+        if (hasStops)
+        {
+            var orderedCities = new List<string>(orderedStops.Count + 2) { originCity.Trim() };
+            orderedCities.AddRange(orderedStops.Select(s => s.City.Trim()));
+            orderedCities.Add(destinationCity.Trim());
+            query = query.Where(BuildOrderedRouteCityPredicate(orderedCities, isNpgsql));
+        }
+        else if (isNpgsql)
         {
             query = query.Where(a =>
                 (a.OriginCity == null || a.OriginCity == "" || EF.Functions.ILike(
@@ -278,8 +314,88 @@ public class SavedAlertRepository : BaseRepository<SavedAlert>, ISavedAlertRepos
                 a.LuggageSize,
                 a.PetsAllowed,
                 a.SmokingAllowed,
-                a.FlexiblePickup))
+                a.FlexiblePickup,
+                a.MaxPrice))
             .ToListAsync(cancellationToken);
+    }
+
+    private static Expression<Func<SavedAlert, bool>> BuildOrderedRouteCityPredicate(
+        List<string> orderedCities,
+        bool isNpgsql)
+    {
+        var param = Expression.Parameter(typeof(SavedAlert), "a");
+        var lastIndex = orderedCities.Count - 1;
+
+        Expression Rebind(Expression<Func<SavedAlert, bool>> expr) =>
+            ParameterReplacer.Replace(expr.Body, expr.Parameters[0], param);
+
+        var originEmpty = Rebind(a => a.OriginCity == null || a.OriginCity == "");
+        var destEmpty = Rebind(a => a.DestinationCity == null || a.DestinationCity == "");
+
+        var boardExprs = new Expression[lastIndex];
+        for (var b = 0; b < lastIndex; b++)
+        {
+            boardExprs[b] = Rebind(BuildBoardMatchExpression(orderedCities[b], isNpgsql));
+        }
+
+        var alightExprs = new Expression[orderedCities.Count];
+        for (var i = 1; i <= lastIndex; i++)
+        {
+            alightExprs[i] = Rebind(BuildAlightMatchExpression(orderedCities[i], isNpgsql));
+        }
+
+        var anyAlightFrom = new Expression[orderedCities.Count];
+        anyAlightFrom[lastIndex] = alightExprs[lastIndex];
+        for (var i = lastIndex - 1; i >= 1; i--)
+        {
+            anyAlightFrom[i] = Expression.OrElse(alightExprs[i], anyAlightFrom[i + 1]);
+        }
+
+        Expression? bothMatch = null;
+        Expression? anyBoard = null;
+        for (var b = 0; b < lastIndex; b++)
+        {
+            var term = Expression.AndAlso(boardExprs[b], anyAlightFrom[b + 1]);
+            bothMatch = bothMatch == null ? term : Expression.OrElse(bothMatch, term);
+            anyBoard = anyBoard == null ? boardExprs[b] : Expression.OrElse(anyBoard, boardExprs[b]);
+        }
+
+        var originOnlyMatch = Expression.AndAlso(destEmpty, anyBoard!);
+        var destOnlyMatch = Expression.AndAlso(originEmpty, anyAlightFrom[1]);
+        var neitherMatch = Expression.AndAlso(originEmpty, destEmpty);
+
+        var combined = Expression.OrElse(
+            Expression.OrElse(bothMatch!, originOnlyMatch),
+            Expression.OrElse(destOnlyMatch, neitherMatch));
+
+        return Expression.Lambda<Func<SavedAlert, bool>>(combined, param);
+    }
+
+    private static Expression<Func<SavedAlert, bool>> BuildBoardMatchExpression(string city, bool isNpgsql) =>
+        isNpgsql
+            ? a => a.OriginCity != null && a.OriginCity != "" && EF.Functions.ILike(
+                city,
+                "%" + a.OriginCity.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_") + "%",
+                @"\")
+            : a => !string.IsNullOrEmpty(a.OriginCity)
+                   && city.Contains(a.OriginCity, StringComparison.OrdinalIgnoreCase);
+
+    private static Expression<Func<SavedAlert, bool>> BuildAlightMatchExpression(string city, bool isNpgsql) =>
+        isNpgsql
+            ? a => a.DestinationCity != null && a.DestinationCity != "" && EF.Functions.ILike(
+                city,
+                "%" + a.DestinationCity.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_") + "%",
+                @"\")
+            : a => !string.IsNullOrEmpty(a.DestinationCity)
+                   && city.Contains(a.DestinationCity, StringComparison.OrdinalIgnoreCase);
+
+    private sealed class ParameterReplacer(ParameterExpression source, ParameterExpression target) : ExpressionVisitor
+    {
+        public static Expression Replace(Expression body, ParameterExpression source, ParameterExpression target) =>
+            new ParameterReplacer(source, target).Visit(body);
+
+        protected override Expression VisitParameter(ParameterExpression node) =>
+            node == source ? target : base.VisitParameter(node);
     }
 
     public async Task<int> SoftDeleteByUserIdAsync(

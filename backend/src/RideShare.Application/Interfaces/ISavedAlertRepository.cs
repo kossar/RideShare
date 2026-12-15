@@ -1,5 +1,6 @@
 using RideShare.Application.DTOs.Alert;
 using RideShare.Application.DTOs.Common;
+using RideShare.Application.Helpers;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
 
@@ -19,7 +20,8 @@ public sealed record SavedAlertMatchCandidate(
     ELuggageSize? LuggageSize = null,
     bool? PetsAllowed = null,
     bool? SmokingAllowed = null,
-    bool? FlexiblePickup = null);
+    bool? FlexiblePickup = null,
+    decimal? MaxPrice = null);
 
 public sealed record SavedAlertSnapshot(SavedAlertModel Model, bool IsToDateWholeDay);
 
@@ -74,6 +76,7 @@ public interface ISavedAlertRepository
         bool? petsAllowed = null,
         bool? smokingAllowed = null,
         bool? flexiblePickup = null,
+        IReadOnlyList<RouteStopInfo>? stopLocations = null,
         CancellationToken cancellationToken = default);
 
     Task<int> SoftDeleteByUserIdAsync(

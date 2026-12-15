@@ -18,15 +18,18 @@ public class SavedAlertService : ISavedAlertService
     private readonly IUnitOfWork _unitOfWork;
     private readonly INotificationService _notificationService;
     private readonly ILogger<SavedAlertService> _logger;
+    private readonly TimeProvider _timeProvider;
 
     public SavedAlertService(
         IUnitOfWork unitOfWork,
         INotificationService notificationService,
-        ILogger<SavedAlertService> logger)
+        ILogger<SavedAlertService> logger,
+        TimeProvider? timeProvider = null)
     {
         _unitOfWork = unitOfWork;
         _notificationService = notificationService;
         _logger = logger;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public async Task<PagedResult<SavedAlertModel>> GetAllByUserAsync(
@@ -318,7 +321,7 @@ public class SavedAlertService : ISavedAlertService
             return;
         }
 
-        var now = DateTime.UtcNow;
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
         var futureOccurrences = context.Occurrences
             .Where(o => o.StartAtUtc > now)
             .OrderBy(o => o.StartAtUtc)
@@ -330,6 +333,9 @@ public class SavedAlertService : ISavedAlertService
 
         var originCity = context.OriginCity.Trim();
         var destinationCity = context.DestinationCity.Trim();
+        var orderedStops = context.StopLocations?
+            .OrderBy(s => s.OrderIndex)
+            .ToList() ?? [];
         var minStart = futureOccurrences[0].StartAtUtc;
         var maxStart = futureOccurrences[^1].StartAtUtc;
 
@@ -346,6 +352,7 @@ public class SavedAlertService : ISavedAlertService
             context.PetsAllowed,
             context.SmokingAllowed,
             context.FlexiblePickup,
+            orderedStops,
             cancellationToken);
 
         if (candidates.Count == 0)
@@ -353,16 +360,14 @@ public class SavedAlertService : ISavedAlertService
             return;
         }
 
-        var matchedByUser = new Dictionary<Guid, (SavedAlertMatchCandidate Candidate, AlertMatchOccurrence Occurrence)>();
+        var startEndpoint = new RouteEndpointInfo(originCity, null, context.OriginLatitude, context.OriginLongitude);
+        var destEndpoint = new RouteEndpointInfo(destinationCity, null, context.DestinationLatitude, context.DestinationLongitude);
+        var routeCities = BuildRouteCities(originCity, orderedStops, destinationCity);
+
+        var matchedByUser = new Dictionary<Guid, MatchedAlertSegment>();
         foreach (var candidate in candidates)
         {
             if (matchedByUser.ContainsKey(candidate.UserId))
-            {
-                continue;
-            }
-
-            if (!MatchesCity(originCity, candidate.OriginCity)
-                || !MatchesCity(destinationCity, candidate.DestinationCity))
             {
                 continue;
             }
@@ -381,14 +386,20 @@ public class SavedAlertService : ISavedAlertService
                 continue;
             }
 
-            var matchingOccurrence = futureOccurrences.FirstOrDefault(o =>
-                MatchesDateRange(o.StartAtUtc, candidate.FromDate, candidate.ToDate, candidate.IsToDateWholeDay));
-            if (matchingOccurrence == null)
+            var matched = TryMatchCandidateSegment(
+                candidate,
+                context.Price,
+                startEndpoint,
+                orderedStops,
+                destEndpoint,
+                routeCities,
+                futureOccurrences);
+            if (matched == null)
             {
                 continue;
             }
 
-            matchedByUser[candidate.UserId] = (candidate, matchingOccurrence);
+            matchedByUser[candidate.UserId] = matched;
         }
 
         if (matchedByUser.Count == 0)
@@ -402,30 +413,30 @@ public class SavedAlertService : ISavedAlertService
             : NotificationContentKey.AlertMatchedNeed;
 
         var notifications = new List<NotificationRecipientPayload>(matchedByUser.Count);
-        foreach (var (_, (candidate, occurrence)) in matchedByUser)
+        foreach (var (_, match) in matchedByUser)
         {
             var template = new NotificationTemplate(
                 contentKey,
                 new Dictionary<string, string>
                 {
-                    ["originCity"] = originCity,
-                    ["destinationCity"] = destinationCity,
-                    ["startAtUtc"] = DateTime.SpecifyKind(occurrence.StartAtUtc, DateTimeKind.Utc).ToString("O", CultureInfo.InvariantCulture),
-                    ["price"] = context.Price.ToString("0.##", CultureInfo.InvariantCulture),
+                    ["originCity"] = match.OriginCity,
+                    ["destinationCity"] = match.DestinationCity,
+                    ["startAtUtc"] = DateTime.SpecifyKind(match.PickupAtUtc, DateTimeKind.Utc).ToString("O", CultureInfo.InvariantCulture),
+                    ["price"] = match.SegmentPrice.ToString("0.##", CultureInfo.InvariantCulture),
                     ["count"] = context.SeatOrPersonCount.ToString(CultureInfo.InvariantCulture),
                     ["adType"] = context.AdType.ToString()
                 });
-            var rendered = NotificationLocalizer.Render(template, candidate.PreferredLocale);
+            var rendered = NotificationLocalizer.Render(template, match.Candidate.PreferredLocale);
 
             notifications.Add(new NotificationRecipientPayload(
-                candidate.UserId,
-                candidate.Email,
-                candidate.FullName,
+                match.Candidate.UserId,
+                match.Candidate.Email,
+                match.Candidate.FullName,
                 rendered.Title,
                 rendered.Body,
-                $"{routePrefix}/{occurrence.AdId}",
+                $"{routePrefix}/{match.Occurrence.AdId}",
                 Template: template,
-                PreferredLocale: candidate.PreferredLocale));
+                PreferredLocale: match.Candidate.PreferredLocale));
         }
 
         await _notificationService.NotifyManyTemplatedAsync(
@@ -439,6 +450,129 @@ public class SavedAlertService : ISavedAlertService
             context.AdType,
             originCity,
             destinationCity);
+    }
+
+    private sealed record MatchedAlertSegment(
+        SavedAlertMatchCandidate Candidate,
+        AlertMatchOccurrence Occurrence,
+        string OriginCity,
+        string DestinationCity,
+        DateTime PickupAtUtc,
+        decimal SegmentPrice);
+
+    private static string[] BuildRouteCities(
+        string originCity,
+        List<RouteStopInfo> orderedStops,
+        string destinationCity)
+    {
+        var cities = new string[orderedStops.Count + 2];
+        cities[0] = originCity;
+        for (var i = 0; i < orderedStops.Count; i++)
+        {
+            cities[i + 1] = orderedStops[i].City.Trim();
+        }
+        cities[^1] = destinationCity;
+        return cities;
+    }
+
+    private static MatchedAlertSegment? TryMatchCandidateSegment(
+        SavedAlertMatchCandidate candidate,
+        decimal totalOfferPrice,
+        RouteEndpointInfo startEndpoint,
+        List<RouteStopInfo> orderedStops,
+        RouteEndpointInfo destEndpoint,
+        string[] routeCities,
+        List<AlertMatchOccurrence> futureOccurrences)
+    {
+        foreach (var (boardIndex, alightIndex) in EnumerateMatchingSegments(routeCities, candidate.OriginCity, candidate.DestinationCity))
+        {
+            var segmentPrice = MultiStopRouteHelper.ComputeSegmentPrice(
+                totalOfferPrice,
+                startEndpoint,
+                orderedStops,
+                destEndpoint,
+                boardIndex,
+                alightIndex);
+
+            if (candidate.MaxPrice.HasValue && segmentPrice > candidate.MaxPrice.Value)
+            {
+                continue;
+            }
+
+            foreach (var occurrence in futureOccurrences)
+            {
+                var pickupAtUtc = MultiStopRouteHelper.ComputeEstimatedPickupAt(
+                    occurrence.StartAtUtc,
+                    orderedStops,
+                    boardIndex) ?? occurrence.StartAtUtc;
+
+                if (MatchesDateRange(pickupAtUtc, candidate.FromDate, candidate.ToDate, candidate.IsToDateWholeDay))
+                {
+                    return new MatchedAlertSegment(
+                        candidate,
+                        occurrence,
+                        routeCities[boardIndex],
+                        routeCities[alightIndex],
+                        pickupAtUtc,
+                        segmentPrice);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static IEnumerable<(int BoardIndex, int AlightIndex)> EnumerateMatchingSegments(
+        string[] routeCities,
+        string? alertOriginCity,
+        string? alertDestinationCity)
+    {
+        var lastIndex = routeCities.Length - 1;
+        var hasOrigin = !string.IsNullOrWhiteSpace(alertOriginCity);
+        var hasDest = !string.IsNullOrWhiteSpace(alertDestinationCity);
+
+        if (hasOrigin && hasDest)
+        {
+            for (var b = 0; b < lastIndex; b++)
+            {
+                if (!MatchesCity(routeCities[b], alertOriginCity))
+                {
+                    continue;
+                }
+
+                for (var a = b + 1; a <= lastIndex; a++)
+                {
+                    if (MatchesCity(routeCities[a], alertDestinationCity))
+                    {
+                        yield return (b, a);
+                    }
+                }
+            }
+        }
+        else if (hasOrigin)
+        {
+            for (var b = 0; b < lastIndex; b++)
+            {
+                if (MatchesCity(routeCities[b], alertOriginCity))
+                {
+                    yield return (b, lastIndex);
+                }
+            }
+        }
+        else if (hasDest)
+        {
+            for (var a = 1; a <= lastIndex; a++)
+            {
+                if (MatchesCity(routeCities[a], alertDestinationCity))
+                {
+                    yield return (0, a);
+                }
+            }
+        }
+        else
+        {
+            yield return (0, lastIndex);
+        }
     }
 
     public static bool MatchesCity(string adCity, string? alertCity)

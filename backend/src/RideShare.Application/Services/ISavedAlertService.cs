@@ -1,6 +1,7 @@
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Alert;
 using RideShare.Application.DTOs.Common;
+using RideShare.Application.Helpers;
 using RideShare.Domain.Enums;
 
 namespace RideShare.Application.Services;
@@ -18,7 +19,12 @@ public sealed record AlertMatchContext(
     ELuggageSize? LuggageSize = null,
     bool? PetsAllowed = null,
     bool? SmokingAllowed = null,
-    bool? FlexiblePickup = null);
+    bool? FlexiblePickup = null,
+    double? OriginLatitude = null,
+    double? OriginLongitude = null,
+    double? DestinationLatitude = null,
+    double? DestinationLongitude = null,
+    IReadOnlyList<RouteStopInfo>? StopLocations = null);
 
 public interface ISavedAlertService
 {
