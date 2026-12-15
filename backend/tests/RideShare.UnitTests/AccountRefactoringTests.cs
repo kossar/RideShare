@@ -233,6 +233,132 @@ public class AccountRefactoringTests
     }
 
     [Fact]
+    public async Task CancelMatchesForDeletedAdAsync_RecordsOwnerAccountabilityLateFlagsAndCustomReason()
+    {
+        var fixedNow = new DateTimeOffset(2026, 7, 15, 10, 0, 0, TimeSpan.Zero);
+        var timeProvider = new FixedTimeProvider(fixedNow);
+        var uow = new RecordingUnitOfWork();
+        var service = new MatchLifecycleService(
+            uow,
+            new StubNotificationService(),
+            new RecordingRealtimeNotifier(),
+            NullLogger<MatchLifecycleService>.Instance,
+            timeProvider);
+
+        var ownerId = Guid.NewGuid();
+        var p1Id = Guid.NewGuid();
+        var p2Id = Guid.NewGuid();
+        var p3Id = Guid.NewGuid();
+        var lateAcceptedId = Guid.NewGuid();
+        var earlyAcceptedId = Guid.NewGuid();
+        var lateSubmittedId = Guid.NewGuid();
+
+        var matches = new[]
+        {
+            new ActiveMatchCascadeInfo(
+                lateAcceptedId,
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                IsNeedAd: false,
+                "Tallinn",
+                "Tartu",
+                new ActiveMatchParticipantInfo(p1Id, "p1@rideshare.ee", "Passenger One", false),
+                new ActiveMatchParticipantInfo(ownerId, "d@rideshare.ee", "Driver", false),
+                ETransportStatus.Accepted,
+                fixedNow.UtcDateTime.AddHours(6)),
+            new ActiveMatchCascadeInfo(
+                earlyAcceptedId,
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                IsNeedAd: false,
+                "Tallinn",
+                "Tartu",
+                new ActiveMatchParticipantInfo(p2Id, "p2@rideshare.ee", "Passenger Two", false),
+                new ActiveMatchParticipantInfo(ownerId, "d@rideshare.ee", "Driver", false),
+                ETransportStatus.Accepted,
+                fixedNow.UtcDateTime.AddHours(24)),
+            new ActiveMatchCascadeInfo(
+                lateSubmittedId,
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                IsNeedAd: false,
+                "Tallinn",
+                "Tartu",
+                new ActiveMatchParticipantInfo(p3Id, "p3@rideshare.ee", "Passenger Three", false),
+                new ActiveMatchParticipantInfo(ownerId, "d@rideshare.ee", "Driver", false),
+                ETransportStatus.Submitted,
+                fixedNow.UtcDateTime.AddHours(4))
+        };
+
+        var cascade = await service.CancelMatchesForDeletedAdAsync(
+            matches,
+            ownerId,
+            "Ride listing was deleted by its owner.",
+            "the listing was deleted by its owner.",
+            cancelledAtUtc: fixedNow.UtcDateTime,
+            customCancellationReason: "  Car broke down  ",
+            attributeToOwner: true);
+
+        uow.TransportRepo.LastCancelCall.Should().NotBeNull();
+        uow.TransportRepo.LastCancelCall!.Value.CancellationReason.Should().Be("Car broke down");
+        uow.TransportRepo.LastCancelCall.Value.CancelledByUserId.Should().Be(ownerId);
+        uow.TransportRepo.LastCancelCall.Value.CancelledAtUtc.Should().Be(fixedNow.UtcDateTime);
+        uow.TransportRepo.LastCancelCall.Value.LateIds.Should().BeEquivalentTo([lateAcceptedId]);
+
+        cascade.Notifications.Should().HaveCount(3);
+        foreach (var payload in cascade.Notifications)
+        {
+            payload.Template.Should().NotBeNull();
+            var en = NotificationLocalizer.Render(payload.Template!, "en");
+            var et = NotificationLocalizer.Render(payload.Template!, "et");
+            en.Body.Should().Contain("Reason: Car broke down");
+            et.Body.Should().Contain("Põhjus: Car broke down");
+        }
+    }
+
+    [Fact]
+    public async Task CancelMatchesForDeletedAdAsync_ModerationRemovalDoesNotAttributeFaultToOwner()
+    {
+        var fixedNow = new DateTimeOffset(2026, 7, 15, 10, 0, 0, TimeSpan.Zero);
+        var uow = new RecordingUnitOfWork();
+        var service = new MatchLifecycleService(
+            uow,
+            new StubNotificationService(),
+            new RecordingRealtimeNotifier(),
+            NullLogger<MatchLifecycleService>.Instance,
+            new FixedTimeProvider(fixedNow));
+
+        var ownerId = Guid.NewGuid();
+        var matchId = Guid.NewGuid();
+        var match = new ActiveMatchCascadeInfo(
+            matchId,
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            IsNeedAd: false,
+            "Tallinn",
+            "Tartu",
+            new ActiveMatchParticipantInfo(Guid.NewGuid(), "p@rideshare.ee", "Passenger", false),
+            new ActiveMatchParticipantInfo(ownerId, "d@rideshare.ee", "Driver", false),
+            ETransportStatus.Accepted,
+            fixedNow.UtcDateTime.AddHours(3));
+
+        await service.CancelMatchesForDeletedAdAsync(
+            [match],
+            ownerId,
+            "Ride listing was removed by moderation.",
+            "the listing was removed by moderation.",
+            cancelledAtUtc: null,
+            customCancellationReason: null,
+            attributeToOwner: false);
+
+        uow.TransportRepo.LastCancelCall.Should().NotBeNull();
+        uow.TransportRepo.LastCancelCall!.Value.CancellationReason.Should().Be("Ride listing was removed by moderation.");
+        uow.TransportRepo.LastCancelCall.Value.CancelledByUserId.Should().BeNull();
+        uow.TransportRepo.LastCancelCall.Value.CancelledAtUtc.Should().BeNull();
+        uow.TransportRepo.LastCancelCall.Value.LateIds.Should().BeEmpty();
+    }
+
+    [Fact]
     public void ServiceResult_ToFailure_PreservesOutcomeErrorsAndErrorCode()
     {
         var voidFailure = ServiceResult.Forbidden("Verification required.", ApiErrorCode.EmailVerificationRequired);
@@ -601,8 +727,20 @@ public class AccountRefactoringTests
 
     private sealed class StubTransportRepository : ITransportRepository
     {
+        public (string CancellationReason, Guid? CancelledByUserId, DateTime? CancelledAtUtc, Guid[] LateIds)? LastCancelCall { get; private set; }
+
         public Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetUpcomingActiveMatchInfosForUserAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ActiveMatchCascadeInfo>>([]);
-        public Task<IReadOnlySet<Guid>> CancelMatchesAsync(IReadOnlyCollection<Guid> transportIds, IReadOnlyCollection<ETransportStatus> allowedStatuses, string cancellationReason, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlySet<Guid>>(transportIds.ToHashSet());
+        public Task<IReadOnlySet<Guid>> CancelMatchesAsync(IReadOnlyCollection<Guid> transportIds, IReadOnlyCollection<ETransportStatus> allowedStatuses, string cancellationReason, CancellationToken cancellationToken = default)
+        {
+            LastCancelCall = (cancellationReason, null, null, []);
+            return Task.FromResult<IReadOnlySet<Guid>>(transportIds.ToHashSet());
+        }
+
+        public Task<IReadOnlySet<Guid>> CancelMatchesAsync(IReadOnlyCollection<Guid> transportIds, IReadOnlyCollection<ETransportStatus> allowedStatuses, string cancellationReason, Guid? cancelledByUserId, DateTime? cancelledAtUtc, IReadOnlyCollection<Guid>? lateCancellationTransportIds = null, CancellationToken cancellationToken = default)
+        {
+            LastCancelCall = (cancellationReason, cancelledByUserId, cancelledAtUtc, lateCancellationTransportIds?.ToArray() ?? []);
+            return Task.FromResult<IReadOnlySet<Guid>>(transportIds.ToHashSet());
+        }
         public Task<PagedResult<TransportMatchModel>> GetMatchesForNeedAsync(Guid needId, Guid? onlySubmitterUserId, Guid viewerUserId, int page = 1, int pageSize = 20, ETransportStatus? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<PagedResult<TransportMatchModel>> GetMatchesForOfferAsync(Guid offerId, Guid? onlySubmitterUserId, Guid viewerUserId, int page = 1, int pageSize = 20, ETransportStatus? status = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<TransportMatchModel?> GetMatchDtoByIdAsync(Guid id, Guid viewerUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();

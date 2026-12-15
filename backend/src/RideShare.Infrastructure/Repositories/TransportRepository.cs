@@ -1763,12 +1763,45 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             .ToListAsync(cancellationToken);
     }
 
+    private sealed class CancelTargetRow
+    {
+        public Guid Id { get; init; }
+        public int Status { get; init; }
+    }
+
+    public Task<IReadOnlySet<Guid>> CancelMatchesAsync(
+        IReadOnlyCollection<Guid> transportIds,
+        IReadOnlyCollection<ETransportStatus> allowedStatuses,
+        string cancellationReason,
+        CancellationToken cancellationToken = default) =>
+        CancelMatchesAsync(
+            transportIds,
+            allowedStatuses,
+            cancellationReason,
+            cancelledByUserId: null,
+            cancelledAtUtc: null,
+            lateCancellationTransportIds: null,
+            cancellationToken);
+
     public async Task<IReadOnlySet<Guid>> CancelMatchesAsync(
         IReadOnlyCollection<Guid> transportIds,
         IReadOnlyCollection<ETransportStatus> allowedStatuses,
         string cancellationReason,
+        Guid? cancelledByUserId,
+        DateTime? cancelledAtUtc,
+        IReadOnlyCollection<Guid>? lateCancellationTransportIds = null,
         CancellationToken cancellationToken = default)
     {
+        if (cancelledByUserId.HasValue && cancelledByUserId.Value == Guid.Empty)
+        {
+            throw new ArgumentException("CancelledByUserId cannot be empty.", nameof(cancelledByUserId));
+        }
+
+        if (cancelledByUserId.HasValue != cancelledAtUtc.HasValue)
+        {
+            throw new ArgumentException("CancelledByUserId and CancelledAtUtc must both be provided or both be null.");
+        }
+
         var uniqueIds = transportIds
             .Where(id => id != Guid.Empty)
             .Distinct()
@@ -1782,6 +1815,13 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             return new HashSet<Guid>();
         }
 
+        var normalizedCancelledAtUtc = cancelledAtUtc.HasValue
+            ? DateTime.SpecifyKind(cancelledAtUtc.Value, DateTimeKind.Utc)
+            : (DateTime?)null;
+        var lateIds = cancelledByUserId.HasValue && lateCancellationTransportIds != null
+            ? lateCancellationTransportIds.Where(id => id != Guid.Empty).ToHashSet()
+            : new HashSet<Guid>();
+
         if (!DbContext.Database.IsRelational())
         {
             var entities = await Queryable
@@ -1791,21 +1831,22 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
             var cancelledIds = new HashSet<Guid>(entities.Count);
             foreach (var entity in entities)
             {
-                entity.Cancel(cancellationReason);
+                var isLate = entity.Status == ETransportStatus.Accepted && lateIds.Contains(entity.Id);
+                entity.Cancel(cancellationReason, cancelledByUserId, normalizedCancelledAtUtc, isLate);
                 cancelledIds.Add(entity.Id);
             }
 
             return cancelledIds;
         }
 
-        List<Guid> targetIds;
+        List<(Guid Id, ETransportStatus Status)> targetRows;
         if (DbContext.Database.IsNpgsql())
         {
             var statusInts = statusList.Select(s => (int)s).ToArray();
-            targetIds = await DbContext.Database
-                .SqlQuery<Guid>(
+            var rows = await DbContext.Database
+                .SqlQuery<CancelTargetRow>(
                     $"""
-                    SELECT "Id" AS "Value"
+                    SELECT "Id", "Status"
                     FROM "Transports"
                     WHERE "Id" = ANY({uniqueIds})
                       AND NOT "IsDeleted"
@@ -1814,37 +1855,93 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                     FOR UPDATE
                     """)
                 .ToListAsync(cancellationToken);
+            targetRows = rows.Select(r => (r.Id, (ETransportStatus)r.Status)).ToList();
         }
         else
         {
-            targetIds = await DbSet
+            var rows = await DbSet
                 .Where(t => uniqueIds.Contains(t.Id) && !t.IsDeleted && statusList.Contains(t.Status))
                 .OrderBy(t => t.Id)
-                .Select(t => t.Id)
+                .Select(t => new { t.Id, t.Status })
                 .ToListAsync(cancellationToken);
+            targetRows = rows.Select(r => (r.Id, r.Status)).ToList();
         }
 
-        if (targetIds.Count == 0)
+        if (targetRows.Count == 0)
         {
             return new HashSet<Guid>();
         }
 
         var modifiedAtUtc = _timeProvider.GetUtcNow().UtcDateTime;
-        var updated = await DbSet
-            .Where(t => targetIds.Contains(t.Id) && !t.IsDeleted && statusList.Contains(t.Status))
-            .ExecuteUpdateAsync(
-                setters => setters
-                    .SetProperty(t => t.Status, ETransportStatus.Cancelled)
-                    .SetProperty(t => t.CancellationReason, cancellationReason)
-                    .SetProperty(t => t.ModifiedAt, modifiedAtUtc),
-                cancellationToken);
+        var lateAcceptedIds = targetRows
+            .Where(r => r.Status == ETransportStatus.Accepted && lateIds.Contains(r.Id))
+            .Select(r => r.Id)
+            .ToArray();
+        var nonLateAcceptedIds = targetRows
+            .Where(r => r.Status == ETransportStatus.Accepted && !lateIds.Contains(r.Id))
+            .Select(r => r.Id)
+            .ToArray();
+        var nonAcceptedIds = targetRows
+            .Where(r => r.Status != ETransportStatus.Accepted)
+            .Select(r => r.Id)
+            .ToArray();
 
-        if (updated > 0)
+        var totalUpdated = 0;
+
+        if (lateAcceptedIds.Length > 0)
+        {
+            totalUpdated += await DbSet
+                .Where(t => lateAcceptedIds.Contains(t.Id) && !t.IsDeleted && statusList.Contains(t.Status))
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(t => t.Status, ETransportStatus.Cancelled)
+                        .SetProperty(t => t.WasAccepted, true)
+                        .SetProperty(t => t.CancellationReason, cancellationReason)
+                        .SetProperty(t => t.CancelledByUserId, cancelledByUserId)
+                        .SetProperty(t => t.CancelledAt, normalizedCancelledAtUtc)
+                        .SetProperty(t => t.IsLateCancellation, true)
+                        .SetProperty(t => t.ModifiedAt, modifiedAtUtc),
+                    cancellationToken);
+        }
+
+        if (nonLateAcceptedIds.Length > 0)
+        {
+            totalUpdated += await DbSet
+                .Where(t => nonLateAcceptedIds.Contains(t.Id) && !t.IsDeleted && statusList.Contains(t.Status))
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(t => t.Status, ETransportStatus.Cancelled)
+                        .SetProperty(t => t.WasAccepted, true)
+                        .SetProperty(t => t.CancellationReason, cancellationReason)
+                        .SetProperty(t => t.CancelledByUserId, cancelledByUserId)
+                        .SetProperty(t => t.CancelledAt, normalizedCancelledAtUtc)
+                        .SetProperty(t => t.IsLateCancellation, false)
+                        .SetProperty(t => t.ModifiedAt, modifiedAtUtc),
+                    cancellationToken);
+        }
+
+        if (nonAcceptedIds.Length > 0)
+        {
+            totalUpdated += await DbSet
+                .Where(t => nonAcceptedIds.Contains(t.Id) && !t.IsDeleted && statusList.Contains(t.Status))
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(t => t.Status, ETransportStatus.Cancelled)
+                        .SetProperty(t => t.WasAccepted, false)
+                        .SetProperty(t => t.CancellationReason, cancellationReason)
+                        .SetProperty(t => t.CancelledByUserId, cancelledByUserId)
+                        .SetProperty(t => t.CancelledAt, normalizedCancelledAtUtc)
+                        .SetProperty(t => t.IsLateCancellation, false)
+                        .SetProperty(t => t.ModifiedAt, modifiedAtUtc),
+                    cancellationToken);
+        }
+
+        if (totalUpdated > 0)
         {
             _mutationState?.RecordWrite();
         }
 
-        return targetIds.ToHashSet();
+        return targetRows.Select(r => r.Id).ToHashSet();
     }
 
     public async Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetSubmittedMatchInfosBetweenUsersAsync(
@@ -1928,7 +2025,9 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 t.TransportOffer!.UserId,
                 t.TransportOffer.User != null ? t.TransportOffer.User.Email : null,
                 t.TransportOffer.User != null ? (t.TransportOffer.User.FirstName + " " + t.TransportOffer.User.LastName).Trim() : string.Empty,
-                t.TransportOffer.User == null || t.TransportOffer.User.IsDeleted)));
+                t.TransportOffer.User == null || t.TransportOffer.User.IsDeleted),
+            t.Status,
+            t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt));
     }
 
     private static IQueryable<TransportMatchModel> ProjectMatches(

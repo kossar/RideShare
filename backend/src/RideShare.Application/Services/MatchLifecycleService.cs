@@ -30,19 +30,49 @@ public class MatchLifecycleService : IMatchLifecycleService
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
+    public Task<MatchCascadeResult> CancelMatchesForDeletedAdAsync(
+        IReadOnlyCollection<ActiveMatchCascadeInfo> activeMatches,
+        Guid ownerUserId,
+        string cancellationReason,
+        string notificationBodyReason,
+        CancellationToken cancellationToken = default) =>
+        CancelMatchesForDeletedAdAsync(
+            activeMatches,
+            ownerUserId,
+            cancellationReason,
+            notificationBodyReason,
+            cancelledAtUtc: null,
+            customCancellationReason: null,
+            attributeToOwner: true,
+            cancellationToken);
+
     public async Task<MatchCascadeResult> CancelMatchesForDeletedAdAsync(
         IReadOnlyCollection<ActiveMatchCascadeInfo> activeMatches,
         Guid ownerUserId,
         string cancellationReason,
         string notificationBodyReason,
+        DateTime? cancelledAtUtc,
+        string? customCancellationReason = null,
+        bool attributeToOwner = true,
         CancellationToken cancellationToken = default)
     {
+        var effectiveUtcNow = cancelledAtUtc.HasValue
+            ? DateTime.SpecifyKind(cancelledAtUtc.Value, DateTimeKind.Utc)
+            : _timeProvider.GetUtcNow().UtcDateTime;
+        var trimmedCustomReason = string.IsNullOrWhiteSpace(customCancellationReason)
+            ? null
+            : Truncate(customCancellationReason.Trim(), MaxCancellationReasonLength);
+        var effectivePersistedReason = trimmedCustomReason ?? cancellationReason;
+
         return await CancelMatchesCoreAsync(
             activeMatches,
             ownerUserId,
-            cancellationReason,
+            effectivePersistedReason,
             notificationBodyReason,
             _ => "/my-schedule",
+            cancelledByUserId: attributeToOwner ? ownerUserId : null,
+            cancelledAtUtc: attributeToOwner ? effectiveUtcNow : null,
+            customNotificationReason: trimmedCustomReason,
             cancellationToken);
     }
 
@@ -116,6 +146,9 @@ public class MatchLifecycleService : IMatchLifecycleService
                         ? $"/transportneeds/{match.TransportNeedId}"
                         : $"/transportoffers/{match.TransportOfferId}";
             },
+            cancelledByUserId: null,
+            cancelledAtUtc: null,
+            customNotificationReason: null,
             cancellationToken);
     }
 
@@ -125,6 +158,9 @@ public class MatchLifecycleService : IMatchLifecycleService
         string cancellationReason,
         string notificationBodyReason,
         Func<ActiveMatchCascadeInfo, string> resolveLinkUrl,
+        Guid? cancelledByUserId,
+        DateTime? cancelledAtUtc,
+        string? customNotificationReason,
         CancellationToken cancellationToken)
     {
         if (activeMatches.Count == 0)
@@ -146,11 +182,34 @@ public class MatchLifecycleService : IMatchLifecycleService
             }
         }
 
-        var cancelledIds = await _unitOfWork.Transports.CancelMatchesAsync(
-            uniqueIds,
-            [ETransportStatus.Submitted, ETransportStatus.Accepted],
-            safeReason,
-            cancellationToken);
+        IReadOnlySet<Guid> cancelledIds;
+        if (cancelledByUserId.HasValue && cancelledAtUtc.HasValue)
+        {
+            var effectiveCancelledAt = cancelledAtUtc.Value;
+            var lateIds = uniqueMatches
+                .Where(m => m.Status == ETransportStatus.Accepted
+                            && m.StartAt != default
+                            && (DateTime.SpecifyKind(m.StartAt, DateTimeKind.Utc) - effectiveCancelledAt) < TimeSpan.FromHours(24))
+                .Select(m => m.TransportId)
+                .ToArray();
+
+            cancelledIds = await _unitOfWork.Transports.CancelMatchesAsync(
+                uniqueIds,
+                [ETransportStatus.Submitted, ETransportStatus.Accepted],
+                safeReason,
+                cancelledByUserId,
+                effectiveCancelledAt,
+                lateIds,
+                cancellationToken);
+        }
+        else
+        {
+            cancelledIds = await _unitOfWork.Transports.CancelMatchesAsync(
+                uniqueIds,
+                [ETransportStatus.Submitted, ETransportStatus.Accepted],
+                safeReason,
+                cancellationToken);
+        }
         if (cancelledIds.Count == 0)
         {
             return MatchCascadeResult.Empty;
@@ -180,7 +239,8 @@ public class MatchLifecycleService : IMatchLifecycleService
                     match.DestinationCity,
                     notificationBodyReason,
                     resolveLinkUrl(match),
-                    match.TransportId));
+                    match.TransportId,
+                    customNotificationReason));
             }
 
             realtimeEvents.Add((
@@ -334,7 +394,8 @@ public class MatchLifecycleService : IMatchLifecycleService
         string? destinationCity,
         string notificationBodyReason,
         string linkUrl,
-        Guid transportId)
+        Guid transportId,
+        string? customNotificationReason = null)
     {
         var templateParams = new Dictionary<string, string>
         {
@@ -350,6 +411,11 @@ public class MatchLifecycleService : IMatchLifecycleService
         if (reasonKey != null)
         {
             templateParams["reasonKey"] = reasonKey;
+        }
+
+        if (!string.IsNullOrWhiteSpace(customNotificationReason))
+        {
+            templateParams["ownerReason"] = customNotificationReason.Trim();
         }
 
         var template = new NotificationTemplate(NotificationContentKey.MatchCancelledByCascade, templateParams);

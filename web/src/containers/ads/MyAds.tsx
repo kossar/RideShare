@@ -17,11 +17,6 @@ import {
   Chip,
   CircularProgress,
   Container,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogContentText,
-  DialogTitle,
   Grid,
   IconButton,
   ListItemIcon,
@@ -45,6 +40,8 @@ import { AppContext } from "../../context/AppContext";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { BaseService } from "../../services/BaseService";
+import { isDepartureWithin24Hours } from "../../components/ads/CancelMatchDialog";
+import DeleteListingDialog from "../../components/ads/DeleteListingDialog";
 import InstantBookBadge from "../../components/ads/InstantBookBadge";
 
 type StatusTab = "active" | "past";
@@ -56,6 +53,16 @@ function isAdExpired(startAt?: string): boolean {
   if (!startAt) return false;
   const ts = new Date(startAt).getTime();
   return !Number.isNaN(ts) && ts <= Date.now();
+}
+
+function getListAdActiveMatchCount(ad: TransportAdListModel): number {
+  const bookedSeatFallback =
+    !ad.isTransportNeed &&
+    typeof ad.remainingSeatCount === "number" &&
+    ad.remainingSeatCount < (ad.personSeatCount ?? 0)
+      ? 1
+      : 0;
+  return Math.max(ad.activeMatchCount ?? 0, ad.pendingRequestCount ?? 0, bookedSeatFallback);
 }
 
 function getAdDetailPath(ad: TransportAdListModel, edit = false): string {
@@ -107,6 +114,8 @@ const MyAds = () => {
     scheduleId: string;
     scheduleName: string;
     isTransportNeed: boolean;
+    affectedMatchCount: number;
+    hasLateActiveMatch: boolean;
   } | null>(null);
   const [deletingSeries, setDeletingSeries] = useState(false);
   const [deleteSeriesSuccess, setDeleteSeriesSuccess] = useState(false);
@@ -213,17 +222,17 @@ const MyAds = () => {
   const getSeriesLabel = (ad: TransportAdListModel): string =>
     ad.scheduleName?.trim() || t("myAds.recurringSeries");
 
-  const handleConfirmDeleteSeries = async () => {
+  const handleConfirmDeleteSeries = async (reason?: string) => {
     if (!deleteSeriesTarget || !auth.token) return;
     setDeletingSeries(true);
     setDeleteSeriesError(null);
     setDeleteSeriesSuccess(false);
 
     const baseEndpoint = deleteSeriesTarget.isTransportNeed ? CTransportNeeds : CTransportOffers;
-    const res = await BaseService.deleteResource<void>(
-      `${baseEndpoint}/schedule/${deleteSeriesTarget.scheduleId}`,
-      auth.token
-    );
+    const seriesEndpoint = `${baseEndpoint}/schedule/${deleteSeriesTarget.scheduleId}`;
+    const res = reason
+      ? await BaseService.deleteResource<void>(seriesEndpoint, auth.token, undefined, { reason })
+      : await BaseService.deleteResource<void>(seriesEndpoint, auth.token);
 
     setDeletingSeries(false);
     setDeleteSeriesTarget(null);
@@ -635,36 +644,28 @@ const MyAds = () => {
         </>
       ) : null}
 
-      <Dialog
+      <DeleteListingDialog
         open={Boolean(deleteSeriesTarget)}
-        onClose={() => (deletingSeries ? undefined : setDeleteSeriesTarget(null))}
-        aria-labelledby="delete-series-dialog-title"
-      >
-        <DialogTitle id="delete-series-dialog-title">
-          {t("myAds.deleteSeriesDialogTitle")}
-        </DialogTitle>
-        <DialogContent>
-          <DialogContentText>
-            {t("myAds.deleteSeriesDialogDescription", {
-              name: deleteSeriesTarget?.scheduleName ?? "",
-            })}
-          </DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setDeleteSeriesTarget(null)} disabled={deletingSeries}>
-            {t("common.cancel")}
-          </Button>
-          <Button
-            onClick={() => void handleConfirmDeleteSeries()}
-            color="error"
-            variant="contained"
-            disabled={deletingSeries}
-            startIcon={deletingSeries ? <CircularProgress size={16} color="inherit" /> : null}
-          >
-            {t("common.delete")}
-          </Button>
-        </DialogActions>
-      </Dialog>
+        busy={deletingSeries}
+        titleId="delete-series-dialog-title"
+        title={t("myAds.deleteSeriesDialogTitle")}
+        description={t("myAds.deleteSeriesDialogDescription", {
+          name: deleteSeriesTarget?.scheduleName ?? "",
+        })}
+        affectedMatchCount={deleteSeriesTarget?.affectedMatchCount ?? 0}
+        affectedMatchesWarning={
+          (deleteSeriesTarget?.affectedMatchCount ?? 0) > 0
+            ? t("myAds.deleteSeriesAffectedMatchesWarning", {
+                count: deleteSeriesTarget?.affectedMatchCount ?? 0,
+              })
+            : undefined
+        }
+        showLateCancelWarning={Boolean(deleteSeriesTarget?.hasLateActiveMatch)}
+        lateCancelWarningBody={t("myAds.lateDeleteSeriesWarningBody")}
+        reasonPlaceholder={t("myAds.deleteSeriesReasonPlaceholder")}
+        onClose={() => setDeleteSeriesTarget(null)}
+        onConfirm={handleConfirmDeleteSeries}
+      />
 
       <Menu
         anchorEl={cardMenuState?.anchorEl ?? null}
@@ -675,13 +676,27 @@ const MyAds = () => {
           <MenuItem
             onClick={() => {
               const targetAd = cardMenuState.ad;
+              const isNeedSeries = Boolean(targetAd.isTransportNeed);
+              const seriesOccurrences = (isNeedSeries ? needs : offers).filter(
+                (item) => item.scheduleId === targetAd.scheduleId && !isAdExpired(item.startAt)
+              );
+              const affectedMatchCount = seriesOccurrences.reduce(
+                (sum, item) => sum + getListAdActiveMatchCount(item),
+                0
+              );
+              const hasLateActiveMatch = seriesOccurrences.some(
+                (item) =>
+                  getListAdActiveMatchCount(item) > 0 && isDepartureWithin24Hours(item.startAt)
+              );
               setCardMenuState(null);
               setDeleteSeriesError(null);
               setDeleteSeriesSuccess(false);
               setDeleteSeriesTarget({
                 scheduleId: targetAd.scheduleId!,
                 scheduleName: getSeriesLabel(targetAd),
-                isTransportNeed: Boolean(targetAd.isTransportNeed),
+                isTransportNeed: isNeedSeries,
+                affectedMatchCount,
+                hasLateActiveMatch,
               });
             }}
           >

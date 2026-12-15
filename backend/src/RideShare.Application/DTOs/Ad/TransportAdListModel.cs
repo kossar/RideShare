@@ -51,5 +51,6 @@ public class TransportAdListModel
     public bool InstantBookVerifiedOnly { get; set; }
     public decimal? InstantBookMinRating { get; set; }
     public int PendingRequestCount { get; set; }
+    public int? ActiveMatchCount { get; set; }
     public int UnreadMessageCount { get; set; }
 }

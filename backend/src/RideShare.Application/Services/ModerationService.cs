@@ -583,6 +583,9 @@ public class ModerationService : IModerationService
                 getOwnerUserId(entity),
                 "Ride listing was removed by moderation.",
                 "the listing was removed by moderation.",
+                cancelledAtUtc: null,
+                customCancellationReason: null,
+                attributeToOwner: false,
                 ct);
 
             removeEntity(entity);

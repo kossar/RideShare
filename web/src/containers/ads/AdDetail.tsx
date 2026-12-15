@@ -16,7 +16,6 @@ import {
   DialogTitle,
   Skeleton,
   Stack,
-  Typography,
 } from "@mui/material";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -31,6 +30,8 @@ import type {
 } from "../../api/types";
 import AdDetailView from "../../components/ads/AdDetailView";
 import AdEditForm, { toDateTimeLocalValue } from "../../components/ads/AdEditForm";
+import { isDepartureWithin24Hours } from "../../components/ads/CancelMatchDialog";
+import DeleteListingDialog from "../../components/ads/DeleteListingDialog";
 import OppositeSideSuggestionsCard from "../../components/ads/OppositeSideSuggestionsCard";
 import Errors from "../../components/Errors";
 import BlockUserDialog from "../../components/moderation/BlockUserDialog";
@@ -389,13 +390,15 @@ const AdDetail = ({ type }: AdDetailProps) => {
     setPendingEditPayload(null);
   };
 
-  const handleConfirmDelete = async () => {
+  const handleConfirmDelete = async (reason?: string) => {
     const token = tokenRef.current;
     if (!id || !token) return;
 
     setDeleting(true);
     setActionErrors([]);
-    const result = await BaseService.delete(endpoint, id, token);
+    const result = reason
+      ? await BaseService.delete(endpoint, id, token, undefined, { reason })
+      : await BaseService.delete(endpoint, id, token);
     setDeleting(false);
     setDeleteDialogOpen(false);
 
@@ -629,39 +632,27 @@ const AdDetail = ({ type }: AdDetailProps) => {
         />
       ) : null}
 
-      <Dialog
+      <DeleteListingDialog
         open={deleteDialogOpen}
-        onClose={() => (deleting ? undefined : setDeleteDialogOpen(false))}
-        aria-labelledby="delete-ad-dialog-title"
-      >
-        <DialogTitle id="delete-ad-dialog-title">{t("ads.detail.deleteDialogTitle")}</DialogTitle>
-        <DialogContent>
-          <DialogContentText>{t("ads.detail.deleteDialogDescription")}</DialogContentText>
-          {affectedUpcomingMatchCount > 0 ? (
-            <Alert severity="warning" sx={{ mt: 2 }}>
-              {t("ads.detail.deleteAffectedMatchesWarning", { count: affectedUpcomingMatchCount })}
-            </Alert>
-          ) : (
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-              {t("ads.detail.affectedMatchesCount", { count: 0 })}
-            </Typography>
-          )}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setDeleteDialogOpen(false)} disabled={deleting}>
-            {t("common.cancel")}
-          </Button>
-          <Button
-            onClick={() => void handleConfirmDelete()}
-            color="error"
-            variant="contained"
-            disabled={deleting}
-            startIcon={deleting ? <CircularProgress size={16} color="inherit" /> : null}
-          >
-            {t("common.delete")}
-          </Button>
-        </DialogActions>
-      </Dialog>
+        busy={deleting}
+        titleId="delete-ad-dialog-title"
+        title={t("ads.detail.deleteDialogTitle")}
+        description={t("ads.detail.deleteDialogDescription")}
+        affectedMatchCount={affectedUpcomingMatchCount}
+        affectedMatchesWarning={
+          affectedUpcomingMatchCount > 0
+            ? t("ads.detail.deleteAffectedMatchesWarning", { count: affectedUpcomingMatchCount })
+            : undefined
+        }
+        zeroMatchCountText={t("ads.detail.affectedMatchesCount", { count: 0 })}
+        showLateCancelWarning={
+          affectedUpcomingMatchCount > 0 && isDepartureWithin24Hours(ad?.startAt)
+        }
+        lateCancelWarningBody={t("ads.detail.lateDeleteWarningBody")}
+        reasonPlaceholder={t("ads.detail.deleteReasonPlaceholder")}
+        onClose={() => setDeleteDialogOpen(false)}
+        onConfirm={handleConfirmDelete}
+      />
 
       <Dialog
         open={Boolean(pendingEditPayload)}

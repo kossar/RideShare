@@ -2,6 +2,7 @@ using Asp.Versioning;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using RideShare.API.Configuration;
 using RideShare.Application.Common;
@@ -132,12 +133,16 @@ public class TransportOffersController : ControllerBase
     [HttpDelete("{id:guid}")]
     [Produces("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> DeleteTransportOffer(Guid id, CancellationToken cancellationToken)
+    public async Task<IActionResult> DeleteTransportOffer(
+        Guid id,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] CancelTransportRequest? request = null,
+        CancellationToken cancellationToken = default)
     {
-        var result = await _transportOfferService.DeleteAsync(id, User.GetUserId()!.Value, cancellationToken);
+        var result = await _transportOfferService.DeleteAsync(id, User.GetUserId()!.Value, request, cancellationToken);
         return this.ToNoContentActionResult(result);
     }
 
@@ -147,11 +152,15 @@ public class TransportOffersController : ControllerBase
     [HttpDelete("schedule/{scheduleId:guid}")]
     [Produces("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> DeleteTransportOfferSchedule(Guid scheduleId, CancellationToken cancellationToken)
+    public async Task<IActionResult> DeleteTransportOfferSchedule(
+        Guid scheduleId,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] CancelTransportRequest? request = null,
+        CancellationToken cancellationToken = default)
     {
-        var result = await _transportOfferService.DeleteScheduleAsync(scheduleId, User.GetUserId()!.Value, cancellationToken);
+        var result = await _transportOfferService.DeleteScheduleAsync(scheduleId, User.GetUserId()!.Value, request, cancellationToken);
         return this.ToNoContentActionResult(result);
     }
 

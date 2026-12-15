@@ -290,14 +290,15 @@ export abstract class BaseService {
     apiEndPoint: string,
     id: string,
     jwt: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    data?: unknown
   ): Promise<IFetchResponse<TEntity>> {
+    const config = BaseService.getAxiosConfiguration(jwt, signal) ?? {};
+    if (data !== undefined) {
+      config.data = data;
+    }
     return this.executeRequest(
-      () =>
-        this.axios.delete<TEntity>(
-          this.buildEntityUrl(apiEndPoint, id),
-          BaseService.getAxiosConfiguration(jwt, signal)
-        ),
+      () => this.axios.delete<TEntity>(this.buildEntityUrl(apiEndPoint, id), config),
       "errors.deleteFailed",
       signal
     );
@@ -434,10 +435,15 @@ export abstract class BaseService {
   static async deleteResource<TEntity>(
     apiEndPoint: string,
     jwt: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    data?: unknown
   ): Promise<IFetchResponse<TEntity>> {
+    const config = BaseService.getAxiosConfiguration(jwt, signal) ?? {};
+    if (data !== undefined) {
+      config.data = data;
+    }
     return this.executeRequest(
-      () => this.axios.delete<TEntity>(apiEndPoint, BaseService.getAxiosConfiguration(jwt, signal)),
+      () => this.axios.delete<TEntity>(apiEndPoint, config),
       "errors.deleteFailed",
       signal
     );

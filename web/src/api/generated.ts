@@ -1463,6 +1463,8 @@ export interface components {
             /** Format: int32 */
             pendingRequestCount: number;
             /** Format: int32 */
+            activeMatchCount?: number | null;
+            /** Format: int32 */
             unreadMessageCount: number;
         };
         "RideShare.Application.DTOs.Alert.CreateSavedAlertRequest": {
@@ -5615,7 +5617,13 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.CancelTransportRequest"];
+                "text/json": components["schemas"]["RideShare.Application.DTOs.Transport.CancelTransportRequest"];
+                "application/*+json": components["schemas"]["RideShare.Application.DTOs.Transport.CancelTransportRequest"];
+            };
+        };
         responses: {
             /** @description No Content */
             204: {
@@ -5623,6 +5631,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
+                };
             };
             /** @description Unauthorized */
             401: {
@@ -5662,7 +5679,13 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.CancelTransportRequest"];
+                "text/json": components["schemas"]["RideShare.Application.DTOs.Transport.CancelTransportRequest"];
+                "application/*+json": components["schemas"]["RideShare.Application.DTOs.Transport.CancelTransportRequest"];
+            };
+        };
         responses: {
             /** @description No Content */
             204: {
@@ -5670,6 +5693,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
+                };
             };
             /** @description Unauthorized */
             401: {
@@ -5967,7 +5999,13 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.CancelTransportRequest"];
+                "text/json": components["schemas"]["RideShare.Application.DTOs.Transport.CancelTransportRequest"];
+                "application/*+json": components["schemas"]["RideShare.Application.DTOs.Transport.CancelTransportRequest"];
+            };
+        };
         responses: {
             /** @description No Content */
             204: {
@@ -5975,6 +6013,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
+                };
             };
             /** @description Unauthorized */
             401: {
@@ -6014,7 +6061,13 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RideShare.Application.DTOs.Transport.CancelTransportRequest"];
+                "text/json": components["schemas"]["RideShare.Application.DTOs.Transport.CancelTransportRequest"];
+                "application/*+json": components["schemas"]["RideShare.Application.DTOs.Transport.CancelTransportRequest"];
+            };
+        };
         responses: {
             /** @description No Content */
             204: {
@@ -6022,6 +6075,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
+                };
             };
             /** @description Unauthorized */
             401: {

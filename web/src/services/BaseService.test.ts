@@ -258,6 +258,8 @@ describe("BaseService error handling", () => {
     const deleteSpy = vi
       .spyOn(axiosInstance, "delete")
       .mockResolvedValueOnce({ status: 204, statusText: "No Content", data: undefined })
+      .mockResolvedValueOnce({ status: 204, statusText: "No Content", data: undefined })
+      .mockResolvedValueOnce({ status: 204, statusText: "No Content", data: undefined })
       .mockResolvedValueOnce({ status: 204, statusText: "No Content", data: undefined });
 
     const getRes = await BaseService.get<{ id: string }>("TransportOffers", "1", "jwt-1");
@@ -278,7 +280,16 @@ describe("BaseService error handling", () => {
       "jwt-1"
     );
     const delRes = await BaseService.delete("TransportOffers", "1", "jwt-1");
+    const delWithBodyRes = await BaseService.delete("TransportOffers", "2", "jwt-1", undefined, {
+      reason: "Car broke down",
+    });
     const delResourceRes = await BaseService.deleteResource("Account/Profile", "jwt-1");
+    const delResourceWithBodyRes = await BaseService.deleteResource(
+      "TransportOffers/schedule/sched-1",
+      "jwt-1",
+      undefined,
+      { reason: "Schedule cancelled" }
+    );
 
     expect(getRes).toEqual({ ok: true, statusCode: 200, data: { id: "1" } });
     expect(pagedRes.ok).toBe(true);
@@ -287,7 +298,9 @@ describe("BaseService error handling", () => {
     expect(putRes.ok).toBe(true);
     expect(putResourceRes).toEqual({ ok: true, statusCode: 200, data: { email: "b@b.ee" } });
     expect(delRes.ok).toBe(true);
+    expect(delWithBodyRes.ok).toBe(true);
     expect(delResourceRes.ok).toBe(true);
+    expect(delResourceWithBodyRes.ok).toBe(true);
 
     expect(getSpy).toHaveBeenNthCalledWith(
       1,
@@ -304,6 +317,22 @@ describe("BaseService error handling", () => {
       1,
       "TransportOffers/1",
       expect.objectContaining({ headers: { Authorization: "Bearer jwt-1" } })
+    );
+    expect(deleteSpy).toHaveBeenNthCalledWith(
+      2,
+      "TransportOffers/2",
+      expect.objectContaining({
+        headers: { Authorization: "Bearer jwt-1" },
+        data: { reason: "Car broke down" },
+      })
+    );
+    expect(deleteSpy).toHaveBeenNthCalledWith(
+      4,
+      "TransportOffers/schedule/sched-1",
+      expect.objectContaining({
+        headers: { Authorization: "Bearer jwt-1" },
+        data: { reason: "Schedule cancelled" },
+      })
     );
 
     getSpy.mockRestore();
