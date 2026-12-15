@@ -69,7 +69,8 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                     StartLat = tn.StartLocation!.Latitude,
                     StartLng = tn.StartLocation.Longitude,
                     DestLat = tn.DestinationLocation!.Latitude,
-                    DestLng = tn.DestinationLocation.Longitude
+                    DestLng = tn.DestinationLocation.Longitude,
+                    StartAt = tn.StartAt
                 })
                 .ToListAsync(cancellationToken);
 
@@ -307,6 +308,7 @@ public class TransportNeedRepository : BaseRepository<TransportNeed>, ITransport
                 query = query.Where(tn => tn.PersonCount >= minSeats);
             }
 
+            query = TransportAdQueryHelper.ApplyDepartureWindowFilters(query, filter);
             query = TransportAdQueryHelper.ApplyPreferenceFilters(query, filter);
             query = TransportAdQueryHelper.ApplyTrustFilters(query, filter);
         }

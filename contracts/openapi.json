@@ -3776,6 +3776,31 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "DepartureWindows",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "Night",
+                  "Morning",
+                  "Afternoon",
+                  "Evening"
+                ],
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "UtcOffsetMinutes",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0
+            }
           }
         ],
         "responses": {
@@ -4494,6 +4519,31 @@
             "in": "query",
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "name": "DepartureWindows",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "Night",
+                  "Morning",
+                  "Afternoon",
+                  "Evening"
+                ],
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "UtcOffsetMinutes",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0
             }
           }
         ],

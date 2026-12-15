@@ -38,8 +38,12 @@ public sealed class OpenApiStringEnumFilter : ISchemaFilter, IParameterFilter
 
     private static void ApplyEnumValues(OpenApiSchema schema, IReadOnlyList<string> values)
     {
-        schema.Type = "string";
-        schema.Enum = values
+        var targetSchema = string.Equals(schema.Type, "array", StringComparison.Ordinal) && schema.Items != null
+            ? schema.Items
+            : schema;
+
+        targetSchema.Type = "string";
+        targetSchema.Enum = values
             .Select(v => (IOpenApiAny)new OpenApiString(v))
             .ToList();
     }

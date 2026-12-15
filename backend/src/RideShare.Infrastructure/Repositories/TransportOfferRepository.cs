@@ -806,6 +806,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                 }
             }
 
+            query = TransportAdQueryHelper.ApplyDepartureWindowFilters(query, filter);
             query = TransportAdQueryHelper.ApplyPreferenceFilters(query, filter, matchMinimumLuggage: true);
             query = TransportAdQueryHelper.ApplyTrustFilters(query, filter);
 

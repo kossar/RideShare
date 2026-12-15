@@ -218,6 +218,25 @@ public class AdListQueryProjectionTests : IClassFixture<RideShareWebApplicationF
             .ToQueryString();
         segmentOfferSql.Should().Contain("\"TransportOfferStops\"");
         segmentOfferSql.Should().NotContain("LEFT JOIN \"Transports\"");
+
+        var timeWindowFilter = new AdFilterParams
+        {
+            DepartureWindows = ["Morning", "Evening"],
+            UtcOffsetMinutes = 120
+        };
+        var offerTimeWindowSql = offerRepo
+            .BuildActiveAdsOrderedQuery(null, timeWindowFilter, now, nowOffset, userId, excludeUserId: null)
+            .Select(TransportOfferRepository.ToListModel(canView: true))
+            .ToQueryString();
+        AssertCleanOfferListSql(offerTimeWindowSql);
+        offerTimeWindowSql.Should().Contain("AT TIME ZONE 'UTC'");
+
+        var needTimeWindowSql = needRepo
+            .BuildActiveAdsOrderedQuery(null, timeWindowFilter, now, nowOffset, userId, excludeUserId: null)
+            .Select(TransportNeedRepository.ToListModel(canView: true))
+            .ToQueryString();
+        AssertCleanNeedListSql(needTimeWindowSql);
+        needTimeWindowSql.Should().Contain("AT TIME ZONE 'UTC'");
     }
 
     [Fact]

@@ -25,12 +25,19 @@ import {
 import { FormEvent, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
-import type { GeocodeSuggestionModel } from "../../api/types";
+import type { DepartureTimeWindow, GeocodeSuggestionModel } from "../../api/types";
 import { AppContext } from "../../context/AppContext";
 import {
   buildCreateAlertPayloadFromFilters,
   resolveCityFromFiltersOrCoords,
 } from "../../helpers/alertHelpers";
+import {
+  DEPARTURE_WINDOW_LABELS,
+  getLocalUtcOffsetMinutes,
+  parseDepartureWindowsParam,
+  parseUtcOffsetMinutesParam,
+  toggleDepartureWindow,
+} from "../../helpers/departureWindowHelpers";
 import {
   applyRouteSuggestion,
   applyRouteTextChange,
@@ -41,6 +48,7 @@ import {
   toggleRouteCityPreset,
 } from "../../helpers/routeSearchHelpers";
 import { AlertService } from "../../services/AlertService";
+import DepartureTimeWindowChips from "./DepartureTimeWindowChips";
 import RouteSearchFields from "./RouteSearchFields";
 
 export type AdSortOption = "newest" | "startAtAsc" | "priceAsc" | "priceDesc";
@@ -65,6 +73,8 @@ export interface AdFilterState {
   includeFull?: string;
   minRating?: string;
   verifiedEmailOnly?: string;
+  departureWindows: DepartureTimeWindow[];
+  utcOffsetMinutes?: string;
   sortBy: AdSortOption;
   page: number;
 }
@@ -93,6 +103,8 @@ export const EMPTY_AD_FILTERS: AdFilterState = {
   includeFull: "",
   minRating: "",
   verifiedEmailOnly: "",
+  departureWindows: [],
+  utcOffsetMinutes: "",
   sortBy: "newest",
   page: 1,
 };
@@ -135,6 +147,7 @@ export function hasActiveAdFilters(filters: AdFilterState): boolean {
     filters.instantBookOnly === "true" ||
     filters.includeFull === "true" ||
     filters.verifiedEmailOnly === "true" ||
+    filters.departureWindows.length > 0 ||
     hasSecondaryAdFilters(filters)
   );
 }
@@ -194,6 +207,8 @@ export function parseAdFiltersFromSearchParams(params: URLSearchParams): AdFilte
         parseBoolParam(params.get("verifiedOnly"))) === "true"
         ? "true"
         : "",
+    departureWindows: parseDepartureWindowsParam(params.getAll("departureWindows")),
+    utcOffsetMinutes: parseUtcOffsetMinutesParam(params.get("utcOffsetMinutes")),
     sortBy,
     page,
   };
@@ -214,6 +229,15 @@ function appendCommonFilterParams(params: URLSearchParams, filters: AdFilterStat
   if (filters.includeFull === "true") params.set("includeFull", "true");
   if (filters.minRating?.trim()) params.set("minRating", filters.minRating.trim());
   if (filters.verifiedEmailOnly === "true") params.set("verifiedEmailOnly", "true");
+  if (filters.departureWindows.length > 0) {
+    for (const window of filters.departureWindows) {
+      params.append("departureWindows", window);
+    }
+    const offset = filters.utcOffsetMinutes?.trim();
+    if (offset) {
+      params.set("utcOffsetMinutes", offset);
+    }
+  }
   if (hasOriginCorridor(filters)) {
     params.set("originLat", filters.originLat!.trim());
     params.set("originLng", filters.originLng!.trim());
@@ -539,6 +563,19 @@ const AdFilterBar = ({
         key: "verifiedEmailOnly",
         label: t("ads.filter.verifiedEmailOnlyChip"),
         onDelete: () => removePatch({ verifiedEmailOnly: "" }),
+      });
+    }
+    for (const window of filters.departureWindows) {
+      chips.push({
+        key: `departureWindow-${window}`,
+        label: t(DEPARTURE_WINDOW_LABELS[window].chipKey),
+        onDelete: () => {
+          const nextWindows = filters.departureWindows.filter((item) => item !== window);
+          removePatch({
+            departureWindows: nextWindows,
+            utcOffsetMinutes: nextWindows.length > 0 ? filters.utcOffsetMinutes : "",
+          });
+        },
       });
     }
     if (hasCorridorFilters(filters)) {
@@ -889,6 +926,25 @@ const AdFilterBar = ({
                 </Grid>
               </Grid>
             </Collapse>
+
+            <Box sx={{ mt: 1.5 }}>
+              <DepartureTimeWindowChips
+                selected={filters.departureWindows}
+                onToggle={(window) => {
+                  const nextWindows = toggleDepartureWindow(filters.departureWindows, window);
+                  const nextOffset =
+                    nextWindows.length > 0
+                      ? filters.utcOffsetMinutes?.trim() || String(getLocalUtcOffsetMinutes())
+                      : "";
+                  applyDraft({
+                    ...draft,
+                    departureWindows: nextWindows,
+                    utcOffsetMinutes: nextOffset,
+                    page: 1,
+                  });
+                }}
+              />
+            </Box>
 
             {adType ? (
               <Box

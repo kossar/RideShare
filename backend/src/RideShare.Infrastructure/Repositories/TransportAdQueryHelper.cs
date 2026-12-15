@@ -169,10 +169,18 @@ internal static class TransportAdQueryHelper
         var effectiveMinSeats = isOfferCorridor
             ? filter.MinSeats ?? (filter.IncludeFull == true ? (int?)null : 1)
             : null;
+        var departureWindows = DepartureTimeWindowHelper.ParseDistinctWindows(filter.DepartureWindows);
+        var utcOffsetMinutes = filter.UtcOffsetMinutes;
 
         var matchedIds = new List<Guid>();
         foreach (var c in candidates)
         {
+            if (departureWindows.Count > 0
+                && !DepartureTimeWindowHelper.MatchesWindows(c.StartAt, departureWindows, utcOffsetMinutes))
+            {
+                continue;
+            }
+
             var matchesGeo = isOfferCorridor
                 ? MatchesOfferCorridor(c, filter, hasOrigin, hasDest, maxDetourKm)
                 : MatchesNeedCorridor(c, filter, hasOrigin, hasDest, maxDetourKm);
@@ -376,6 +384,35 @@ internal static class TransportAdQueryHelper
             PageSize = normalizedPageSize,
             TotalCount = totalCount
         };
+    }
+
+    public static IQueryable<T> ApplyDepartureWindowFilters<T>(
+        IQueryable<T> query,
+        AdFilterParams filter)
+        where T : class, IHasStartAt
+    {
+        var windows = DepartureTimeWindowHelper.ParseDistinctWindows(filter.DepartureWindows);
+        if (windows.Count == 0 || windows.Count == 4)
+        {
+            return query;
+        }
+
+        var hasNight = windows.Contains(EDepartureTimeWindow.Night);
+        var hasMorning = windows.Contains(EDepartureTimeWindow.Morning);
+        var hasAfternoon = windows.Contains(EDepartureTimeWindow.Afternoon);
+        var hasEvening = windows.Contains(EDepartureTimeWindow.Evening);
+        var offset = filter.UtcOffsetMinutes;
+
+        return query.Where(x =>
+            (hasNight && ((x.StartAt.Hour * 60 + x.StartAt.Minute + offset + DepartureTimeWindowHelper.MinutesPerDay) % DepartureTimeWindowHelper.MinutesPerDay) < 360)
+            || (hasMorning
+                && ((x.StartAt.Hour * 60 + x.StartAt.Minute + offset + DepartureTimeWindowHelper.MinutesPerDay) % DepartureTimeWindowHelper.MinutesPerDay) >= 360
+                && ((x.StartAt.Hour * 60 + x.StartAt.Minute + offset + DepartureTimeWindowHelper.MinutesPerDay) % DepartureTimeWindowHelper.MinutesPerDay) < 720)
+            || (hasAfternoon
+                && ((x.StartAt.Hour * 60 + x.StartAt.Minute + offset + DepartureTimeWindowHelper.MinutesPerDay) % DepartureTimeWindowHelper.MinutesPerDay) >= 720
+                && ((x.StartAt.Hour * 60 + x.StartAt.Minute + offset + DepartureTimeWindowHelper.MinutesPerDay) % DepartureTimeWindowHelper.MinutesPerDay) < 1080)
+            || (hasEvening
+                && ((x.StartAt.Hour * 60 + x.StartAt.Minute + offset + DepartureTimeWindowHelper.MinutesPerDay) % DepartureTimeWindowHelper.MinutesPerDay) >= 1080));
     }
 
     public static IQueryable<T> ApplyPreferenceFilters<T>(
