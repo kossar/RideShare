@@ -9,6 +9,7 @@ using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Identity;
 using RideShare.Application.DTOs.Location;
+using RideShare.Application.DTOs.Notification;
 using RideShare.Application.DTOs.Review;
 using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportNeed;
@@ -76,7 +77,7 @@ public class ReliabilityScorecardTests : IClassFixture<RideShareWebApplicationFa
             emailConfirmed: true);
         using var _s = subject;
 
-        var (other1, _) = await CreateUserClientAsync(
+        var (other1, other1Id) = await CreateUserClientAsync(
             factory,
             $"other1-{Guid.NewGuid():N}@rideshare.ee",
             "Peeter",
@@ -284,12 +285,17 @@ public class ReliabilityScorecardTests : IClassFixture<RideShareWebApplicationFa
 
             var cascadedTr = await db.Transports.SingleAsync(t => t.Id == cascadeMatch.Id);
             cascadedTr.Status.Should().Be(ETransportStatus.Cancelled);
-            cascadedTr.CancelledByUserId.Should().BeNull("system/ad-deletion cascade must not attribute fault to victim");
-            cascadedTr.CancelledAt.Should().BeNull();
-            cascadedTr.IsLateCancellation.Should().BeFalse();
+            cascadedTr.CancelledByUserId.Should().Be(other1Id, "ad-deletion cascade must attribute cancellation to listing owner, not victim");
+            cascadedTr.CancelledAt.Should().NotBeNull();
+            cascadedTr.IsLateCancellation.Should().BeTrue("deleting an offer <24h before departure with an accepted match is a late cancellation");
 
             await db.SaveChangesAsync();
         }
+
+        var other1Profile = await (await subject.GetAsync($"api/v1/Users/{other1Id}/public-profile"))
+            .Content.ReadFromJsonAsync<PublicUserProfileModel>();
+        other1Profile!.AcceptedCancellationCount.Should().Be(1);
+        other1Profile.LateCancellationCount.Should().Be(1);
 
         // Verify PublicUserProfileModel
         // Completed = 3 (2 driver + 1 passenger), Accepted cancellations all-time = 2 (1 recent late + 1 >90d old), NoShow = 0
@@ -434,5 +440,245 @@ public class ReliabilityScorecardTests : IClassFixture<RideShareWebApplicationFa
 
         var invalidMinRatingResp = await other1.GetAsync("api/v1/TransportOffers?minRating=5.5");
         invalidMinRatingResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task DeletingOfferOrRecurringSeries_RecordsLateCancellationAccountabilityReasonAndNotifications()
+    {
+        using var factory = _factory.WithWebHostBuilder(b =>
+            b.UseSetting("test_database_name", Guid.NewGuid().ToString()));
+
+        var (driverClient, driverId) = await CreateUserClientAsync(
+            factory,
+            $"del-drv-{Guid.NewGuid():N}@rideshare.ee",
+            "Jaan",
+            "Juhataja",
+            emailConfirmed: true);
+        using var _d = driverClient;
+
+        var (p1Client, p1Id) = await CreateUserClientAsync(
+            factory,
+            $"del-p1-{Guid.NewGuid():N}@rideshare.ee",
+            "Mari",
+            "Maasikas",
+            emailConfirmed: true);
+        using var _p1 = p1Client;
+
+        var (p2Client, p2Id) = await CreateUserClientAsync(
+            factory,
+            $"del-p2-{Guid.NewGuid():N}@rideshare.ee",
+            "Kalle",
+            "Kask",
+            emailConfirmed: true);
+        using var _p2 = p2Client;
+
+        // Seed 2 completed rides for driver so completion rate reaches threshold once cancellations occur
+        var completedOffer = await (await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "111VVV" },
+            AvailableSeatCount = 3,
+            Price = 12m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(3)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var comp1 = await (await p1Client.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{completedOffer!.Id}", new RequestForOfferRequest { PersonCount = 1, Price = 12m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await driverClient.PostAsync($"api/v1/Transports/{comp1!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var comp2 = await (await p2Client.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{completedOffer.Id}", new RequestForOfferRequest { PersonCount = 1, Price = 12m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await driverClient.PostAsync($"api/v1/Transports/{comp2!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var o = await db.TransportOffer.SingleAsync(x => x.Id == completedOffer.Id);
+            o.StartAt = DateTime.UtcNow.AddHours(-3);
+            (await db.Transports.SingleAsync(t => t.Id == comp1.Id)).Complete();
+            (await db.Transports.SingleAsync(t => t.Id == comp2.Id)).Complete();
+            await db.SaveChangesAsync();
+        }
+
+        // 1. Single offer <24h away: P1 Accepted, P2 Submitted -> delete with custom reason
+        var lateOffer = await (await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 2" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Pärnu", Address = "Rüütli 2" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "111VVV" },
+            AvailableSeatCount = 3,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddHours(6)
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+
+        var lateAccepted = await (await p1Client.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{lateOffer!.Id}", new RequestForOfferRequest { PersonCount = 1, Price = 10m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await driverClient.PostAsync($"api/v1/Transports/{lateAccepted!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var lateSubmitted = await (await p2Client.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{lateOffer.Id}", new RequestForOfferRequest { PersonCount = 1, Price = 10m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        // Verify /mine exposes ActiveMatchCount on TransportAdListModel
+        var myOffersPage = await driverClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportOffers/mine");
+        myOffersPage!.Items.Single(x => x.Id == lateOffer.Id).ActiveMatchCount.Should().Be(2);
+
+        // Over-long reason (>300 chars) is rejected with 400 ValidationProblemDetails
+        var invalidDeleteReq = new HttpRequestMessage(HttpMethod.Delete, $"api/v1/TransportOffers/{lateOffer.Id}")
+        {
+            Content = JsonContent.Create(new CancelTransportRequest { Reason = new string('x', 301) })
+        };
+        (await driverClient.SendAsync(invalidDeleteReq)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Valid delete with custom reason
+        var deleteOfferReq = new HttpRequestMessage(HttpMethod.Delete, $"api/v1/TransportOffers/{lateOffer.Id}")
+        {
+            Content = JsonContent.Create(new CancelTransportRequest { Reason = "Vehicle breakdown" })
+        };
+        (await driverClient.SendAsync(deleteOfferReq)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var acc = await db.Transports.AsNoTracking().SingleAsync(t => t.Id == lateAccepted.Id);
+            acc.Status.Should().Be(ETransportStatus.Cancelled);
+            acc.CancelledByUserId.Should().Be(driverId);
+            acc.CancelledAt.Should().NotBeNull();
+            acc.IsLateCancellation.Should().BeTrue();
+            acc.WasAccepted.Should().BeTrue();
+            acc.CancellationReason.Should().Be("Vehicle breakdown");
+
+            var sub = await db.Transports.AsNoTracking().SingleAsync(t => t.Id == lateSubmitted!.Id);
+            sub.Status.Should().Be(ETransportStatus.Cancelled);
+            sub.CancelledByUserId.Should().Be(driverId);
+            sub.CancelledAt.Should().NotBeNull();
+            sub.IsLateCancellation.Should().BeFalse("Submitted matches cannot be late cancellations");
+            sub.WasAccepted.Should().BeFalse();
+            sub.CancellationReason.Should().Be("Vehicle breakdown");
+        }
+
+        // Verify passengers received cancellation notification containing the driver's reason
+        var p1Notifs = await p1Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications");
+        p1Notifs!.Items.Should().Contain(n =>
+            n.RelatedTransportId == lateAccepted.Id
+            && n.Type == "MatchCancelled"
+            && n.Body.Contains("Vehicle breakdown", StringComparison.Ordinal));
+
+        // 2. Recurring offer series with mixed <24h and >24h occurrences -> delete schedule with reason
+        var occ1Start = DateTime.UtcNow.AddHours(8);
+        var occ2Start = DateTime.UtcNow.AddDays(5);
+        var seriesPrimary = await (await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 3" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 3" },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "111VVV" },
+            AvailableSeatCount = 3,
+            Price = 14m,
+            IsAd = true,
+            StartAt = occ1Start,
+            RecurrenceDates = [occ2Start],
+            ScheduleName = "Weekly commute"
+        })).Content.ReadFromJsonAsync<TransportOfferModel>();
+        var scheduleId = seriesPrimary!.ScheduleId!.Value;
+
+        var driverOffers = await driverClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportOffers/mine?pageSize=20");
+        var seriesItems = driverOffers!.Items.Where(i => i.ScheduleId == scheduleId).ToList();
+        seriesItems.Should().HaveCount(2);
+        var occ1Id = seriesItems.Single(i => i.Id == seriesPrimary.Id).Id;
+        var occ2Id = seriesItems.Single(i => i.Id != seriesPrimary.Id).Id;
+
+        var occ1Match = await (await p1Client.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{occ1Id}", new RequestForOfferRequest { PersonCount = 1, Price = 14m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await driverClient.PostAsync($"api/v1/Transports/{occ1Match!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var occ2Match = await (await p2Client.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{occ2Id}", new RequestForOfferRequest { PersonCount = 1, Price = 14m }))
+            .Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await driverClient.PostAsync($"api/v1/Transports/{occ2Match!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var deleteScheduleReq = new HttpRequestMessage(HttpMethod.Delete, $"api/v1/TransportOffers/schedule/{scheduleId}")
+        {
+            Content = JsonContent.Create(new CancelTransportRequest { Reason = "Trip series cancelled" })
+        };
+        (await driverClient.SendAsync(deleteScheduleReq)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var m1 = await db.Transports.AsNoTracking().SingleAsync(t => t.Id == occ1Match.Id);
+            m1.Status.Should().Be(ETransportStatus.Cancelled);
+            m1.CancelledByUserId.Should().Be(driverId);
+            m1.CancelledAt.Should().NotBeNull();
+            m1.IsLateCancellation.Should().BeTrue();
+            m1.CancellationReason.Should().Be("Trip series cancelled");
+
+            var m2 = await db.Transports.AsNoTracking().SingleAsync(t => t.Id == occ2Match.Id);
+            m2.Status.Should().Be(ETransportStatus.Cancelled);
+            m2.CancelledByUserId.Should().Be(driverId);
+            m2.CancelledAt.Should().NotBeNull();
+            m2.IsLateCancellation.Should().BeFalse();
+            m2.CancellationReason.Should().Be("Trip series cancelled");
+        }
+
+        // Driver scorecard: 2 completed + 3 accepted cancellations (lateAccepted + occ1Match + occ2Match), 2 late (lateAccepted + occ1Match)
+        // ReliableCompletionRatePercent = 2 / (2 + 3) * 100 = 40.0
+        var driverProfile = await p1Client.GetFromJsonAsync<PublicUserProfileModel>($"api/v1/Users/{driverId}/public-profile");
+        driverProfile!.CompletedRidesCount.Should().Be(2);
+        driverProfile.AcceptedCancellationCount.Should().Be(3);
+        driverProfile.LateCancellationCount.Should().Be(2);
+        driverProfile.ReliableCompletionRatePercent.Should().Be(40.0);
+
+        // Victims (P1 and P2) must not be penalized
+        var p1Profile = await driverClient.GetFromJsonAsync<PublicUserProfileModel>($"api/v1/Users/{p1Id}/public-profile");
+        p1Profile!.AcceptedCancellationCount.Should().Be(0);
+        p1Profile.LateCancellationCount.Should().Be(0);
+        var p2Profile = await driverClient.GetFromJsonAsync<PublicUserProfileModel>($"api/v1/Users/{p2Id}/public-profile");
+        p2Profile!.AcceptedCancellationCount.Should().Be(0);
+        p2Profile.LateCancellationCount.Should().Be(0);
+
+        // 3. TransportNeed delete with optional reason + <24h accepted match accountability
+        var need = await (await p1Client.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Riia 10" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tallinn", Address = "Viru 10" },
+            PersonCount = 1,
+            Price = 15m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddHours(5)
+        })).Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        var needOffer = await (await driverClient.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need!.Id}", new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel { Make = "Volvo", Model = "V60", Number = "111VVV" },
+            AvailableSeatCount = 2,
+            Price = 15m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+        (await p1Client.PostAsync($"api/v1/Transports/{needOffer!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var myNeedsPage = await p1Client.GetFromJsonAsync<PagedResult<TransportAdListModel>>("api/v1/TransportNeeds/mine");
+        myNeedsPage!.Items.Single(x => x.Id == need.Id).ActiveMatchCount.Should().Be(1);
+
+        var deleteNeedReq = new HttpRequestMessage(HttpMethod.Delete, $"api/v1/TransportNeeds/{need.Id}")
+        {
+            Content = JsonContent.Create(new CancelTransportRequest { Reason = "Plans changed" })
+        };
+        (await p1Client.SendAsync(deleteNeedReq)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var m = await db.Transports.AsNoTracking().SingleAsync(t => t.Id == needOffer.Id);
+            m.Status.Should().Be(ETransportStatus.Cancelled);
+            m.CancelledByUserId.Should().Be(p1Id);
+            m.CancelledAt.Should().NotBeNull();
+            m.IsLateCancellation.Should().BeTrue();
+            m.CancellationReason.Should().Be("Plans changed");
+        }
+
+        var driverNotifs = await driverClient.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications");
+        driverNotifs!.Items.Should().Contain(n =>
+            n.RelatedTransportId == needOffer.Id
+            && n.Type == "MatchCancelled"
+            && n.Body.Contains("Plans changed", StringComparison.Ordinal));
     }
 }

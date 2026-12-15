@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Transport;
 using RideShare.Application.DTOs.TransportOffer;
 using RideShare.Application.Helpers;
 using RideShare.Application.Interfaces;
@@ -702,7 +703,14 @@ public class TransportOfferService : ITransportOfferService
         }
     }
 
-    public async Task<ServiceResult> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    public Task<ServiceResult> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) =>
+        DeleteAsync(id, userId, request: null, cancellationToken);
+
+    public async Task<ServiceResult> DeleteAsync(
+        Guid id,
+        Guid userId,
+        CancelTransportRequest? request,
+        CancellationToken cancellationToken = default)
     {
         var deleteState = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
@@ -737,6 +745,9 @@ public class TransportOfferService : ITransportOfferService
                 offer.UserId,
                 "Ride listing was deleted by its owner.",
                 "the listing was deleted by its owner.",
+                cancelledAtUtc: utcNow,
+                customCancellationReason: request?.Reason,
+                attributeToOwner: true,
                 ct);
 
             if (offer.StopLocations != null && offer.StopLocations.Count > 0)
@@ -757,7 +768,14 @@ public class TransportOfferService : ITransportOfferService
         return deleteState.Result;
     }
 
-    public async Task<ServiceResult> DeleteScheduleAsync(Guid scheduleId, Guid userId, CancellationToken cancellationToken = default)
+    public Task<ServiceResult> DeleteScheduleAsync(Guid scheduleId, Guid userId, CancellationToken cancellationToken = default) =>
+        DeleteScheduleAsync(scheduleId, userId, request: null, cancellationToken);
+
+    public async Task<ServiceResult> DeleteScheduleAsync(
+        Guid scheduleId,
+        Guid userId,
+        CancelTransportRequest? request,
+        CancellationToken cancellationToken = default)
     {
         if (scheduleId == Guid.Empty)
         {
@@ -797,6 +815,9 @@ public class TransportOfferService : ITransportOfferService
                 userId,
                 "Recurring ride listing was deleted by its owner.",
                 "the listing was deleted by its owner.",
+                cancelledAtUtc: utcNow,
+                customCancellationReason: request?.Reason,
+                attributeToOwner: true,
                 ct);
 
             foreach (var offer in activeOffers)

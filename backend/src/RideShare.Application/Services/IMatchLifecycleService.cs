@@ -19,6 +19,22 @@ public interface IMatchLifecycleService
         string notificationBodyReason,
         CancellationToken cancellationToken = default);
 
+    Task<MatchCascadeResult> CancelMatchesForDeletedAdAsync(
+        IReadOnlyCollection<ActiveMatchCascadeInfo> activeMatches,
+        Guid ownerUserId,
+        string cancellationReason,
+        string notificationBodyReason,
+        DateTime? cancelledAtUtc,
+        string? customCancellationReason = null,
+        bool attributeToOwner = true,
+        CancellationToken cancellationToken = default) =>
+        CancelMatchesForDeletedAdAsync(
+            activeMatches,
+            ownerUserId,
+            cancellationReason,
+            notificationBodyReason,
+            cancellationToken);
+
     Task<MatchCascadeResult> CancelActiveMatchesAndFutureAdsForUserAsync(
         Guid userId,
         DateTime utcNow,

@@ -18,15 +18,11 @@ import { Controller, useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { type CancelMatchFormValues, createCancelMatchSchema } from "../../validation/schemas";
 
-const MAX_CANCEL_REASON_LENGTH = 300;
+export const MAX_CANCEL_REASON_LENGTH = 300;
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 
-export function isLateCancellation(
-  status?: string | null,
-  startAt?: string | null,
-  nowMs = Date.now()
-): boolean {
-  if (status !== "Accepted" || !startAt) {
+export function isDepartureWithin24Hours(startAt?: string | null, nowMs = Date.now()): boolean {
+  if (!startAt) {
     return false;
   }
   const departureMs = new Date(startAt).getTime();
@@ -35,6 +31,17 @@ export function isLateCancellation(
   }
   const remainingMs = departureMs - nowMs;
   return remainingMs >= 0 && remainingMs < TWENTY_FOUR_HOURS_MS;
+}
+
+export function isLateCancellation(
+  status?: string | null,
+  startAt?: string | null,
+  nowMs = Date.now()
+): boolean {
+  if (status !== "Accepted") {
+    return false;
+  }
+  return isDepartureWithin24Hours(startAt, nowMs);
 }
 
 export interface CancelMatchDialogProps {

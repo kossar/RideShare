@@ -699,4 +699,124 @@ describe("MyAds history & reschedule flow", () => {
     expect(await screen.findByText("Sarja ei leitud")).toBeInTheDocument();
     expect(screen.getByText(/Tartu → Tallinn/)).toBeInTheDocument();
   });
+
+  it("shows <24h warning and optional reason input when deleting a series with imminent active matches", async () => {
+    const user = userEvent.setup();
+    const soonDate = new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString();
+    const laterDate = new Date(Date.now() + 5 * 86_400_000).toISOString();
+
+    vi.spyOn(BaseService, "getPaged").mockImplementation(async (endpoint) => {
+      if (endpoint.includes("TransportOffers/mine") && endpoint.includes("status=active")) {
+        return {
+          ok: true,
+          statusCode: 200,
+          data: {
+            items: [
+              {
+                id: "offer-series-soon",
+                startLocationCity: "Tallinn",
+                destinationLocationCity: "Tartu",
+                personSeatCount: 3,
+                remainingSeatCount: 2,
+                price: 15,
+                isTransportNeed: false,
+                startAt: soonDate,
+                createdAt: soonDate,
+                scheduleId: "sched-soon-1",
+                scheduleName: "Töösõit",
+                userCanView: true,
+                posterEmailConfirmed: true,
+                posterReviewCount: 0,
+                driverCompletedRidesCount: 0,
+                passengerCompletedRidesCount: 0,
+                acceptedCancellationCount: 0,
+                lateCancellationCount: 0,
+                instantBookEnabled: false,
+                instantBookVerifiedOnly: false,
+                pendingRequestCount: 0,
+                activeMatchCount: 1,
+                unreadMessageCount: 0,
+              },
+              {
+                id: "offer-series-later",
+                startLocationCity: "Tallinn",
+                destinationLocationCity: "Tartu",
+                personSeatCount: 3,
+                remainingSeatCount: 3,
+                price: 15,
+                isTransportNeed: false,
+                startAt: laterDate,
+                createdAt: soonDate,
+                scheduleId: "sched-soon-1",
+                scheduleName: "Töösõit",
+                userCanView: true,
+                posterEmailConfirmed: true,
+                posterReviewCount: 0,
+                driverCompletedRidesCount: 0,
+                passengerCompletedRidesCount: 0,
+                acceptedCancellationCount: 0,
+                lateCancellationCount: 0,
+                instantBookEnabled: false,
+                instantBookVerifiedOnly: false,
+                pendingRequestCount: 0,
+                activeMatchCount: 0,
+                unreadMessageCount: 0,
+              },
+            ],
+            page: 1,
+            pageSize: 50,
+            totalCount: 2,
+            totalPages: 1,
+          },
+        };
+      }
+      return {
+        ok: true,
+        statusCode: 200,
+        data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+      };
+    });
+
+    const deleteSpy = vi.spyOn(BaseService, "deleteResource").mockResolvedValue({
+      ok: true,
+      statusCode: 204,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/my-ads"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <MyAds />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const moreButtons = await screen.findAllByRole("button", { name: /Rohkem tegevusi/i });
+    await user.click(moreButtons[0]);
+    await user.click(await screen.findByRole("menuitem", { name: /Kustuta kogu sari/i }));
+
+    expect(
+      await screen.findByText(/Väljumiseni on jäänud vähem kui 24 tundi/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Selles sarjas tühistatakse 1 eelseisev aktiivne sõidubroneering/i)
+    ).toBeInTheDocument();
+
+    const reasonInput = screen.getByLabelText(/Tühistamise põhjus/i);
+    await user.type(reasonInput, "Graafik muutus");
+    await user.click(screen.getByRole("button", { name: /^Kustuta$/i }));
+
+    await waitFor(() => {
+      expect(deleteSpy).toHaveBeenCalledWith(
+        "TransportOffers/schedule/sched-soon-1",
+        "jwt-123",
+        undefined,
+        { reason: "Graafik muutus" }
+      );
+    });
+  });
 });

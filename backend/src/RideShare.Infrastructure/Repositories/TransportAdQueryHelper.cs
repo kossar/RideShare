@@ -463,23 +463,33 @@ internal static class TransportAdQueryHelper
 
         var adIds = items.Select(i => i.Id).Distinct().ToList();
 
-        var pendingRows = await (isNeed
+        var matchCounts = await (isNeed
             ? dbContext.Transports.AsNoTracking()
                 .Where(t => !t.IsDeleted
                             && adIds.Contains(t.TransportNeedId)
-                            && t.Status == ETransportStatus.Submitted
+                            && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted)
                             && t.TransportOffer != null
                             && !t.TransportOffer.IsDeleted)
                 .GroupBy(t => t.TransportNeedId)
-                .Select(g => new { AdId = g.Key, Count = g.Count() })
+                .Select(g => new
+                {
+                    AdId = g.Key,
+                    PendingCount = g.Sum(t => t.Status == ETransportStatus.Submitted ? 1 : 0),
+                    ActiveCount = g.Count()
+                })
             : dbContext.Transports.AsNoTracking()
                 .Where(t => !t.IsDeleted
                             && adIds.Contains(t.TransportOfferId)
-                            && t.Status == ETransportStatus.Submitted
+                            && (t.Status == ETransportStatus.Submitted || t.Status == ETransportStatus.Accepted)
                             && t.TransportNeed != null
                             && !t.TransportNeed.IsDeleted)
                 .GroupBy(t => t.TransportOfferId)
-                .Select(g => new { AdId = g.Key, Count = g.Count() }))
+                .Select(g => new
+                {
+                    AdId = g.Key,
+                    PendingCount = g.Sum(t => t.Status == ETransportStatus.Submitted ? 1 : 0),
+                    ActiveCount = g.Count()
+                }))
             .ToListAsync(cancellationToken);
 
         var unreadRows = await (isNeed
@@ -503,12 +513,20 @@ internal static class TransportAdQueryHelper
                 .Select(g => new { AdId = g.Key, Count = g.Count() }))
             .ToListAsync(cancellationToken);
 
-        var pendingByAdId = pendingRows.ToDictionary(r => r.AdId, r => r.Count);
+        var matchCountsByAdId = matchCounts.ToDictionary(r => r.AdId);
         var unreadByAdId = unreadRows.ToDictionary(r => r.AdId, r => r.Count);
 
         foreach (var item in items)
         {
-            item.PendingRequestCount = pendingByAdId.GetValueOrDefault(item.Id);
+            if (matchCountsByAdId.TryGetValue(item.Id, out var counts))
+            {
+                item.PendingRequestCount = counts.PendingCount;
+                item.ActiveMatchCount = counts.ActiveCount;
+            }
+            else
+            {
+                item.ActiveMatchCount = 0;
+            }
             item.UnreadMessageCount = unreadByAdId.GetValueOrDefault(item.Id);
         }
     }

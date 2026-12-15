@@ -73,7 +73,9 @@ public sealed record ActiveMatchCascadeInfo(
     string OriginCity,
     string DestinationCity,
     ActiveMatchParticipantInfo Passenger,
-    ActiveMatchParticipantInfo Driver);
+    ActiveMatchParticipantInfo Driver,
+    ETransportStatus Status = ETransportStatus.Submitted,
+    DateTime StartAt = default);
 
 public sealed record OfferBroadcastInfo(
     Guid OfferId,
@@ -407,6 +409,16 @@ public interface ITransportRepository
         IReadOnlyCollection<ETransportStatus> allowedStatuses,
         string cancellationReason,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlySet<Guid>> CancelMatchesAsync(
+        IReadOnlyCollection<Guid> transportIds,
+        IReadOnlyCollection<ETransportStatus> allowedStatuses,
+        string cancellationReason,
+        Guid? cancelledByUserId,
+        DateTime? cancelledAtUtc,
+        IReadOnlyCollection<Guid>? lateCancellationTransportIds = null,
+        CancellationToken cancellationToken = default) =>
+        CancelMatchesAsync(transportIds, allowedStatuses, cancellationReason, cancellationToken);
 
     Task<IReadOnlyList<ActiveMatchCascadeInfo>> GetSubmittedMatchInfosBetweenUsersAsync(
         Guid userAId,

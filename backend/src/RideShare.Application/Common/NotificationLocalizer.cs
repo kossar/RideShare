@@ -406,6 +406,7 @@ public static class NotificationLocalizer
         var hasRoute = !string.IsNullOrWhiteSpace(origin) && !string.IsNullOrWhiteSpace(dest);
         var reasonKey = p.GetValueOrDefault("reasonKey");
         var fallbackReason = p.GetValueOrDefault("reason") ?? string.Empty;
+        var ownerReason = p.GetValueOrDefault("ownerReason")?.Trim();
 
         if (isEstonian)
         {
@@ -418,7 +419,10 @@ public static class NotificationLocalizer
                 "accountLockedByModeration" => "teise osapoole konto peatati modereerimise käigus.",
                 _ => fallbackReason
             };
-            return ("Sõit tühistatud", $"Sinu sõit ({route}) tühistati, kuna {reason}");
+            var ownerReasonSuffix = string.IsNullOrWhiteSpace(ownerReason)
+                ? string.Empty
+                : $" Põhjus: {ownerReason}";
+            return ("Sõit tühistatud", $"Sinu sõit ({route}) tühistati, kuna {reason}{ownerReasonSuffix}");
         }
         else
         {
@@ -431,7 +435,10 @@ public static class NotificationLocalizer
                 "accountLockedByModeration" => "the other participant's account was suspended by moderation.",
                 _ => fallbackReason
             };
-            return ("Ride match cancelled", $"Your ride match ({route}) was cancelled because {reason}");
+            var ownerReasonSuffix = string.IsNullOrWhiteSpace(ownerReason)
+                ? string.Empty
+                : $" Reason: {ownerReason}";
+            return ("Ride match cancelled", $"Your ride match ({route}) was cancelled because {reason}{ownerReasonSuffix}");
         }
     }
 
