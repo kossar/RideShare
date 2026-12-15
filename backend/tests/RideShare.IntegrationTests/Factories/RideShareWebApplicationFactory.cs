@@ -21,6 +21,9 @@ namespace RideShare.IntegrationTests.Factories;
 public class RideShareWebApplicationFactory : WebApplicationFactory<Program>
 {
     private readonly ConcurrentBag<(string AdminConnectionString, string DatabaseName)> _postgresDatabases = [];
+    private readonly string _testUploadsPath = Path.Combine(
+        Path.GetTempPath(),
+        $"rideshare-test-uploads-{Guid.NewGuid():N}");
 
     protected virtual bool ConfigureDefaultCors => true;
 
@@ -40,6 +43,9 @@ public class RideShareWebApplicationFactory : WebApplicationFactory<Program>
             builder.UseSetting("Cors:AllowedOrigins:0", "http://localhost:3000");
         }
         builder.UseSetting("RateLimiting:Enabled", "false");
+        builder.UseSetting("FileStorage:Provider", "Local");
+        builder.UseSetting("FileStorage:LocalPath", _testUploadsPath);
+        builder.UseSetting("FileStorage:PublicBaseUrl", "/api/uploads");
 
         var basePostgresConnection =
             Environment.GetEnvironmentVariable("TEST_POSTGRES_CONNECTION") ??
@@ -109,6 +115,7 @@ public class RideShareWebApplicationFactory : WebApplicationFactory<Program>
         if (disposing)
         {
             DropPostgresDatabases();
+            CleanupTestUploads();
         }
     }
 
@@ -116,7 +123,27 @@ public class RideShareWebApplicationFactory : WebApplicationFactory<Program>
     {
         await base.DisposeAsync();
         DropPostgresDatabases();
+        CleanupTestUploads();
         GC.SuppressFinalize(this);
+    }
+
+    private void CleanupTestUploads()
+    {
+        try
+        {
+            if (Directory.Exists(_testUploadsPath))
+            {
+                Directory.Delete(_testUploadsPath, recursive: true);
+            }
+        }
+        catch (IOException)
+        {
+            // Best-effort cleanup of ephemeral test upload directory
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Best-effort cleanup of ephemeral test upload directory
+        }
     }
 
     private static void CreatePostgresDatabase(string adminConnectionString, string databaseName)

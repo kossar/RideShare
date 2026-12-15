@@ -1,6 +1,5 @@
 import ArrowForwardRoundedIcon from "@mui/icons-material/ArrowForwardRounded";
 import DirectionsCarRoundedIcon from "@mui/icons-material/DirectionsCarRounded";
-import PersonOutlineRoundedIcon from "@mui/icons-material/PersonOutlineRounded";
 import PersonSearchRoundedIcon from "@mui/icons-material/PersonSearchRounded";
 import RouteRoundedIcon from "@mui/icons-material/RouteRounded";
 import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
@@ -18,6 +17,7 @@ import {
 } from "../../helpers/routeMetrics";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
+import UserAvatar from "../common/UserAvatar";
 import RatingBadge from "../reviews/RatingBadge";
 import ReliabilityBadges from "../reviews/ReliabilityBadges";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
@@ -264,8 +264,12 @@ const CardContainer = (props: ITransportAdCardProps) => {
                 sx={{ mt: 0.75 }}
               >
                 {posterFirstName ? (
-                  <Stack direction="row" alignItems="center" spacing={0.5}>
-                    <PersonOutlineRoundedIcon fontSize="small" aria-hidden="true" />
+                  <Stack direction="row" alignItems="center" spacing={0.75}>
+                    <UserAvatar
+                      firstName={posterFirstName}
+                      avatarUrl={props.transportAd.posterAvatarUrl}
+                      size={24}
+                    />
                     <Typography variant="body2" color="text.secondary">
                       {posterFirstName}
                     </Typography>

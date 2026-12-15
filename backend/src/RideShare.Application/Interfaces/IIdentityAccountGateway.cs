@@ -19,7 +19,8 @@ public sealed record AccountUserInfo(
     DateTime CreatedAt,
     bool EmailConfirmed,
     bool IsDeleted,
-    DateTime? NoShowCooldownUntilUtc);
+    DateTime? NoShowCooldownUntilUtc,
+    string? AvatarUrl = null);
 
 public sealed record RegisterAccountInput(
     string Email,
@@ -43,6 +44,9 @@ public sealed record UpdateIdentityProfileOutcome(
     AccountUserInfo User,
     bool EmailChanged,
     bool SecurityStampRotated);
+
+public sealed record UpdateAvatarUrlOutcome(
+    string? PreviousAvatarUrl);
 
 /// <summary>
 /// Abstracts ASP.NET Core Identity user, sign-in, password, and token operations for Application services.
@@ -83,6 +87,11 @@ public interface IIdentityAccountGateway
         DateTime modifiedAtUtc,
         CancellationToken cancellationToken = default);
     Task<IReadOnlyList<string>> GetRolesAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task<ServiceResult<UpdateAvatarUrlOutcome>> UpdateAvatarUrlAsync(
+        Guid userId,
+        string? avatarUrl,
+        DateTime modifiedAtUtc,
+        CancellationToken cancellationToken = default);
     Task<ServiceResult> SoftDeleteAndAnonymizeAsync(
         Guid userId,
         string anonymizedEmail,

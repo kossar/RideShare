@@ -7,6 +7,7 @@ public class PublicUserProfileModel
 {
     public Guid Id { get; set; }
     public string FirstName { get; set; } = default!;
+    public string? AvatarUrl { get; set; }
     public DateTime MemberSince { get; set; }
     public bool EmailConfirmed { get; set; }
     public int CompletedRidesCount { get; set; }

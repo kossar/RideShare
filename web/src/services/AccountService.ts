@@ -1,5 +1,6 @@
 import type {
   AccountDataExportModel,
+  AvatarResponse,
   BlockedUserModel,
   ChangePasswordRequest,
   ConfirmEmailRequest,
@@ -17,6 +18,7 @@ import type {
   UserProfileResponse,
 } from "../api/types";
 import {
+  CAccountAvatar,
   CAccountBlocks,
   CAccountExportData,
   CAccountSessions,
@@ -116,6 +118,20 @@ export abstract class AccountService {
 
   static async deleteProfile(jwt: string): Promise<IFetchResponse<void>> {
     return BaseService.deleteResource<void>(CProfile, jwt);
+  }
+
+  static async uploadAvatar(
+    file: File,
+    jwt: string,
+    signal?: AbortSignal
+  ): Promise<IFetchResponse<AvatarResponse>> {
+    const formData = new FormData();
+    formData.append("file", file);
+    return BaseService.postForm<AvatarResponse>(CAccountAvatar, formData, jwt, signal);
+  }
+
+  static async deleteAvatar(jwt: string): Promise<IFetchResponse<void>> {
+    return BaseService.deleteResource<void>(CAccountAvatar, jwt);
   }
 
   static async changePassword(

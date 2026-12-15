@@ -8,7 +8,6 @@ import StarIcon from "@mui/icons-material/StarRounded";
 import VerifiedUserIcon from "@mui/icons-material/VerifiedUserOutlined";
 import {
   Alert,
-  Avatar,
   Box,
   Button,
   Card,
@@ -27,6 +26,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
 import type { PublicUserProfileModel } from "../../api/types";
 import ReportDialog from "../../components/moderation/ReportDialog";
+import UserAvatar from "../../components/common/UserAvatar";
 import RatingBadge from "../../components/reviews/RatingBadge";
 import ReviewCard from "../../components/reviews/ReviewCard";
 import {
@@ -121,7 +121,6 @@ const PublicProfile = () => {
   const reviews = profile?.recentReviews?.items ?? [];
   const totalPages = profile?.recentReviews?.totalPages ?? 0;
   const totalReviews = profile?.reviewCount ?? profile?.recentReviews?.totalCount ?? 0;
-  const displayInitial = profile?.firstName?.trim().charAt(0).toUpperCase() || "?";
 
   return (
     <Container maxWidth="md" sx={{ my: 4 }}>
@@ -170,18 +169,7 @@ const PublicProfile = () => {
                 alignItems={{ xs: "flex-start", sm: "center" }}
                 sx={{ mb: 3 }}
               >
-                <Avatar
-                  sx={{
-                    width: 56,
-                    height: 56,
-                    bgcolor: "primary.main",
-                    color: "primary.contrastText",
-                    fontSize: "1.5rem",
-                    fontWeight: 700,
-                  }}
-                >
-                  {displayInitial}
-                </Avatar>
+                <UserAvatar firstName={profile.firstName} avatarUrl={profile.avatarUrl} size={56} />
                 <Box>
                   <Typography variant="h4" component="h1" gutterBottom sx={{ mb: 0.5 }}>
                     {profile.firstName}

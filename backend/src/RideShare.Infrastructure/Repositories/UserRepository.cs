@@ -29,7 +29,8 @@ public class UserRepository : IUserRepository
                 u.Id,
                 u.FirstName,
                 u.CreatedAt,
-                u.EmailConfirmed))
+                u.EmailConfirmed,
+                u.AvatarUrl))
             .FirstOrDefaultAsync(cancellationToken);
     }
 

@@ -69,6 +69,7 @@ public class UserProfileService : IUserProfileService
         {
             Id = userInfo.Id,
             FirstName = userInfo.FirstName,
+            AvatarUrl = userInfo.AvatarUrl,
             MemberSince = userInfo.CreatedAt,
             EmailConfirmed = userInfo.EmailConfirmed,
             CompletedRidesCount = completedRidesCount,

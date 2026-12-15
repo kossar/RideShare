@@ -1092,4 +1092,94 @@ describe("Profile page", () => {
       screen.queryByText(/Ajutine broneerimis- ja kuulutamispiirang/i)
     ).not.toBeInTheDocument();
   });
+
+  it("supports uploading and removing profile avatar with validation and initials fallback", async () => {
+    const user = userEvent.setup({ applyAccept: false });
+
+    vi.spyOn(AccountService, "getProfile").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        id: "user-1",
+        firstName: "Mari",
+        lastName: "Tamm",
+        email: "mari@rideshare.ee",
+        avatarUrl: null,
+        createdAt: "2026-01-01T00:00:00Z",
+        emailConfirmed: true,
+        reviewCount: 0,
+        upcomingMatchCount: 0,
+        roles: [],
+      },
+    });
+    const uploadSpy = vi.spyOn(AccountService, "uploadAvatar").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { avatarUrl: "/api/uploads/avatars/mari-1.webp" },
+    });
+    const deleteSpy = vi.spyOn(AccountService, "deleteAvatar").mockResolvedValue({
+      ok: true,
+      statusCode: 204,
+    });
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Mari", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <Profile />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    // Initials fallback is shown when avatarUrl is null and Remove button is hidden
+    expect(await screen.findByText("MT")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Eemalda pilt/i })).not.toBeInTheDocument();
+
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(fileInput).not.toBeNull();
+
+    // Reject invalid MIME type client-side without calling API
+    const badMimeFile = new File(["not-image"], "notes.txt", { type: "text/plain" });
+    await user.upload(fileInput, badMimeFile);
+    expect(
+      await screen.findByText(/Palun vali JPEG-, PNG- või WebP-vormingus pilt/i)
+    ).toBeInTheDocument();
+    expect(uploadSpy).not.toHaveBeenCalled();
+
+    // Reject oversized (> 2 MB) file client-side
+    const bigBytes = new Uint8Array(2 * 1024 * 1024 + 10);
+    const bigFile = new File([bigBytes], "huge.jpg", { type: "image/jpeg" });
+    await user.upload(fileInput, bigFile);
+    expect(await screen.findByText(/Profiilipilt võib olla kuni 2 MB/i)).toBeInTheDocument();
+    expect(uploadSpy).not.toHaveBeenCalled();
+
+    // Valid image upload succeeds and displays avatar image + Remove button
+    const validFile = new File([new Uint8Array([0xff, 0xd8, 0xff])], "avatar.jpg", {
+      type: "image/jpeg",
+    });
+    await user.upload(fileInput, validFile);
+
+    await waitFor(() => {
+      expect(uploadSpy).toHaveBeenCalledWith(validFile, "jwt-123");
+    });
+    expect(await screen.findByText(/Profiilipilt on uuendatud/i)).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Mari Tamm" })).toHaveAttribute(
+      "src",
+      expect.stringContaining("/api/uploads/avatars/mari-1.webp")
+    );
+
+    // Removing avatar clears image back to initials fallback
+    const removeBtn = await screen.findByRole("button", { name: /Eemalda pilt/i });
+    await user.click(removeBtn);
+
+    await waitFor(() => {
+      expect(deleteSpy).toHaveBeenCalledWith("jwt-123");
+    });
+    expect(await screen.findByText(/Profiilipilt on eemaldatud/i)).toBeInTheDocument();
+    expect(screen.getByText("MT")).toBeInTheDocument();
+  });
 });

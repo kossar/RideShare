@@ -2148,6 +2148,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 {
                     FirstName = t.User.FirstName,
                     LastName = t.User.LastName,
+                    AvatarUrl = t.User.AvatarUrl,
                     Email = t.Status == ETransportStatus.Accepted || t.Status == ETransportStatus.Completed
                         ? t.User.Email
                         : null,

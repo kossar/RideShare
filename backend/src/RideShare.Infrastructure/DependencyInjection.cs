@@ -55,6 +55,22 @@ public static class DependencyInjection
         services.AddSingleton<QueuedEmailSender>();
         services.AddSingleton<IEmailSender>(sp => sp.GetRequiredService<QueuedEmailSender>());
 
+        services.AddOptions<FileStorageOptions>()
+            .Bind(configuration.GetSection(FileStorageOptions.SectionName));
+        var fileStorageProvider = configuration[$"{FileStorageOptions.SectionName}:Provider"];
+        if (string.IsNullOrWhiteSpace(fileStorageProvider)
+            || string.Equals(fileStorageProvider.Trim(), FileStorageOptions.LocalProvider, StringComparison.OrdinalIgnoreCase))
+        {
+            services.AddSingleton<IFileStorageService, LocalFileStorageService>();
+        }
+        else
+        {
+            throw new InvalidOperationException(
+                $"Unsupported FileStorage:Provider '{fileStorageProvider}'. Supported providers: {FileStorageOptions.LocalProvider}.");
+        }
+
+        services.AddSingleton<IAvatarImageProcessor, SkiaAvatarImageProcessor>();
+
         services.TryAddSingleton(TimeProvider.System);
         services.AddOptions<PushNotificationsOptions>()
             .Bind(configuration.GetSection(PushNotificationsOptions.SectionName))

@@ -217,7 +217,12 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
         AssertNullable(schemas, "RideShare.Application.DTOs.TransportNeed.TransportNeedModel", "poster", expectedNullable: true);
         AssertNullable(schemas, "RideShare.Application.DTOs.TransportOffer.TransportOfferModel", "poster", expectedNullable: true);
         AssertNullable(schemas, "RideShare.Application.DTOs.Ad.PosterContactModel", "lastName", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Ad.PosterContactModel", "avatarUrl", expectedNullable: true);
         AssertNullable(schemas, "RideShare.Application.DTOs.Ad.PosterContactModel", "email", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Identity.UserProfile", "avatarUrl", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Identity.PublicUserProfileModel", "avatarUrl", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Ad.TransportAdListModel", "posterAvatarUrl", expectedNullable: true);
+        AssertNullable(schemas, "RideShare.Application.DTOs.Identity.AvatarResponse", "avatarUrl", expectedNullable: false);
         AssertNullable(schemas, "RideShare.Application.DTOs.Location.CreateUpdateLocationModel", "address", expectedNullable: false);
         AssertNullable(schemas, "RideShare.Application.DTOs.Location.LocationModel", "address", expectedNullable: false);
         AssertNullable(schemas, "RideShare.Application.DTOs.Location.MaskedLocationModel", "address", expectedNullable: true);

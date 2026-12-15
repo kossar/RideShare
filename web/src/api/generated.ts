@@ -161,6 +161,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/Account/Avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Uploads or replaces the authenticated user's profile avatar image (JPEG, PNG, or WebP, max 2 MB). */
+        post: operations["Account_UploadAvatar"];
+        /** Removes the authenticated user's profile avatar image. */
+        delete: operations["Account_DeleteAvatar"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/Account/ChangePassword": {
         parameters: {
             query?: never;
@@ -1389,6 +1407,7 @@ export interface components {
         "RideShare.Application.DTOs.Ad.PosterContactModel": {
             firstName: string;
             lastName?: string | null;
+            avatarUrl?: string | null;
             email?: string | null;
             phoneNumber?: string | null;
             contactUnlocked: boolean;
@@ -1448,6 +1467,7 @@ export interface components {
             scheduleName?: string | null;
             userCanView: boolean;
             posterFirstName?: string | null;
+            posterAvatarUrl?: string | null;
             posterEmailConfirmed: boolean;
             /** Format: double */
             posterAverageRating?: number | null;
@@ -1755,6 +1775,9 @@ export interface components {
             reviews: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedReviewModel"][];
             notifications: components["schemas"]["RideShare.Application.DTOs.Identity.ExportedNotificationModel"][];
         };
+        "RideShare.Application.DTOs.Identity.AvatarResponse": {
+            avatarUrl: string;
+        };
         "RideShare.Application.DTOs.Identity.BlockedUserModel": {
             /** Format: uuid */
             id: string;
@@ -1849,6 +1872,7 @@ export interface components {
             lastName: string;
             email: string;
             phoneNumber?: string | null;
+            avatarUrl?: string | null;
             emailConfirmed: boolean;
             /** Format: date-time */
             createdAt: string;
@@ -1962,6 +1986,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             firstName: string;
+            avatarUrl?: string | null;
             /** Format: date-time */
             memberSince: string;
             emailConfirmed: boolean;
@@ -2033,6 +2058,7 @@ export interface components {
             email: string;
             phoneNumber?: string | null;
             preferredLocale?: string | null;
+            avatarUrl?: string | null;
             /** Format: date-time */
             createdAt: string;
             emailConfirmed: boolean;
@@ -2662,6 +2688,7 @@ export interface components {
             /** Format: uuid */
             userId: string;
             firstName: string;
+            avatarUrl?: string | null;
             emailConfirmed: boolean;
             /** Format: double */
             averageRating?: number | null;
@@ -3394,6 +3421,105 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
                 };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+        };
+    };
+    Account_UploadAvatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.Identity.AvatarResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+        };
+    };
+    Account_DeleteAvatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Unauthorized */
             401: {

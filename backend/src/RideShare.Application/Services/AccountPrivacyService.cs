@@ -13,6 +13,7 @@ public sealed class AccountPrivacyService : IAccountPrivacyService
     private readonly IUnitOfWork _unitOfWork;
     private readonly ISessionRevocationService _sessionRevocationService;
     private readonly IMatchLifecycleService? _matchLifecycleService;
+    private readonly IFileStorageService? _fileStorageService;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<AccountPrivacyService> _logger;
 
@@ -23,13 +24,15 @@ public sealed class AccountPrivacyService : IAccountPrivacyService
         ISessionRevocationService sessionRevocationService,
         TimeProvider? timeProvider = null,
         ILogger<AccountPrivacyService>? logger = null,
-        IMatchLifecycleService? matchLifecycleService = null)
+        IMatchLifecycleService? matchLifecycleService = null,
+        IFileStorageService? fileStorageService = null)
     {
         _identityGateway = identityGateway;
         _accountDataExportRepository = accountDataExportRepository;
         _unitOfWork = unitOfWork;
         _sessionRevocationService = sessionRevocationService;
         _matchLifecycleService = matchLifecycleService;
+        _fileStorageService = fileStorageService;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger ?? NullLogger<AccountPrivacyService>.Instance;
     }
@@ -57,9 +60,10 @@ public sealed class AccountPrivacyService : IAccountPrivacyService
             var appUser = await _identityGateway.FindByIdAsync(userId, ct);
             if (appUser == null || appUser.IsDeleted)
             {
-                return ServiceResult.NotFound<MatchCascadeResult>("User profile not found.");
+                return ServiceResult.NotFound<DeleteProfileTxOutcome>("User profile not found.");
             }
 
+            var previousAvatarUrl = appUser.AvatarUrl;
             var anonymizedEmail = $"deleted-{appUser.Id:N}@deleted.invalid";
             var now = _timeProvider.GetUtcNow().UtcDateTime;
 
@@ -79,7 +83,7 @@ public sealed class AccountPrivacyService : IAccountPrivacyService
                 ct);
             if (!deleteIdentityResult.IsSuccess)
             {
-                return deleteIdentityResult.ToFailure<MatchCascadeResult>();
+                return deleteIdentityResult.ToFailure<DeleteProfileTxOutcome>();
             }
 
             await _unitOfWork.SavedAlerts.SoftDeleteByUserIdAsync(appUser.Id, now, ct);
@@ -89,7 +93,7 @@ public sealed class AccountPrivacyService : IAccountPrivacyService
             await _sessionRevocationService.RevokeAllUserSessionsPersistenceAsync(appUser.Id, now, ct);
             await _unitOfWork.SaveChangesAsync(ct);
 
-            return ServiceResult.Ok(cascade);
+            return ServiceResult.Ok(new DeleteProfileTxOutcome(cascade, previousAvatarUrl));
         }, cancellationToken);
 
         if (!txResult.IsSuccess)
@@ -99,12 +103,26 @@ public sealed class AccountPrivacyService : IAccountPrivacyService
 
         await _sessionRevocationService.DisconnectUserSafelyAsync(userId, CancellationToken.None);
 
+        if (_fileStorageService != null && !string.IsNullOrWhiteSpace(txResult.Data.PreviousAvatarUrl))
+        {
+            try
+            {
+                await _fileStorageService.DeleteAsync(txResult.Data.PreviousAvatarUrl, CancellationToken.None);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogWarning(ex, "Best-effort deletion of avatar file during account deletion for user {UserId}", userId);
+            }
+        }
+
         if (_matchLifecycleService != null)
         {
-            await _matchLifecycleService.DispatchCancellationNotificationsAsync(txResult.Data, CancellationToken.None);
+            await _matchLifecycleService.DispatchCancellationNotificationsAsync(txResult.Data.Cascade, CancellationToken.None);
         }
 
         _logger.LogInformation("User {UserId} soft-deleted and anonymized their account", userId);
         return ServiceResult.Ok();
     }
+
+    private sealed record DeleteProfileTxOutcome(MatchCascadeResult Cascade, string? PreviousAvatarUrl);
 }

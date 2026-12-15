@@ -29,6 +29,7 @@ public sealed class AccountDataExportRepository : IAccountDataExportRepository
                 LastName = u.LastName,
                 Email = u.Email ?? string.Empty,
                 PhoneNumber = u.PhoneNumber,
+                AvatarUrl = u.AvatarUrl,
                 EmailConfirmed = u.EmailConfirmed,
                 CreatedAt = u.CreatedAt,
                 ModifiedAt = u.ModifiedAt

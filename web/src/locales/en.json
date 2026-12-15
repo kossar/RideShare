@@ -153,6 +153,19 @@
     "exportButton": "Download my data",
     "exportSuccess": "Your data export has been downloaded.",
     "exportFailed": "Failed to download your data. Please try again.",
+    "avatar": {
+      "title": "Profile photo",
+      "hint": "JPEG, PNG, or WebP up to 2 MB.",
+      "uploadButton": "Upload photo",
+      "changeButton": "Change photo",
+      "removeButton": "Remove photo",
+      "uploadSuccess": "Profile photo updated.",
+      "removeSuccess": "Profile photo removed.",
+      "uploadFailed": "Failed to upload profile photo.",
+      "removeFailed": "Failed to remove profile photo.",
+      "invalidType": "Please choose a JPEG, PNG, or WebP image.",
+      "fileTooLarge": "Profile photo must be 2 MB or smaller."
+    },
     "password": {
       "title": "Change password",
       "currentPassword": "Current password",

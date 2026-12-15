@@ -989,6 +989,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             ScheduleName = to.Schedule != null && !to.Schedule.IsDeleted ? to.Schedule.Name : null,
             UserCanView = canView,
             PosterFirstName = to.User != null ? to.User.FirstName : null,
+            PosterAvatarUrl = to.User != null ? to.User.AvatarUrl : null,
             PosterEmailConfirmed = to.User != null && to.User.EmailConfirmed,
             PosterReviewCount = to.User != null
                 ? to.User.ReviewsReceived!.Count(r => !r.IsDeleted && r.IsPublished)
@@ -1081,6 +1082,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                     {
                         FirstName = to.User.FirstName,
                         LastName = hasViewer ? to.User.LastName : null,
+                        AvatarUrl = to.User.AvatarUrl,
                         Email = contactUnlocked ? to.User.Email : null,
                         PhoneNumber = contactUnlocked ? to.User.PhoneNumber : null,
                         ContactUnlocked = contactUnlocked,
@@ -1196,6 +1198,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                     PassengerUserId = t.TransportNeed!.UserId,
                     HasActiveUser = t.TransportNeed.User != null && !t.TransportNeed.User.IsDeleted,
                     FirstName = t.TransportNeed.User != null ? t.TransportNeed.User.FirstName : string.Empty,
+                    AvatarUrl = t.TransportNeed.User != null ? t.TransportNeed.User.AvatarUrl : null,
                     EmailConfirmed = t.TransportNeed.User != null && t.TransportNeed.User.EmailConfirmed,
                     PersonCount = t.TransportNeed.PersonCount
                 })
@@ -1304,6 +1307,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                             {
                                 UserId = r.PassengerUserId,
                                 FirstName = r.FirstName,
+                                AvatarUrl = r.AvatarUrl,
                                 EmailConfirmed = r.EmailConfirmed,
                                 AverageRating = stats?.AverageRating,
                                 ReviewCount = stats?.ReviewCount ?? 0,

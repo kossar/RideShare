@@ -544,6 +544,7 @@ if (!string.Equals(app.Configuration["DISABLE_HTTPS_REDIRECTION"], "true", Strin
 }
 app.UseResponseCompression();
 app.UseCors("CorsPolicy");
+app.UseLocalFileStorage();
 app.UseRouting();
 
 app.UseRequestLocalization(

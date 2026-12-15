@@ -1,4 +1,6 @@
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import DownloadIcon from "@mui/icons-material/Download";
+import PhotoCameraIcon from "@mui/icons-material/PhotoCamera";
 import {
   Alert,
   AlertTitle,
@@ -27,6 +29,7 @@ import { useForm } from "react-hook-form";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import Errors from "../../components/Errors";
+import UserAvatar from "../../components/common/UserAvatar";
 import ActiveSessionsSection from "../../components/profile/ActiveSessionsSection";
 import BlockedUsersSection from "../../components/profile/BlockedUsersSection";
 import ChangePasswordSection from "../../components/profile/ChangePasswordSection";
@@ -86,6 +89,16 @@ const Profile = () => {
     averageRating?: number | null;
     reviewCount?: number;
   }>({});
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [avatarName, setAvatarName] = useState<{ firstName: string; lastName: string }>({
+    firstName: appState.auth.firstname ?? "",
+    lastName: appState.auth.lastname ?? "",
+  });
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [avatarRemoving, setAvatarRemoving] = useState(false);
+  const [avatarSuccess, setAvatarSuccess] = useState<string | null>(null);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
 
   const schema = useMemo(() => createProfileSchema(t), [t]);
 
@@ -138,6 +151,11 @@ const Profile = () => {
       setEmailConfirmed(Boolean(result.data.emailConfirmed));
       setNoShowCooldownUntilUtc(result.data.noShowCooldownUntilUtc ?? null);
       setUpcomingMatchCount(result.data.upcomingMatchCount ?? 0);
+      setAvatarUrl(result.data.avatarUrl ?? null);
+      setAvatarName({
+        firstName: result.data.firstName ?? "",
+        lastName: result.data.lastName ?? "",
+      });
       setRatingSummary({
         averageRating: result.data.averageRating,
         reviewCount: result.data.reviewCount,
@@ -202,6 +220,10 @@ const Profile = () => {
       });
       setEmailConfirmed(Boolean(result.data.emailConfirmed));
       setNoShowCooldownUntilUtc(result.data.noShowCooldownUntilUtc ?? null);
+      setAvatarName({
+        firstName: updatedFirstName,
+        lastName: updatedLastName,
+      });
       setResendSuccess(false);
       setResendErrors([]);
       setSaveSuccess(true);
@@ -295,6 +317,71 @@ const Profile = () => {
       navigate("/");
     } else {
       setBackendErrors(result.messages ?? [t("profile.deleteFailed")]);
+    }
+  };
+
+  const handleAvatarFileSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) {
+      return;
+    }
+
+    setAvatarSuccess(null);
+    setAvatarError(null);
+
+    const allowedTypes = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
+    if (file.type && !allowedTypes.has(file.type.toLowerCase())) {
+      setAvatarError(t("profile.avatar.invalidType"));
+      return;
+    }
+
+    const maxBytes = 2 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      setAvatarError(t("profile.avatar.fileTooLarge"));
+      return;
+    }
+
+    const currentAuth = appState.getAuth?.() ?? authRef.current;
+    const token = currentAuth.token;
+    if (!token) {
+      return;
+    }
+
+    setAvatarUploading(true);
+    const result = await AccountService.uploadAvatar(file, token);
+    setAvatarUploading(false);
+
+    if (result.ok && result.data) {
+      setAvatarUrl(result.data.avatarUrl);
+      setAvatarSuccess(t("profile.avatar.uploadSuccess"));
+    } else {
+      setAvatarError(
+        result.messages?.filter(Boolean).join(" ") || t("profile.avatar.uploadFailed")
+      );
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    const currentAuth = appState.getAuth?.() ?? authRef.current;
+    const token = currentAuth.token;
+    if (!token) {
+      return;
+    }
+
+    setAvatarSuccess(null);
+    setAvatarError(null);
+    setAvatarRemoving(true);
+    const result = await AccountService.deleteAvatar(token);
+    setAvatarRemoving(false);
+
+    if (result.ok) {
+      setAvatarUrl(null);
+      setAvatarSuccess(t("profile.avatar.removeSuccess"));
+    } else {
+      setAvatarError(
+        result.messages?.filter(Boolean).join(" ") || t("profile.avatar.removeFailed")
+      );
     }
   };
 
@@ -429,6 +516,84 @@ const Profile = () => {
                   {t("profile.saveSuccess")}
                 </Alert>
               ) : null}
+
+              <Box sx={{ mb: 3 }}>
+                <Stack
+                  direction={{ xs: "column", sm: "row" }}
+                  spacing={2}
+                  alignItems={{ xs: "flex-start", sm: "center" }}
+                >
+                  <UserAvatar
+                    firstName={avatarName.firstName}
+                    lastName={avatarName.lastName}
+                    avatarUrl={avatarUrl}
+                    size={72}
+                  />
+                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <Typography variant="subtitle1" fontWeight={600}>
+                      {t("profile.avatar.title")}
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                      {t("profile.avatar.hint")}
+                    </Typography>
+                    <input
+                      ref={avatarInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      aria-label={t("profile.avatar.uploadButton")}
+                      hidden
+                      onChange={(e) => void handleAvatarFileSelected(e)}
+                    />
+                    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                      <Button
+                        variant="outlined"
+                        size="small"
+                        disabled={avatarUploading || avatarRemoving}
+                        startIcon={
+                          avatarUploading ? (
+                            <CircularProgress size={16} color="inherit" />
+                          ) : (
+                            <PhotoCameraIcon />
+                          )
+                        }
+                        onClick={() => avatarInputRef.current?.click()}
+                      >
+                        {avatarUrl
+                          ? t("profile.avatar.changeButton")
+                          : t("profile.avatar.uploadButton")}
+                      </Button>
+                      {avatarUrl ? (
+                        <Button
+                          variant="text"
+                          color="error"
+                          size="small"
+                          disabled={avatarUploading || avatarRemoving}
+                          startIcon={
+                            avatarRemoving ? (
+                              <CircularProgress size={16} color="inherit" />
+                            ) : (
+                              <DeleteOutlineIcon />
+                            )
+                          }
+                          onClick={() => void handleRemoveAvatar()}
+                        >
+                          {t("profile.avatar.removeButton")}
+                        </Button>
+                      ) : null}
+                    </Stack>
+                  </Box>
+                </Stack>
+                {avatarError ? (
+                  <Alert severity="error" sx={{ mt: 1.5 }}>
+                    {avatarError}
+                  </Alert>
+                ) : null}
+                {avatarSuccess ? (
+                  <Alert severity="success" sx={{ mt: 1.5 }}>
+                    {avatarSuccess}
+                  </Alert>
+                ) : null}
+              </Box>
 
               <TextField
                 required

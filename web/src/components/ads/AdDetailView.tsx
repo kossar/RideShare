@@ -36,6 +36,7 @@ import {
 import { estimateRouteMetrics, hasValidRouteCoordinates } from "../../helpers/routeMetrics";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
+import UserAvatar from "../common/UserAvatar";
 import RatingBadge from "../reviews/RatingBadge";
 import ReliabilityBadges from "../reviews/ReliabilityBadges";
 import VerifiedEmailBadge from "../reviews/VerifiedEmailBadge";
@@ -629,6 +630,12 @@ const AdDetailView = ({
         {ad.poster ? (
           <Stack spacing={0.5}>
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+              <UserAvatar
+                firstName={ad.poster.firstName}
+                lastName={ad.poster.lastName}
+                avatarUrl={ad.poster.avatarUrl}
+                size={40}
+              />
               <Typography variant="body1">
                 <strong>{t("ads.detail.name")}:</strong>{" "}
                 {ad.userId && posterName ? (
@@ -726,6 +733,11 @@ const AdDetailView = ({
                         flexWrap="wrap"
                         useFlexGap
                       >
+                        <UserAvatar
+                          firstName={passenger.firstName}
+                          avatarUrl={passenger.avatarUrl}
+                          size={28}
+                        />
                         {jwt && passenger.userId ? (
                           <Link
                             component={RouterLink}

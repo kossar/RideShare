@@ -153,6 +153,19 @@
     "exportButton": "Laadi minu andmed alla",
     "exportSuccess": "Sinu andmete eksport on alla laaditud.",
     "exportFailed": "Andmete allalaadimine ebaõnnestus. Palun proovi uuesti.",
+    "avatar": {
+      "title": "Profiilipilt",
+      "hint": "JPEG, PNG või WebP kuni 2 MB.",
+      "uploadButton": "Laadi pilt üles",
+      "changeButton": "Muuda pilti",
+      "removeButton": "Eemalda pilt",
+      "uploadSuccess": "Profiilipilt on uuendatud.",
+      "removeSuccess": "Profiilipilt on eemaldatud.",
+      "uploadFailed": "Profiilipildi üleslaadimine ebaõnnestus.",
+      "removeFailed": "Profiilipildi eemaldamine ebaõnnestus.",
+      "invalidType": "Palun vali JPEG-, PNG- või WebP-vormingus pilt.",
+      "fileTooLarge": "Profiilipilt võib olla kuni 2 MB."
+    },
     "password": {
       "title": "Muuda parooli",
       "currentPassword": "Praegune parool",
