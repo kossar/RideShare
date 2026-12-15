@@ -1,4 +1,4 @@
-import type { MatchedStopModel, StopLocationModel } from "../api/types";
+import type { MatchedStopModel, StopLocationModel, TransportAdListModel } from "../api/types";
 import { haversineDistanceKm } from "./routeMetrics";
 
 export interface RouteCoordPoint {
@@ -169,4 +169,73 @@ export function getSegmentRemainingSeats(
 export function formatMatchedStopLabel(stop?: MatchedStopModel | null): string {
   if (!stop) return "";
   return [stop.address, stop.city].filter((v) => Boolean(v?.trim())).join(", ");
+}
+
+function isIntermediateMatchedStop(stop?: MatchedStopModel | null): stop is MatchedStopModel & {
+  stopId: string;
+} {
+  return Boolean(
+    stop &&
+    !stop.isRouteOrigin &&
+    !stop.isRouteDestination &&
+    typeof stop.stopId === "string" &&
+    stop.stopId.trim().length > 0
+  );
+}
+
+export function buildAdDetailPath(
+  ad: Pick<
+    TransportAdListModel,
+    "id" | "isTransportNeed" | "matchedPickupStop" | "matchedDropoffStop"
+  >
+): string {
+  const basePath = ad.isTransportNeed ? `/transportneeds/${ad.id}` : `/transportoffers/${ad.id}`;
+  if (ad.isTransportNeed) {
+    return basePath;
+  }
+
+  const params = new URLSearchParams();
+  if (isIntermediateMatchedStop(ad.matchedPickupStop)) {
+    params.set("pickupStopId", ad.matchedPickupStop.stopId.trim());
+  }
+  if (isIntermediateMatchedStop(ad.matchedDropoffStop)) {
+    params.set("dropoffStopId", ad.matchedDropoffStop.stopId.trim());
+  }
+
+  const qs = params.toString();
+  return qs ? `${basePath}?${qs}` : basePath;
+}
+
+export function resolveInitialSegmentStopIds(
+  search: string,
+  orderedStops: ReadonlyArray<Pick<StopLocationModel, "id">>
+): { pickupStopId: string | null; dropoffStopId: string | null } {
+  if (!search || orderedStops.length === 0) {
+    return { pickupStopId: null, dropoffStopId: null };
+  }
+
+  const params = new URLSearchParams(search);
+  const rawPickup = params.get("pickupStopId")?.trim() || null;
+  const rawDropoff = params.get("dropoffStopId")?.trim() || null;
+  if (!rawPickup && !rawDropoff) {
+    return { pickupStopId: null, dropoffStopId: null };
+  }
+
+  const pickupIdx = rawPickup ? orderedStops.findIndex((s) => s.id === rawPickup) : -1;
+  const dropoffIdx = rawDropoff ? orderedStops.findIndex((s) => s.id === rawDropoff) : -1;
+
+  const pickupStopId = pickupIdx >= 0 ? (orderedStops[pickupIdx].id ?? null) : null;
+  const dropoffStopId = dropoffIdx >= 0 ? (orderedStops[dropoffIdx].id ?? null) : null;
+
+  if (pickupStopId === null && dropoffStopId === null) {
+    return { pickupStopId: null, dropoffStopId: null };
+  }
+
+  const boardIndex = pickupIdx >= 0 ? 1 + pickupIdx : 0;
+  const alightIndex = dropoffIdx >= 0 ? 1 + dropoffIdx : orderedStops.length + 1;
+  if (boardIndex >= alightIndex) {
+    return { pickupStopId: null, dropoffStopId: null };
+  }
+
+  return { pickupStopId, dropoffStopId };
 }

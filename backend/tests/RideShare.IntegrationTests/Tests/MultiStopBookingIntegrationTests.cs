@@ -686,4 +686,179 @@ public class MultiStopBookingIntegrationTests : IClassFixture<RideShareWebApplic
         updatedOffer!.StopLocations!.OrderBy(s => s.OrderIndex).Select(s => s.Id).Should().Equal(poltsamaaId, paideId);
         updatedOffer.LegRemainingSeatCounts.Should().Equal([1, 0, 1]);
     }
+
+    [Fact]
+    public async Task SearchWithMaxPrice_EvaluatesMatchedSegmentPriceForPlainTextAndCorridorSubSegments()
+    {
+        var driverClient = CreateClient();
+        var driverJwt = await RegisterAsync(driverClient, "Driver", $"ms-price-drv-{Guid.NewGuid():N}@test.ee");
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverJwt);
+
+        var passClient = CreateClient();
+        var passJwt = await RegisterAsync(passClient, "Passenger", $"ms-price-p-{Guid.NewGuid():N}@test.ee");
+        passClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passJwt);
+
+        var departure = DateTime.UtcNow.AddDays(26);
+        var uniqueOrigin = $"Orig{Guid.NewGuid():N}"[..12];
+        var uniqueStopA = $"StopA{Guid.NewGuid():N}"[..12];
+        var uniqueStopB = $"StopB{Guid.NewGuid():N}"[..12];
+        var uniqueDest = $"Dest{Guid.NewGuid():N}"[..12];
+
+        // Multi-stop offer A: Origin -> StopA (6€) -> StopB (14€) -> Dest (25€), 2 seats
+        var offerAResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = uniqueOrigin,
+                Address = "Start 1",
+                Latitude = 59.4370,
+                Longitude = 24.7536
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = uniqueDest,
+                Address = "Dest 1",
+                Latitude = 58.3780,
+                Longitude = 26.7290
+            },
+            StopLocations =
+            [
+                new StopLocationModel
+                {
+                    OrderIndex = 0,
+                    City = uniqueStopA,
+                    Address = "Stop A 1",
+                    Latitude = 58.8856,
+                    Longitude = 25.5572,
+                    EstimatedOffsetMinutes = 50,
+                    PriceFromStart = 6m
+                },
+                new StopLocationModel
+                {
+                    OrderIndex = 1,
+                    City = uniqueStopB,
+                    Address = "Stop B 1",
+                    Latitude = 58.6525,
+                    Longitude = 25.9706,
+                    EstimatedOffsetMinutes = 80,
+                    PriceFromStart = 14m
+                }
+            ],
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "101PRC" },
+            AvailableSeatCount = 2,
+            Price = 25m,
+            IsAd = true,
+            StartAt = departure
+        });
+        offerAResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offerA = (await offerAResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        // Direct offer B (no intermediate stops): StopA -> StopB (18€)
+        var offerBResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = uniqueStopA,
+                Address = "Direct Start",
+                Latitude = 58.8856,
+                Longitude = 25.5572
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = uniqueStopB,
+                Address = "Direct Dest",
+                Latitude = 58.6525,
+                Longitude = 25.9706
+            },
+            Vehicle = new CreateUpdateVehicleModel { Make = "Toyota", Model = "Yaris", Number = "202PRC" },
+            AvailableSeatCount = 2,
+            Price = 18m,
+            IsAd = true,
+            StartAt = departure.AddHours(1)
+        });
+        offerBResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offerB = (await offerBResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+
+        // Multi-stop offer C: Origin -> StopA (15€) -> Dest (25€), 1 seat, with first leg booked (global seats = 0, leg StopA->Dest = 1, SegmentPrice = 10€)
+        var offerCResp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = uniqueOrigin,
+                Address = "Start 2",
+                Latitude = 59.4370,
+                Longitude = 24.7536
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = uniqueDest,
+                Address = "Dest 2",
+                Latitude = 58.3780,
+                Longitude = 26.7290
+            },
+            StopLocations =
+            [
+                new StopLocationModel
+                {
+                    OrderIndex = 0,
+                    City = uniqueStopA,
+                    Address = "Stop A 2",
+                    Latitude = 58.8856,
+                    Longitude = 25.5572,
+                    EstimatedOffsetMinutes = 50,
+                    PriceFromStart = 15m
+                }
+            ],
+            Vehicle = new CreateUpdateVehicleModel { Make = "Audi", Model = "A3", Number = "303PRC" },
+            AvailableSeatCount = 1,
+            Price = 25m,
+            IsAd = true,
+            InstantBookEnabled = true,
+            StartAt = departure.AddHours(2)
+        });
+        offerCResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offerC = (await offerCResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        var offerCStopAId = offerC.StopLocations![0].Id!.Value;
+
+        var bookFirstLegResp = await passClient.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{offerC.Id}", new RequestForOfferRequest
+        {
+            PersonCount = 1,
+            DropoffStopId = offerCStopAId
+        });
+        bookFirstLegResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // 1. Plain-text StopA -> StopB with maxPrice=10: includes Offer A (SegmentPrice=8€ <= 10€ despite full Price=25€), excludes Offer B (18€ > 10€)
+        var plainStopAToB = await passClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>(
+            $"api/v1/TransportOffers?originCity={uniqueStopA}&destinationCity={uniqueStopB}&maxPrice=10");
+        var matchedA = plainStopAToB!.Items.Should().ContainSingle(i => i.Id == offerA.Id).Subject;
+        matchedA.SegmentPrice.Should().Be(8m);
+        plainStopAToB.Items.Select(i => i.Id).Should().NotContain(offerB.Id);
+
+        // 2. Plain-text StopA -> Dest with maxPrice=10: excludes Offer A (SegmentPrice=19€ > 10€), includes Offer C (SegmentPrice=10€ <= 10€ and legRemaining=1 despite global seats=0 and full Price=25€)
+        var plainStopAToDest = await passClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>(
+            $"api/v1/TransportOffers?originCity={uniqueStopA}&destinationCity={uniqueDest}&maxPrice=10");
+        var matchedC = plainStopAToDest!.Items.Should().ContainSingle(i => i.Id == offerC.Id).Subject;
+        matchedC.SegmentPrice.Should().Be(10m);
+        matchedC.LegRemainingSeatCount.Should().Be(1);
+        plainStopAToDest.Items.Select(i => i.Id).Should().NotContain(offerA.Id);
+
+        // 3. Corridor search StopA (58.8856, 25.5572) -> StopB (58.6525, 25.9706) with maxPrice=10: includes Offer A (8€), excludes Offer B (18€) and Offer C (doesn't go to StopB / full-route price > 10)
+        var corridorSearch = await passClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>(
+            $"api/v1/TransportOffers?originLat=58.8856&originLng=25.5572&destLat=58.6525&destLng=25.9706&maxDetourKm=5&maxPrice=10&fromDate={Uri.EscapeDataString(departure.AddMinutes(-5).ToString("O"))}&toDate={Uri.EscapeDataString(departure.AddHours(3).ToString("O"))}");
+        corridorSearch!.Items.Select(i => i.Id).Should().Contain(offerA.Id);
+        corridorSearch.Items.Select(i => i.Id).Should().NotContain(offerB.Id);
+        corridorSearch.Items.First(i => i.Id == offerA.Id).SegmentPrice.Should().Be(8m);
+
+        // 4. MaxPrice=10 without any origin/destination/corridor filter must still filter by full-route Price (excludes Offer A & Offer C)
+        var globalSearch = await passClient.GetFromJsonAsync<PagedResult<TransportAdListModel>>(
+            $"api/v1/TransportOffers?maxPrice=10&fromDate={Uri.EscapeDataString(departure.AddMinutes(-5).ToString("O"))}&toDate={Uri.EscapeDataString(departure.AddHours(3).ToString("O"))}");
+        globalSearch!.Items.Select(i => i.Id).Should().NotContain(offerA.Id);
+        globalSearch.Items.Select(i => i.Id).Should().NotContain(offerC.Id);
+    }
 }

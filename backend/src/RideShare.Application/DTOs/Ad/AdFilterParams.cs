@@ -53,6 +53,11 @@ public class AdFilterParams
 
     public bool HasCorridorSearch() => HasOriginCorridor() || HasDestCorridor();
 
+    public bool HasSegmentSearch() =>
+        !string.IsNullOrWhiteSpace(OriginCity)
+        || !string.IsNullOrWhiteSpace(DestinationCity)
+        || HasCorridorSearch();
+
     public double GetEffectiveMaxDetourKm() => MaxDetourKm ?? DefaultMaxDetourKm;
 
     public static DateTime ToUtc(ApiDateInput value) => value.UtcDateTime;

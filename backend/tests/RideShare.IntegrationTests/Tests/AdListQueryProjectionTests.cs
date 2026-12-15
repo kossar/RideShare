@@ -198,7 +198,8 @@ public class AdListQueryProjectionTests : IClassFixture<RideShareWebApplicationF
             OriginCity = "Tallinn",
             DestinationCity = "Tartu",
             MinRating = 3.5,
-            MinSeats = 2
+            MinSeats = 2,
+            MaxPrice = 10m
         };
         var rescuedSql = offerRepo
             .BuildRescuedMultiStopCandidatesQuery(null, cityFilter, now, nowOffset, userId, excludeUserId: null, minSeats: 2)

@@ -11,9 +11,11 @@ import type {
 import MySchedule from "../../containers/schedule/MySchedule";
 import { AppContextProvider } from "../../context/AppContext";
 import {
+  buildAdDetailPath,
   computeEstimatedPickupIso,
   computeSegmentUnitPrice,
   getSegmentRemainingSeats,
+  resolveInitialSegmentStopIds,
 } from "../../helpers/multiStopHelpers";
 import { BaseService } from "../../services/BaseService";
 import { TransportService } from "../../services/TransportService";
@@ -365,7 +367,8 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
     // Clicking "Peale siit" on Paide opens RequestForOfferForm pre-selected to Paide
     const boardButtons = screen.getAllByRole("button", { name: /^Peale siit$/i });
     await user.click(boardButtons[1]);
-    expect(await screen.findByText(/13 € \/ koht/i)).toBeInTheDocument();
+    expect(await screen.findByText(/^13 € \/ koht$/i)).toBeInTheDocument();
+    expect(screen.getByText(/Kuulutuse hind: 13 € \/ koht/i)).toBeInTheDocument();
     unmount();
 
     // Driver view renders Stop-by-stop passenger manifest
@@ -630,5 +633,226 @@ describe("Multi-stop helpers, booking form, timeline, manifest, cards, and sched
     expect(
       await screen.findAllByText(/Sinu lõik: Keskväljak 5, Paide → Raekoja 1, Tartu/i)
     ).not.toHaveLength(0);
+
+    const viewLinks = screen.getAllByRole("link", { name: /Vaata/i });
+    expect(viewLinks[0]).toHaveAttribute(
+      "href",
+      "/transportoffers/offer-list-1?pickupStopId=stop-paide"
+    );
+  });
+
+  it("builds deep-link paths with intermediate stop IDs only and validates URL query parameters", () => {
+    expect(
+      buildAdDetailPath({
+        id: "offer-1",
+        isTransportNeed: false,
+        matchedPickupStop: {
+          stopId: "stop-paide",
+          orderIndex: 0,
+          city: "Paide",
+          isRouteOrigin: false,
+          isRouteDestination: false,
+        },
+        matchedDropoffStop: {
+          stopId: "stop-poltsamaa",
+          orderIndex: 1,
+          city: "Põltsamaa",
+          isRouteOrigin: false,
+          isRouteDestination: false,
+        },
+      })
+    ).toBe("/transportoffers/offer-1?pickupStopId=stop-paide&dropoffStopId=stop-poltsamaa");
+
+    expect(
+      buildAdDetailPath({
+        id: "offer-2",
+        isTransportNeed: false,
+        matchedPickupStop: {
+          stopId: null,
+          orderIndex: -1,
+          city: "Tallinn",
+          isRouteOrigin: true,
+          isRouteDestination: false,
+        },
+        matchedDropoffStop: {
+          stopId: null,
+          orderIndex: 2,
+          city: "Tartu",
+          isRouteOrigin: false,
+          isRouteDestination: true,
+        },
+      })
+    ).toBe("/transportoffers/offer-2");
+
+    expect(
+      buildAdDetailPath({
+        id: "need-1",
+        isTransportNeed: true,
+        matchedPickupStop: {
+          stopId: "stop-paide",
+          orderIndex: 0,
+          city: "Paide",
+          isRouteOrigin: false,
+          isRouteDestination: false,
+        },
+        matchedDropoffStop: null,
+      })
+    ).toBe("/transportneeds/need-1");
+
+    expect(resolveInitialSegmentStopIds("?pickupStopId=stop-paide", sampleStops)).toEqual({
+      pickupStopId: "stop-paide",
+      dropoffStopId: null,
+    });
+    expect(
+      resolveInitialSegmentStopIds(
+        "?pickupStopId=stop-paide&dropoffStopId=stop-poltsamaa",
+        sampleStops
+      )
+    ).toEqual({
+      pickupStopId: "stop-paide",
+      dropoffStopId: "stop-poltsamaa",
+    });
+    // Invalid reversed order resets to full route
+    expect(
+      resolveInitialSegmentStopIds(
+        "?pickupStopId=stop-poltsamaa&dropoffStopId=stop-paide",
+        sampleStops
+      )
+    ).toEqual({
+      pickupStopId: null,
+      dropoffStopId: null,
+    });
+    // Unknown stop IDs are ignored
+    expect(resolveInitialSegmentStopIds("?pickupStopId=unknown-stop", sampleStops)).toEqual({
+      pickupStopId: null,
+      dropoffStopId: null,
+    });
+  });
+
+  it("initializes AdDetailView timeline, summary fare/ETA/seats, and RequestForOfferForm from URL query params and ignores invalid params", async () => {
+    const user = userEvent.setup();
+    const offer: TransportOfferModel = {
+      id: "offer-deeplink-1",
+      userId: "driver-1",
+      createdAt: "2026-12-01T10:00:00Z",
+      isOwner: false,
+      contactUnlocked: true,
+      remainingSeatCount: 0,
+      legRemainingSeatCounts: [0, 2, 2],
+      activeMatchCount: 0,
+      availableSeatCount: 2,
+      price: 20,
+      isAd: true,
+      startAt: "2026-12-20T10:00:00Z",
+      instantBookEnabled: false,
+      instantBookVerifiedOnly: false,
+      startLocation: {
+        id: "loc-start-1",
+        country: "Estonia",
+        city: "Tallinn",
+        address: "Viru 1",
+        latitude: 59.437,
+        longitude: 24.7536,
+      },
+      destinationLocation: {
+        id: "loc-dest-1",
+        country: "Estonia",
+        city: "Tartu",
+        address: "Raekoja 1",
+        latitude: 58.378,
+        longitude: 26.729,
+      },
+      stopLocations: sampleStops,
+      vehicle: { id: "veh-1", make: "Skoda", model: "Octavia", number: "111AAA" },
+      poster: {
+        firstName: "Jaan",
+        lastName: "Tamm",
+        contactUnlocked: true,
+        emailConfirmed: true,
+        reviewCount: 0,
+        driverCompletedRidesCount: 0,
+        passengerCompletedRidesCount: 0,
+        acceptedCancellationCount: 0,
+        lateCancellationCount: 0,
+      },
+    };
+
+    vi.spyOn(BaseService, "getPaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 },
+    });
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0, hasMore: false },
+    });
+
+    const { unmount } = render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-deeplink-1?pickupStopId=stop-paide"]}>
+        <AdDetailView
+          ad={offer}
+          type="offer"
+          count={2}
+          isExpired={false}
+          jwt="jwt-passenger"
+          deleting={false}
+          reportSuccess={false}
+          blockSuccess={false}
+          onStartEdit={vi.fn()}
+          onRequestDelete={vi.fn()}
+          onOpenReport={vi.fn()}
+          onOpenBlock={vi.fn()}
+          onDismissReportSuccess={vi.fn()}
+          onDismissBlockSuccess={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+
+    // Summary card shows segment fare (13 €), full-route hint (20 €), leg seats (2 / 2), and matched segment label
+    expect(await screen.findByText(/^13 € \/ koht$/i)).toBeInTheDocument();
+    expect(screen.getByText(/Kogu marsruut: 20 €/i)).toBeInTheDocument();
+    expect(screen.getByText(/^2 \/ 2 kohta vaba$/i)).toBeInTheDocument();
+    expect(screen.getByText(/Sobiv lõik: Paide → Tartu/i)).toBeInTheDocument();
+
+    // Stop timeline marks Paide as boarding stop and Tartu as drop-off stop
+    expect(screen.getByRole("button", { name: /^Pealetuleku peatus$/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Mahamineku peatus$/i })).toBeInTheDocument();
+
+    // RequestForOfferForm initializes directly to Paide -> Tartu and 13 €
+    await user.click(await screen.findByRole("button", { name: /^Esita soov$/i }));
+    expect(screen.getByText(/Sel lõigul on 2 \/ 2 kohta vaba/i)).toBeInTheDocument();
+    expect(screen.getByText(/Kuulutuse hind: 13 € \/ koht × 1 = 13 € kokku/i)).toBeInTheDocument();
+    unmount();
+
+    // Invalid stop order falls back to origin-to-destination defaults (20 € / koht and 0 / 2 kohta vaba)
+    render(
+      <MemoryRouter
+        initialEntries={[
+          "/transportoffers/offer-deeplink-1?pickupStopId=stop-poltsamaa&dropoffStopId=stop-paide",
+        ]}
+      >
+        <AdDetailView
+          ad={offer}
+          type="offer"
+          count={2}
+          isExpired={false}
+          jwt="jwt-passenger"
+          deleting={false}
+          reportSuccess={false}
+          blockSuccess={false}
+          onStartEdit={vi.fn()}
+          onRequestDelete={vi.fn()}
+          onOpenReport={vi.fn()}
+          onOpenBlock={vi.fn()}
+          onDismissReportSuccess={vi.fn()}
+          onDismissBlockSuccess={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/^20 € \/ koht$/i)).toBeInTheDocument();
+    expect(screen.getByText(/^0 \/ 2 kohta vaba$/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Pealetuleku peatus$/i })).not.toBeInTheDocument();
   });
 });

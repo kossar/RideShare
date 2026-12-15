@@ -14,8 +14,8 @@ internal sealed class CorridorStopPoint
     public Guid Id { get; set; }
     public int OrderIndex { get; set; }
     public string City { get; set; } = string.Empty;
-    public double Latitude { get; set; }
-    public double Longitude { get; set; }
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
     public int? EstimatedOffsetMinutes { get; set; }
     public decimal? PriceFromStart { get; set; }
 }
@@ -182,10 +182,15 @@ internal static class TransportAdQueryHelper
                 continue;
             }
 
-            if (isOfferCorridor && effectiveMinSeats.HasValue)
+            if (isOfferCorridor && (effectiveMinSeats.HasValue || filter.MaxPrice.HasValue))
             {
-                var remainingForLeg = ComputeCandidateMatchedRemainingSeats(c, filter);
-                if (remainingForLeg < effectiveMinSeats.Value)
+                var (remainingForLeg, segmentPrice) = ComputeCandidateSegmentMetrics(c, filter);
+                if (effectiveMinSeats.HasValue && remainingForLeg < effectiveMinSeats.Value)
+                {
+                    continue;
+                }
+
+                if (filter.MaxPrice.HasValue && segmentPrice > filter.MaxPrice.Value)
                 {
                     continue;
                 }
@@ -210,7 +215,8 @@ internal static class TransportAdQueryHelper
         double maxDetourKm)
     {
         var stopCoords = c.StopPoints?
-            .Select(s => (s.Latitude, s.Longitude))
+            .Where(s => s.Latitude.HasValue && s.Longitude.HasValue)
+            .Select(s => (s.Latitude!.Value, s.Longitude!.Value))
             .ToList();
 
         if (hasOrigin && hasDest)
@@ -291,7 +297,9 @@ internal static class TransportAdQueryHelper
             maxDetourKm);
     }
 
-    private static int ComputeCandidateMatchedRemainingSeats(CorridorCandidate c, AdFilterParams filter)
+    private static (int RemainingSeats, decimal SegmentPrice) ComputeCandidateSegmentMetrics(
+        CorridorCandidate c,
+        AdFilterParams filter)
     {
         var stops = c.StopPoints?
             .OrderBy(s => s.OrderIndex)
@@ -327,10 +335,24 @@ internal static class TransportAdQueryHelper
 
         if (bounds.HasValue)
         {
-            return MultiStopRouteHelper.GetSegmentRemainingSeats(legRemaining, bounds.Value.BoardIndex, bounds.Value.AlightIndex);
+            var remaining = MultiStopRouteHelper.GetSegmentRemainingSeats(
+                legRemaining,
+                bounds.Value.BoardIndex,
+                bounds.Value.AlightIndex);
+            var segmentPrice = stops.Count > 0
+                ? MultiStopRouteHelper.ComputeSegmentPrice(
+                    c.Price,
+                    start,
+                    stops,
+                    dest,
+                    bounds.Value.BoardIndex,
+                    bounds.Value.AlightIndex)
+                : c.Price;
+            return (remaining, segmentPrice);
         }
 
-        return legRemaining.Length > 0 ? legRemaining.Max() : c.AvailableSeatCount;
+        var fallbackRemaining = legRemaining.Length > 0 ? legRemaining.Max() : c.AvailableSeatCount;
+        return (fallbackRemaining, c.Price);
     }
 
     public static PagedResult<TransportAdListModel> BuildOrderedCorridorPage(

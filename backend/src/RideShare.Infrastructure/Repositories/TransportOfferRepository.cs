@@ -45,6 +45,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         var now = nowOffset.UtcDateTime;
 
         var effectiveMinSeats = filter?.MinSeats ?? (filter?.IncludeFull == true ? (int?)null : 1);
+        var hasSegmentMaxPrice = filter?.MaxPrice.HasValue == true && filter.HasSegmentSearch();
 
         if (filter?.HasCorridorSearch() == true)
         {
@@ -55,7 +56,8 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                 nowOffset,
                 viewerUserId,
                 excludeUserId,
-                allowMultiStopLegCheck: true);
+                allowMultiStopLegCheck: true,
+                allowMultiStopPriceCheck: hasSegmentMaxPrice);
 
             var (minLat, maxLat, minLon, maxLon) = TransportAdQueryHelper.GetSearchBoundingBox(filter);
 
@@ -103,7 +105,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         var skip = PaginationParams.CalculateSkip(normPage, normPageSize);
 
         List<Guid>? rescuedIds = null;
-        if (effectiveMinSeats.HasValue)
+        if (effectiveMinSeats.HasValue || hasSegmentMaxPrice)
         {
             rescuedIds = await FindRescuedMultiStopOfferIdsAsync(
                 filterUserId,
@@ -112,7 +114,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                 nowOffset,
                 viewerUserId,
                 excludeUserId,
-                effectiveMinSeats.Value,
+                effectiveMinSeats,
                 cancellationToken);
         }
 
@@ -124,7 +126,8 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             viewerUserId,
             excludeUserId,
             allowMultiStopLegCheck: false,
-            rescuedMultiStopOfferIds: rescuedIds);
+            rescuedMultiStopOfferIds: rescuedIds,
+            allowMultiStopPriceCheck: hasSegmentMaxPrice && rescuedIds is { Count: > 0 });
 
         var totalCount = await ordered.CountAsync(cancellationToken);
         if (totalCount == 0 || skip >= totalCount)
@@ -158,6 +161,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
     internal sealed record RescuedMultiStopCandidate(
         Guid Id,
         int AvailableSeatCount,
+        decimal Price,
         string StartCity,
         double? StartLat,
         double? StartLng,
@@ -206,15 +210,15 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                 Price = to.Price,
                 StartAt = to.StartAt,
                 StopPoints = to.StopLocations!
-                    .Where(s => !s.IsDeleted && s.Latitude != null && s.Longitude != null)
+                    .Where(s => !s.IsDeleted)
                     .OrderBy(s => s.OrderIndex)
                     .Select(s => new CorridorStopPoint
                     {
                         Id = s.Id,
                         OrderIndex = s.OrderIndex,
                         City = s.City,
-                        Latitude = s.Latitude!.Value,
-                        Longitude = s.Longitude!.Value,
+                        Latitude = s.Latitude,
+                        Longitude = s.Longitude,
                         EstimatedOffsetMinutes = s.EstimatedOffsetMinutes,
                         PriceFromStart = s.PriceFromStart
                     })
@@ -228,37 +232,76 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         DateTimeOffset nowOffset,
         Guid? viewerUserId,
         Guid? excludeUserId,
-        int minSeats)
+        int? minSeats)
     {
-        // Only multi-stop offers with accepted bookings whose global seat sum falls below minSeats
-        // can pass per-leg availability while failing the SQL global seat sum check.
+        var hasSegmentMaxPrice = filter?.MaxPrice.HasValue == true && filter.HasSegmentSearch();
+
+        // Only multi-stop offers whose global seat sum falls below minSeats or whose full-route price
+        // exceeds MaxPrice can pass per-segment evaluation while failing strict SQL filters.
         var baseFiltered = ApplyNonSeatActiveFilters(
             filterUserId,
             filter,
             now,
             nowOffset,
             viewerUserId,
-            excludeUserId);
+            excludeUserId,
+            allowMultiStopPriceCheck: hasSegmentMaxPrice);
 
-        var borderlineQuery = baseFiltered.Where(to =>
-            to.AvailableSeatCount >= minSeats
-            && to.StopLocations!.Any(s => !s.IsDeleted)
-            && to.Transports!.Any(t => !t.IsDeleted
-                                      && t.Status == ETransportStatus.Accepted
-                                      && t.TransportNeed != null
-                                      && !t.TransportNeed.IsDeleted)
-            && to.AvailableSeatCount - to.Transports!
-                .Where(t => !t.IsDeleted
-                            && t.Status == ETransportStatus.Accepted
-                            && t.TransportNeed != null
-                            && !t.TransportNeed.IsDeleted)
-                .Sum(t => t.TransportNeed!.PersonCount) < minSeats);
+        IQueryable<TransportOffer> borderlineQuery;
+        if (minSeats.HasValue && hasSegmentMaxPrice)
+        {
+            var minSeatsVal = minSeats.Value;
+            var maxPriceVal = filter!.MaxPrice!.Value;
+            borderlineQuery = baseFiltered.Where(to =>
+                to.AvailableSeatCount >= minSeatsVal
+                && to.StopLocations!.Any(s => !s.IsDeleted)
+                && (to.Price > maxPriceVal
+                    || (to.Transports!.Any(t => !t.IsDeleted
+                                                && t.Status == ETransportStatus.Accepted
+                                                && t.TransportNeed != null
+                                                && !t.TransportNeed.IsDeleted)
+                        && to.AvailableSeatCount - to.Transports!
+                            .Where(t => !t.IsDeleted
+                                        && t.Status == ETransportStatus.Accepted
+                                        && t.TransportNeed != null
+                                        && !t.TransportNeed.IsDeleted)
+                            .Sum(t => t.TransportNeed!.PersonCount) < minSeatsVal)));
+        }
+        else if (minSeats.HasValue)
+        {
+            var minSeatsVal = minSeats.Value;
+            borderlineQuery = baseFiltered.Where(to =>
+                to.AvailableSeatCount >= minSeatsVal
+                && to.StopLocations!.Any(s => !s.IsDeleted)
+                && to.Transports!.Any(t => !t.IsDeleted
+                                          && t.Status == ETransportStatus.Accepted
+                                          && t.TransportNeed != null
+                                          && !t.TransportNeed.IsDeleted)
+                && to.AvailableSeatCount - to.Transports!
+                    .Where(t => !t.IsDeleted
+                                && t.Status == ETransportStatus.Accepted
+                                && t.TransportNeed != null
+                                && !t.TransportNeed.IsDeleted)
+                    .Sum(t => t.TransportNeed!.PersonCount) < minSeatsVal);
+        }
+        else if (hasSegmentMaxPrice)
+        {
+            var maxPriceVal = filter!.MaxPrice!.Value;
+            borderlineQuery = baseFiltered.Where(to =>
+                to.StopLocations!.Any(s => !s.IsDeleted)
+                && to.Price > maxPriceVal);
+        }
+        else
+        {
+            borderlineQuery = baseFiltered.Where(_ => false);
+        }
 
         return ApplyActiveAdsOrdering(borderlineQuery, filter)
             .Take(TransportAdQueryHelper.MaxCorridorCandidates)
             .Select(to => new RescuedMultiStopCandidate(
                 to.Id,
                 to.AvailableSeatCount,
+                to.Price,
                 to.StartLocation != null ? to.StartLocation.City : string.Empty,
                 to.StartLocation != null ? to.StartLocation.Latitude : null,
                 to.StartLocation != null ? to.StartLocation.Longitude : null,
@@ -287,9 +330,15 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         DateTimeOffset nowOffset,
         Guid? viewerUserId,
         Guid? excludeUserId,
-        int minSeats,
+        int? minSeats,
         CancellationToken cancellationToken)
     {
+        var hasSegmentMaxPrice = filter?.MaxPrice.HasValue == true && filter.HasSegmentSearch();
+        if (!minSeats.HasValue && !hasSegmentMaxPrice)
+        {
+            return null;
+        }
+
         var candidates = await BuildRescuedMultiStopCandidatesQuery(
                 filterUserId,
                 filter,
@@ -305,26 +354,23 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             return null;
         }
 
-        var acceptedByOfferId = await LoadAcceptedSegmentsByOfferIdAsync(
-            candidates.Select(c => c.Id).Distinct().ToList(),
-            cancellationToken);
+        var acceptedByOfferId = minSeats.HasValue
+            ? await LoadAcceptedSegmentsByOfferIdAsync(
+                candidates.Select(c => c.Id).Distinct().ToList(),
+                cancellationToken)
+            : new Dictionary<Guid, IReadOnlyList<BookedSegmentInfo>>();
 
         var rescued = new List<Guid>(candidates.Count);
         foreach (var c in candidates)
         {
-            var acceptedSegments = acceptedByOfferId.TryGetValue(c.Id, out var segs)
-                ? segs
-                : Array.Empty<BookedSegmentInfo>();
-            var legRemaining = MultiStopRouteHelper.ComputeLegRemainingSeats(
-                c.AvailableSeatCount,
-                c.Stops,
-                acceptedSegments);
+            var start = new RouteEndpointInfo(c.StartCity, null, c.StartLat, c.StartLng);
+            var dest = new RouteEndpointInfo(c.DestCity, null, c.DestLat, c.DestLng);
             var bounds = filter == null
                 ? null
                 : MultiStopRouteHelper.FindMatchedSegmentIndices(
-                    new RouteEndpointInfo(c.StartCity, null, c.StartLat, c.StartLng),
+                    start,
                     c.Stops,
-                    new RouteEndpointInfo(c.DestCity, null, c.DestLat, c.DestLng),
+                    dest,
                     filter.OriginCity,
                     filter.DestinationCity,
                     filter.OriginLat,
@@ -333,20 +379,50 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                     filter.DestLng,
                     filter.GetEffectiveMaxDetourKm());
 
-            var availableForQuery = bounds.HasValue
-                ? MultiStopRouteHelper.GetSegmentRemainingSeats(legRemaining, bounds.Value.BoardIndex, bounds.Value.AlightIndex)
-                : (legRemaining.Length > 0 ? legRemaining.Max() : c.AvailableSeatCount);
-
-            if (availableForQuery >= minSeats)
+            if (minSeats.HasValue)
             {
-                rescued.Add(c.Id);
+                var acceptedSegments = acceptedByOfferId.TryGetValue(c.Id, out var segs)
+                    ? segs
+                    : Array.Empty<BookedSegmentInfo>();
+                var legRemaining = MultiStopRouteHelper.ComputeLegRemainingSeats(
+                    c.AvailableSeatCount,
+                    c.Stops,
+                    acceptedSegments);
+                var availableForQuery = bounds.HasValue
+                    ? MultiStopRouteHelper.GetSegmentRemainingSeats(legRemaining, bounds.Value.BoardIndex, bounds.Value.AlightIndex)
+                    : (legRemaining.Length > 0 ? legRemaining.Max() : c.AvailableSeatCount);
+
+                if (availableForQuery < minSeats.Value)
+                {
+                    continue;
+                }
             }
+
+            if (hasSegmentMaxPrice)
+            {
+                var segmentPrice = bounds.HasValue && c.Stops.Count > 0
+                    ? MultiStopRouteHelper.ComputeSegmentPrice(
+                        c.Price,
+                        start,
+                        c.Stops,
+                        dest,
+                        bounds.Value.BoardIndex,
+                        bounds.Value.AlightIndex)
+                    : c.Price;
+
+                if (segmentPrice > filter!.MaxPrice!.Value)
+                {
+                    continue;
+                }
+            }
+
+            rescued.Add(c.Id);
         }
 
         return rescued.Count > 0 ? rescued : null;
     }
 
-    public Task<int> CountActiveAdsAsync(
+    public async Task<int> CountActiveAdsAsync(
         Guid? filterUserId,
         Guid? viewerUserId,
         AdFilterParams? filter = null,
@@ -355,7 +431,33 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
     {
         var nowOffset = _timeProvider.GetUtcNow();
         var now = nowOffset.UtcDateTime;
-        return BuildActiveAdsOrderedQuery(filterUserId, filter, now, nowOffset, viewerUserId, excludeUserId)
+        var effectiveMinSeats = filter?.MinSeats ?? (filter?.IncludeFull == true ? (int?)null : 1);
+        var hasSegmentMaxPrice = filter?.MaxPrice.HasValue == true && filter.HasSegmentSearch();
+
+        List<Guid>? rescuedIds = null;
+        if (filter?.HasCorridorSearch() != true && (effectiveMinSeats.HasValue || hasSegmentMaxPrice))
+        {
+            rescuedIds = await FindRescuedMultiStopOfferIdsAsync(
+                filterUserId,
+                filter,
+                now,
+                nowOffset,
+                viewerUserId,
+                excludeUserId,
+                effectiveMinSeats,
+                cancellationToken);
+        }
+
+        return await BuildActiveAdsOrderedQuery(
+                filterUserId,
+                filter,
+                now,
+                nowOffset,
+                viewerUserId,
+                excludeUserId,
+                allowMultiStopLegCheck: false,
+                rescuedMultiStopOfferIds: rescuedIds,
+                allowMultiStopPriceCheck: hasSegmentMaxPrice && rescuedIds is { Count: > 0 })
             .CountAsync(cancellationToken);
     }
 
@@ -460,15 +562,21 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         Guid? viewerUserId = null,
         Guid? excludeUserId = null,
         bool allowMultiStopLegCheck = false,
-        IReadOnlyCollection<Guid>? rescuedMultiStopOfferIds = null)
+        IReadOnlyCollection<Guid>? rescuedMultiStopOfferIds = null,
+        bool allowMultiStopPriceCheck = false)
     {
+        var hasSegmentMaxPrice = allowMultiStopPriceCheck
+                                 && filter?.MaxPrice.HasValue == true
+                                 && filter.HasSegmentSearch();
+
         var query = ApplyNonSeatActiveFilters(
             filterUserId,
             filter,
             now,
             nowOffset,
             viewerUserId,
-            excludeUserId);
+            excludeUserId,
+            allowMultiStopPriceCheck: hasSegmentMaxPrice);
 
         var effectiveMinSeats = filter?.MinSeats ?? (filter?.IncludeFull == true ? (int?)null : 1);
         if (effectiveMinSeats.HasValue)
@@ -488,14 +596,30 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             }
             else if (rescuedMultiStopOfferIds is { Count: > 0 })
             {
-                query = query.Where(to =>
-                    rescuedMultiStopOfferIds.Contains(to.Id)
-                    || to.AvailableSeatCount - to.Transports!
-                        .Where(t => !t.IsDeleted
-                                    && t.Status == ETransportStatus.Accepted
-                                    && t.TransportNeed != null
-                                    && !t.TransportNeed.IsDeleted)
-                        .Sum(t => t.TransportNeed!.PersonCount) >= minSeats);
+                if (hasSegmentMaxPrice)
+                {
+                    var maxPrice = filter!.MaxPrice!.Value;
+                    query = query.Where(to =>
+                        rescuedMultiStopOfferIds.Contains(to.Id)
+                        || (to.Price <= maxPrice
+                            && to.AvailableSeatCount - to.Transports!
+                                .Where(t => !t.IsDeleted
+                                            && t.Status == ETransportStatus.Accepted
+                                            && t.TransportNeed != null
+                                            && !t.TransportNeed.IsDeleted)
+                                .Sum(t => t.TransportNeed!.PersonCount) >= minSeats));
+                }
+                else
+                {
+                    query = query.Where(to =>
+                        rescuedMultiStopOfferIds.Contains(to.Id)
+                        || to.AvailableSeatCount - to.Transports!
+                            .Where(t => !t.IsDeleted
+                                        && t.Status == ETransportStatus.Accepted
+                                        && t.TransportNeed != null
+                                        && !t.TransportNeed.IsDeleted)
+                            .Sum(t => t.TransportNeed!.PersonCount) >= minSeats);
+                }
             }
             else
             {
@@ -507,6 +631,13 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                                     && !t.TransportNeed.IsDeleted)
                         .Sum(t => t.TransportNeed!.PersonCount) >= minSeats);
             }
+        }
+        else if (!allowMultiStopLegCheck && hasSegmentMaxPrice && rescuedMultiStopOfferIds is { Count: > 0 })
+        {
+            var maxPrice = filter!.MaxPrice!.Value;
+            query = query.Where(to =>
+                rescuedMultiStopOfferIds.Contains(to.Id)
+                || to.Price <= maxPrice);
         }
 
         return ApplyActiveAdsOrdering(query, filter);
@@ -548,7 +679,8 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
         DateTime now,
         DateTimeOffset nowOffset,
         Guid? viewerUserId,
-        Guid? excludeUserId)
+        Guid? excludeUserId,
+        bool allowMultiStopPriceCheck = false)
     {
         var query = BuildBaseActiveAdsQuery(now, nowOffset, viewerUserId, excludeUserId);
 
@@ -662,7 +794,16 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
             if (filter.MaxPrice.HasValue)
             {
                 var maxPrice = filter.MaxPrice.Value;
-                query = query.Where(to => to.Price <= maxPrice);
+                if (allowMultiStopPriceCheck)
+                {
+                    query = query.Where(to =>
+                        to.Price <= maxPrice
+                        || to.StopLocations!.Any(s => !s.IsDeleted));
+                }
+                else
+                {
+                    query = query.Where(to => to.Price <= maxPrice);
+                }
             }
 
             query = TransportAdQueryHelper.ApplyPreferenceFilters(query, filter, matchMinimumLuggage: true);
@@ -1103,10 +1244,7 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
 
         var acceptedByOfferId = await LoadAcceptedSegmentsByOfferIdAsync(offerIdsWithStops, cancellationToken);
 
-        var hasSegmentSearch = filter != null
-                               && (!string.IsNullOrWhiteSpace(filter.OriginCity)
-                                   || !string.IsNullOrWhiteSpace(filter.DestinationCity)
-                                   || filter.HasCorridorSearch());
+        var hasSegmentSearch = filter?.HasSegmentSearch() == true;
 
         foreach (var item in items)
         {
