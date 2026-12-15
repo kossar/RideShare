@@ -965,6 +965,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/TransportOffers/{id}/waitlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Joins the seat-opening waitlist for a full (or insufficient-seat) future TransportOffer. */
+        post: operations["TransportOffers_JoinWaitlist"];
+        /** Removes the authenticated user from the seat-opening waitlist for a TransportOffer. */
+        delete: operations["TransportOffers_LeaveWaitlist"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/Transports/conversations": {
         parameters: {
             query?: never;
@@ -2916,6 +2934,22 @@ export interface components {
             recurrenceDates?: string[] | null;
             scheduleName?: string | null;
         };
+        "RideShare.Application.DTOs.TransportOffer.JoinOfferWaitlistRequest": {
+            /** Format: int32 */
+            requestedSeats: number;
+        };
+        "RideShare.Application.DTOs.TransportOffer.OfferWaitlistEntryModel": {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            transportOfferId: string;
+            /** Format: uuid */
+            userId: string;
+            /** Format: int32 */
+            requestedSeats: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
         "RideShare.Application.DTOs.TransportOffer.StopLocationModel": {
             /** Format: uuid */
             id?: string | null;
@@ -2970,6 +3004,9 @@ export interface components {
             contactUnlocked: boolean;
             /** Format: int32 */
             activeMatchCount: number;
+            isOnWaitlist: boolean;
+            /** Format: int32 */
+            waitlistCount: number;
             bookedStopIds?: string[] | null;
             poster?: components["schemas"]["RideShare.Application.DTOs.Ad.PosterContactModel"] | null;
             confirmedPassengers?: components["schemas"]["RideShare.Application.DTOs.TransportOffer.ConfirmedPassengerModel"][] | null;
@@ -6871,6 +6908,168 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+        };
+    };
+    TransportOffers_JoinWaitlist: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests. */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RideShare.Application.DTOs.TransportOffer.JoinOfferWaitlistRequest"];
+                "text/json": components["schemas"]["RideShare.Application.DTOs.TransportOffer.JoinOfferWaitlistRequest"];
+                "application/*+json": components["schemas"]["RideShare.Application.DTOs.TransportOffer.JoinOfferWaitlistRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RideShare.Application.DTOs.TransportOffer.OfferWaitlistEntryModel"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                };
+            };
+        };
+    };
+    TransportOffers_LeaveWaitlist: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional client-generated idempotency key (max 128 characters) to safely deduplicate retried requests. */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Microsoft.AspNetCore.Mvc.ValidationProblemDetails"];
+                };
             };
             /** @description Unauthorized */
             401: {

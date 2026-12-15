@@ -1,4 +1,5 @@
 import CampaignIcon from "@mui/icons-material/CampaignOutlined";
+import NotificationsActiveOutlinedIcon from "@mui/icons-material/NotificationsActiveOutlined";
 import {
   Alert,
   Box,
@@ -77,6 +78,8 @@ export interface RideMatchingSectionProps {
   selectedPickupStopId?: string | null;
   selectedDropoffStopId?: string | null;
   formOpenTrigger?: number;
+  isOnWaitlist?: boolean;
+  waitlistCount?: number;
   jwt: string;
   onMatchesChanged?: () => void;
   onActiveMatchCountChange?: (count: number) => void;
@@ -106,6 +109,8 @@ const RideMatchingSection = ({
   selectedPickupStopId = null,
   selectedDropoffStopId = null,
   formOpenTrigger = 0,
+  isOnWaitlist = false,
+  waitlistCount = 0,
   jwt,
   onMatchesChanged,
   onActiveMatchCountChange,
@@ -171,6 +176,8 @@ const RideMatchingSection = ({
   const [chatTarget, setChatTarget] = useState<ChatTarget | null>(null);
   const [broadcastDialogOpen, setBroadcastDialogOpen] = useState(false);
   const [shareTransportId, setShareTransportId] = useState<string | null>(null);
+  const [onWaitlist, setOnWaitlist] = useState(isOnWaitlist);
+  const [waitlistBusy, setWaitlistBusy] = useState(false);
   const requestIdRef = useRef(0);
   const tokenRef = useRef(jwt);
   tokenRef.current = jwt;
@@ -237,6 +244,10 @@ const RideMatchingSection = ({
   useEffect(() => {
     setPage(1);
   }, [adId, type]);
+
+  useEffect(() => {
+    setOnWaitlist(isOnWaitlist);
+  }, [adId, isOnWaitlist]);
 
   useEffect(() => {
     if (formOpenTrigger > 0 && !isOwner && !isNeed && !isExpired && !isOfferFull) {
@@ -852,6 +863,57 @@ const RideMatchingSection = ({
     }
   };
 
+  const handleToggleWaitlist = async () => {
+    const token = tokenRef.current;
+    if (!token || isNeed || isOwner) return;
+    setWaitlistBusy(true);
+    setActionErrors([]);
+    setActionMessage(null);
+
+    if (onWaitlist) {
+      const res = await TransportService.leaveOfferWaitlist(adId, token);
+      setWaitlistBusy(false);
+      if (res.ok) {
+        setOnWaitlist(false);
+        setActionMessage(t("matching.waitlistLeftSuccess"));
+        onMatchesChanged?.();
+      } else {
+        reportActionErrors(res.messages ?? [t("matching.waitlistLeaveFailed")]);
+        onMatchesChanged?.();
+      }
+    } else {
+      const res = await TransportService.joinOfferWaitlist(adId, token, { requestedSeats: 1 });
+      setWaitlistBusy(false);
+      if (res.ok) {
+        setOnWaitlist(true);
+        setActionMessage(t("matching.waitlistJoinedSuccess"));
+        onMatchesChanged?.();
+      } else {
+        reportActionErrors(res.messages ?? [t("matching.waitlistJoinFailed")]);
+        onMatchesChanged?.();
+      }
+    }
+  };
+
+  const renderFullOfferWaitlistBlock = (marginTop?: number) => (
+    <Stack spacing={1.25} alignItems="flex-start" sx={marginTop ? { mt: marginTop } : undefined}>
+      <Alert severity={onWaitlist ? "success" : "info"} sx={{ width: "100%" }}>
+        {onWaitlist ? t("matching.waitlistJoinedNotice") : t("matching.offerFullNotice")}
+      </Alert>
+      <Button
+        data-testid="offer-waitlist-toggle"
+        variant={onWaitlist ? "outlined" : "contained"}
+        color={onWaitlist ? "inherit" : "primary"}
+        size="medium"
+        disabled={waitlistBusy}
+        startIcon={<NotificationsActiveOutlinedIcon fontSize="small" />}
+        onClick={() => void handleToggleWaitlist()}
+      >
+        {onWaitlist ? t("matching.waitlistLeave") : t("matching.waitlistJoin")}
+      </Button>
+    </Stack>
+  );
+
   return (
     <Box sx={{ mt: 3 }}>
       <Stack
@@ -870,16 +932,28 @@ const RideMatchingSection = ({
               ? t("matching.nonOwnerOfferHeading")
               : t("matching.nonOwnerRequestHeading")}
         </Typography>
-        {!isNeed && isOwner && acceptedMatchCount >= 1 ? (
-          <Button
-            variant="outlined"
-            size="small"
-            startIcon={<CampaignIcon fontSize="small" />}
-            onClick={() => setBroadcastDialogOpen(true)}
-          >
-            {t("chat.broadcastButton")}
-          </Button>
-        ) : null}
+        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+          {!isNeed && isOwner && (waitlistCount > 0 || isOfferFull) ? (
+            <Chip
+              data-testid="offer-waitlist-demand"
+              icon={<NotificationsActiveOutlinedIcon fontSize="small" />}
+              size="small"
+              color={waitlistCount > 0 ? "info" : "default"}
+              variant="outlined"
+              label={t("matching.waitlistDemandCount", { count: waitlistCount })}
+            />
+          ) : null}
+          {!isNeed && isOwner && acceptedMatchCount >= 1 ? (
+            <Button
+              variant="outlined"
+              size="small"
+              startIcon={<CampaignIcon fontSize="small" />}
+              onClick={() => setBroadcastDialogOpen(true)}
+            >
+              {t("chat.broadcastButton")}
+            </Button>
+          ) : null}
+        </Stack>
       </Stack>
 
       {actionMessage ? (
@@ -1154,9 +1228,7 @@ const RideMatchingSection = ({
                 {isNeed ? t("matching.expiredNeedNotice") : t("matching.expiredOfferNotice")}
               </Alert>
             ) : isOfferFull ? (
-              <Alert severity="info" sx={{ mt: 1.5 }}>
-                {t("matching.offerFullNotice")}
-              </Alert>
+              renderFullOfferWaitlistBlock(1.5)
             ) : showSubmitForm ? (
               <Box sx={{ mt: 2 }}>
                 {isNeed ? (
@@ -1202,7 +1274,7 @@ const RideMatchingSection = ({
           {isNeed ? t("matching.expiredNeedNotice") : t("matching.expiredOfferNotice")}
         </Alert>
       ) : isOfferFull ? (
-        <Alert severity="info">{t("matching.offerFullNotice")}</Alert>
+        renderFullOfferWaitlistBlock()
       ) : !showSubmitForm ? (
         <Button
           variant="contained"

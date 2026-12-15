@@ -1,0 +1,441 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using FluentAssertions;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using RideShare.Application.DTOs.Common;
+using RideShare.Application.DTOs.Identity;
+using RideShare.Application.DTOs.Location;
+using RideShare.Application.DTOs.Notification;
+using RideShare.Application.DTOs.Transport;
+using RideShare.Application.DTOs.TransportOffer;
+using RideShare.Application.DTOs.Vehicle;
+using RideShare.Domain.Entities;
+using RideShare.Infrastructure.Persistence;
+using RideShare.IntegrationTests.Factories;
+using RideShare.IntegrationTests.Helpers;
+using Xunit;
+
+namespace RideShare.IntegrationTests.Tests;
+
+public class OfferWaitlistIntegrationTests : IClassFixture<RideShareWebApplicationFactory>
+{
+    private readonly RideShareWebApplicationFactory _baseFactory;
+
+    public OfferWaitlistIntegrationTests(RideShareWebApplicationFactory factory)
+    {
+        _baseFactory = factory;
+    }
+
+    private sealed class MutableTimeProvider : TimeProvider
+    {
+        private DateTimeOffset _utcNow = DateTimeOffset.UtcNow;
+
+        public override DateTimeOffset GetUtcNow() => _utcNow;
+
+        public void SetUtcNow(DateTime utcNow) =>
+            _utcNow = new DateTimeOffset(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc), TimeSpan.Zero);
+    }
+
+    private (WebApplicationFactory<Program> Factory, MutableTimeProvider TimeProvider) CreateConfiguredFactory(
+        bool enableRateLimiting = false,
+        int writePermitLimit = 20)
+    {
+        var timeProvider = new MutableTimeProvider();
+        var factory = _baseFactory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("test_database_name", $"offer_waitlist_{Guid.NewGuid():N}");
+            if (enableRateLimiting)
+            {
+                builder.UseSetting("RateLimiting:Enabled", "true");
+                builder.UseSetting("RateLimiting:WritePermitLimit", writePermitLimit.ToString(CultureInfo.InvariantCulture));
+                builder.UseSetting("RateLimiting:WriteWindowSeconds", "60");
+            }
+
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton<TimeProvider>(timeProvider);
+            });
+        });
+
+        return (factory, timeProvider);
+    }
+
+    private static async Task<(string Token, Guid UserId)> RegisterAsync(
+        WebApplicationFactory<Program> factory,
+        HttpClient client,
+        string email,
+        string firstName)
+    {
+        var resp = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = email,
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            FirstName = firstName,
+            LastName = "Tester",
+            PhoneNumber = "+3725550000"
+        });
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        await factory.ConfirmUserEmailAsync(email);
+        var jwt = await resp.Content.ReadFromJsonAsync<JwtResponse>();
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var userId = await db.Users
+            .Where(u => u.Email == email)
+            .Select(u => u.Id)
+            .SingleAsync();
+
+        return (jwt!.Token, userId);
+    }
+
+    private static HttpClient CreateAuthenticatedClient(WebApplicationFactory<Program> factory, string token)
+    {
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
+
+    private static async Task<TransportOfferModel> CreateOfferAsync(
+        HttpClient driverClient,
+        DateTime startAtUtc,
+        int availableSeatCount = 2)
+    {
+        var resp = await driverClient.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Viru 1"
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tartu",
+                Address = "Raekoja 1"
+            },
+            Vehicle = new CreateUpdateVehicleModel
+            {
+                Make = "Skoda",
+                Model = "Octavia",
+                Number = "123ABC"
+            },
+            AvailableSeatCount = availableSeatCount,
+            Price = 12,
+            AcceptedPaymentMethods = ["Cash"],
+            IsAd = true,
+            StartAt = startAtUtc
+        });
+        resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        return (await resp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+    }
+
+    private static async Task<TransportMatchModel> BookAndAcceptAsync(
+        HttpClient passengerClient,
+        HttpClient driverClient,
+        Guid offerId,
+        int personCount)
+    {
+        var reqResp = await passengerClient.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offerId}",
+            new RequestForOfferRequest { PersonCount = personCount, Price = 12 * personCount });
+        reqResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var created = (await reqResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+        var acceptResp = await driverClient.PostAsJsonAsync($"api/v1/Transports/{created.Id}/accept", new { });
+        acceptResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        return (await acceptResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+    }
+
+    [Fact]
+    public async Task Waitlist_JoinAndLeave_EnforcesValidationAccessBlocksAndIdempotency()
+    {
+        var (factory, timeProvider) = CreateConfiguredFactory();
+        using var _ = factory;
+        var startAt = DateTime.UtcNow.AddDays(2);
+        timeProvider.SetUtcNow(startAt.AddDays(-2));
+
+        using var anonClient = factory.CreateClient();
+        var (driverToken, driverId) = await RegisterAsync(factory, anonClient, "wl-driver@test.ee", "Driver");
+        var (rider1Token, _) = await RegisterAsync(factory, anonClient, "wl-rider1@test.ee", "Rider1");
+        var (rider2Token, _) = await RegisterAsync(factory, anonClient, "wl-rider2@test.ee", "Rider2");
+        var (blockedToken, blockedUserId) = await RegisterAsync(factory, anonClient, "wl-blocked@test.ee", "Blocked");
+
+        using var driverClient = CreateAuthenticatedClient(factory, driverToken);
+        using var rider1Client = CreateAuthenticatedClient(factory, rider1Token);
+        using var rider2Client = CreateAuthenticatedClient(factory, rider2Token);
+        using var blockedClient = CreateAuthenticatedClient(factory, blockedToken);
+
+        var offer = await CreateOfferAsync(driverClient, startAt, availableSeatCount: 2);
+
+        // Unauthenticated
+        var unauthResp = await anonClient.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/waitlist", new JoinOfferWaitlistRequest());
+        unauthResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // Missing offer
+        var missingResp = await rider2Client.PostAsJsonAsync($"api/v1/TransportOffers/{Guid.NewGuid()}/waitlist", new JoinOfferWaitlistRequest());
+        missingResp.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // Owner cannot join own waitlist
+        var ownerResp = await driverClient.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/waitlist", new JoinOfferWaitlistRequest());
+        ownerResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Requested seats cannot exceed total capacity
+        var tooManyResp = await rider2Client.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/waitlist", new JoinOfferWaitlistRequest { RequestedSeats = 3 });
+        tooManyResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Cannot join when requested seats are already available (RemainingSeatCount = 2)
+        var openResp = await rider2Client.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/waitlist", new JoinOfferWaitlistRequest { RequestedSeats = 1 });
+        openResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // Book 1 of 2 seats -> RemainingSeatCount = 1: joining for 1 seat still conflicts, joining for 2 seats is allowed
+        await BookAndAcceptAsync(rider1Client, driverClient, offer.Id, personCount: 1);
+        var oneSeatConflict = await rider2Client.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/waitlist", new JoinOfferWaitlistRequest { RequestedSeats = 1 });
+        oneSeatConflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // Driver blocks blockedUser -> 403 Forbidden on join/leave
+        var blockResp = await driverClient.PostAsJsonAsync("api/v1/Account/blocks", new CreateUserBlockRequest { BlockedUserId = blockedUserId });
+        blockResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var blockedJoinResp = await blockedClient.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/waitlist", new JoinOfferWaitlistRequest { RequestedSeats = 2 });
+        blockedJoinResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // Join with Idempotency-Key for 2 seats when only 1 seat remains
+        var idempKey = Guid.NewGuid().ToString("N");
+        using var idempReq1 = new HttpRequestMessage(HttpMethod.Post, $"api/v1/TransportOffers/{offer.Id}/waitlist")
+        {
+            Content = JsonContent.Create(new JoinOfferWaitlistRequest { RequestedSeats = 2 })
+        };
+        idempReq1.Headers.Add("Idempotency-Key", idempKey);
+        var joinResp = await rider2Client.SendAsync(idempReq1);
+        joinResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var entry = await joinResp.Content.ReadFromJsonAsync<OfferWaitlistEntryModel>();
+        entry!.RequestedSeats.Should().Be(2);
+        entry.TransportOfferId.Should().Be(offer.Id);
+
+        // Replay with same Idempotency-Key
+        using var idempReq2 = new HttpRequestMessage(HttpMethod.Post, $"api/v1/TransportOffers/{offer.Id}/waitlist")
+        {
+            Content = JsonContent.Create(new JoinOfferWaitlistRequest { RequestedSeats = 2 })
+        };
+        idempReq2.Headers.Add("Idempotency-Key", idempKey);
+        var replayResp = await rider2Client.SendAsync(idempReq2);
+        replayResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        replayResp.Headers.TryGetValues("Idempotency-Replayed", out var replayedValues).Should().BeTrue();
+        replayedValues!.Should().Contain("true");
+
+        // Duplicate active join without same Idempotency-Key -> 409 Conflict
+        var dupResp = await rider2Client.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/waitlist", new JoinOfferWaitlistRequest { RequestedSeats = 2 });
+        dupResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // Verify TransportOfferModel exposes IsOnWaitlist and WaitlistCount
+        var rider2Offer = await rider2Client.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        rider2Offer!.IsOnWaitlist.Should().BeTrue();
+        rider2Offer.WaitlistCount.Should().Be(1);
+
+        var driverOffer = await driverClient.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        driverOffer!.IsOnWaitlist.Should().BeFalse();
+        driverOffer.WaitlistCount.Should().Be(1);
+
+        // Leave waitlist -> 204 No Content
+        var leaveResp = await rider2Client.DeleteAsync($"api/v1/TransportOffers/{offer.Id}/waitlist");
+        leaveResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var afterLeaveOffer = await rider2Client.GetFromJsonAsync<TransportOfferModel>($"api/v1/TransportOffers/{offer.Id}");
+        afterLeaveOffer!.IsOnWaitlist.Should().BeFalse();
+        afterLeaveOffer.WaitlistCount.Should().Be(0);
+
+        // Leaving again when not on waitlist -> 404 Not Found
+        var leaveAgainResp = await rider2Client.DeleteAsync($"api/v1/TransportOffers/{offer.Id}/waitlist");
+        leaveAgainResp.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // Past departure -> 409 Conflict
+        timeProvider.SetUtcNow(startAt.AddMinutes(1));
+        var pastResp = await rider2Client.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/waitlist", new JoinOfferWaitlistRequest { RequestedSeats = 2 });
+        pastResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task Waitlist_Join_IsRateLimited()
+    {
+        var (factory, timeProvider) = CreateConfiguredFactory(enableRateLimiting: true, writePermitLimit: 2);
+        using var _ = factory;
+        var startAt = DateTime.UtcNow.AddDays(2);
+        timeProvider.SetUtcNow(startAt.AddDays(-2));
+
+        using var anonClient = factory.CreateClient();
+        var (driverToken, _) = await RegisterAsync(factory, anonClient, "wl-rl-driver@test.ee", "Driver");
+        var (rider1Token, _) = await RegisterAsync(factory, anonClient, "wl-rl-r1@test.ee", "Rider1");
+        var (rider2Token, _) = await RegisterAsync(factory, anonClient, "wl-rl-r2@test.ee", "Rider2");
+
+        using var driverClient = CreateAuthenticatedClient(factory, driverToken);
+        using var rider1Client = CreateAuthenticatedClient(factory, rider1Token);
+        using var rider2Client = CreateAuthenticatedClient(factory, rider2Token);
+
+        var offer = await CreateOfferAsync(driverClient, startAt, availableSeatCount: 1);
+        await BookAndAcceptAsync(rider1Client, driverClient, offer.Id, personCount: 1);
+
+        var r1 = await rider2Client.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/waitlist", new JoinOfferWaitlistRequest { RequestedSeats = 1 });
+        r1.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var r2 = await rider2Client.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/waitlist", new JoinOfferWaitlistRequest { RequestedSeats = 1 });
+        r2.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        var r3 = await rider2Client.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/waitlist", new JoinOfferWaitlistRequest { RequestedSeats = 1 });
+        r3.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+    }
+
+    [Fact]
+    public async Task Waitlist_NotifiesFittingEntriesAndConsumesOnce_WhenAcceptedMatchCancelled()
+    {
+        var (factory, timeProvider) = CreateConfiguredFactory();
+        using var _ = factory;
+        var startAt = DateTime.UtcNow.AddDays(2);
+        timeProvider.SetUtcNow(startAt.AddDays(-2));
+
+        using var anonClient = factory.CreateClient();
+        var (driverToken, _) = await RegisterAsync(factory, anonClient, "wl-cancel-driver@test.ee", "Driver");
+        var (booked1Token, _) = await RegisterAsync(factory, anonClient, "wl-cancel-b1@test.ee", "Booked1");
+        var (booked2Token, _) = await RegisterAsync(factory, anonClient, "wl-cancel-b2@test.ee", "Booked2");
+        var (wait1Token, wait1UserId) = await RegisterAsync(factory, anonClient, "wl-cancel-w1@test.ee", "Wait1");
+        var (wait2Token, wait2UserId) = await RegisterAsync(factory, anonClient, "wl-cancel-w2@test.ee", "Wait2");
+        var (waitBlockedToken, waitBlockedUserId) = await RegisterAsync(factory, anonClient, "wl-cancel-wb@test.ee", "WaitBlocked");
+
+        using var driverClient = CreateAuthenticatedClient(factory, driverToken);
+        using var booked1Client = CreateAuthenticatedClient(factory, booked1Token);
+        using var booked2Client = CreateAuthenticatedClient(factory, booked2Token);
+        using var wait1Client = CreateAuthenticatedClient(factory, wait1Token);
+        using var wait2Client = CreateAuthenticatedClient(factory, wait2Token);
+        using var waitBlockedClient = CreateAuthenticatedClient(factory, waitBlockedToken);
+
+        var offer = await CreateOfferAsync(driverClient, startAt, availableSeatCount: 2);
+        var match1 = await BookAndAcceptAsync(booked1Client, driverClient, offer.Id, personCount: 1);
+        var match2 = await BookAndAcceptAsync(booked2Client, driverClient, offer.Id, personCount: 1);
+
+        // Wait1 wants 1 seat, Wait2 wants 2 seats, WaitBlocked wants 1 seat then gets blocked
+        (await wait1Client.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/waitlist", new JoinOfferWaitlistRequest { RequestedSeats = 1 }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        (await wait2Client.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/waitlist", new JoinOfferWaitlistRequest { RequestedSeats = 2 }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        (await waitBlockedClient.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/waitlist", new JoinOfferWaitlistRequest { RequestedSeats = 1 }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        (await driverClient.PostAsJsonAsync("api/v1/Account/blocks", new CreateUserBlockRequest { BlockedUserId = waitBlockedUserId }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // First cancellation frees 1 seat -> only Wait1 (RequestedSeats=1) should be notified
+        var cancel1Resp = await booked1Client.PostAsJsonAsync($"api/v1/Transports/{match1.Id}/cancel", new CancelTransportRequest { Reason = "Plans changed" });
+        cancel1Resp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var wait1Notifs = await wait1Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        wait1Notifs!.Items.Should().ContainSingle(n =>
+            n.TemplateKey == "notification.waitlistSeatOpened"
+            && n.LinkUrl == $"/transportoffers/{offer.Id}");
+
+        var wait2NotifsBefore = await wait2Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        wait2NotifsBefore!.Items.Should().NotContain(n => n.TemplateKey == "notification.waitlistSeatOpened");
+
+        var blockedNotifs = await waitBlockedClient.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        blockedNotifs!.Items.Should().NotContain(n => n.TemplateKey == "notification.waitlistSeatOpened");
+
+        // Second cancellation frees a 2nd seat (RemainingSeatCount=2) -> Wait2 is notified, Wait1 is NOT notified a second time
+        var cancel2Resp = await booked2Client.PostAsJsonAsync($"api/v1/Transports/{match2.Id}/cancel", new CancelTransportRequest { Reason = "Also cancelled" });
+        cancel2Resp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var wait1NotifsAfter = await wait1Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        wait1NotifsAfter!.Items.Count(n => n.TemplateKey == "notification.waitlistSeatOpened").Should().Be(1);
+
+        var wait2NotifsAfter = await wait2Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        wait2NotifsAfter!.Items.Should().ContainSingle(n =>
+            n.TemplateKey == "notification.waitlistSeatOpened"
+            && n.LinkUrl == $"/transportoffers/{offer.Id}");
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var entries = await db.OfferWaitlistEntries
+            .IgnoreQueryFilters()
+            .Where(w => w.TransportOfferId == offer.Id && (w.UserId == wait1UserId || w.UserId == wait2UserId))
+            .ToListAsync();
+        entries.Should().HaveCount(2);
+        entries.Should().OnlyContain(e => e.NotifiedAt != null && !e.IsDeleted);
+    }
+
+    [Fact]
+    public async Task Waitlist_NotifiesFittingEntries_WhenOfferAvailableSeatsIncreased()
+    {
+        var (factory, timeProvider) = CreateConfiguredFactory();
+        using var _ = factory;
+        var startAt = DateTime.UtcNow.AddDays(2);
+        timeProvider.SetUtcNow(startAt.AddDays(-2));
+
+        using var anonClient = factory.CreateClient();
+        var (driverToken, _) = await RegisterAsync(factory, anonClient, "wl-upd-driver@test.ee", "Driver");
+        var (bookedToken, _) = await RegisterAsync(factory, anonClient, "wl-upd-booked@test.ee", "Booked");
+        var (wait1Token, _) = await RegisterAsync(factory, anonClient, "wl-upd-w1@test.ee", "Wait1");
+        var (wait2Token, _) = await RegisterAsync(factory, anonClient, "wl-upd-w2@test.ee", "Wait2");
+
+        using var driverClient = CreateAuthenticatedClient(factory, driverToken);
+        using var bookedClient = CreateAuthenticatedClient(factory, bookedToken);
+        using var wait1Client = CreateAuthenticatedClient(factory, wait1Token);
+        using var wait2Client = CreateAuthenticatedClient(factory, wait2Token);
+
+        var offer = await CreateOfferAsync(driverClient, startAt, availableSeatCount: 2);
+        await BookAndAcceptAsync(bookedClient, driverClient, offer.Id, personCount: 2);
+
+        (await wait1Client.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/waitlist", new JoinOfferWaitlistRequest { RequestedSeats = 1 }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        (await wait2Client.PostAsJsonAsync($"api/v1/TransportOffers/{offer.Id}/waitlist", new JoinOfferWaitlistRequest { RequestedSeats = 2 }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Increase AvailableSeatCount from 2 -> 3 (RemainingSeatCount goes 0 -> 1)
+        var update1Resp = await driverClient.PutAsJsonAsync($"api/v1/TransportOffers/{offer.Id}", new UpdateTransportOfferRequest
+        {
+            Id = offer.Id,
+            StartLocationId = offer.StartLocationId,
+            DestinationLocationId = offer.DestinationLocationId,
+            VehicleId = offer.VehicleId,
+            AvailableSeatCount = 3,
+            Price = offer.Price,
+            AcceptedPaymentMethods = offer.AcceptedPaymentMethods,
+            StartAt = startAt
+        });
+        update1Resp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var wait1Notifs = await wait1Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        wait1Notifs!.Items.Should().ContainSingle(n =>
+            n.TemplateKey == "notification.waitlistSeatOpened"
+            && n.LinkUrl == $"/transportoffers/{offer.Id}");
+
+        var wait2NotifsBefore = await wait2Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        wait2NotifsBefore!.Items.Should().NotContain(n => n.TemplateKey == "notification.waitlistSeatOpened");
+
+        // Increase AvailableSeatCount from 3 -> 4 (RemainingSeatCount goes 1 -> 2)
+        var update2Resp = await driverClient.PutAsJsonAsync($"api/v1/TransportOffers/{offer.Id}", new UpdateTransportOfferRequest
+        {
+            Id = offer.Id,
+            StartLocationId = offer.StartLocationId,
+            DestinationLocationId = offer.DestinationLocationId,
+            VehicleId = offer.VehicleId,
+            AvailableSeatCount = 4,
+            Price = offer.Price,
+            AcceptedPaymentMethods = offer.AcceptedPaymentMethods,
+            StartAt = startAt
+        });
+        update2Resp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var wait1NotifsAfter = await wait1Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        wait1NotifsAfter!.Items.Count(n => n.TemplateKey == "notification.waitlistSeatOpened").Should().Be(1);
+
+        var wait2NotifsAfter = await wait2Client.GetFromJsonAsync<NotificationsResponse>("api/v1/Notifications?page=1&pageSize=20");
+        wait2NotifsAfter!.Items.Should().ContainSingle(n =>
+            n.TemplateKey == "notification.waitlistSeatOpened"
+            && n.LinkUrl == $"/transportoffers/{offer.Id}");
+    }
+}

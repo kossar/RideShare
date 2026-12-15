@@ -35,6 +35,8 @@ const ownerOffer: TransportOfferModel = {
   contactUnlocked: true,
   remainingSeatCount: 3,
   activeMatchCount: 0,
+  isOnWaitlist: false,
+  waitlistCount: 0,
   poster: {
     firstName: "Jaan",
     lastName: "Tamm",

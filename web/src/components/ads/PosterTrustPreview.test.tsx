@@ -17,6 +17,8 @@ const sampleOffer: TransportOfferModel = {
   contactUnlocked: false,
   remainingSeatCount: 2,
   activeMatchCount: 0,
+  isOnWaitlist: false,
+  waitlistCount: 0,
   availableSeatCount: 3,
   price: 14,
   isAd: true,

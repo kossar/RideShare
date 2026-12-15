@@ -22,6 +22,7 @@ public class AppDbContext : IdentityDbContext<
     public DbSet<TransportNeed> TransportNeed { get; set; } = default!;
     public DbSet<TransportOffer> TransportOffer { get; set; } = default!;
     public DbSet<TransportOfferStop> TransportOfferStops { get; set; } = default!;
+    public DbSet<OfferWaitlistEntry> OfferWaitlistEntries { get; set; } = default!;
     public DbSet<Location> Location { get; set; } = default!;
     public DbSet<Vehicle> Vehicle { get; set; } = default!;
     public DbSet<Schedule> Schedule { get; set; } = default!;
@@ -252,6 +253,36 @@ public class AppDbContext : IdentityDbContext<
         builder.Entity<TransportOfferStop>()
             .HasIndex(s => new { s.Latitude, s.Longitude }, "IX_TransportOfferStops_Coordinates")
             .HasFilter("\"Latitude\" IS NOT NULL AND \"Longitude\" IS NOT NULL");
+
+        // OfferWaitlistEntry
+        builder.Entity<OfferWaitlistEntry>()
+            .HasOne(w => w.TransportOffer)
+            .WithMany(o => o.WaitlistEntries)
+            .HasForeignKey(w => w.TransportOfferId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<OfferWaitlistEntry>()
+            .HasOne(w => w.User)
+            .WithMany()
+            .HasForeignKey(w => w.UserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<OfferWaitlistEntry>()
+            .HasIndex(
+                w => new { w.TransportOfferId, w.UserId },
+                "IX_OfferWaitlistEntries_Active_Offer_User")
+            .IsUnique()
+            .HasFilter("\"IsDeleted\" = false AND \"NotifiedAt\" IS NULL");
+
+        builder.Entity<OfferWaitlistEntry>()
+            .HasIndex(
+                w => new { w.TransportOfferId, w.IsDeleted, w.NotifiedAt, w.RequestedSeats },
+                "IX_OfferWaitlistEntries_Offer_Active_Seats");
+
+        builder.Entity<OfferWaitlistEntry>()
+            .HasIndex(
+                w => new { w.UserId, w.IsDeleted, w.NotifiedAt },
+                "IX_OfferWaitlistEntries_User_Active");
 
         // Schedule
         builder.Entity<Schedule>().Property(s => s.Name).HasMaxLength(128);

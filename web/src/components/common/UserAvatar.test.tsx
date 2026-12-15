@@ -85,6 +85,8 @@ describe("UserAvatar and ride avatars", () => {
       priorCompletedRidesWithViewer: 0,
       contactUnlocked: false,
       activeMatchCount: 0,
+      isOnWaitlist: false,
+      waitlistCount: 0,
       instantBookEnabled: false,
       instantBookVerifiedOnly: false,
       instantBookExcludeRecentNoShows: false,

@@ -389,6 +389,49 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.ToTable("Notifications");
                 });
 
+            modelBuilder.Entity("RideShare.Domain.Entities.OfferWaitlistEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("NotifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("RequestedSeats")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TransportOfferId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "TransportOfferId", "UserId" }, "IX_OfferWaitlistEntries_Active_Offer_User")
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = false AND \"NotifiedAt\" IS NULL");
+
+                    b.HasIndex(new[] { "TransportOfferId", "IsDeleted", "NotifiedAt", "RequestedSeats" }, "IX_OfferWaitlistEntries_Offer_Active_Seats");
+
+                    b.HasIndex(new[] { "UserId", "IsDeleted", "NotifiedAt" }, "IX_OfferWaitlistEntries_User_Active");
+
+                    b.ToTable("OfferWaitlistEntries");
+                });
+
             modelBuilder.Entity("RideShare.Domain.Entities.QuestionAnswer", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1646,6 +1689,25 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("RideShare.Domain.Entities.OfferWaitlistEntry", b =>
+                {
+                    b.HasOne("RideShare.Domain.Entities.TransportOffer", "TransportOffer")
+                        .WithMany("WaitlistEntries")
+                        .HasForeignKey("TransportOfferId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("RideShare.Domain.Identity.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("TransportOffer");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("RideShare.Domain.Entities.QuestionAnswer", b =>
                 {
                     b.HasOne("RideShare.Domain.Identity.User", "User")
@@ -1997,6 +2059,8 @@ namespace RideShare.Infrastructure.Persistence.Migrations
                     b.Navigation("StopLocations");
 
                     b.Navigation("Transports");
+
+                    b.Navigation("WaitlistEntries");
                 });
 
             modelBuilder.Entity("RideShare.Domain.Entities.Vehicle", b =>

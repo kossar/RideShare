@@ -264,4 +264,56 @@ public class TransportOffersController : ControllerBase
             cancellationToken);
         return this.ToNoContentActionResult(result);
     }
+
+    /// <summary>
+    /// Joins the seat-opening waitlist for a full (or insufficient-seat) future TransportOffer.
+    /// </summary>
+    [HttpPost("{id:guid}/waitlist")]
+    [Idempotent]
+    [EnableRateLimiting("write")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(OfferWaitlistEntryModel), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<OfferWaitlistEntryModel>> JoinWaitlist(
+        Guid id,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JoinOfferWaitlistRequest? request = null,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _transportOfferService.JoinWaitlistAsync(
+            id,
+            request,
+            User.GetUserId()!.Value,
+            cancellationToken);
+        return this.ToCreatedActionResult(result);
+    }
+
+    /// <summary>
+    /// Removes the authenticated user from the seat-opening waitlist for a TransportOffer.
+    /// </summary>
+    [HttpDelete("{id:guid}/waitlist")]
+    [Idempotent]
+    [EnableRateLimiting("write")]
+    [Produces("application/json")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> LeaveWaitlist(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _transportOfferService.LeaveWaitlistAsync(
+            id,
+            User.GetUserId()!.Value,
+            cancellationToken);
+        return this.ToNoContentActionResult(result);
+    }
 }

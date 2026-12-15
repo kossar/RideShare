@@ -36,6 +36,8 @@ const baseOffer: TransportOfferModel = {
   contactUnlocked: true,
   remainingSeatCount: 2,
   activeMatchCount: 1,
+  isOnWaitlist: false,
+  waitlistCount: 0,
   poster: {
     firstName: "Jaan",
     lastName: "Tamm",

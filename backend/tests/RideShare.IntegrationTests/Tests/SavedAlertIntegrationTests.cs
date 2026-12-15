@@ -1450,6 +1450,7 @@ public class SavedAlertIntegrationTests : IClassFixture<RideShareWebApplicationF
         public IVehicleRepository Vehicles => inner.Vehicles;
         public ITransportNeedRepository TransportNeeds { get; } = new CountingNeedRepo(inner.TransportNeeds, tracker);
         public ITransportOfferRepository TransportOffers { get; } = new CountingOfferRepo(inner.TransportOffers, tracker);
+        public IOfferWaitlistRepository OfferWaitlists => inner.OfferWaitlists;
         public ITransportRepository Transports => inner.Transports;
         public IChatMessageRepository ChatMessages => inner.ChatMessages;
         public INotificationRepository Notifications => inner.Notifications;

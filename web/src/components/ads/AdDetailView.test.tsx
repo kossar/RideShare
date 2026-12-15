@@ -34,6 +34,8 @@ const baseOffer: TransportOfferModel = {
   availableSeatCount: 4,
   remainingSeatCount: 1,
   activeMatchCount: 0,
+  isOnWaitlist: false,
+  waitlistCount: 0,
   price: 15,
   isAd: true,
   startAt: "2099-05-11T10:30:00Z",

@@ -9,6 +9,7 @@ public interface IUnitOfWork
     IVehicleRepository Vehicles { get; }
     ITransportNeedRepository TransportNeeds { get; }
     ITransportOfferRepository TransportOffers { get; }
+    IOfferWaitlistRepository OfferWaitlists => NullOfferWaitlistRepository.Instance;
     ITransportRepository Transports { get; }
     IChatMessageRepository ChatMessages { get; }
     INotificationRepository Notifications { get; }

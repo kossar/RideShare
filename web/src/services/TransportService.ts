@@ -8,9 +8,11 @@ import type {
   ConversationsResponse,
   DisputeNoShowRequest,
   FrequentRouteModel,
+  JoinOfferWaitlistRequest,
   LiveLocationModel,
   MarkChatMessagesReadResponse,
   OfferForNeedRequest,
+  OfferWaitlistEntryModel,
   ReportNoShowRequest,
   RequestForOfferRequest,
   ScheduleItemModel,
@@ -412,5 +414,21 @@ export abstract class TransportService {
     signal?: AbortSignal
   ): Promise<IFetchResponse<FrequentRouteModel[]>> {
     return BaseService.getAll<FrequentRouteModel>(`${CTransports}/frequent-routes`, jwt, signal);
+  }
+
+  static async joinOfferWaitlist(
+    offerId: string,
+    jwt: string,
+    payload: JoinOfferWaitlistRequest = { requestedSeats: 1 }
+  ): Promise<IFetchResponse<OfferWaitlistEntryModel>> {
+    return BaseService.post<OfferWaitlistEntryModel>(
+      payload,
+      `${CTransportOffers}/${offerId}/waitlist`,
+      jwt
+    );
+  }
+
+  static async leaveOfferWaitlist(offerId: string, jwt: string): Promise<IFetchResponse<void>> {
+    return BaseService.deleteResource<void>(`${CTransportOffers}/${offerId}/waitlist`, jwt);
   }
 }
