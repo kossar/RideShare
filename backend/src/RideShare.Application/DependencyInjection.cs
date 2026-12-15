@@ -15,6 +15,7 @@ public static class DependencyInjection
 
         services.TryAddSingleton(new ScheduleConflictOptions());
         services.TryAddSingleton(new PendingMatchTimingOptions());
+        services.TryAddSingleton(new AppConfigOptions());
         services.TryAddScoped<IRealtimeNotifier, NullRealtimeNotifier>();
         services.TryAddSingleton<IRealtimeSessionRevoker>(NullRealtimeSessionRevoker.Instance);
         services.TryAddScoped<IPushNotificationSender, NullPushNotificationSender>();
@@ -41,6 +42,7 @@ public static class DependencyInjection
         services.AddScoped<IReviewService, ReviewService>();
         services.AddScoped<IModerationService, ModerationService>();
         services.AddScoped<IFaqService, FaqService>();
+        services.AddScoped<IAppConfigService, AppConfigService>();
         services.AddScoped<IUserBlockService, UserBlockService>();
         services.AddScoped<IUserProfileService, UserProfileService>();
 

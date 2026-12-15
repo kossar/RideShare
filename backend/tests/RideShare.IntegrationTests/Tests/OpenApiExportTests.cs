@@ -92,6 +92,7 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
             "POST /api/v1/Account/ForgotPassword",
             "POST /api/v1/Account/ResetPassword",
             "POST /api/v1/Account/ConfirmEmail",
+            "GET /api/v1/App/config",
             "GET /api/v1/Faq",
             "GET /api/v1/Locations/geocode",
             "GET /api/v1/Reviews/user/{userId}",
@@ -282,6 +283,28 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
         getMatchResponses.TryGetProperty("401", out _).Should().BeTrue();
         getMatchResponses.TryGetProperty("403", out _).Should().BeTrue();
         getMatchResponses.TryGetProperty("404", out _).Should().BeTrue();
+
+        // Anonymous mobile bootstrap config endpoint exists with strongly typed AppClientConfigModel schema
+        paths.TryGetProperty("/api/v1/App/config", out var appConfigPath).Should().BeTrue();
+        appConfigPath.TryGetProperty("get", out var appConfigOp).Should().BeTrue();
+        appConfigOp.GetProperty("operationId").GetString().Should().Be("App_GetConfig");
+        appConfigOp.TryGetProperty("security", out _).Should().BeFalse();
+        const string appConfigSchemaName = "RideShare.Application.DTOs.App.AppClientConfigModel";
+        schemas.TryGetProperty(appConfigSchemaName, out _).Should().BeTrue();
+        AssertRequiredContains(
+            schemas,
+            appConfigSchemaName,
+            "iosMinVersion",
+            "iosLatestVersion",
+            "iosStoreUrl",
+            "androidMinVersion",
+            "androidLatestVersion",
+            "androidStoreUrl",
+            "maintenanceMode",
+            "maintenanceMessage",
+            "supportEmail",
+            "privacyPolicyUrl",
+            "termsOfServiceUrl");
 
         // Paginated match & admin list endpoints document page/pageSize and PagedResult schemas
         foreach (var (pagedPath, pagedSchemaName, hasStatusEnum) in new[]

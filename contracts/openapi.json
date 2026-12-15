@@ -2223,6 +2223,27 @@
         ]
       }
     },
+    "/api/v1/App/config": {
+      "get": {
+        "tags": [
+          "App"
+        ],
+        "summary": "Gets public client bootstrap configuration for mobile version gating, store links, maintenance mode, and legal URLs.",
+        "operationId": "App_GetConfig",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.App.AppClientConfigModel"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/Devices": {
       "get": {
         "tags": [
@@ -8615,6 +8636,58 @@
           "flexiblePickup": {
             "type": "boolean",
             "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideShare.Application.DTOs.App.AppClientConfigModel": {
+        "required": [
+          "androidLatestVersion",
+          "androidMinVersion",
+          "androidStoreUrl",
+          "iosLatestVersion",
+          "iosMinVersion",
+          "iosStoreUrl",
+          "maintenanceMessage",
+          "maintenanceMode",
+          "privacyPolicyUrl",
+          "supportEmail",
+          "termsOfServiceUrl"
+        ],
+        "type": "object",
+        "properties": {
+          "iosMinVersion": {
+            "type": "string"
+          },
+          "iosLatestVersion": {
+            "type": "string"
+          },
+          "iosStoreUrl": {
+            "type": "string"
+          },
+          "androidMinVersion": {
+            "type": "string"
+          },
+          "androidLatestVersion": {
+            "type": "string"
+          },
+          "androidStoreUrl": {
+            "type": "string"
+          },
+          "maintenanceMode": {
+            "type": "boolean"
+          },
+          "maintenanceMessage": {
+            "type": "string"
+          },
+          "supportEmail": {
+            "type": "string"
+          },
+          "privacyPolicyUrl": {
+            "type": "string"
+          },
+          "termsOfServiceUrl": {
+            "type": "string"
           }
         },
         "additionalProperties": false
