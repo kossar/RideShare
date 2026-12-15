@@ -1592,4 +1592,71 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       await screen.findByText(/mõlemad hinnangud on nüüd profiilidel nähtavad/i)
     ).toBeInTheDocument();
   });
+
+  it("displays localized schedule conflict error when inline accept returns 409 schedule_conflict", async () => {
+    const user = userEvent.setup();
+    const pendingItem: ScheduleItemModel = {
+      id: "match-conflict-1",
+      targetAdId: "offer-conflict-1",
+      targetAdType: "Offer",
+      role: "Driver",
+      status: "Submitted",
+      originCity: "Tallinn",
+      originAddress: "Viru 1",
+      destinationCity: "Tartu",
+      destinationAddress: "Raekoja 1",
+      startAt: "2026-12-20T10:00:00Z",
+      price: 15,
+      seatCount: 1,
+      counterpartUserId: "user-p1",
+      counterpartName: "Mari Maasik",
+      unreadMessageCount: 0,
+      canDecide: true,
+      canReview: false,
+      hasReviewed: false,
+      canComplete: false,
+      canReportNoShow: false,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
+      canCheckIn: false,
+    };
+
+    vi.spyOn(TransportService, "getSchedulePaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [pendingItem],
+        page: 1,
+        pageSize: 50,
+        totalCount: 1,
+        totalPages: 1,
+      },
+    });
+    vi.spyOn(TransportService, "accept").mockResolvedValue({
+      ok: false,
+      statusCode: 409,
+      errorCode: "schedule_conflict",
+      messages: ["You already have an accepted ride overlapping this departure time."],
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/my-schedule?tab=needsAction"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <MySchedule />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    const acceptButtons = await screen.findAllByRole("button", { name: /^Kinnita$/i });
+    await user.click(acceptButtons[0]);
+
+    expect(
+      await screen.findByText(/ühel osapoolel on sellel väljumisajal juba teine kinnitatud sõit/i)
+    ).toBeInTheDocument();
+  });
 });

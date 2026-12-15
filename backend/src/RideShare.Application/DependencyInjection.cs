@@ -1,6 +1,7 @@
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using RideShare.Application.Common;
 using RideShare.Application.Interfaces;
 using RideShare.Application.Services;
 
@@ -12,6 +13,7 @@ public static class DependencyInjection
     {
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
 
+        services.TryAddSingleton(new ScheduleConflictOptions());
         services.TryAddScoped<IRealtimeNotifier, NullRealtimeNotifier>();
         services.TryAddSingleton<IRealtimeSessionRevoker>(NullRealtimeSessionRevoker.Instance);
         services.TryAddScoped<IPushNotificationSender, NullPushNotificationSender>();

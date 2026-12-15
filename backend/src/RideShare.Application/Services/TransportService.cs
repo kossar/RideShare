@@ -23,19 +23,22 @@ public class TransportService : ITransportService
     private readonly IRealtimeNotifier _realtimeNotifier;
     private readonly ILogger<TransportService> _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly TimeSpan _scheduleConflictWindow;
 
     public TransportService(
         IUnitOfWork unitOfWork,
         INotificationService notificationService,
         IRealtimeNotifier? realtimeNotifier = null,
         ILogger<TransportService>? logger = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        ScheduleConflictOptions? scheduleConflictOptions = null)
     {
         _unitOfWork = unitOfWork;
         _notificationService = notificationService;
         _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
         _logger = logger ?? NullLogger<TransportService>.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _scheduleConflictWindow = (scheduleConflictOptions ?? new ScheduleConflictOptions()).ResolveDepartureWindow();
     }
 
     private sealed record SubmissionCommitInfo(
@@ -374,6 +377,7 @@ public class TransportService : ITransportService
 
                 if (offer.InstantBookEnabled)
                 {
+                    await _unitOfWork.Users.LockUsersForUpdateAsync([passengerUserId], ct);
                     (status, instantBookFallback, instantBookFallbackReason) =
                         await EvaluateInstantBookEligibilityAsync(offer, passengerUserId, request.Price, expectedFare, ct);
                 }
@@ -676,11 +680,6 @@ public class TransportService : ITransportService
                 && (decimal)averageRating.Value >= offer.InstantBookMinRating.Value;
         }
 
-        if (emailVerifiedOk && minRatingOk && priceOk)
-        {
-            return (ETransportStatus.Accepted, false, null);
-        }
-
         if (!emailVerifiedOk || !minRatingOk)
         {
             var reason = (!emailVerifiedOk, !minRatingOk) switch
@@ -694,7 +693,22 @@ public class TransportService : ITransportService
             return (ETransportStatus.Submitted, true, reason);
         }
 
-        return (ETransportStatus.Submitted, true, "PriceBelowListedFare");
+        if (!priceOk)
+        {
+            return (ETransportStatus.Submitted, true, "PriceBelowListedFare");
+        }
+
+        if (await _unitOfWork.Transports.HasOverlappingAcceptedMatchAsync(
+                passengerUserId,
+                offer.StartAt,
+                _scheduleConflictWindow,
+                excludeOfferIdForDriver: null,
+                cancellationToken: cancellationToken))
+        {
+            return (ETransportStatus.Submitted, true, "ScheduleConflict");
+        }
+
+        return (ETransportStatus.Accepted, false, null);
     }
 
     private async Task<ServiceResult<TransportMatchModel>> CompleteSubmissionAsync(
@@ -812,6 +826,43 @@ public class TransportService : ITransportService
                     if (transport.TransportNeed!.PersonCount > segmentRemaining)
                     {
                         return ServiceResult.Conflict<TransportMatchModel>("Not enough available seats to accept this request.");
+                    }
+                }
+
+                var driverUserId = transport.TransportOffer.UserId;
+                var passengerUserId = transport.TransportNeed.UserId;
+                var startAtUtc = ResolveStartAt(transport);
+
+                await _unitOfWork.Users.LockUsersForUpdateAsync(
+                    driverUserId.CompareTo(passengerUserId) <= 0
+                        ? [driverUserId, passengerUserId]
+                        : [passengerUserId, driverUserId],
+                    ct);
+
+                var participantChecks = actingUserId == driverUserId
+                    ? new (Guid UserId, Guid? ExcludeOfferId, string Message)[]
+                    {
+                        (driverUserId, transport.TransportOfferId, "You already have an accepted ride overlapping this departure time."),
+                        (passengerUserId, null, "The passenger already has an accepted ride overlapping this departure time.")
+                    }
+                    : new (Guid UserId, Guid? ExcludeOfferId, string Message)[]
+                    {
+                        (passengerUserId, null, "You already have an accepted ride overlapping this departure time."),
+                        (driverUserId, transport.TransportOfferId, "The driver already has an accepted ride overlapping this departure time.")
+                    };
+
+                foreach (var (participantUserId, excludeOfferId, conflictMessage) in participantChecks)
+                {
+                    if (await _unitOfWork.Transports.HasOverlappingAcceptedMatchAsync(
+                            participantUserId,
+                            startAtUtc,
+                            _scheduleConflictWindow,
+                            excludeOfferIdForDriver: excludeOfferId,
+                            cancellationToken: ct))
+                    {
+                        return ServiceResult.Conflict<TransportMatchModel>(
+                            conflictMessage,
+                            ApiErrorCode.ScheduleConflict);
                     }
                 }
 

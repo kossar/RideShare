@@ -386,7 +386,7 @@ public class ScheduleIntegrationTests : IClassFixture<RideShareWebApplicationFac
             PersonCount = 1,
             Price = 14m,
             IsAd = true,
-            StartAt = DateTime.UtcNow.AddHours(3)
+            StartAt = DateTime.UtcNow.AddHours(5)
         })).Content.ReadFromJsonAsync<TransportNeedModel>();
         var pastMatchUnreviewed = await (await driverClient.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{pastNeed2!.Id}", new OfferForNeedRequest
         {

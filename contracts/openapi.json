@@ -12056,7 +12056,8 @@
               "EmailNotVerified",
               "MinRatingNotMet",
               "EmailNotVerifiedAndMinRatingNotMet",
-              "PriceBelowListedFare"
+              "PriceBelowListedFare",
+              "ScheduleConflict"
             ],
             "type": "string",
             "nullable": true

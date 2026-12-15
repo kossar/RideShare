@@ -2302,4 +2302,80 @@ describe("RideMatchingSection", () => {
       expect(screen.queryByRole("button", { name: /^Pealevõtmiskohas$/i })).not.toBeInTheDocument();
     });
   });
+
+  it("displays localized schedule conflict error when accept fails with 409 schedule_conflict", async () => {
+    const user = userEvent.setup();
+    const ownerViewMatch: TransportMatchModel = {
+      ...submittedMatch,
+      canDecide: true,
+    };
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: paged([ownerViewMatch]),
+    });
+    vi.spyOn(TransportService, "accept").mockResolvedValue({
+      ok: false,
+      statusCode: 409,
+      errorCode: "schedule_conflict",
+      messages: ["You already have an accepted ride overlapping this departure time."],
+    });
+
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={true}
+          defaultCount={3}
+          defaultPrice={15}
+          jwt="jwt-driver"
+        />
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole("button", { name: /^Kinnita$/i }));
+
+    expect(
+      await screen.findByText(/ühel osapoolel on sellel väljumisajal juba teine kinnitatud sõit/i)
+    ).toBeInTheDocument();
+  });
+
+  it("displays localized Instant Book ScheduleConflict fallback notice when passenger has overlapping ride", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(TransportService, "getForOffer")
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([]) })
+      .mockResolvedValueOnce({ ok: true, statusCode: 200, data: paged([submittedMatch]) });
+    vi.spyOn(TransportService, "requestForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 201,
+      data: {
+        ...submittedMatch,
+        status: "Submitted",
+        instantBookFallback: true,
+        instantBookFallbackReason: "ScheduleConflict",
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={false}
+          instantBookEnabled={true}
+          defaultCount={3}
+          defaultPrice={15}
+          jwt="jwt-passenger"
+        />
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole("button", { name: /^Kiirbroneeri$/i }));
+    await user.click(screen.getByRole("button", { name: /^Broneeri kohe$/i }));
+
+    expect(
+      await screen.findByText(/sul on sellel väljumisajal juba teine kinnitatud sõit/i)
+    ).toBeInTheDocument();
+  });
 });

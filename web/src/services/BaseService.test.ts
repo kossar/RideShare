@@ -6,6 +6,7 @@ import { AccountService } from "./AccountService";
 import {
   BaseService,
   isEmailVerificationRequiredError,
+  isScheduleConflictError,
   isTerminalRefreshFailure,
 } from "./BaseService";
 
@@ -96,6 +97,8 @@ describe("BaseService error handling", () => {
     expect(isEmailVerificationRequiredError({ statusCode: 403, errorCode: "forbidden" })).toBe(
       false
     );
+    expect(isScheduleConflictError({ statusCode: 409, errorCode: "schedule_conflict" })).toBe(true);
+    expect(isScheduleConflictError({ statusCode: 409, errorCode: "already_accepted" })).toBe(false);
     postSpy.mockRestore();
   });
 

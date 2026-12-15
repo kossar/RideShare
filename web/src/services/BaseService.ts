@@ -17,6 +17,12 @@ export function isEmailVerificationRequiredError(
   return response?.statusCode === 403 && response?.errorCode === "email_verification_required";
 }
 
+export function isScheduleConflictError(
+  response?: Pick<IFetchResponse<unknown>, "statusCode" | "errorCode"> | null
+): boolean {
+  return response?.statusCode === 409 && response?.errorCode === "schedule_conflict";
+}
+
 /**
  * Outcome of a silent token refresh attempt.
  * - `refreshed`: a new access token was issued and should be used to retry the failed request.

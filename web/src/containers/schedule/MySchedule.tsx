@@ -56,6 +56,7 @@ import { formatVehicleTitle } from "../../helpers/adWizardHelpers";
 import { formatMatchedStopLabel } from "../../helpers/multiStopHelpers";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
+import { isScheduleConflictError } from "../../services/BaseService";
 import { RealtimeService } from "../../services/RealtimeService";
 import { TransportService } from "../../services/TransportService";
 
@@ -283,6 +284,8 @@ const MySchedule = () => {
         action === "accept" ? t("matching.bookingAccepted") : t("matching.bookingDeclined")
       );
       await Promise.all([loadSchedule(), loadNeedsActionCount()]);
+    } else if (isScheduleConflictError(res)) {
+      setLifecycleError(t("matching.scheduleConflictError"));
     } else {
       setLifecycleError(res.messages?.filter(Boolean).join(" ") || t("matching.actionFailed"));
     }

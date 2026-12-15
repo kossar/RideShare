@@ -198,11 +198,11 @@ public class DepartureRemindersCalendarShareTests : IClassFixture<RideShareWebAp
         // Ride A: ~23h 50m away -> driver (default [1440, 60]) gets 24h reminder; passenger ([180, 60]) does NOT yet
         var (_, match24hId) = await CreateAcceptedRideAsync(driver, passenger, DateTime.UtcNow.AddHours(23).AddMinutes(50));
 
-        // Ride B: ~2h 45m away -> passenger ([180, 60]) gets 3h reminder; driver ([1440, 60]) skipped because 24h is stale and 1h not due
-        var (_, match3hId) = await CreateAcceptedRideAsync(driver, passenger, DateTime.UtcNow.AddHours(2).AddMinutes(45));
+        // Ride B: ~2h 50m away -> passenger ([180, 60]) gets 3h reminder; driver ([1440, 60]) skipped because 24h is stale and 1h not due
+        var (_, match3hId) = await CreateAcceptedRideAsync(driver, passenger, DateTime.UtcNow.AddHours(2).AddMinutes(50));
 
         // Ride C: ~45m away -> both driver and passenger get 1h reminder
-        var (_, match1hId) = await CreateAcceptedRideAsync(driver, passenger, DateTime.UtcNow.AddMinutes(45));
+        var (offerCId, match1hId) = await CreateAcceptedRideAsync(driver, passenger, DateTime.UtcNow.AddMinutes(45));
 
         // Ride D: Submitted (unaccepted) 45m away -> NO reminder
         var unacceptedOffer = await (await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
@@ -218,8 +218,13 @@ public class DepartureRemindersCalendarShareTests : IClassFixture<RideShareWebAp
         (await passenger.PostAsJsonAsync($"api/v1/Transports/request-for-offer/{unacceptedOffer!.Id}",
             new RequestForOfferRequest { PersonCount = 1, Price = 10m })).StatusCode.Should().Be(HttpStatusCode.Created);
 
-        // Ride E: Accepted ride with deleted user -> deleted user skipped, driver still notified
-        var (_, matchLockedId) = await CreateAcceptedRideAsync(driver, deletedPassenger, DateTime.UtcNow.AddMinutes(45));
+        // Ride E: Accepted sibling match on offerC with locked/deleted user -> locked user skipped, driver still notified
+        var delReqResp = await deletedPassenger.PostAsJsonAsync(
+            $"api/v1/Transports/request-for-offer/{offerCId}",
+            new RequestForOfferRequest { PersonCount = 1, Price = 14m });
+        delReqResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var matchLockedId = (await delReqResp.Content.ReadFromJsonAsync<TransportMatchModel>())!.Id;
+        (await driver.PostAsync($"api/v1/Transports/{matchLockedId}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
         using (var lockScope = factory.Services.CreateScope())
         {
             var db = lockScope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -271,12 +276,30 @@ public class DepartureRemindersCalendarShareTests : IClassFixture<RideShareWebAp
         using var _f = factory;
         using var driver = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         using var passenger = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var driver2 = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passenger2 = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var driver3 = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passenger3 = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var driver4 = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passenger4 = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
         var driverAuth = await RegisterAsync(factory, driver, $"rem-page-drv-{Guid.NewGuid():N}@rideshare.ee", "Marten", "Mägi", "+372 5112 0001");
         var passengerAuth = await RegisterAsync(factory, passenger, $"rem-page-pas-{Guid.NewGuid():N}@rideshare.ee", "Liis", "Lepp", "+372 5112 0002");
+        var driver2Auth = await RegisterAsync(factory, driver2, $"rem-page-drv2-{Guid.NewGuid():N}@rideshare.ee", "Kalle", "Kask", "+372 5112 0003");
+        var passenger2Auth = await RegisterAsync(factory, passenger2, $"rem-page-pas2-{Guid.NewGuid():N}@rideshare.ee", "Mari", "Mets", "+372 5112 0004");
+        var driver3Auth = await RegisterAsync(factory, driver3, $"rem-page-drv3-{Guid.NewGuid():N}@rideshare.ee", "Tonu", "Tamm", "+372 5112 0005");
+        var passenger3Auth = await RegisterAsync(factory, passenger3, $"rem-page-pas3-{Guid.NewGuid():N}@rideshare.ee", "Piret", "Paju", "+372 5112 0006");
+        var driver4Auth = await RegisterAsync(factory, driver4, $"rem-page-drv4-{Guid.NewGuid():N}@rideshare.ee", "Peep", "Põld", "+372 5112 0007");
+        var passenger4Auth = await RegisterAsync(factory, passenger4, $"rem-page-pas4-{Guid.NewGuid():N}@rideshare.ee", "Kadri", "Kivi", "+372 5112 0008");
 
         driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverAuth.Token);
         passenger.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerAuth.Token);
+        driver2.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driver2Auth.Token);
+        passenger2.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passenger2Auth.Token);
+        driver3.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driver3Auth.Token);
+        passenger3.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passenger3Auth.Token);
+        driver4.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driver4Auth.Token);
+        passenger4.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passenger4Auth.Token);
 
         var sharedStartAt = DateTime.UtcNow.AddHours(23).AddMinutes(50);
 
@@ -284,10 +307,10 @@ public class DepartureRemindersCalendarShareTests : IClassFixture<RideShareWebAp
         await CreateAcceptedRideAsync(driver, passenger, DateTime.UtcNow.AddHours(3));
         // Rides 2 & 3 share the exact same StartAt across the batchSize=2 boundary
         var (_, match2Id) = await CreateAcceptedRideAsync(driver, passenger, sharedStartAt);
-        var (_, match3Id) = await CreateAcceptedRideAsync(driver, passenger, sharedStartAt);
+        var (_, match3Id) = await CreateAcceptedRideAsync(driver2, passenger2, sharedStartAt);
         // Rides 4 & 5 sit in subsequent batches beyond batchSize=2
-        var (_, match4Id) = await CreateAcceptedRideAsync(driver, passenger, DateTime.UtcNow.AddHours(23).AddMinutes(54));
-        var (_, match5Id) = await CreateAcceptedRideAsync(driver, passenger, DateTime.UtcNow.AddHours(23).AddMinutes(56));
+        var (_, match4Id) = await CreateAcceptedRideAsync(driver3, passenger3, DateTime.UtcNow.AddHours(23).AddMinutes(54));
+        var (_, match5Id) = await CreateAcceptedRideAsync(driver4, passenger4, DateTime.UtcNow.AddHours(23).AddMinutes(56));
 
         using var scope = factory.Services.CreateScope();
         var reminderService = scope.ServiceProvider.GetRequiredService<IDepartureReminderService>();
@@ -298,13 +321,16 @@ public class DepartureRemindersCalendarShareTests : IClassFixture<RideShareWebAp
         var secondSweep = await reminderService.SendDueRemindersAsync(batchSize: 2);
         secondSweep.Should().Be(0);
 
-        var passengerNotifs = await (await passenger.GetAsync("api/v1/Notifications?page=1&pageSize=20"))
-            .Content.ReadFromJsonAsync<NotificationsResponse>();
-        var passengerReminders = passengerNotifs!.Items
-            .Where(n => n.Type == nameof(ENotificationType.DepartureReminder))
-            .ToList();
-        passengerReminders.Should().HaveCount(4);
-        passengerReminders.Select(n => n.RelatedTransportId).Should().BeEquivalentTo([match2Id, match3Id, match4Id, match5Id]);
+        var sentMatchIds = new List<Guid>();
+        foreach (var client in new[] { passenger, passenger2, passenger3, passenger4 })
+        {
+            var notifs = await (await client.GetAsync("api/v1/Notifications?page=1&pageSize=20"))
+                .Content.ReadFromJsonAsync<NotificationsResponse>();
+            sentMatchIds.AddRange(notifs!.Items
+                .Where(n => n.Type == nameof(ENotificationType.DepartureReminder) && n.RelatedTransportId.HasValue)
+                .Select(n => n.RelatedTransportId!.Value));
+        }
+        sentMatchIds.Should().BeEquivalentTo([match2Id, match3Id, match4Id, match5Id]);
     }
 
     [Fact]

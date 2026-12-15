@@ -2525,7 +2525,7 @@ export interface components {
             unreadMessageCount: number;
             instantBookFallback: boolean;
             /** @enum {string|null} */
-            instantBookFallbackReason?: "EmailNotVerified" | "MinRatingNotMet" | "EmailNotVerifiedAndMinRatingNotMet" | "PriceBelowListedFare" | null;
+            instantBookFallbackReason?: "EmailNotVerified" | "MinRatingNotMet" | "EmailNotVerifiedAndMinRatingNotMet" | "PriceBelowListedFare" | "ScheduleConflict" | null;
         };
         "RideShare.Application.DTOs.Transport.TripShareLinkModel": {
             token: string;
