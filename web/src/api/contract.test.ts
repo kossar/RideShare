@@ -22,6 +22,7 @@ import type {
   SessionModel,
   SetSavedAlertActiveRequest,
   TransportMatchModel,
+  TransportOfferModel,
   UpdateNotificationPreferencesRequest,
   UpdateSavedAlertRequest,
   UpdateTransportNeedRequest,
@@ -309,6 +310,24 @@ describe("OpenAPI generated contract types", () => {
       price: 15,
       startAt: "2026-12-10T10:00:00Z",
     };
+    const offerModel: TransportOfferModel = {
+      id: "offer-1",
+      userId: "user-1",
+      availableSeatCount: 3,
+      remainingSeatCount: 2,
+      price: 15,
+      isAd: true,
+      startAt: "2026-12-10T10:00:00Z",
+      createdAt: "2026-12-08T10:00:00Z",
+      isOwner: false,
+      contactUnlocked: false,
+      activeMatchCount: 0,
+      instantBookEnabled: true,
+      instantBookVerifiedOnly: true,
+      instantBookMinRating: 4.5,
+      instantBookEligible: false,
+      instantBookIneligibleReason: "MinRatingNotMet",
+    };
     const updateOfferReq: UpdateTransportOfferRequest = {
       availableSeatCount: 3,
       price: 15,
@@ -332,6 +351,8 @@ describe("OpenAPI generated contract types", () => {
     expect(checkInReq.status).toBe("RunningLate");
     expect(checkInEvent.participantRole).toBe("Driver");
     expect(updateNeedReq.personCount).toBe(2);
+    expect(offerModel.instantBookEligible).toBe(false);
+    expect(offerModel.instantBookIneligibleReason).toBe("MinRatingNotMet");
     expect(updateOfferReq.availableSeatCount).toBe(3);
     expect(updateVehicleReq.number).toBe("123ABC");
     expect(updateTransportReq.personCount).toBe(2);

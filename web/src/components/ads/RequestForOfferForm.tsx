@@ -27,11 +27,15 @@ import {
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { createRequestFormSchema, type RequestFormValues } from "../../validation/schemas";
+import { resolveInstantBookIneligibleMessage } from "./InstantBookBadge";
 
 export interface RequestForOfferFormProps {
   defaultCount: number;
   defaultPrice: number;
   instantBookEnabled?: boolean;
+  instantBookEligible?: boolean | null;
+  instantBookIneligibleReason?: string | null;
+  instantBookMinRating?: number | null;
   startCity?: string | null;
   destinationCity?: string | null;
   startLat?: number | null;
@@ -56,6 +60,9 @@ const RequestForOfferForm = ({
   defaultCount,
   defaultPrice,
   instantBookEnabled = false,
+  instantBookEligible = null,
+  instantBookIneligibleReason = null,
+  instantBookMinRating = null,
   startCity,
   destinationCity,
   startLat,
@@ -291,6 +298,10 @@ const RequestForOfferForm = ({
     },
   });
 
+  const canUseInstantBook = instantBookEnabled && instantBookEligible !== false;
+  const showInstantBookIneligibleNotice =
+    !isEditing && instantBookEnabled && instantBookEligible === false;
+
   return (
     <Box
       component="form"
@@ -298,6 +309,15 @@ const RequestForOfferForm = ({
       onSubmit={handleFormSubmit}
       sx={{ "& .MuiTextField-root": { my: 1 } }}
     >
+      {showInstantBookIneligibleNotice ? (
+        <Alert severity="info" variant="outlined" sx={{ mb: 1.5 }}>
+          {resolveInstantBookIneligibleMessage(
+            instantBookIneligibleReason,
+            instantBookMinRating,
+            t
+          )}
+        </Alert>
+      ) : null}
       <Grid container spacing={2}>
         {hasStops ? (
           <>
@@ -432,12 +452,13 @@ const RequestForOfferForm = ({
         <Button
           type="submit"
           variant="contained"
+          color={!isEditing && canUseInstantBook ? "success" : "primary"}
           disabled={isSubmitting || (hasStops && segmentMaxSeats <= 0)}
           startIcon={isSubmitting ? <CircularProgress size={16} color="inherit" /> : null}
         >
           {isEditing
             ? t("matching.saveRequest")
-            : instantBookEnabled
+            : canUseInstantBook
               ? t("matching.instantBookSend")
               : t("matching.sendRequest")}
         </Button>

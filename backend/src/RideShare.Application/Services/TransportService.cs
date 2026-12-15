@@ -664,33 +664,16 @@ public class TransportService : ITransportService
     {
         var priceOk = !requestedPrice.HasValue || requestedPrice.Value >= expectedFare;
 
-        var emailVerifiedOk = true;
-        if (offer.InstantBookVerifiedOnly)
-        {
-            var passengerInfo = await _unitOfWork.Users.GetPublicProfileInfoAsync(passengerUserId, cancellationToken);
-            emailVerifiedOk = passengerInfo != null && passengerInfo.EmailConfirmed;
-        }
+        var (isEligible, ineligibleReason) = await InstantBookEligibilityHelper.EvaluateViewerEligibilityAsync(
+            _unitOfWork,
+            passengerUserId,
+            offer.InstantBookVerifiedOnly,
+            offer.InstantBookMinRating,
+            cancellationToken);
 
-        var minRatingOk = true;
-        if (offer.InstantBookMinRating.HasValue)
+        if (!isEligible)
         {
-            var (averageRating, reviewCount) = await _unitOfWork.Reviews.GetRatingStatsForUserAsync(passengerUserId, cancellationToken);
-            minRatingOk = reviewCount > 0
-                && averageRating.HasValue
-                && (decimal)averageRating.Value >= offer.InstantBookMinRating.Value;
-        }
-
-        if (!emailVerifiedOk || !minRatingOk)
-        {
-            var reason = (!emailVerifiedOk, !minRatingOk) switch
-            {
-                (true, true) => "EmailNotVerifiedAndMinRatingNotMet",
-                (true, false) => "EmailNotVerified",
-                (false, true) => "MinRatingNotMet",
-                _ => null
-            };
-
-            return (ETransportStatus.Submitted, true, reason);
+            return (ETransportStatus.Submitted, true, ineligibleReason);
         }
 
         if (!priceOk)

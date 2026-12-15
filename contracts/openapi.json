@@ -12770,6 +12770,19 @@
             "type": "number",
             "format": "double",
             "nullable": true
+          },
+          "instantBookEligible": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "instantBookIneligibleReason": {
+            "enum": [
+              "EmailNotVerified",
+              "MinRatingNotMet",
+              "EmailNotVerifiedAndMinRatingNotMet"
+            ],
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false

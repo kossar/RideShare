@@ -317,4 +317,203 @@ describe("Instant Booking UI flows", () => {
     expect(screen.getByText("Enabled")).toBeInTheDocument();
     expect(screen.getByText(/Require verified email/i)).toBeInTheDocument();
   });
+
+  it("shows Instant Book CTA for explicitly eligible passenger", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        ...baseOffer,
+        instantBookEligible: true,
+        instantBookIneligibleReason: null,
+      },
+    });
+
+    await act(async () => {
+      await setAppLanguage("en");
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-token", firstname: "Mari", lastname: "Kask" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(
+      await screen.findByText(
+        /Your seat is confirmed immediately without waiting for driver approval/i
+      )
+    ).toBeInTheDocument();
+    const ctaButton = await screen.findByRole("button", { name: "Instant Book" });
+    await user.click(ctaButton);
+    expect(screen.getByRole("button", { name: "Book instantly" })).toBeInTheDocument();
+  });
+
+  it("shows unverified-email inline notice and standard request CTAs when instantBookEligible is false", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        ...baseOffer,
+        instantBookMinRating: null,
+        instantBookEligible: false,
+        instantBookIneligibleReason: "EmailNotVerified",
+      },
+    });
+
+    await act(async () => {
+      await setAppLanguage("en");
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-token", firstname: "Mari", lastname: "Kask" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(
+      await screen.findByText(
+        /Instant Book does not apply because your email address is not verified\. Submitting sends a standard request for driver approval\./i
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Your seat is confirmed immediately without waiting for driver approval/i)
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Instant Book" })).not.toBeInTheDocument();
+
+    const requestBtn = await screen.findByRole("button", { name: "Request a seat" });
+    await user.click(requestBtn);
+
+    expect(
+      screen.getAllByText(
+        /Instant Book does not apply because your email address is not verified\. Submitting sends a standard request for driver approval\./i
+      )
+    ).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Send request" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Book instantly" })).not.toBeInTheDocument();
+  });
+
+  it("shows 0-review / minimum rating inline notice and standard request CTAs in EN and ET", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        ...baseOffer,
+        instantBookVerifiedOnly: false,
+        instantBookMinRating: 4.5,
+        instantBookEligible: false,
+        instantBookIneligibleReason: "MinRatingNotMet",
+      },
+    });
+
+    await act(async () => {
+      await setAppLanguage("en");
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-token", firstname: "Mari", lastname: "Kask" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(
+      await screen.findByText(
+        /Instant Book does not apply because this ride requires a minimum passenger rating of 4\.5★ \(first-time riders without reviews require manual approval\)\. Submitting sends a standard request for driver approval\./i
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Instant Book" })).not.toBeInTheDocument();
+
+    await user.click(await screen.findByRole("button", { name: "Request a seat" }));
+
+    expect(
+      screen.getAllByText(
+        /requires a minimum passenger rating of 4\.5★ \(first-time riders without reviews require manual approval\)/i
+      )
+    ).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Send request" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Book instantly" })).not.toBeInTheDocument();
+
+    await act(async () => {
+      await setAppLanguage("et");
+    });
+
+    expect(
+      screen.getAllByText(
+        /Kiirbroneerimine ei kehti, kuna see sõit eeldab reisija keskmist hinnet vähemalt 4\.5★ \(esmakordsed ilma hinnanguteta reisijad vajavad juhi kinnitust\)\. Esitamisel saadetakse tavataotlus juhi kinnitamiseks\./i
+      )
+    ).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Saada soov" })).toBeInTheDocument();
+  });
+
+  it("shows combined email and rating ineligible notice when both guardrails fail", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(BaseService, "get").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        ...baseOffer,
+        instantBookVerifiedOnly: true,
+        instantBookMinRating: 4.5,
+        instantBookEligible: false,
+        instantBookIneligibleReason: "EmailNotVerifiedAndMinRatingNotMet",
+      },
+    });
+
+    await act(async () => {
+      await setAppLanguage("en");
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/transportoffers/offer-123"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-token", firstname: "Mari", lastname: "Kask" },
+            setState: vi.fn(),
+          }}
+        >
+          <Routes>
+            <Route path="/transportoffers/:id" element={<AdDetail type="offer" />} />
+          </Routes>
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(
+      await screen.findByText(
+        /requires a verified email address and a minimum passenger rating of 4\.5★/i
+      )
+    ).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Request a seat" }));
+    expect(screen.getByRole("button", { name: "Send request" })).toBeInTheDocument();
+  });
 });
