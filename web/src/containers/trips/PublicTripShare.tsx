@@ -22,6 +22,7 @@ import { useTranslation } from "react-i18next";
 import { Link as RouterLink, useParams } from "react-router-dom";
 import type { PublicTripShareModel } from "../../api/types";
 import { getMatchStatusBadge } from "../../components/ads/MatchCard";
+import { formatVehicleTitle } from "../../helpers/adWizardHelpers";
 import { ToTextHelper } from "../../helpers/ToTextHelper";
 import { normalizeLanguage } from "../../i18n";
 import { TripShareService } from "../../services/TripShareService";
@@ -75,7 +76,30 @@ const PublicTripShare = () => {
   }, [loadTrip]);
 
   const statusBadge = trip ? getMatchStatusBadge(trip.status, t) : null;
-  const vehicleTitle = trip ? [trip.vehicleMake, trip.vehicleModel].filter(Boolean).join(" ") : "";
+  const vehicleTitle = trip
+    ? formatVehicleTitle({
+        color: trip.vehicleColor,
+        make: trip.vehicleMake,
+        model: trip.vehicleModel,
+      })
+    : "";
+  const normalizedOrigin = trip?.originCity.trim() ?? "";
+  const normalizedDestination = trip?.destinationCity.trim() ?? "";
+  const resolvedPickupCity = trip?.pickupCity?.trim() || normalizedOrigin;
+  const resolvedDropoffCity = trip?.dropoffCity?.trim() || normalizedDestination;
+  const hasBookedSegment =
+    Boolean(trip) &&
+    ((Boolean(resolvedPickupCity) && resolvedPickupCity !== normalizedOrigin) ||
+      (Boolean(resolvedDropoffCity) && resolvedDropoffCity !== normalizedDestination));
+  const parsedStartMs = trip ? Date.parse(trip.startAt) : Number.NaN;
+  const parsedPickupEtaMs = trip?.estimatedPickupAt
+    ? Date.parse(trip.estimatedPickupAt)
+    : Number.NaN;
+  const hasDistinctPickupEta =
+    Number.isFinite(parsedPickupEtaMs) &&
+    (!Number.isFinite(parsedStartMs) || parsedPickupEtaMs !== parsedStartMs);
+  const showEstimatedPickup =
+    Boolean(trip?.estimatedPickupAt) && (hasBookedSegment || hasDistinctPickupEta);
 
   return (
     <Container maxWidth="sm" sx={{ my: 4 }}>
@@ -150,6 +174,14 @@ const PublicTripShare = () => {
                   <Typography variant="h6">
                     {trip.originCity} &rarr; {trip.destinationCity}
                   </Typography>
+                  {hasBookedSegment ? (
+                    <Typography variant="body2" color="info.main" fontWeight={600} sx={{ mt: 0.5 }}>
+                      {t("trips.publicBookedSegment", {
+                        from: resolvedPickupCity,
+                        to: resolvedDropoffCity,
+                      })}
+                    </Typography>
+                  ) : null}
                   {trip.stopCities && trip.stopCities.length > 0 ? (
                     <Stack
                       direction="row"
@@ -175,6 +207,16 @@ const PublicTripShare = () => {
                   <Typography variant="body1">
                     {ToTextHelper.dateToText(trip.startAt, lang)}
                   </Typography>
+                  {showEstimatedPickup && trip.estimatedPickupAt ? (
+                    <Box sx={{ mt: 1 }}>
+                      <Typography variant="subtitle2" color="text.secondary">
+                        {t("trips.publicEstimatedPickupLabel")}
+                      </Typography>
+                      <Typography variant="body1" fontWeight={600}>
+                        {ToTextHelper.dateToText(trip.estimatedPickupAt, lang)}
+                      </Typography>
+                    </Box>
+                  ) : null}
                 </Box>
               </Stack>
 

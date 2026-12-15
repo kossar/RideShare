@@ -2,6 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ToTextHelper } from "../../helpers/ToTextHelper";
 import i18n from "../../i18n";
 import { TripShareService } from "../../services/TripShareService";
 import PublicTripShare from "./PublicTripShare";
@@ -14,17 +15,22 @@ describe("PublicTripShare page", () => {
     });
   });
 
-  it("renders sanitized trip safety card in EN and ET without PII", async () => {
+  it("renders full-route trip safety card with vehicle color and without redundant segment notice", async () => {
+    const startAt = "2026-12-20T10:00:00Z";
     vi.spyOn(TripShareService, "getByToken").mockResolvedValue({
       ok: true,
       statusCode: 200,
       data: {
         originCity: "Tallinn",
         destinationCity: "Tartu",
+        pickupCity: "Tallinn",
+        dropoffCity: "Tartu",
         stopCities: ["Mäo", "Põltsamaa"],
-        startAt: "2026-12-20T10:00:00Z",
+        startAt,
+        estimatedPickupAt: startAt,
         status: "Accepted",
         driverFirstName: "Marten",
+        vehicleColor: "Silver",
         vehicleMake: "Skoda",
         vehicleModel: "Octavia",
         vehiclePlate: "777XYZ",
@@ -45,11 +51,113 @@ describe("PublicTripShare page", () => {
 
     expect(await screen.findByRole("heading", { name: /Trip Safety Card/i })).toBeInTheDocument();
     expect(screen.getByText(/Tallinn → Tartu/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Booked segment:/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Estimated pickup/i)).not.toBeInTheDocument();
     expect(screen.getByText("Mäo")).toBeInTheDocument();
     expect(screen.getByText("Põltsamaa")).toBeInTheDocument();
     expect(screen.getByText("Marten")).toBeInTheDocument();
-    expect(screen.getByText(/Skoda Octavia \(777XYZ\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Silver Skoda Octavia \(777XYZ\)/i)).toBeInTheDocument();
+    expect(screen.getByText(ToTextHelper.dateToText(startAt, "en"))).toBeInTheDocument();
     expect(screen.getByText("Confirmed")).toBeInTheDocument();
+  });
+
+  it("renders booked stop segment, pickup ETA, and vehicle color for intermediate-stop matches in EN and ET", async () => {
+    const startAt = "2026-12-20T10:00:00Z";
+    const estimatedPickupAt = "2026-12-20T10:55:00Z";
+    vi.spyOn(TripShareService, "getByToken").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        originCity: "Tallinn",
+        destinationCity: "Tartu",
+        pickupCity: "Paide",
+        dropoffCity: "Põltsamaa",
+        stopCities: ["Paide", "Põltsamaa"],
+        startAt,
+        estimatedPickupAt,
+        status: "Accepted",
+        driverFirstName: "Marten",
+        vehicleColor: "Blue",
+        vehicleMake: "Volvo",
+        vehicleModel: "V60",
+        vehiclePlate: "123ABC",
+        expiresAtUtc: "2026-12-21T10:00:00Z",
+      },
+    });
+
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    const { unmount } = render(
+      <MemoryRouter initialEntries={["/trip/stop-token-1"]}>
+        <Routes>
+          <Route path="/trip/:token" element={<PublicTripShare />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByRole("heading", { name: /Trip Safety Card/i })).toBeInTheDocument();
+    expect(screen.getByText(/Tallinn → Tartu/i)).toBeInTheDocument();
+    expect(screen.getByText(/Booked segment: Paide → Põltsamaa/i)).toBeInTheDocument();
+    expect(screen.getByText("Estimated pickup")).toBeInTheDocument();
+    expect(screen.getByText(ToTextHelper.dateToText(startAt, "en"))).toBeInTheDocument();
+    expect(screen.getByText(ToTextHelper.dateToText(estimatedPickupAt, "en"))).toBeInTheDocument();
+    expect(screen.getByText(/Blue Volvo V60 \(123ABC\)/i)).toBeInTheDocument();
+    unmount();
+
+    await act(async () => {
+      await i18n.changeLanguage("et");
+    });
+    render(
+      <MemoryRouter initialEntries={["/trip/stop-token-1"]}>
+        <Routes>
+          <Route path="/trip/:token" element={<PublicTripShare />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByRole("heading", { name: /Sõidu turvakaart/i })).toBeInTheDocument();
+    expect(screen.getByText(/Broneeritud lõik: Paide → Põltsamaa/i)).toBeInTheDocument();
+    expect(screen.getByText("Hinnanguline pealevõtmine")).toBeInTheDocument();
+    expect(screen.getByText(ToTextHelper.dateToText(estimatedPickupAt, "et"))).toBeInTheDocument();
+  });
+
+  it("handles intermediate-stop match when pickup ETA is null without showing a fallback pickup row", async () => {
+    const startAt = "2026-12-20T10:00:00Z";
+    vi.spyOn(TripShareService, "getByToken").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        originCity: "Tallinn",
+        destinationCity: "Tartu",
+        pickupCity: "Paide",
+        dropoffCity: "Tartu",
+        stopCities: ["Paide"],
+        startAt,
+        estimatedPickupAt: null,
+        status: "Accepted",
+        driverFirstName: "Marten",
+        vehicleMake: "Skoda",
+        vehicleModel: "Octavia",
+        vehiclePlate: "777XYZ",
+        expiresAtUtc: "2026-12-21T10:00:00Z",
+      },
+    });
+
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    render(
+      <MemoryRouter initialEntries={["/trip/stop-token-no-eta"]}>
+        <Routes>
+          <Route path="/trip/:token" element={<PublicTripShare />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/Booked segment: Paide → Tartu/i)).toBeInTheDocument();
+    expect(screen.queryByText("Estimated pickup")).not.toBeInTheDocument();
+    expect(screen.getByText(/Skoda Octavia \(777XYZ\)/i)).toBeInTheDocument();
   });
 
   it("renders expired or revoked notice on 404 and supports retry on transient error", async () => {

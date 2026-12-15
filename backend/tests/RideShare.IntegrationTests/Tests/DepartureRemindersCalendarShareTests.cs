@@ -428,8 +428,13 @@ public class DepartureRemindersCalendarShareTests : IClassFixture<RideShareWebAp
         var card = JsonSerializer.Deserialize<PublicTripShareModel>(rawJson, WebJsonOptions);
         card!.OriginCity.Should().Be("Tallinn");
         card.DestinationCity.Should().Be("Tartu");
+        card.PickupCity.Should().Be("Tallinn");
+        card.DropoffCity.Should().Be("Tartu");
+        card.EstimatedPickupAt.Should().NotBeNull();
+        card.EstimatedPickupAt!.Value.Should().BeCloseTo(card.StartAt, TimeSpan.FromSeconds(1));
         card.Status.Should().Be("Accepted");
         card.DriverFirstName.Should().Be("Marten");
+        card.VehicleColor.Should().BeNull();
         card.VehicleMake.Should().Be("Skoda");
         card.VehicleModel.Should().Be("Octavia");
         card.VehiclePlate.Should().Be("777XYZ");
@@ -467,5 +472,161 @@ public class DepartureRemindersCalendarShareTests : IClassFixture<RideShareWebAp
             await db.SaveChangesAsync();
         }
         (await anon.GetAsync($"api/v1/TripShares/{link3.Token}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task TripShare_ExposesVehicleColorBookedStopSegmentAndEstimatedPickupAt_WithoutStreetAddressesOrPii()
+    {
+        var (factory, _, _) = CreateFactoryWithRecorders();
+        using var _f = factory;
+        using var driver = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passengerFull = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passengerStopToStop = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passengerOriginToStop = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var passengerStopToDest = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var anon = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var driverEmail = $"shr-ms-drv-{Guid.NewGuid():N}@rideshare.ee";
+        var driverPhone = "+372 5888 1111";
+        var driverAuth = await RegisterAsync(factory, driver, driverEmail, "Marten", "Mägi", driverPhone);
+        var pFullAuth = await RegisterAsync(factory, passengerFull, $"shr-ms-p1-{Guid.NewGuid():N}@rideshare.ee", "Liis", "Lepp", "+372 5888 2221");
+        var pStopToStopAuth = await RegisterAsync(factory, passengerStopToStop, $"shr-ms-p2-{Guid.NewGuid():N}@rideshare.ee", "Kati", "Kask", "+372 5888 2222");
+        var pOriginToStopAuth = await RegisterAsync(factory, passengerOriginToStop, $"shr-ms-p3-{Guid.NewGuid():N}@rideshare.ee", "Jaan", "Jõgi", "+372 5888 2223");
+        var pStopToDestAuth = await RegisterAsync(factory, passengerStopToDest, $"shr-ms-p4-{Guid.NewGuid():N}@rideshare.ee", "Mari", "Mets", "+372 5888 2224");
+
+        driver.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverAuth.Token);
+        passengerFull.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pFullAuth.Token);
+        passengerStopToStop.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pStopToStopAuth.Token);
+        passengerOriginToStop.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pOriginToStopAuth.Token);
+        passengerStopToDest.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pStopToDestAuth.Token);
+
+        var departureUtc = DateTime.UtcNow.AddDays(3);
+        var offerResp = await driver.PostAsJsonAsync("api/v1/TransportOffers", new CreateUpdateTransportOfferModel
+        {
+            StartLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tallinn",
+                Address = "Viru väljak 1",
+                Latitude = 59.437,
+                Longitude = 24.7536
+            },
+            DestinationLocation = new CreateUpdateLocationModel
+            {
+                Country = "Estonia",
+                City = "Tartu",
+                Address = "Raekoja plats 1",
+                Latitude = 58.378,
+                Longitude = 26.729
+            },
+            StopLocations = new List<StopLocationModel>
+            {
+                new()
+                {
+                    OrderIndex = 0,
+                    City = "Paide",
+                    Address = "Keskväljak 5",
+                    Latitude = 58.8856,
+                    Longitude = 25.5572,
+                    EstimatedOffsetMinutes = 55
+                },
+                new()
+                {
+                    OrderIndex = 1,
+                    City = "Põltsamaa",
+                    Address = "Lossi 1",
+                    Latitude = 58.6525,
+                    Longitude = 25.9706,
+                    EstimatedOffsetMinutes = 90
+                }
+            },
+            Vehicle = new CreateUpdateVehicleModel
+            {
+                Color = "Silver",
+                Make = "Skoda",
+                Model = "Octavia",
+                Number = "777XYZ"
+            },
+            AvailableSeatCount = 4,
+            Price = 18m,
+            IsAd = true,
+            StartAt = departureUtc
+        });
+        offerResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var offer = (await offerResp.Content.ReadFromJsonAsync<TransportOfferModel>())!;
+        var paideId = offer.StopLocations![0].Id!.Value;
+        var poltsamaaId = offer.StopLocations![1].Id!.Value;
+
+        async Task<PublicTripShareModel> BookAcceptAndFetchShareAsync(
+            HttpClient passengerClient,
+            Guid? pickupStopId,
+            Guid? dropoffStopId)
+        {
+            var reqResp = await passengerClient.PostAsJsonAsync(
+                $"api/v1/Transports/request-for-offer/{offer.Id}",
+                new RequestForOfferRequest
+                {
+                    PersonCount = 1,
+                    PickupStopId = pickupStopId,
+                    DropoffStopId = dropoffStopId
+                });
+            reqResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            var match = (await reqResp.Content.ReadFromJsonAsync<TransportMatchModel>())!;
+
+            (await driver.PostAsync($"api/v1/Transports/{match.Id}/accept", null))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+
+            var shareResp = await passengerClient.PostAsync($"api/v1/Transports/{match.Id}/share-link", null);
+            shareResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            var link = (await shareResp.Content.ReadFromJsonAsync<TripShareLinkModel>())!;
+
+            var publicResp = await anon.GetAsync($"api/v1/TripShares/{link.Token}");
+            publicResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            var rawJson = await publicResp.Content.ReadAsStringAsync();
+
+            rawJson.Should().NotContain(driverEmail);
+            rawJson.Should().NotContain(driverPhone);
+            rawJson.Should().NotContain("Mägi");
+            rawJson.Should().NotContain("Viru väljak 1");
+            rawJson.Should().NotContain("Raekoja plats 1");
+            rawJson.Should().NotContain("Keskväljak 5");
+            rawJson.Should().NotContain("Lossi 1");
+
+            return JsonSerializer.Deserialize<PublicTripShareModel>(rawJson, WebJsonOptions)!;
+        }
+
+        var fullCard = await BookAcceptAndFetchShareAsync(passengerFull, null, null);
+        fullCard.OriginCity.Should().Be("Tallinn");
+        fullCard.DestinationCity.Should().Be("Tartu");
+        fullCard.PickupCity.Should().Be("Tallinn");
+        fullCard.DropoffCity.Should().Be("Tartu");
+        fullCard.StopCities.Should().Equal("Paide", "Põltsamaa");
+        fullCard.EstimatedPickupAt.Should().NotBeNull();
+        fullCard.EstimatedPickupAt!.Value.Should().BeCloseTo(offer.StartAt, TimeSpan.FromSeconds(1));
+        fullCard.VehicleColor.Should().Be("Silver");
+        fullCard.VehicleMake.Should().Be("Skoda");
+        fullCard.VehicleModel.Should().Be("Octavia");
+        fullCard.VehiclePlate.Should().Be("777XYZ");
+
+        var stopToStopCard = await BookAcceptAndFetchShareAsync(passengerStopToStop, paideId, poltsamaaId);
+        stopToStopCard.OriginCity.Should().Be("Tallinn");
+        stopToStopCard.DestinationCity.Should().Be("Tartu");
+        stopToStopCard.PickupCity.Should().Be("Paide");
+        stopToStopCard.DropoffCity.Should().Be("Põltsamaa");
+        stopToStopCard.EstimatedPickupAt.Should().NotBeNull();
+        stopToStopCard.EstimatedPickupAt!.Value.Should().BeCloseTo(offer.StartAt.AddMinutes(55), TimeSpan.FromSeconds(1));
+        stopToStopCard.VehicleColor.Should().Be("Silver");
+
+        var originToStopCard = await BookAcceptAndFetchShareAsync(passengerOriginToStop, null, paideId);
+        originToStopCard.PickupCity.Should().Be("Tallinn");
+        originToStopCard.DropoffCity.Should().Be("Paide");
+        originToStopCard.EstimatedPickupAt.Should().NotBeNull();
+        originToStopCard.EstimatedPickupAt!.Value.Should().BeCloseTo(offer.StartAt, TimeSpan.FromSeconds(1));
+
+        var stopToDestCard = await BookAcceptAndFetchShareAsync(passengerStopToDest, poltsamaaId, null);
+        stopToDestCard.PickupCity.Should().Be("Põltsamaa");
+        stopToDestCard.DropoffCity.Should().Be("Tartu");
+        stopToDestCard.EstimatedPickupAt.Should().NotBeNull();
+        stopToDestCard.EstimatedPickupAt!.Value.Should().BeCloseTo(offer.StartAt.AddMinutes(90), TimeSpan.FromSeconds(1));
     }
 }

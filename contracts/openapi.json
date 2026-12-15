@@ -11465,6 +11465,14 @@
           "destinationCity": {
             "type": "string"
           },
+          "pickupCity": {
+            "type": "string",
+            "nullable": true
+          },
+          "dropoffCity": {
+            "type": "string",
+            "nullable": true
+          },
           "stopCities": {
             "type": "array",
             "items": {
@@ -11474,6 +11482,11 @@
           "startAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "estimatedPickupAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           },
           "status": {
             "enum": [
@@ -11489,6 +11502,10 @@
           },
           "driverFirstName": {
             "type": "string"
+          },
+          "vehicleColor": {
+            "type": "string",
+            "nullable": true
           },
           "vehicleMake": {
             "type": "string",

@@ -57,6 +57,20 @@ public class TripShareRepository : BaseRepository<TripShare>, ITripShareReposito
                 DestinationCity = s.Transport.TransportNeed.IsAd
                     ? (s.Transport.TransportNeed.DestinationLocation != null ? s.Transport.TransportNeed.DestinationLocation.City : string.Empty)
                     : (s.Transport.TransportOffer!.DestinationLocation != null ? s.Transport.TransportOffer.DestinationLocation.City : string.Empty),
+                PickupCity = !s.Transport.TransportNeed.IsAd
+                             && s.Transport.PickupStop != null
+                             && !s.Transport.PickupStop.IsDeleted
+                    ? s.Transport.PickupStop.City
+                    : (s.Transport.TransportNeed.IsAd
+                        ? (s.Transport.TransportNeed.StartLocation != null ? s.Transport.TransportNeed.StartLocation.City : string.Empty)
+                        : (s.Transport.TransportOffer!.StartLocation != null ? s.Transport.TransportOffer.StartLocation.City : string.Empty)),
+                DropoffCity = !s.Transport.TransportNeed.IsAd
+                              && s.Transport.DropoffStop != null
+                              && !s.Transport.DropoffStop.IsDeleted
+                    ? s.Transport.DropoffStop.City
+                    : (s.Transport.TransportNeed.IsAd
+                        ? (s.Transport.TransportNeed.DestinationLocation != null ? s.Transport.TransportNeed.DestinationLocation.City : string.Empty)
+                        : (s.Transport.TransportOffer!.DestinationLocation != null ? s.Transport.TransportOffer.DestinationLocation.City : string.Empty)),
                 StopCities = !s.Transport.TransportNeed.IsAd
                     ? s.Transport.TransportOffer!.StopLocations!
                         .Where(st => !st.IsDeleted)
@@ -67,8 +81,17 @@ public class TripShareRepository : BaseRepository<TripShare>, ITripShareReposito
                 StartAt = s.Transport.TransportNeed.IsAd
                     ? s.Transport.TransportNeed.StartAt
                     : s.Transport.TransportOffer!.StartAt,
+                EstimatedPickupAt = s.Transport.EstimatedPickupAt
+                    ?? (s.Transport.PickupStopId == null
+                        ? (s.Transport.TransportNeed.IsAd
+                            ? s.Transport.TransportNeed.StartAt
+                            : s.Transport.TransportOffer!.StartAt)
+                        : null),
                 Status = s.Transport.Status.ToString(),
                 DriverFirstName = s.Transport.TransportOffer!.User!.FirstName,
+                VehicleColor = s.Transport.TransportOffer.Vehicle != null
+                    ? s.Transport.TransportOffer.Vehicle.Color
+                    : null,
                 VehicleMake = s.Transport.TransportOffer.Vehicle != null
                     ? s.Transport.TransportOffer.Vehicle.Make
                     : null,
