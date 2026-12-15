@@ -42,4 +42,15 @@ public sealed class JwtOptions
             : DefaultRefreshGraceWindowSeconds;
         return TimeSpan.FromSeconds(resolvedSeconds);
     }
+
+    /// <summary>
+    /// Resolves the JWT audience, falling back to <see cref="Issuer"/> when <see cref="Audience"/> is blank.
+    /// </summary>
+    public string ResolveAudience() => ResolveAudience(Issuer, Audience);
+
+    /// <summary>
+    /// Resolves the JWT audience from explicit issuer/audience values, falling back to <paramref name="issuer"/> when <paramref name="audience"/> is blank.
+    /// </summary>
+    public static string ResolveAudience(string issuer, string? audience) =>
+        string.IsNullOrWhiteSpace(audience) ? issuer : audience;
 }

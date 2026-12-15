@@ -1,7 +1,13 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.IdentityModel.Tokens;
+using RideShare.Application.DTOs.Identity;
 using RideShare.IntegrationTests.Factories;
 using Xunit;
 
@@ -162,6 +168,126 @@ public class SecurityConfigTests : IClassFixture<RideShareWebApplicationFactory>
             });
             _ = factory.CreateClient();
         });
+    }
+
+    [Fact]
+    public async Task JwtAuth_WithDistinctConfiguredAudience_AcceptsIssuedTokensAndRejectsIssuerAudience()
+    {
+        const string jwtKey = "IntegrationTestSigningKey_NotForProductionUse_32Bytes!";
+        const string jwtIssuer = "rideshare.ee";
+        const string jwtAudience = "rideshare.mobile";
+
+        await using var factory = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("test_database_name", Guid.NewGuid().ToString("N"));
+            builder.UseSetting("JWT:Key", jwtKey);
+            builder.UseSetting("JWT:Issuer", jwtIssuer);
+            builder.UseSetting("JWT:Audience", jwtAudience);
+        });
+
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false
+        });
+
+        var email = $"jwt-audience-{Guid.NewGuid():N}@rideshare.ee";
+        var registerResponse = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = email,
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            FirstName = "Mari",
+            LastName = "Tamm"
+        });
+        Assert.Equal(HttpStatusCode.OK, registerResponse.StatusCode);
+
+        var registerJwt = await registerResponse.Content.ReadFromJsonAsync<JwtResponse>();
+        Assert.NotNull(registerJwt);
+        Assert.False(string.IsNullOrWhiteSpace(registerJwt!.Token));
+
+        var parsedToken = new JwtSecurityTokenHandler().ReadJwtToken(registerJwt.Token);
+        Assert.Equal(jwtIssuer, parsedToken.Issuer);
+        Assert.Contains(jwtAudience, parsedToken.Audiences);
+
+        using var authedRequest = new HttpRequestMessage(HttpMethod.Get, "api/v1/Account/Profile");
+        authedRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", registerJwt.Token);
+        var profileResponse = await client.SendAsync(authedRequest);
+        Assert.Equal(HttpStatusCode.OK, profileResponse.StatusCode);
+
+        var loginResponse = await client.PostAsJsonAsync("api/v1/Account/Login", new Login
+        {
+            Email = email,
+            Password = "Password1!"
+        });
+        Assert.Equal(HttpStatusCode.OK, loginResponse.StatusCode);
+        var loginJwt = await loginResponse.Content.ReadFromJsonAsync<JwtResponse>();
+        Assert.NotNull(loginJwt);
+
+        using var loginProfileRequest = new HttpRequestMessage(HttpMethod.Get, "api/v1/Account/Profile");
+        loginProfileRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", loginJwt!.Token);
+        var loginProfileResponse = await client.SendAsync(loginProfileRequest);
+        Assert.Equal(HttpStatusCode.OK, loginProfileResponse.StatusCode);
+
+        var wrongAudienceToken = new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
+            issuer: jwtIssuer,
+            audience: jwtIssuer,
+            claims: parsedToken.Claims.Where(c =>
+                c.Type != JwtRegisteredClaimNames.Aud &&
+                c.Type != JwtRegisteredClaimNames.Iss &&
+                c.Type != JwtRegisteredClaimNames.Exp &&
+                c.Type != JwtRegisteredClaimNames.Nbf &&
+                c.Type != JwtRegisteredClaimNames.Iat),
+            expires: DateTime.UtcNow.AddMinutes(10),
+            signingCredentials: new SigningCredentials(
+                new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
+                SecurityAlgorithms.HmacSha256)));
+
+        using var wrongAudienceRequest = new HttpRequestMessage(HttpMethod.Get, "api/v1/Account/Profile");
+        wrongAudienceRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", wrongAudienceToken);
+        var wrongAudienceResponse = await client.SendAsync(wrongAudienceRequest);
+        Assert.Equal(HttpStatusCode.Unauthorized, wrongAudienceResponse.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task JwtAuth_WithBlankAudience_FallsBackToIssuer(string blankAudience)
+    {
+        const string jwtIssuer = "rideshare.ee";
+
+        await using var factory = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("test_database_name", Guid.NewGuid().ToString("N"));
+            builder.UseSetting("JWT:Issuer", jwtIssuer);
+            builder.UseSetting("JWT:Audience", blankAudience);
+        });
+
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false
+        });
+
+        var email = $"jwt-blank-aud-{Guid.NewGuid():N}@rideshare.ee";
+        var registerResponse = await client.PostAsJsonAsync("api/v1/Account/Register", new Register
+        {
+            Email = email,
+            Password = "Password1!",
+            PasswordConfirmation = "Password1!",
+            FirstName = "Jaan",
+            LastName = "Kask"
+        });
+        Assert.Equal(HttpStatusCode.OK, registerResponse.StatusCode);
+
+        var jwt = await registerResponse.Content.ReadFromJsonAsync<JwtResponse>();
+        Assert.NotNull(jwt);
+
+        var parsedToken = new JwtSecurityTokenHandler().ReadJwtToken(jwt!.Token);
+        Assert.Contains(jwtIssuer, parsedToken.Audiences);
+
+        using var profileRequest = new HttpRequestMessage(HttpMethod.Get, "api/v1/Account/Profile");
+        profileRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt.Token);
+        var profileResponse = await client.SendAsync(profileRequest);
+        Assert.Equal(HttpStatusCode.OK, profileResponse.StatusCode);
     }
 
     private sealed class EnvironmentCorsFactory(string environmentName) : RideShareWebApplicationFactory

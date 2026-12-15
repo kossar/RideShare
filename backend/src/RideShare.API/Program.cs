@@ -30,6 +30,7 @@ using RideShare.API.Hubs;
 using RideShare.API.Middleware;
 using RideShare.API.Services;
 using RideShare.Application;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.Interfaces;
 using RideShare.Application.Services;
@@ -100,6 +101,8 @@ if (string.IsNullOrWhiteSpace(jwtIssuer))
         "JWT:Issuer must be configured in appsettings or environment variable JWT__Issuer.");
 }
 
+var jwtAudience = JwtOptions.ResolveAudience(jwtIssuer, builder.Configuration["JWT:Audience"]);
+
 builder.Services
     .AddIdentity<User, Role>(options =>
     {
@@ -132,7 +135,7 @@ builder.Services
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidIssuer = jwtIssuer,
-            ValidAudience = jwtIssuer,
+            ValidAudience = jwtAudience,
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
             ClockSkew = TimeSpan.Zero
         };
