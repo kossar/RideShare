@@ -333,6 +333,8 @@ describe("OpenAPI generated contract types", () => {
       priorCompletedRidesWithViewer: 1,
       contactUnlocked: false,
       activeMatchCount: 0,
+      isOnWaitlist: false,
+      waitlistCount: 0,
       confirmedPassengers: [
         {
           userId: "user-2",

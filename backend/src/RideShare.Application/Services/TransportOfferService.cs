@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using RideShare.Application.Common;
 using RideShare.Application.DTOs.Ad;
 using RideShare.Application.DTOs.Common;
 using RideShare.Application.DTOs.Transport;
@@ -20,6 +21,7 @@ public class TransportOfferService : ITransportOfferService
     private readonly ILogger<TransportOfferService> _logger;
     private readonly TimeProvider _timeProvider;
     private readonly IRealtimeNotifier _realtimeNotifier;
+    private readonly INotificationService? _notificationService;
 
     public TransportOfferService(
         IUnitOfWork unitOfWork,
@@ -27,7 +29,8 @@ public class TransportOfferService : ITransportOfferService
         IMatchLifecycleService matchLifecycleService,
         ILogger<TransportOfferService> logger,
         TimeProvider? timeProvider = null,
-        IRealtimeNotifier? realtimeNotifier = null)
+        IRealtimeNotifier? realtimeNotifier = null,
+        INotificationService? notificationService = null)
     {
         _unitOfWork = unitOfWork;
         _savedAlertService = savedAlertService;
@@ -35,6 +38,7 @@ public class TransportOfferService : ITransportOfferService
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
+        _notificationService = notificationService;
     }
 
     public Task<PagedResult<TransportAdListModel>> GetPublicAdsAsync(
@@ -441,6 +445,10 @@ public class TransportOfferService : ITransportOfferService
             var acceptedSegments = await _unitOfWork.Transports.GetAcceptedBookedSegmentsForOfferAsync(existing.Id, ct);
             var activeSegments = await _unitOfWork.Transports.GetActiveBookedSegmentsForOfferAsync(existing.Id, ct);
             var protectedSegments = activeSegments.Count > 0 ? activeSegments : acceptedSegments;
+            var previousRemainingSeats = OfferWaitlistNotificationHelper.ComputeOfferRemainingSeats(
+                existing.AvailableSeatCount,
+                activeStopInfos,
+                acceptedSegments);
             var legOccupiedAtCurrentOrder = MultiStopRouteHelper.ComputeLegOccupiedSeats(
                 activeStopInfos,
                 acceptedSegments);
@@ -598,9 +606,8 @@ public class TransportOfferService : ITransportOfferService
 
             await _unitOfWork.SaveChangesAsync(ct);
 
-            if (startTimeChanged || stopLocationsChanged)
-            {
-                var updatedActiveStopInfos = existing.StopLocations?
+            var updatedActiveStopInfos = stopLocationsChanged
+                ? existing.StopLocations?
                     .Where(s => !s.IsDeleted)
                     .OrderBy(s => s.OrderIndex)
                     .Select(s => new RouteStopInfo(
@@ -612,8 +619,11 @@ public class TransportOfferService : ITransportOfferService
                         s.Longitude,
                         s.EstimatedOffsetMinutes,
                         s.PriceFromStart))
-                    .ToList() ?? activeStopInfos;
+                    .ToList() ?? activeStopInfos
+                : activeStopInfos;
 
+            if (startTimeChanged || stopLocationsChanged)
+            {
                 await _unitOfWork.Transports.UpdateOfferActiveEstimatedPickupsAsync(
                     existing.Id,
                     normalizedStartAt,
@@ -631,12 +641,31 @@ public class TransportOfferService : ITransportOfferService
                 ? $"{originCity} → {destCity}"
                 : "your ride";
 
+            var currentRemainingSeats = OfferWaitlistNotificationHelper.ComputeOfferRemainingSeats(
+                existing.AvailableSeatCount,
+                updatedActiveStopInfos,
+                acceptedSegments);
+
+            WaitlistDispatchBatch? waitlistBatch = null;
+            if (currentRemainingSeats > previousRemainingSeats)
+            {
+                waitlistBatch = await OfferWaitlistNotificationHelper.ClaimWaitlistBatchAsync(
+                    _unitOfWork,
+                    existing,
+                    originCity,
+                    destCity,
+                    currentRemainingSeats,
+                    utcNow,
+                    ct);
+            }
+
             return (
                 Result: ServiceResult.Ok(),
                 MaterialChanged: changedFields.Count > 0,
                 RouteLabel: routeLabel,
                 ChangedFieldsSummary: string.Join(", ", changedFields),
-                ActiveMatches: activeMatches);
+                ActiveMatches: activeMatches,
+                WaitlistBatch: waitlistBatch);
         }, cancellationToken);
 
         if (!updateState.Result.IsSuccess)
@@ -655,6 +684,11 @@ public class TransportOfferService : ITransportOfferService
                 CancellationToken.None);
         }
 
+        await OfferWaitlistNotificationHelper.DispatchWaitlistNotificationsSafelyAsync(
+            _notificationService,
+            _logger,
+            updateState.WaitlistBatch);
+
         return updateState.Result;
     }
 
@@ -663,8 +697,9 @@ public class TransportOfferService : ITransportOfferService
         bool MaterialChanged,
         string RouteLabel,
         string ChangedFieldsSummary,
-        IReadOnlyList<ActiveMatchCascadeInfo> ActiveMatches) UpdateFailure(ServiceResult result) =>
-        (result, false, string.Empty, string.Empty, []);
+        IReadOnlyList<ActiveMatchCascadeInfo> ActiveMatches,
+        WaitlistDispatchBatch? WaitlistBatch) UpdateFailure(ServiceResult result) =>
+        (result, false, string.Empty, string.Empty, [], null);
 
     private static bool HasStopLocationsChanged(
         List<TransportOfferStop> existing,
@@ -887,6 +922,7 @@ public class TransportOfferService : ITransportOfferService
             {
                 _unitOfWork.TransportOffers.RemoveStopLocations(offer.StopLocations.Where(s => !s.IsDeleted));
             }
+            await _unitOfWork.OfferWaitlists.SoftDeleteByOfferIdsAsync([offer.Id], utcNow, ct);
             _unitOfWork.TransportOffers.Remove(offer);
             await _unitOfWork.SaveChangesAsync(ct);
             return (Result: ServiceResult.Ok(), Cascade: cascade);
@@ -960,6 +996,7 @@ public class TransportOfferService : ITransportOfferService
                     _unitOfWork.TransportOffers.RemoveStopLocations(offer.StopLocations.Where(s => !s.IsDeleted));
                 }
             }
+            await _unitOfWork.OfferWaitlists.SoftDeleteByOfferIdsAsync(offerIds, utcNow, ct);
             _unitOfWork.TransportOffers.RemoveRange(activeOffers);
             await _unitOfWork.SaveChangesAsync(ct);
             return (Found: true, Cascade: cascade);
@@ -1186,5 +1223,144 @@ public class TransportOfferService : ITransportOfferService
                 "Failed to broadcast live location update for transport offer {TransportOfferId}.",
                 locationEvent.TransportOfferId);
         }
+    }
+
+    public async Task<ServiceResult<OfferWaitlistEntryModel>> JoinWaitlistAsync(
+        Guid offerId,
+        JoinOfferWaitlistRequest? request,
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var requestedSeats = request?.RequestedSeats ?? OfferWaitlistEntry.MinRequestedSeats;
+        if (requestedSeats is < OfferWaitlistEntry.MinRequestedSeats or > OfferWaitlistEntry.MaxRequestedSeats)
+        {
+            return ServiceResult.BadRequest<OfferWaitlistEntryModel>(
+                $"Requested seats must be between {OfferWaitlistEntry.MinRequestedSeats} and {OfferWaitlistEntry.MaxRequestedSeats}.",
+                ApiErrorCode.ValidationFailed);
+        }
+
+        try
+        {
+            return await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+            {
+                var accessError = await ValidateWaitlistOfferAccessAsync(offerId, userId, ct);
+                if (accessError.Failure != null)
+                {
+                    return accessError.Failure.ToFailure<OfferWaitlistEntryModel>();
+                }
+
+                var offer = accessError.Offer!;
+                if (requestedSeats > offer.AvailableSeatCount)
+                {
+                    return ServiceResult.BadRequest<OfferWaitlistEntryModel>(
+                        $"Requested seats ({requestedSeats}) cannot exceed the ride offer capacity ({offer.AvailableSeatCount}).",
+                        ApiErrorCode.ValidationFailed);
+                }
+
+                if (await _unitOfWork.OfferWaitlists.HasActiveEntryAsync(offer.Id, userId, ct))
+                {
+                    return ServiceResult.Conflict<OfferWaitlistEntryModel>(
+                        "You are already on the waitlist for this ride offer.");
+                }
+
+                var routeData = await _unitOfWork.TransportOffers.GetRouteDataForBookingAsync(offer.Id, ct);
+                var stops = routeData?.Stops ?? [];
+                var acceptedSegments = await _unitOfWork.Transports.GetAcceptedBookedSegmentsForOfferAsync(offer.Id, ct);
+                var remainingSeatCount = OfferWaitlistNotificationHelper.ComputeOfferRemainingSeats(
+                    offer.AvailableSeatCount,
+                    stops,
+                    acceptedSegments);
+
+                if (remainingSeatCount > 0 && requestedSeats <= remainingSeatCount)
+                {
+                    return ServiceResult.Conflict<OfferWaitlistEntryModel>(
+                        "Seats are currently available on this ride offer. Please submit a seat request directly.");
+                }
+
+                var entry = OfferWaitlistEntry.Create(offer.Id, userId, requestedSeats);
+                _unitOfWork.OfferWaitlists.Add(entry);
+                await _unitOfWork.SaveChangesAsync(ct);
+
+                return ServiceResult.Ok(new OfferWaitlistEntryModel
+                {
+                    Id = entry.Id,
+                    TransportOfferId = entry.TransportOfferId,
+                    UserId = entry.UserId,
+                    RequestedSeats = entry.RequestedSeats,
+                    CreatedAt = entry.CreatedAt
+                });
+            }, cancellationToken);
+        }
+        catch (UniqueConstraintViolationException)
+        {
+            return ServiceResult.Conflict<OfferWaitlistEntryModel>(
+                "You are already on the waitlist for this ride offer.");
+        }
+    }
+
+    public async Task<ServiceResult> LeaveWaitlistAsync(
+        Guid offerId,
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        return await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var accessError = await ValidateWaitlistOfferAccessAsync(offerId, userId, ct);
+            if (accessError.Failure != null)
+            {
+                return accessError.Failure;
+            }
+
+            var entry = await _unitOfWork.OfferWaitlists.GetActiveEntryForUpdateAsync(offerId, userId, ct);
+            if (entry == null)
+            {
+                return ServiceResult.NotFound("You are not on the waitlist for this ride offer.");
+            }
+
+            _unitOfWork.OfferWaitlists.Remove(entry);
+            await _unitOfWork.SaveChangesAsync(ct);
+            return ServiceResult.Ok();
+        }, cancellationToken);
+    }
+
+    private async Task<(ServiceResult? Failure, TransportOffer? Offer)> ValidateWaitlistOfferAccessAsync(
+        Guid offerId,
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        var offer = await _unitOfWork.TransportOffers.GetActiveEntityForUpdateAsync(offerId, cancellationToken);
+        if (offer == null || !offer.IsAd)
+        {
+            return (ServiceResult.NotFound("Ride offer listing not found."), null);
+        }
+
+        await _unitOfWork.TransportOffers.LockForUpdateAsync(offer, cancellationToken);
+        if (offer.IsDeleted || !offer.IsAd || !await _unitOfWork.Users.IsActiveAsync(offer.UserId, cancellationToken))
+        {
+            return (ServiceResult.NotFound("Ride offer listing not found."), null);
+        }
+
+        if (offer.UserId == userId)
+        {
+            return (ServiceResult.BadRequest("You cannot join or leave the waitlist on your own ride offer."), null);
+        }
+
+        if (await _unitOfWork.UserBlocks.IsBlockedAsync(offer.UserId, userId, cancellationToken))
+        {
+            return (ServiceResult.Forbidden("You cannot access this waitlist because this user has blocked you."), null);
+        }
+
+        if (await _unitOfWork.UserBlocks.IsBlockedAsync(userId, offer.UserId, cancellationToken))
+        {
+            return (ServiceResult.Forbidden("You cannot access the waitlist for a user you have blocked."), null);
+        }
+
+        var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+        if (offer.StartAt <= utcNow)
+        {
+            return (ServiceResult.Conflict("Cannot update waitlist for a ride offer that has already departed."), null);
+        }
+
+        return (null, offer);
     }
 }

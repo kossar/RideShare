@@ -16,6 +16,8 @@ const sampleOffer: TransportOfferModel = {
   contactUnlocked: true,
   remainingSeatCount: 3,
   activeMatchCount: 0,
+  isOnWaitlist: false,
+  waitlistCount: 0,
   startLocationId: "loc-1",
   destinationLocationId: "loc-2",
   vehicleId: "veh-1",

@@ -28,7 +28,8 @@ public enum NotificationContentKey
     PendingMatchTriageReminder,
     SeatRequestUpdated,
     RideCheckInUpdated,
-    CounterpartReviewSubmitted
+    CounterpartReviewSubmitted,
+    WaitlistSeatOpened
 }
 
 public sealed record NotificationTemplate(
@@ -61,6 +62,7 @@ public sealed record NotificationTemplate(
         NotificationContentKey.SeatRequestUpdated => "notification.seatRequestUpdated",
         NotificationContentKey.RideCheckInUpdated => "notification.rideCheckInUpdated",
         NotificationContentKey.CounterpartReviewSubmitted => "notification.counterpartReviewSubmitted",
+        NotificationContentKey.WaitlistSeatOpened => "notification.waitlistSeatOpened",
         _ => "notification.generic"
     };
 
@@ -137,6 +139,7 @@ public static class NotificationLocalizer
                 : ("Seat request updated", "A passenger updated their pending seat request on your ride offer."),
             NotificationContentKey.RideCheckInUpdated => RenderRideCheckInUpdated(p, isEstonian),
             NotificationContentKey.CounterpartReviewSubmitted => RenderCounterpartReviewSubmitted(p, isEstonian),
+            NotificationContentKey.WaitlistSeatOpened => RenderWaitlistSeatOpened(p, isEstonian),
             _ => (string.Empty, string.Empty)
         };
 
@@ -201,6 +204,39 @@ public static class NotificationLocalizer
         var hasFraction = price % 1m != 0m;
         var numeric = price.ToString(hasFraction ? "0.##" : "0", nfi);
         return isEstonian ? $"{numeric} €" : $"€{numeric}";
+    }
+
+    private static (string Title, string Body) RenderWaitlistSeatOpened(
+        IReadOnlyDictionary<string, string> p,
+        bool isEstonian)
+    {
+        var origin = p.GetValueOrDefault("originCity")?.Trim();
+        var dest = p.GetValueOrDefault("destinationCity")?.Trim();
+        var hasRoute = !string.IsNullOrWhiteSpace(origin) && !string.IsNullOrWhiteSpace(dest);
+        var routeLabel = hasRoute ? $"{origin} → {dest}" : (isEstonian ? "sõidupakkumisel" : "ride offer");
+        var formattedDate = FormatDisplayDateTime(p.GetValueOrDefault("startAtUtc"), isEstonian);
+        var dateSuffix = string.IsNullOrEmpty(formattedDate) ? string.Empty : $" ({formattedDate})";
+
+        var remainingSeats = 1;
+        if (p.TryGetValue("remainingSeats", out var rawSeats)
+            && int.TryParse(rawSeats, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedSeats)
+            && parsedSeats > 0)
+        {
+            remainingSeats = parsedSeats;
+        }
+
+        if (isEstonian)
+        {
+            var seatWord = remainingSeats == 1 ? "koht" : "kohta";
+            var title = hasRoute ? $"Koht vabanes: {routeLabel}" : "Ootenimekirja koht vabanes";
+            var body = $"Sõidupakkumisel {routeLabel}{dateSuffix} on nüüd vaba {remainingSeats} {seatWord}. Broneeri enne, kui sõit uuesti täitub.";
+            return (title, body);
+        }
+
+        var enSeatWord = remainingSeats == 1 ? "seat" : "seats";
+        var enTitle = hasRoute ? $"Seat available: {routeLabel}" : "Waitlisted seat available";
+        var enBody = $"{remainingSeats} {enSeatWord} opened up on {routeLabel}{dateSuffix}. Book now before it fills up again.";
+        return (enTitle, enBody);
     }
 
     private static (string Title, string Body) RenderMatchCancelled(IReadOnlyDictionary<string, string> p, bool isEstonian)

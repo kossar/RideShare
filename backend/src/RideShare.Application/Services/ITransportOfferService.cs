@@ -29,4 +29,13 @@ public interface ITransportOfferService
         Guid id,
         Guid actingUserId,
         CancellationToken cancellationToken = default);
+    Task<ServiceResult<OfferWaitlistEntryModel>> JoinWaitlistAsync(
+        Guid offerId,
+        JoinOfferWaitlistRequest? request,
+        Guid userId,
+        CancellationToken cancellationToken = default);
+    Task<ServiceResult> LeaveWaitlistAsync(
+        Guid offerId,
+        Guid userId,
+        CancellationToken cancellationToken = default);
 }

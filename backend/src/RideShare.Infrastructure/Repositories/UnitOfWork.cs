@@ -30,6 +30,7 @@ public class UnitOfWork : IUnitOfWork
         Vehicles = new VehicleRepository(dbContext);
         TransportNeeds = new TransportNeedRepository(dbContext, timeProvider);
         TransportOffers = new TransportOfferRepository(dbContext, timeProvider);
+        OfferWaitlists = new OfferWaitlistRepository(dbContext, timeProvider);
         Transports = new TransportRepository(dbContext, mutationState, timeProvider, pendingMatchTimingOptions);
         ChatMessages = new ChatMessageRepository(dbContext);
         Notifications = new NotificationRepository(dbContext);
@@ -50,6 +51,7 @@ public class UnitOfWork : IUnitOfWork
     public IVehicleRepository Vehicles { get; }
     public ITransportNeedRepository TransportNeeds { get; }
     public ITransportOfferRepository TransportOffers { get; }
+    public IOfferWaitlistRepository OfferWaitlists { get; }
     public ITransportRepository Transports { get; }
     public IChatMessageRepository ChatMessages { get; }
     public INotificationRepository Notifications { get; }

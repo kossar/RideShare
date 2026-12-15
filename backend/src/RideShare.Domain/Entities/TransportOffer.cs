@@ -43,6 +43,7 @@ public class TransportOffer : DomainEntity, IRidePreferences, IUserOwned, IHasSt
 
     public ICollection<Transport>? Transports { get; set; }
     public ICollection<TransportOfferStop>? StopLocations { get; set; }
+    public ICollection<OfferWaitlistEntry>? WaitlistEntries { get; set; }
 
     public IReadOnlyList<EPaymentMethod> GetAcceptedPaymentMethods()
     {

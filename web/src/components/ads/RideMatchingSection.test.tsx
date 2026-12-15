@@ -2438,4 +2438,111 @@ describe("RideMatchingSection", () => {
 
     expect(await screen.findByText(/Aegub/i)).toBeInTheDocument();
   });
+
+  it("allows non-owner without active match to join and leave waitlist on a full offer", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: paged([]),
+    });
+    const joinSpy = vi.spyOn(TransportService, "joinOfferWaitlist").mockResolvedValue({
+      ok: true,
+      statusCode: 201,
+      data: {
+        id: "wl-1",
+        transportOfferId: "offer-1",
+        userId: "user-2",
+        requestedSeats: 1,
+        createdAt: "2026-12-15T12:00:00Z",
+      },
+    });
+    const leaveSpy = vi.spyOn(TransportService, "leaveOfferWaitlist").mockResolvedValue({
+      ok: true,
+      statusCode: 204,
+      data: undefined,
+    });
+    const onMatchesChanged = vi.fn();
+
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={false}
+          isExpired={false}
+          defaultCount={2}
+          remainingSeats={0}
+          defaultPrice={15}
+          isOnWaitlist={false}
+          jwt="jwt-passenger"
+          onMatchesChanged={onMatchesChanged}
+        />
+      </MemoryRouter>
+    );
+
+    const joinBtn = await screen.findByTestId("offer-waitlist-toggle");
+    expect(joinBtn).toHaveTextContent(/Teavita mind, kui koht vabaneb/i);
+
+    await user.click(joinBtn);
+    await waitFor(() =>
+      expect(joinSpy).toHaveBeenCalledWith("offer-1", "jwt-passenger", { requestedSeats: 1 })
+    );
+    expect(onMatchesChanged).toHaveBeenCalled();
+    expect(await screen.findByTestId("offer-waitlist-toggle")).toHaveTextContent(
+      /Lahku ootenimekirjast/i
+    );
+
+    await user.click(screen.getByTestId("offer-waitlist-toggle"));
+    await waitFor(() => expect(leaveSpy).toHaveBeenCalledWith("offer-1", "jwt-passenger"));
+    expect(await screen.findByTestId("offer-waitlist-toggle")).toHaveTextContent(
+      /Teavita mind, kui koht vabaneb/i
+    );
+  });
+
+  it("hides waitlist toggle when non-owner already has an active match and shows waitlist demand count to owner", async () => {
+    vi.spyOn(TransportService, "getForOffer").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: paged([submittedMatch]),
+    });
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={false}
+          isExpired={false}
+          defaultCount={2}
+          remainingSeats={0}
+          defaultPrice={15}
+          jwt="jwt-passenger"
+        />
+      </MemoryRouter>
+    );
+
+    await screen.findByText(/Sinu esitatud soov/i);
+    expect(screen.queryByTestId("offer-waitlist-toggle")).not.toBeInTheDocument();
+    unmount();
+
+    render(
+      <MemoryRouter>
+        <RideMatchingSection
+          type="offer"
+          adId="offer-1"
+          isOwner={true}
+          isExpired={false}
+          defaultCount={2}
+          remainingSeats={0}
+          waitlistCount={3}
+          defaultPrice={15}
+          jwt="jwt-owner"
+        />
+      </MemoryRouter>
+    );
+
+    const demandChip = await screen.findByTestId("offer-waitlist-demand");
+    expect(demandChip).toHaveTextContent(/3 inimest ootenimekirjas/i);
+  });
 });

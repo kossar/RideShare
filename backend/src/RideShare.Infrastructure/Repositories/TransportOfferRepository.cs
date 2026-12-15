@@ -1408,6 +1408,40 @@ public class TransportOfferRepository : BaseRepository<TransportOffer>, ITranspo
                     dto.UserId,
                     cancellationToken);
             }
+
+            var activeWaitlistUserIds = await ReadOnlyQueryableFor<OfferWaitlistEntry>()
+                .Where(w => w.TransportOfferId == id
+                            && w.NotifiedAt == null
+                            && w.User != null
+                            && !w.User.IsDeleted
+                            && (!w.User.LockoutEnabled || w.User.LockoutEnd == null || w.User.LockoutEnd <= nowOffset))
+                .Select(w => w.UserId)
+                .Distinct()
+                .ToListAsync(cancellationToken);
+
+            if (activeWaitlistUserIds.Count > 0)
+            {
+                var waitlistBlockedIds = await DbContext.UserBlocks
+                    .AsNoTracking()
+                    .Where(b => !b.IsDeleted
+                                && ((b.BlockerId == dto.UserId && activeWaitlistUserIds.Contains(b.BlockedUserId))
+                                    || (b.BlockedUserId == dto.UserId && activeWaitlistUserIds.Contains(b.BlockerId))))
+                    .Select(b => b.BlockerId == dto.UserId ? b.BlockedUserId : b.BlockerId)
+                    .ToListAsync(cancellationToken);
+
+                var blockedSet = waitlistBlockedIds.Count > 0 ? waitlistBlockedIds.ToHashSet() : null;
+                var visibleWaitlistUserIds = blockedSet == null
+                    ? activeWaitlistUserIds
+                    : activeWaitlistUserIds.Where(uid => !blockedSet.Contains(uid)).ToList();
+
+                dto.WaitlistCount = visibleWaitlistUserIds.Count;
+                dto.IsOnWaitlist = hasViewer && visibleWaitlistUserIds.Contains(viewerId);
+            }
+            else
+            {
+                dto.WaitlistCount = 0;
+                dto.IsOnWaitlist = false;
+            }
         }
 
         return dto;

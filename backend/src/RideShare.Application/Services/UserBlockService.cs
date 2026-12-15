@@ -109,10 +109,17 @@ public class UserBlockService : IUserBlockService
                         .ToList();
                 }
 
+                var now = _timeProvider.GetUtcNow().UtcDateTime;
+                await _unitOfWork.OfferWaitlists.SoftDeleteBetweenUsersAsync(
+                    blockerId,
+                    request.BlockedUserId,
+                    now,
+                    ct);
+
                 var hasUpcomingAcceptedRide = await _unitOfWork.Transports.HasUpcomingAcceptedMatchBetweenUsersAsync(
                     blockerId,
                     request.BlockedUserId,
-                    _timeProvider.GetUtcNow().UtcDateTime,
+                    now,
                     ct);
 
                 await _unitOfWork.SaveChangesAsync(ct);

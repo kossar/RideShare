@@ -409,6 +409,15 @@ public class TransportService : ITransportService
                 }
 
                 _unitOfWork.Transports.Add(transport);
+                var activeWaitlistEntry = await _unitOfWork.OfferWaitlists.GetActiveEntryForUpdateAsync(
+                    offer.Id,
+                    passengerUserId,
+                    ct);
+                if (activeWaitlistEntry != null)
+                {
+                    _unitOfWork.OfferWaitlists.Remove(activeWaitlistEntry);
+                }
+
                 await _unitOfWork.SaveChangesAsync(ct);
 
                 var isAccepted = status == ETransportStatus.Accepted;
@@ -980,6 +989,28 @@ public class TransportService : ITransportService
 
                 var wasAccepted = transport.Status == ETransportStatus.Accepted;
                 var isLateCancellation = wasAccepted && (startAt - utcNow) < TimeSpan.FromHours(24);
+                var shouldCheckWaitlist = wasAccepted
+                    && transport.TransportOffer != null
+                    && transport.TransportOffer.IsAd
+                    && !transport.TransportOffer.IsDeleted
+                    && transport.TransportOffer.StartAt > utcNow;
+
+                OfferRouteData? waitlistRouteData = null;
+                var previousRemainingSeats = 0;
+                if (shouldCheckWaitlist)
+                {
+                    waitlistRouteData = await _unitOfWork.TransportOffers.GetRouteDataForBookingAsync(
+                        transport.TransportOfferId,
+                        ct);
+                    var stops = waitlistRouteData?.Stops ?? [];
+                    var acceptedBefore = await _unitOfWork.Transports.GetAcceptedBookedSegmentsForOfferAsync(
+                        transport.TransportOfferId,
+                        ct);
+                    previousRemainingSeats = OfferWaitlistNotificationHelper.ComputeOfferRemainingSeats(
+                        transport.TransportOffer!.AvailableSeatCount,
+                        stops,
+                        acceptedBefore);
+                }
 
                 var transitioned = await _unitOfWork.Transports.TryTransitionDecisionStatusAsync(
                     transport,
@@ -1009,6 +1040,30 @@ public class TransportService : ITransportService
                         [transport.TransportOfferId],
                         utcNow,
                         ct);
+                }
+
+                WaitlistDispatchBatch? waitlistBatch = null;
+                if (shouldCheckWaitlist)
+                {
+                    var stops = waitlistRouteData?.Stops ?? [];
+                    var acceptedAfter = await _unitOfWork.Transports.GetAcceptedBookedSegmentsForOfferAsync(
+                        transport.TransportOfferId,
+                        ct);
+                    var currentRemainingSeats = OfferWaitlistNotificationHelper.ComputeOfferRemainingSeats(
+                        transport.TransportOffer!.AvailableSeatCount,
+                        stops,
+                        acceptedAfter);
+                    if (currentRemainingSeats > previousRemainingSeats)
+                    {
+                        waitlistBatch = await OfferWaitlistNotificationHelper.ClaimWaitlistBatchAsync(
+                            _unitOfWork,
+                            transport.TransportOffer,
+                            waitlistRouteData?.StartLocation.City ?? string.Empty,
+                            waitlistRouteData?.DestinationLocation.City ?? string.Empty,
+                            currentRemainingSeats,
+                            utcNow,
+                            ct);
+                    }
                 }
 
                 NotificationTemplate? cooldownWarningTemplate = null;
@@ -1044,7 +1099,8 @@ public class TransportService : ITransportService
                         transport.TransportOffer!.UserId,
                         SecondaryTemplate: cooldownWarningTemplate,
                         SecondaryNotifyRecipientId: cooldownWarningTemplate != null ? actingUserId : null,
-                        SecondaryNotifyLink: cooldownWarningTemplate != null ? "/profile" : null));
+                        SecondaryNotifyLink: cooldownWarningTemplate != null ? "/profile" : null,
+                        WaitlistBatch: waitlistBatch));
             },
             allowDeletedParentAds: false,
             cancellationToken);
@@ -1085,6 +1141,11 @@ public class TransportService : ITransportService
             commitInfo.NeedOwnerUserId,
             commitInfo.OfferOwnerUserId,
             CancellationToken.None);
+
+        await OfferWaitlistNotificationHelper.DispatchWaitlistNotificationsSafelyAsync(
+            _notificationService,
+            _logger,
+            commitInfo.WaitlistBatch);
 
         var dto = await _unitOfWork.Transports.GetMatchDtoByIdAsync(commitInfo.TransportId, actingUserId, CancellationToken.None);
         return ServiceResult.Ok(dto!);
@@ -1588,7 +1649,8 @@ public class TransportService : ITransportService
         NotificationTemplate? SecondaryTemplate = null,
         bool ReviewRemindersClaimed = false,
         Guid? SecondaryNotifyRecipientId = null,
-        string? SecondaryNotifyLink = null);
+        string? SecondaryNotifyLink = null,
+        WaitlistDispatchBatch? WaitlistBatch = null);
 
     private sealed record CheckInCommitInfo(
         Guid TransportId,
