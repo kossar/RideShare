@@ -59,6 +59,7 @@ builder.Host.UseSerilog((context, services, loggerConfig) =>
 
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddApplication();
+builder.Services.AddDeepLinks(builder.Configuration);
 builder.Services.TryAddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<SignalRConnectionRegistry>();
 builder.Services.AddSingleton<IRealtimeSessionRevoker>(sp => sp.GetRequiredService<SignalRConnectionRegistry>());
@@ -555,6 +556,7 @@ app.UseRateLimiter();
 
 app.MapControllers();
 app.MapHub<RidesHub>("/hubs/rides");
+app.MapDeepLinksWellKnownEndpoints();
 app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
