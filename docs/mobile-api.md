@@ -322,6 +322,7 @@ Notifications (both `NotificationModel.linkUrl` over REST/SignalR and `data.link
 | `/my-schedule?reviewTransportId={transportId}` | `ReviewReminder` (emitted after ride completion grace period) | My Schedule screen, opening the review modal/sheet for `transportId`. |
 | `/identity/confirm-email?email={email}&token={token}` | Verification email link | Email confirmation handler calling `POST /api/v1/Account/ConfirmEmail`. |
 | `/identity/reset-password?email={email}&token={token}` | Password reset email link | Reset Password screen calling `POST /api/v1/Account/ResetPassword`. |
+| `/trip/{token}` (and `/trips/*`) | Revocable trip safety share link | Public Trip Safety Summary screen calling `GET /api/v1/TripShares/{token}`. |
 
 ### Additional Deep-Linkable App Routes
 
@@ -331,3 +332,21 @@ Notifications (both `NotificationModel.linkUrl` over REST/SignalR and `data.link
 - `/my-ads` — User's own active & past listings (`?status=active` | `past`)
 - `/account/profile` — Profile, active sessions, blocked users, notification preferences, GDPR data export
 - `/faq` — Frequently Asked Questions
+
+### Universal Links (iOS) & Android App Links (`.well-known`)
+
+RideShare.API exposes anonymous, non-redirecting domain verification endpoints outside the `/api/v1` OpenAPI contract (proxied at `/.well-known/` by `web/nginx.conf`):
+
+| Endpoint | Auth | Response when Configured | Response when Unconfigured |
+| --- | --- | --- | --- |
+| `GET /.well-known/apple-app-site-association` | Anonymous | `200 OK`, `Content-Type: application/json`, `Cache-Control: public, max-age=3600`, AASA JSON (`applinks.details` covering `/transportoffers/*`, `/transportneeds/*`, `/my-schedule*`, `/identity/confirm-email*`, `/identity/reset-password*`, `/trip/*`, `/trips/*`) | `404 Not Found` (`Cache-Control: no-store`) |
+| `GET /.well-known/assetlinks.json` | Anonymous | `200 OK`, `Content-Type: application/json`, `Cache-Control: public, max-age=3600`, Digital Asset Links JSON array (`delegate_permission/common.handle_all_urls`, `namespace: "android_app"`) | `404 Not Found` (`Cache-Control: no-store`) |
+
+#### Server Configuration (`DeepLinks` section)
+
+- `DeepLinks:AppleAppId` (`DEEP_LINKS_APPLE_APP_ID`): Full `<TeamId>.<BundleId>` (e.g. `ABCDE12345.ee.rideshare.app`). Takes precedence over `AppleTeamId` + `IosBundleId` when set.
+- `DeepLinks:AppleTeamId` (`DEEP_LINKS_APPLE_TEAM_ID`) + `DeepLinks:IosBundleId` (`DEEP_LINKS_IOS_BUNDLE_ID`): Alternative to `AppleAppId` (both must be non-empty when `AppleAppId` is unset).
+- `DeepLinks:AndroidPackageName` (`DEEP_LINKS_ANDROID_PACKAGE_NAME`): Android application package name (e.g. `ee.rideshare.app`).
+- `DeepLinks:AndroidSha256CertFingerprints` (`DEEP_LINKS_ANDROID_SHA256_CERT_FINGERPRINTS`): One or more colon-separated SHA-256 signing certificate fingerprints (JSON array in `appsettings` or comma/semicolon-separated string in `.env`).
+- `DeepLinks:Paths`: Optional override list of AASA path patterns (defaults to `/transportoffers/*`, `/transportneeds/*`, `/my-schedule*`, `/identity/confirm-email*`, `/identity/reset-password*`, `/trip/*`, `/trips/*`).
+- `DeepLinks:CacheMaxAgeSeconds`: Optional `Cache-Control` `max-age` in seconds (default `3600`).
