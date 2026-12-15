@@ -191,4 +191,54 @@ public class TransportOffersController : ControllerBase
             cancellationToken);
         return this.ToActionResult(result);
     }
+
+    /// <summary>
+    /// Updates the driver's latest-only live location for an active offer with at least one accepted passenger.
+    /// </summary>
+    [HttpPost("{id:guid}/live-location")]
+    [EnableRateLimiting("live-location")]
+    [Consumes("application/json")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(LiveLocationModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<LiveLocationModel>> UpdateLiveLocation(
+        Guid id,
+        [FromBody] UpdateLiveLocationRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _transportOfferService.UpdateLiveLocationAsync(
+            id,
+            request,
+            User.GetUserId()!.Value,
+            cancellationToken);
+        return this.ToActionResult(result);
+    }
+
+    /// <summary>
+    /// Stops live location sharing for an active offer owned by the driver and clears stored coordinates.
+    /// </summary>
+    [HttpDelete("{id:guid}/live-location")]
+    [EnableRateLimiting("live-location")]
+    [Produces("application/json")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> StopLiveLocation(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _transportOfferService.StopLiveLocationAsync(
+            id,
+            User.GetUserId()!.Value,
+            cancellationToken);
+        return this.ToNoContentActionResult(result);
+    }
 }

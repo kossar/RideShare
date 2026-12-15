@@ -8,6 +8,7 @@ using RideShare.Application.Interfaces;
 using RideShare.Application.Mappings;
 using RideShare.Domain.Entities;
 using RideShare.Domain.Enums;
+using RideShare.Domain.ValueObjects;
 
 namespace RideShare.Application.Services;
 
@@ -18,19 +19,22 @@ public class TransportOfferService : ITransportOfferService
     private readonly IMatchLifecycleService _matchLifecycleService;
     private readonly ILogger<TransportOfferService> _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly IRealtimeNotifier _realtimeNotifier;
 
     public TransportOfferService(
         IUnitOfWork unitOfWork,
         ISavedAlertService savedAlertService,
         IMatchLifecycleService matchLifecycleService,
         ILogger<TransportOfferService> logger,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IRealtimeNotifier? realtimeNotifier = null)
     {
         _unitOfWork = unitOfWork;
         _savedAlertService = savedAlertService;
         _matchLifecycleService = matchLifecycleService;
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _realtimeNotifier = realtimeNotifier ?? NullRealtimeNotifier.Instance;
     }
 
     public Task<PagedResult<TransportAdListModel>> GetPublicAdsAsync(
@@ -869,5 +873,219 @@ public class TransportOfferService : ITransportOfferService
 
         await _matchLifecycleService.DispatchCancellationNotificationsAsync(cascadeState.Cascade, CancellationToken.None);
         return ServiceResult.Ok();
+    }
+
+    public async Task<ServiceResult<LiveLocationModel>> UpdateLiveLocationAsync(
+        Guid id,
+        UpdateLiveLocationRequest request,
+        Guid actingUserId,
+        CancellationToken cancellationToken = default)
+    {
+        if (request == null
+            || !LiveDriverLocation.IsValidCoordinate(request.Latitude, request.Longitude)
+            || !LiveDriverLocation.IsValidHeading(request.Heading))
+        {
+            return ServiceResult.BadRequest<LiveLocationModel>(
+                "Valid finite Latitude (-90..90), Longitude (-180..180), and optional Heading (0..360) are required.");
+        }
+
+        var outcome = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var gate = await ValidateLiveLocationAccessAsync(id, actingUserId, ct);
+            if (gate.Failure != null)
+            {
+                return (
+                    Failure: gate.Failure.ToFailure<LiveLocationModel>(),
+                    Location: (LiveDriverLocation?)null,
+                    PassengerIds: Array.Empty<Guid>());
+            }
+
+            var offer = gate.Offer!;
+            var utcNow = gate.UtcNow;
+            var maxWindowEnd = gate.ActiveMatches.Max(m => m.StartAtUtc) + LiveDriverLocation.AfterDepartureGraceWindow;
+            var location = LiveDriverLocation.Create(
+                request.Latitude,
+                request.Longitude,
+                request.Heading,
+                utcNow,
+                maxWindowEnd);
+
+            offer.UpdateLiveLocation(location);
+            await _unitOfWork.SaveChangesAsync(ct);
+
+            var passengerIds = gate.ActiveMatches
+                .Select(m => m.PassengerUserId)
+                .Where(pid => pid != actingUserId)
+                .Distinct()
+                .ToArray();
+
+            return (
+                Failure: (ServiceResult<LiveLocationModel>?)null,
+                Location: (LiveDriverLocation?)location,
+                PassengerIds: passengerIds);
+        }, cancellationToken);
+
+        if (outcome.Failure != null)
+        {
+            return outcome.Failure;
+        }
+
+        var committed = outcome.Location!;
+        await BroadcastRideLocationUpdatedSafelyAsync(
+            outcome.PassengerIds,
+            new RideLocationUpdatedEvent(
+                id,
+                IsActive: true,
+                committed.Latitude,
+                committed.Longitude,
+                committed.Heading,
+                committed.UpdatedAtUtc,
+                committed.ExpiresAtUtc));
+
+        return ServiceResult.Ok(new LiveLocationModel
+        {
+            Latitude = committed.Latitude,
+            Longitude = committed.Longitude,
+            Heading = committed.Heading,
+            UpdatedAtUtc = committed.UpdatedAtUtc,
+            ExpiresAtUtc = committed.ExpiresAtUtc
+        });
+    }
+
+    public async Task<ServiceResult> StopLiveLocationAsync(
+        Guid id,
+        Guid actingUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var outcome = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var gate = await ValidateLiveLocationAccessAsync(id, actingUserId, ct);
+            if (gate.Failure != null)
+            {
+                return (
+                    Result: gate.Failure,
+                    WasSharing: false,
+                    UtcNow: gate.UtcNow,
+                    PassengerIds: Array.Empty<Guid>());
+            }
+
+            var offer = gate.Offer!;
+            var wasSharing = offer.LiveLatitude.HasValue
+                             || offer.LiveLongitude.HasValue
+                             || offer.LiveLocationUpdatedAtUtc.HasValue
+                             || offer.LiveLocationExpiresAtUtc.HasValue;
+
+            if (wasSharing)
+            {
+                offer.ClearLiveLocation();
+                await _unitOfWork.SaveChangesAsync(ct);
+            }
+
+            var passengerIds = gate.ActiveMatches
+                .Select(m => m.PassengerUserId)
+                .Where(pid => pid != actingUserId)
+                .Distinct()
+                .ToArray();
+
+            return (
+                Result: ServiceResult.Ok(),
+                WasSharing: wasSharing,
+                UtcNow: gate.UtcNow,
+                PassengerIds: passengerIds);
+        }, cancellationToken);
+
+        if (!outcome.Result.IsSuccess)
+        {
+            return outcome.Result;
+        }
+
+        if (outcome.WasSharing)
+        {
+            await BroadcastRideLocationUpdatedSafelyAsync(
+                outcome.PassengerIds,
+                new RideLocationUpdatedEvent(
+                    id,
+                    IsActive: false,
+                    Latitude: null,
+                    Longitude: null,
+                    Heading: null,
+                    UpdatedAtUtc: outcome.UtcNow,
+                    ExpiresAtUtc: null));
+        }
+
+        return ServiceResult.Ok();
+    }
+
+    private async Task<(
+        ServiceResult? Failure,
+        TransportOffer? Offer,
+        IReadOnlyList<AcceptedOfferMatchInfo> ActiveMatches,
+        DateTime UtcNow)> ValidateLiveLocationAccessAsync(
+        Guid offerId,
+        Guid actingUserId,
+        CancellationToken cancellationToken)
+    {
+        var offer = await _unitOfWork.TransportOffers.GetActiveEntityForUpdateAsync(offerId, cancellationToken);
+        if (offer == null)
+        {
+            return (ServiceResult.NotFound("Ride offer listing not found."), null, Array.Empty<AcceptedOfferMatchInfo>(), default);
+        }
+
+        await _unitOfWork.TransportOffers.LockForUpdateAsync(offer, cancellationToken);
+        if (offer.IsDeleted)
+        {
+            return (ServiceResult.NotFound("Ride offer listing not found."), null, Array.Empty<AcceptedOfferMatchInfo>(), default);
+        }
+
+        if (offer.UserId != actingUserId)
+        {
+            return (ServiceResult.Forbidden("Only the driver of this ride offer can share live location."), null, Array.Empty<AcceptedOfferMatchInfo>(), default);
+        }
+
+        var acceptedMatches = await _unitOfWork.Transports.GetAcceptedOfferMatchesAsync(offer.Id, cancellationToken);
+        if (acceptedMatches.Count == 0)
+        {
+            return (ServiceResult.Conflict("Live location sharing requires at least one accepted passenger on this ride."), null, Array.Empty<AcceptedOfferMatchInfo>(), default);
+        }
+
+        var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+        var activeMatches = acceptedMatches
+            .Where(m => LiveDriverLocation.IsWithinWindow(m.StartAtUtc, utcNow))
+            .ToList();
+        if (activeMatches.Count == 0)
+        {
+            var earliestStartAt = acceptedMatches.Min(m => m.StartAtUtc);
+            var message = utcNow < earliestStartAt - LiveDriverLocation.BeforeDepartureWindow
+                ? "Live location sharing opens 1 hour before the scheduled departure time."
+                : "The live location sharing window has closed.";
+            return (ServiceResult.Conflict(message), null, Array.Empty<AcceptedOfferMatchInfo>(), utcNow);
+        }
+
+        return (null, offer, activeMatches, utcNow);
+    }
+
+    private async Task BroadcastRideLocationUpdatedSafelyAsync(
+        Guid[] passengerUserIds,
+        RideLocationUpdatedEvent locationEvent)
+    {
+        if (passengerUserIds.Length == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await _realtimeNotifier.NotifyRideLocationUpdatedAsync(
+                passengerUserIds,
+                locationEvent,
+                CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Failed to broadcast live location update for transport offer {TransportOfferId}.",
+                locationEvent.TransportOfferId);
+        }
     }
 }

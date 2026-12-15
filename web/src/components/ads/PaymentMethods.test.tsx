@@ -383,6 +383,7 @@ describe("Accepted payment methods and PII-gated transfer instructions", () => {
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
       canCheckIn: false,
+      canShareLiveLocation: false,
     };
 
     const submittedItem: ScheduleItemModel = {

@@ -36,6 +36,11 @@ public sealed class RidesHub : Hub
         /// Broadcast to match participants when a driver or passenger updates their ride-day check-in status.
         /// </summary>
         public const string RideCheckInUpdated = "RideCheckInUpdated";
+
+        /// <summary>
+        /// Broadcast to accepted passengers when a driver updates or stops sharing live ride-day location.
+        /// </summary>
+        public const string RideLocationUpdated = "RideLocationUpdated";
     }
 
     private readonly IChatService _chatService;

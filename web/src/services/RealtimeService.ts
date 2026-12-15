@@ -9,19 +9,21 @@ import type {
   MatchStatusChangedEvent,
   NotificationModel,
   RideCheckInUpdatedEvent,
+  RideLocationUpdatedEvent,
 } from "../api/types";
 import { RealtimeHubUrl } from "../configuration";
 import { getUserIdFromToken } from "../helpers/authStorage";
 
 export type RealtimeConnectionStatus = "disconnected" | "connecting" | "connected" | "reconnecting";
 
-export type { MatchStatusChangedEvent, RideCheckInUpdatedEvent };
+export type { MatchStatusChangedEvent, RideCheckInUpdatedEvent, RideLocationUpdatedEvent };
 
 export const HUB_EVENTS = {
   ChatMessageReceived: "ChatMessageReceived",
   NotificationCreated: "NotificationCreated",
   MatchStatusChanged: "MatchStatusChanged",
   RideCheckInUpdated: "RideCheckInUpdated",
+  RideLocationUpdated: "RideLocationUpdated",
 } as const;
 
 const RETRY_DELAY_MS = 15_000;
@@ -40,6 +42,7 @@ class RealtimeServiceImpl {
   private readonly notificationHandlers = new Set<(notification: NotificationModel) => void>();
   private readonly matchStatusHandlers = new Set<(event: MatchStatusChangedEvent) => void>();
   private readonly rideCheckInHandlers = new Set<(event: RideCheckInUpdatedEvent) => void>();
+  private readonly rideLocationHandlers = new Set<(event: RideLocationUpdatedEvent) => void>();
   private readonly chatHandlers = new Map<string, Set<(message: ChatMessageModel) => void>>();
   private readonly rideJoinRefCounts = new Map<string, number>();
   private readonly rideJoinStates = new Map<string, boolean>();
@@ -98,6 +101,18 @@ class RealtimeServiceImpl {
     void this.ensureConnected(jwt);
     return () => {
       this.rideCheckInHandlers.delete(handler);
+      this.releaseIfUnused();
+    };
+  }
+
+  subscribeRideLocationUpdated(
+    jwt: string,
+    handler: (event: RideLocationUpdatedEvent) => void
+  ): () => void {
+    this.rideLocationHandlers.add(handler);
+    void this.ensureConnected(jwt);
+    return () => {
+      this.rideLocationHandlers.delete(handler);
       this.releaseIfUnused();
     };
   }
@@ -244,6 +259,7 @@ class RealtimeServiceImpl {
     this.notificationHandlers.clear();
     this.matchStatusHandlers.clear();
     this.rideCheckInHandlers.clear();
+    this.rideLocationHandlers.clear();
     this.chatHandlers.clear();
     this.rideJoinRefCounts.clear();
     this.rideJoinStates.clear();
@@ -346,6 +362,13 @@ class RealtimeServiceImpl {
       }
     });
 
+    connection.on(HUB_EVENTS.RideLocationUpdated, (event: RideLocationUpdatedEvent) => {
+      if (this.connection !== connection) return;
+      for (const handler of Array.from(this.rideLocationHandlers)) {
+        handler(event);
+      }
+    });
+
     connection.onreconnecting(() => {
       if (this.connection !== connection) return;
       this.resetAllRideJoinStates();
@@ -403,6 +426,7 @@ class RealtimeServiceImpl {
       this.notificationHandlers.size > 0 ||
       this.matchStatusHandlers.size > 0 ||
       this.rideCheckInHandlers.size > 0 ||
+      this.rideLocationHandlers.size > 0 ||
       this.chatHandlers.size > 0
     );
   }

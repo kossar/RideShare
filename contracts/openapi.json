@@ -5376,6 +5376,194 @@
         ]
       }
     },
+    "/api/v1/TransportOffers/{id}/live-location": {
+      "post": {
+        "tags": [
+          "TransportOffers"
+        ],
+        "summary": "Updates the driver's latest-only live location for an active offer with at least one accepted passenger.",
+        "operationId": "TransportOffers_UpdateLiveLocation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RideShare.Application.DTOs.TransportOffer.UpdateLiveLocationRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.LiveLocationModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "TransportOffers"
+        ],
+        "summary": "Stops live location sharing for an active offer owned by the driver and clears stored coordinates.",
+        "operationId": "TransportOffers_StopLiveLocation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/Transports/conversations": {
       "get": {
         "tags": [
@@ -11817,6 +12005,39 @@
         },
         "additionalProperties": false
       },
+      "RideShare.Application.DTOs.Transport.LiveLocationModel": {
+        "required": [
+          "expiresAtUtc",
+          "latitude",
+          "longitude",
+          "updatedAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "heading": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "updatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
       "RideShare.Application.DTOs.Transport.MarkChatMessagesReadResponse": {
         "required": [
           "markedCount"
@@ -11985,6 +12206,14 @@
           "expiresAtUtc": {
             "type": "string",
             "format": "date-time"
+          },
+          "liveLocation": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.LiveLocationModel"
+              }
+            ],
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -12115,6 +12344,48 @@
         },
         "additionalProperties": false
       },
+      "RideShare.Application.DTOs.Transport.RideLocationUpdatedEvent": {
+        "required": [
+          "isActive",
+          "transportOfferId"
+        ],
+        "type": "object",
+        "properties": {
+          "transportOfferId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "heading": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "updatedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "expiresAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "RideShare.Application.DTOs.Transport.ScheduleItemModel": {
         "required": [
           "acceptedPaymentMethods",
@@ -12124,6 +12395,7 @@
           "canDisputeNoShow",
           "canReportNoShow",
           "canReview",
+          "canShareLiveLocation",
           "destinationAddress",
           "destinationCity",
           "hasDisputedNoShow",
@@ -12149,6 +12421,11 @@
           "targetAdId": {
             "type": "string",
             "format": "uuid"
+          },
+          "transportOfferId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
           },
           "targetAdType": {
             "enum": [
@@ -12320,6 +12597,17 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.RideCheckInModel"
+              }
+            ],
+            "nullable": true
+          },
+          "canShareLiveLocation": {
+            "type": "boolean"
+          },
+          "liveLocation": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RideShare.Application.DTOs.Transport.LiveLocationModel"
               }
             ],
             "nullable": true
@@ -13374,6 +13662,29 @@
               "ReliabilityGuardrailNotMet"
             ],
             "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideShare.Application.DTOs.TransportOffer.UpdateLiveLocationRequest": {
+        "required": [
+          "latitude",
+          "longitude"
+        ],
+        "type": "object",
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "heading": {
+            "type": "number",
+            "format": "double",
             "nullable": true
           }
         },

@@ -22,4 +22,5 @@ public class PublicTripShareModel
     public string? VehicleModel { get; set; }
     public string? VehiclePlate { get; set; }
     public DateTime ExpiresAtUtc { get; set; }
+    public LiveLocationModel? LiveLocation { get; set; }
 }

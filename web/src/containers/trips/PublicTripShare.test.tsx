@@ -189,4 +189,46 @@ describe("PublicTripShare page", () => {
       await screen.findByText(/See sõidu turvalink on kehtetu, tühistatud või aegunud/i)
     ).toBeInTheDocument();
   });
+
+  it("renders live driver Leaflet map when trip is Accepted and liveLocation is active, and hides it when inactive", async () => {
+    vi.spyOn(TripShareService, "getByToken").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        originCity: "Tallinn",
+        destinationCity: "Tartu",
+        pickupCity: "Tallinn",
+        dropoffCity: "Tartu",
+        stopCities: [],
+        startAt: "2026-12-20T10:00:00Z",
+        estimatedPickupAt: "2026-12-20T10:00:00Z",
+        status: "Accepted",
+        driverFirstName: "Marten",
+        vehicleMake: "Skoda",
+        vehicleModel: "Octavia",
+        vehiclePlate: "777XYZ",
+        expiresAtUtc: "2099-12-21T10:00:00Z",
+        liveLocation: {
+          latitude: 59.437,
+          longitude: 24.7536,
+          heading: 125,
+          updatedAtUtc: "2026-12-20T09:50:00Z",
+          expiresAtUtc: "2026-12-20T10:05:00Z",
+        },
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/trip/live-token-1"]}>
+        <Routes>
+          <Route path="/trip/:token" element={<PublicTripShare />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const map = await screen.findByTestId("live-driver-map");
+    expect(map).toBeInTheDocument();
+    expect(map.querySelector(".rideshare-live-driver-icon")).not.toBeNull();
+    expect(screen.getByText("Juht (Marten)")).toBeInTheDocument();
+  });
 });

@@ -233,6 +233,9 @@ public class AppDbContext : IdentityDbContext<
             o.StartAt
         });
         builder.Entity<TransportOffer>().HasIndex(o => new { o.UserId, o.IsDeleted });
+        builder.Entity<TransportOffer>()
+            .HasIndex(o => o.LiveLocationExpiresAtUtc, "IX_TransportOffer_LiveLocationExpiresAtUtc")
+            .HasFilter("\"LiveLocationExpiresAtUtc\" IS NOT NULL");
 
         // TransportOfferStop
         builder.Entity<TransportOfferStop>()

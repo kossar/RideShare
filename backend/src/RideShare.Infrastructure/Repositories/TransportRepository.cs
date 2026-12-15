@@ -1036,10 +1036,13 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         var reviewCutoff = utcNow.AddDays(-14);
         var checkInLatestStartAt = utcNow.Add(RideCheckIn.BeforeDepartureWindow);
         var checkInEarliestStartAt = utcNow.Subtract(RideCheckIn.AfterDepartureGraceWindow);
+        var liveLocLatestStartAt = utcNow.Add(LiveDriverLocation.BeforeDepartureWindow);
+        var liveLocEarliestStartAt = utcNow.Subtract(LiveDriverLocation.AfterDepartureGraceWindow);
         return query.Select(t => new ScheduleItemModel
         {
             Id = t.Id,
             TargetAdId = t.TransportNeed!.IsAd ? t.TransportNeedId : t.TransportOfferId,
+            TransportOfferId = t.TransportOfferId,
             TargetAdType = t.TransportNeed.IsAd ? "Need" : "Offer",
             Role = t.TransportNeed.UserId == userId ? "Passenger" : "Driver",
             Status = t.Status.ToString(),
@@ -1156,7 +1159,32 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                 Status = t.PassengerCheckInStatus.ToString(),
                 DelayMinutes = t.PassengerCheckInDelayMinutes,
                 UpdatedAtUtc = t.PassengerCheckInUpdatedAtUtc
-            }
+            },
+            CanShareLiveLocation = t.Status == ETransportStatus.Accepted
+                                   && !t.TransportNeed.IsDeleted
+                                   && !t.TransportOffer!.IsDeleted
+                                   && t.TransportOffer.UserId == userId
+                                   && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= liveLocLatestStartAt
+                                   && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) >= liveLocEarliestStartAt,
+            LiveLocation = t.Status == ETransportStatus.Accepted
+                           && !t.TransportNeed.IsDeleted
+                           && !t.TransportOffer!.IsDeleted
+                           && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) <= liveLocLatestStartAt
+                           && (t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer.StartAt) >= liveLocEarliestStartAt
+                           && t.TransportOffer.LiveLatitude != null
+                           && t.TransportOffer.LiveLongitude != null
+                           && t.TransportOffer.LiveLocationUpdatedAtUtc != null
+                           && t.TransportOffer.LiveLocationExpiresAtUtc != null
+                           && t.TransportOffer.LiveLocationExpiresAtUtc > utcNow
+                ? new LiveLocationModel
+                {
+                    Latitude = t.TransportOffer.LiveLatitude.Value,
+                    Longitude = t.TransportOffer.LiveLongitude.Value,
+                    Heading = t.TransportOffer.LiveHeading,
+                    UpdatedAtUtc = t.TransportOffer.LiveLocationUpdatedAtUtc.Value,
+                    ExpiresAtUtc = t.TransportOffer.LiveLocationExpiresAtUtc.Value
+                }
+                : null
         });
     }
 
@@ -1166,6 +1194,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         {
             Id = tn.Id,
             TargetAdId = tn.Id,
+            TransportOfferId = null,
             TargetAdType = "Need",
             Role = "Passenger",
             Status = "Open",
@@ -1192,6 +1221,7 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
         {
             Id = to.Id,
             TargetAdId = to.Id,
+            TransportOfferId = to.Id,
             TargetAdType = "Offer",
             Role = "Driver",
             Status = "Open",
@@ -2994,6 +3024,24 @@ public class TransportRepository : BaseRepository<Transport>, ITransportReposito
                     : (t.TransportOffer!.User != null
                         && !t.TransportOffer.User.IsDeleted
                         && (t.TransportOffer.User.LockoutEnd == null || t.TransportOffer.User.LockoutEnd <= nowOffset))))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<AcceptedOfferMatchInfo>> GetAcceptedOfferMatchesAsync(
+        Guid offerId,
+        CancellationToken cancellationToken = default)
+    {
+        return await ReadOnlyQueryable
+            .Where(t => t.TransportOfferId == offerId
+                        && t.Status == ETransportStatus.Accepted
+                        && t.TransportNeed != null
+                        && !t.TransportNeed.IsDeleted
+                        && t.TransportOffer != null
+                        && !t.TransportOffer.IsDeleted)
+            .Select(t => new AcceptedOfferMatchInfo(
+                t.Id,
+                t.TransportNeed!.UserId,
+                t.TransportNeed.IsAd ? t.TransportNeed.StartAt : t.TransportOffer!.StartAt))
             .ToListAsync(cancellationToken);
     }
 }

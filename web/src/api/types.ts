@@ -79,6 +79,12 @@ export type CheckInTransportRequest =
   ApiSchemas["RideShare.Application.DTOs.Transport.CheckInTransportRequest"];
 export type RideCheckInUpdatedEvent =
   ApiSchemas["RideShare.Application.DTOs.Transport.RideCheckInUpdatedEvent"];
+export type LiveLocationModel =
+  ApiSchemas["RideShare.Application.DTOs.Transport.LiveLocationModel"];
+export type RideLocationUpdatedEvent =
+  ApiSchemas["RideShare.Application.DTOs.Transport.RideLocationUpdatedEvent"];
+export type UpdateLiveLocationRequest =
+  ApiSchemas["RideShare.Application.DTOs.TransportOffer.UpdateLiveLocationRequest"];
 export type CancelTransportRequest =
   ApiSchemas["RideShare.Application.DTOs.Transport.CancelTransportRequest"];
 export type ReportNoShowRequest =

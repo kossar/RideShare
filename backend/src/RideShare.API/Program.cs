@@ -226,7 +226,8 @@ var rateLimitPolicies = new Dictionary<string, (int PermitLimit, int WindowSecon
     ["auth"] = ReadRateLimitSettings(builder.Configuration, "Auth", 10, 60),
     ["geocode"] = ReadRateLimitSettings(builder.Configuration, "Geocode", 30, 60),
     ["chat"] = ReadRateLimitSettings(builder.Configuration, "Chat", 30, 60),
-    ["write"] = ReadRateLimitSettings(builder.Configuration, "Write", 20, 60)
+    ["write"] = ReadRateLimitSettings(builder.Configuration, "Write", 20, 60),
+    ["live-location"] = ReadRateLimitSettings(builder.Configuration, "LiveLocation", 30, 60)
 };
 
 builder.Services.AddRateLimiter(options =>

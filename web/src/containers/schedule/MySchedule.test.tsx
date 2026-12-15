@@ -5,6 +5,7 @@ import { vi } from "vitest";
 import type {
   MatchStatusChangedEvent,
   RideCheckInUpdatedEvent,
+  RideLocationUpdatedEvent,
   ScheduleItemModel,
 } from "../../api/types";
 import UpcomingRidesSidebar from "../../components/schedule/UpcomingRidesSidebar";
@@ -15,6 +16,7 @@ import MySchedule from "./MySchedule";
 
 const mockScheduleRealtime = vi.hoisted(() => {
   const checkInListeners = new Set<(e: RideCheckInUpdatedEvent) => void>();
+  const locationListeners = new Set<(e: RideLocationUpdatedEvent) => void>();
   const matchStatusListeners = new Set<(e: MatchStatusChangedEvent) => void>();
   const reconnectListeners = new Set<() => void>();
 
@@ -22,11 +24,15 @@ const mockScheduleRealtime = vi.hoisted(() => {
     emitRideCheckIn: (e: RideCheckInUpdatedEvent) => {
       for (const l of checkInListeners) l(e);
     },
+    emitRideLocation: (e: RideLocationUpdatedEvent) => {
+      for (const l of locationListeners) l(e);
+    },
     emitMatchStatus: (e: MatchStatusChangedEvent) => {
       for (const l of matchStatusListeners) l(e);
     },
     reset: () => {
       checkInListeners.clear();
+      locationListeners.clear();
       matchStatusListeners.clear();
       reconnectListeners.clear();
     },
@@ -50,6 +56,12 @@ const mockScheduleRealtime = vi.hoisted(() => {
         (_jwt: string, cb: (e: RideCheckInUpdatedEvent) => void) => {
           checkInListeners.add(cb);
           return () => checkInListeners.delete(cb);
+        }
+      ),
+      subscribeRideLocationUpdated: vi.fn(
+        (_jwt: string, cb: (e: RideLocationUpdatedEvent) => void) => {
+          locationListeners.add(cb);
+          return () => locationListeners.delete(cb);
         }
       ),
       subscribeNotifications: vi.fn(() => () => {}),
@@ -90,6 +102,7 @@ const sampleSchedule: ScheduleItemModel[] = [
     canDisputeNoShow: false,
     hasDisputedNoShow: false,
     canCheckIn: false,
+    canShareLiveLocation: false,
   },
   {
     acceptedPaymentMethods: ["Cash"],
@@ -115,6 +128,7 @@ const sampleSchedule: ScheduleItemModel[] = [
     canDisputeNoShow: false,
     hasDisputedNoShow: false,
     canCheckIn: false,
+    canShareLiveLocation: false,
   },
 ];
 
@@ -301,6 +315,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
       canCheckIn: false,
+      canShareLiveLocation: false,
     };
 
     const pagedSpy = vi
@@ -423,6 +438,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
       canCheckIn: false,
+      canShareLiveLocation: false,
     });
 
     const page1Items = Array.from({ length: 50 }, (_, i) => makeItem(i + 1));
@@ -511,6 +527,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
       canCheckIn: false,
+      canShareLiveLocation: false,
     };
 
     const pagedSpy = vi
@@ -627,6 +644,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
       canCheckIn: false,
+      canShareLiveLocation: false,
     };
     const expiredItem: ScheduleItemModel = {
       acceptedPaymentMethods: ["Cash"],
@@ -653,6 +671,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
       canCheckIn: false,
+      canShareLiveLocation: false,
     };
     const noShowItem: ScheduleItemModel = {
       acceptedPaymentMethods: ["Cash"],
@@ -679,6 +698,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
       canCheckIn: false,
+      canShareLiveLocation: false,
     };
 
     const pagedSpy = vi
@@ -871,6 +891,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
       canCheckIn: false,
+      canShareLiveLocation: false,
     };
     const deniedItem: ScheduleItemModel = {
       acceptedPaymentMethods: ["Cash"],
@@ -898,6 +919,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
       canCheckIn: false,
+      canShareLiveLocation: false,
     };
     const needsReviewItem: ScheduleItemModel = {
       acceptedPaymentMethods: ["Cash"],
@@ -924,6 +946,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
       canCheckIn: false,
+      canShareLiveLocation: false,
     };
 
     const pagedSpy = vi
@@ -1042,6 +1065,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
       canCheckIn: false,
+      canShareLiveLocation: false,
     };
 
     const countSpy = vi.spyOn(TransportService, "getScheduleNeedsActionCount").mockResolvedValue({
@@ -1299,6 +1323,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canDisputeNoShow: true,
       hasDisputedNoShow: false,
       canCheckIn: false,
+      canShareLiveLocation: false,
     };
     const disputedItem = {
       ...noShowItem,
@@ -1411,6 +1436,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
       canCheckIn: true,
+      canShareLiveLocation: false,
       driverCheckIn: { status: "None", delayMinutes: null, updatedAtUtc: null },
       passengerCheckIn: { status: "None", delayMinutes: null, updatedAtUtc: null },
     };
@@ -1420,6 +1446,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       id: "match-sched-canc-1",
       status: "Cancelled",
       canCheckIn: false,
+      canShareLiveLocation: false,
       passengerCheckIn: {
         status: "OnTheWay",
         delayMinutes: null,
@@ -1560,6 +1587,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
       canCheckIn: false,
+      canShareLiveLocation: false,
     };
 
     vi.spyOn(TransportService, "getSchedulePaged").mockResolvedValue({
@@ -1641,6 +1669,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
       canCheckIn: false,
+      canShareLiveLocation: false,
     };
 
     vi.spyOn(TransportService, "getSchedulePaged").mockResolvedValue({
@@ -1709,6 +1738,7 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       canDisputeNoShow: false,
       hasDisputedNoShow: false,
       canCheckIn: false,
+      canShareLiveLocation: false,
     };
     const submitterPending: ScheduleItemModel = {
       ...ownerPending,
@@ -1744,5 +1774,206 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
 
     expect((await screen.findAllByText(/Vasta hiljemalt/i)).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText(/Aegub/i).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("lets drivers toggle live location sharing in the active window and renders/updates live Leaflet map for passengers via SignalR", async () => {
+    const user = userEvent.setup();
+    const driverActiveItem: ScheduleItemModel = {
+      acceptedPaymentMethods: ["Cash"],
+      id: "match-live-drv",
+      targetAdId: "offer-live-1",
+      transportOfferId: "offer-live-1",
+      targetAdType: "Offer",
+      role: "Driver",
+      status: "Accepted",
+      originCity: "Tallinn",
+      originAddress: "Viru 1",
+      destinationCity: "Tartu",
+      destinationAddress: "Raekoja 1",
+      startAt: "2026-12-15T18:00:00Z",
+      price: 15,
+      seatCount: 1,
+      counterpartUserId: "user-p1",
+      counterpartName: "Kati Kask",
+      unreadMessageCount: 0,
+      canDecide: false,
+      canReview: false,
+      hasReviewed: false,
+      canComplete: false,
+      canReportNoShow: false,
+      canDisputeNoShow: false,
+      hasDisputedNoShow: false,
+      canCheckIn: true,
+      canShareLiveLocation: true,
+    };
+
+    const passengerActiveItem: ScheduleItemModel = {
+      ...driverActiveItem,
+      id: "match-live-pax",
+      targetAdId: "offer-live-2",
+      transportOfferId: "offer-live-2",
+      role: "Passenger",
+      counterpartUserId: "user-d2",
+      counterpartName: "Marten Tamm",
+      canShareLiveLocation: false,
+    };
+
+    vi.spyOn(TransportService, "getSchedulePaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [driverActiveItem, passengerActiveItem],
+        page: 1,
+        pageSize: 50,
+        totalCount: 2,
+        totalPages: 1,
+      },
+    });
+
+    const updateLocSpy = vi.spyOn(TransportService, "updateLiveLocation").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        latitude: 59.437,
+        longitude: 24.7536,
+        heading: 90,
+        updatedAtUtc: "2026-12-15T17:30:00Z",
+        expiresAtUtc: "2026-12-15T17:45:00Z",
+      },
+    });
+    const stopLocSpy = vi.spyOn(TransportService, "stopLiveLocation").mockResolvedValue({
+      ok: true,
+      statusCode: 204,
+    });
+
+    const clearWatchMock = vi.fn();
+    const watchPositionMock = vi.fn(
+      (success: PositionCallback, _error?: PositionErrorCallback | null) => {
+        success({
+          coords: {
+            latitude: 59.437,
+            longitude: 24.7536,
+            heading: 90,
+            accuracy: 10,
+            altitude: null,
+            altitudeAccuracy: null,
+            speed: null,
+            toJSON: () => ({}),
+          },
+          timestamp: Date.now(),
+          toJSON: () => ({}),
+        });
+        return 42;
+      }
+    );
+
+    const originalGeolocation = navigator.geolocation;
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: {
+        watchPosition: watchPositionMock,
+        clearWatch: clearWatchMock,
+      },
+    });
+
+    try {
+      render(
+        <MemoryRouter initialEntries={["/my-schedule"]}>
+          <AppContextProvider
+            value={{
+              auth: { token: "jwt-123", firstname: "Jaan", lastname: "Tamm" },
+              setState: vi.fn(),
+            }}
+          >
+            <MySchedule />
+          </AppContextProvider>
+        </MemoryRouter>
+      );
+
+      // Driver switch renders (desktop + mobile) ONLY for Driver item with canShareLiveLocation=true
+      const shareSwitches = await screen.findAllByRole("switch", {
+        name: /Jaga reaalajas asukohta/i,
+      });
+      expect(shareSwitches).toHaveLength(2);
+      expect(screen.queryByTestId("live-driver-map")).not.toBeInTheDocument();
+
+      // Toggle ON starts geolocation watch and calls updateLiveLocation
+      await user.click(shareSwitches[0]);
+      await waitFor(() => {
+        expect(watchPositionMock).toHaveBeenCalledTimes(1);
+        expect(updateLocSpy).toHaveBeenCalledWith(
+          "offer-live-1",
+          { latitude: 59.437, longitude: 24.7536, heading: 90 },
+          "jwt-123"
+        );
+      });
+
+      // Toggle OFF clears watch and calls stopLiveLocation
+      const activeSwitches = await screen.findAllByRole("switch", {
+        name: /Asukoha jagamine aktiivne/i,
+      });
+      await user.click(activeSwitches[0]);
+      await waitFor(() => {
+        expect(clearWatchMock).toHaveBeenCalledWith(42);
+        expect(stopLocSpy).toHaveBeenCalledWith("offer-live-1", "jwt-123");
+      });
+
+      // SignalR RideLocationUpdated for passenger's ride renders LiveDriverMap (desktop + mobile)
+      act(() => {
+        mockScheduleRealtime.emitRideLocation({
+          transportOfferId: "offer-live-2",
+          isActive: true,
+          latitude: 58.378,
+          longitude: 26.729,
+          heading: 180,
+          updatedAtUtc: "2026-12-15T17:35:00Z",
+          expiresAtUtc: "2026-12-15T17:50:00Z",
+        });
+      });
+
+      const liveMaps = await screen.findAllByTestId("live-driver-map");
+      expect(liveMaps).toHaveLength(2);
+      expect(liveMaps[0].querySelector(".rideshare-live-driver-icon")).not.toBeNull();
+
+      // SignalR RideLocationUpdated stop removes LiveDriverMap
+      act(() => {
+        mockScheduleRealtime.emitRideLocation({
+          transportOfferId: "offer-live-2",
+          isActive: false,
+          latitude: null,
+          longitude: null,
+          heading: null,
+          updatedAtUtc: "2026-12-15T17:40:00Z",
+          expiresAtUtc: null,
+        });
+      });
+
+      await waitFor(() => {
+        expect(screen.queryByTestId("live-driver-map")).not.toBeInTheDocument();
+      });
+
+      // Geolocation permission denied keeps toggle off and shows error alert
+      watchPositionMock.mockImplementationOnce((_success, error) => {
+        error?.({
+          code: 1,
+          message: "User denied Geolocation",
+          PERMISSION_DENIED: 1,
+          POSITION_UNAVAILABLE: 2,
+          TIMEOUT: 3,
+        });
+        return 99;
+      });
+      const retrySwitches = await screen.findAllByRole("switch", {
+        name: /Jaga reaalajas asukohta/i,
+      });
+      await user.click(retrySwitches[0]);
+      expect(await screen.findByText(/Asukohale juurdepääs keelati/i)).toBeInTheDocument();
+      expect(retrySwitches[0]).not.toBeChecked();
+    } finally {
+      Object.defineProperty(navigator, "geolocation", {
+        configurable: true,
+        value: originalGeolocation,
+      });
+    }
   });
 });

@@ -77,6 +77,11 @@ public sealed record ActiveMatchCascadeInfo(
     ETransportStatus Status = ETransportStatus.Submitted,
     DateTime StartAt = default);
 
+public sealed record AcceptedOfferMatchInfo(
+    Guid TransportId,
+    Guid PassengerUserId,
+    DateTime StartAtUtc);
+
 public sealed record OfferBroadcastInfo(
     Guid OfferId,
     Guid OwnerUserId);
@@ -481,6 +486,11 @@ public interface ITransportRepository
         Guid? afterTransportId = null,
         CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<PendingMatchTriageCandidate>>([]);
+
+    Task<IReadOnlyList<AcceptedOfferMatchInfo>> GetAcceptedOfferMatchesAsync(
+        Guid offerId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<AcceptedOfferMatchInfo>>([]);
 
     Transport Add(Transport transport);
 }

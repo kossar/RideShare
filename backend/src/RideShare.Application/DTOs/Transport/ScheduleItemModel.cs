@@ -9,6 +9,7 @@ public class ScheduleItemModel
 {
     public Guid Id { get; set; }
     public Guid TargetAdId { get; set; }
+    public Guid? TransportOfferId { get; set; }
 
     [OpenApiStringEnum("Need", "Offer")]
     public string TargetAdType { get; set; } = default!;
@@ -52,4 +53,6 @@ public class ScheduleItemModel
     public bool CanCheckIn { get; set; }
     public RideCheckInModel? DriverCheckIn { get; set; }
     public RideCheckInModel? PassengerCheckIn { get; set; }
+    public bool CanShareLiveLocation { get; set; }
+    public LiveLocationModel? LiveLocation { get; set; }
 }

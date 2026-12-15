@@ -1003,6 +1003,14 @@ public class TransportService : ITransportService
                     utcNow + TripShareService.PostTerminalGracePeriod,
                     ct);
 
+                if (wasAccepted)
+                {
+                    await _unitOfWork.TransportOffers.ClearLiveLocationIfNoAcceptedMatchesAsync(
+                        [transport.TransportOfferId],
+                        utcNow,
+                        ct);
+                }
+
                 NotificationTemplate? cooldownWarningTemplate = null;
                 if (isLateCancellation)
                 {
@@ -1137,6 +1145,11 @@ public class TransportService : ITransportService
                 await _unitOfWork.TripShares.ExpireActiveForTransportsAsync(
                     [transport.Id],
                     utcNow + TripShareService.PostTerminalGracePeriod,
+                    ct);
+
+                await _unitOfWork.TransportOffers.ClearLiveLocationIfNoAcceptedMatchesAsync(
+                    [transport.TransportOfferId],
+                    utcNow,
                     ct);
 
                 return (
@@ -1300,6 +1313,11 @@ public class TransportService : ITransportService
                 await _unitOfWork.TripShares.ExpireActiveForTransportsAsync(
                     [transport.Id],
                     utcNow + TripShareService.PostTerminalGracePeriod,
+                    ct);
+
+                await _unitOfWork.TransportOffers.ClearLiveLocationIfNoAcceptedMatchesAsync(
+                    [transport.TransportOfferId],
+                    utcNow,
                     ct);
 
                 var needUserId = transport.TransportNeed!.UserId;

@@ -24,4 +24,9 @@ public interface IRealtimeNotifier
         IReadOnlyCollection<Guid> participantUserIds,
         RideCheckInUpdatedEvent rideCheckInUpdated,
         CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    Task NotifyRideLocationUpdatedAsync(
+        IReadOnlyCollection<Guid> passengerUserIds,
+        RideLocationUpdatedEvent rideLocationUpdated,
+        CancellationToken cancellationToken = default) => Task.CompletedTask;
 }

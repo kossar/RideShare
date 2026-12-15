@@ -597,4 +597,39 @@ describe("RealtimeService", () => {
       expect(mockHub.connection.stop).toHaveBeenCalledTimes(1);
     });
   });
+
+  it("subscribes to RideLocationUpdated, delivers live location payloads, and disconnects on last unsubscribe", async () => {
+    const locationEvents: unknown[] = [];
+    const unsubLocation = RealtimeService.subscribeRideLocationUpdated("jwt-loc", (e) =>
+      locationEvents.push(e)
+    );
+
+    await vi.waitFor(() => {
+      expect(mockHub.connection.start).toHaveBeenCalledTimes(1);
+    });
+
+    mockHub.handlers.get(HUB_EVENTS.RideLocationUpdated)?.({
+      transportOfferId: "offer-live-1",
+      isActive: true,
+      latitude: 59.437,
+      longitude: 24.7536,
+      heading: 180,
+      updatedAtUtc: "2026-12-15T12:00:00Z",
+      expiresAtUtc: "2026-12-15T12:15:00Z",
+    });
+
+    expect(locationEvents).toHaveLength(1);
+    expect(locationEvents[0]).toMatchObject({
+      transportOfferId: "offer-live-1",
+      isActive: true,
+      latitude: 59.437,
+      longitude: 24.7536,
+      heading: 180,
+    });
+
+    unsubLocation();
+    await vi.waitFor(() => {
+      expect(mockHub.connection.stop).toHaveBeenCalledTimes(1);
+    });
+  });
 });
