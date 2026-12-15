@@ -38,6 +38,10 @@ services:
       Email__SmtpPassword: ${EMAIL_SMTP_PASSWORD:-}
       Email__FromEmail: ${EMAIL_FROM_EMAIL:-noreply@rideshare.ee}
       Email__FromName: ${EMAIL_FROM_NAME:-Tahan Kuuti}
+      PushNotifications__Provider: ${PUSH_NOTIFICATIONS_PROVIDER:-Logging}
+      PushNotifications__Fcm__ProjectId: ${PUSH_NOTIFICATIONS_FCM_PROJECT_ID:-}
+      PushNotifications__Fcm__ServiceAccountJson: ${PUSH_NOTIFICATIONS_FCM_SERVICE_ACCOUNT_JSON:-}
+      PushNotifications__Fcm__CredentialsPath: ${PUSH_NOTIFICATIONS_FCM_CREDENTIALS_PATH:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     ports:
       - "${API_PORT:-5000}:8080"

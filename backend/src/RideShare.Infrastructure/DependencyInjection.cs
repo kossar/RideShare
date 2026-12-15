@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using RideShare.Application.Common;
 using RideShare.Application.Interfaces;
 using RideShare.Infrastructure.Persistence;
@@ -52,7 +54,30 @@ public static class DependencyInjection
 
         services.AddSingleton<QueuedEmailSender>();
         services.AddSingleton<IEmailSender>(sp => sp.GetRequiredService<QueuedEmailSender>());
-        services.AddSingleton<IPushNotificationSender, LoggingPushNotificationSender>();
+
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddOptions<PushNotificationsOptions>()
+            .Bind(configuration.GetSection(PushNotificationsOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<PushNotificationsOptions>, PushNotificationsOptionsValidator>();
+
+        var pushProvider = configuration[$"{PushNotificationsOptions.SectionName}:Provider"];
+        if (string.Equals(pushProvider?.Trim(), PushNotificationsOptions.FcmProvider, StringComparison.OrdinalIgnoreCase))
+        {
+            services.AddSingleton<FcmAccessTokenProvider>();
+            services.AddHttpClient<IPushNotificationSender, FcmPushNotificationSender>((sp, client) =>
+            {
+                var opts = sp.GetRequiredService<IOptions<PushNotificationsOptions>>().Value;
+                client.Timeout = opts.Fcm.RequestTimeout > TimeSpan.Zero
+                    ? opts.Fcm.RequestTimeout
+                    : TimeSpan.FromSeconds(10);
+            });
+        }
+        else
+        {
+            services.AddSingleton<IPushNotificationSender, LoggingPushNotificationSender>();
+        }
+
         services.AddHostedService<EmailBackgroundService>();
         services.Configure<RideCompletionOptions>(configuration.GetSection(RideCompletionOptions.SectionName));
         services.AddHostedService<RideCompletionBackgroundService>();

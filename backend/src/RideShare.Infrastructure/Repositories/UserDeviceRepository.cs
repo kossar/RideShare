@@ -150,6 +150,23 @@ public class UserDeviceRepository : BaseRepository<UserDevice>, IUserDeviceRepos
             cancellationToken);
     }
 
+    public Task<int> SoftDeleteByPushTokenAsync(
+        string pushToken,
+        DateTime deletedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(pushToken))
+        {
+            return Task.FromResult(0);
+        }
+
+        var normalizedToken = pushToken.Trim();
+        return SoftDeleteWhereAsync(
+            d => !d.IsDeleted && d.PushToken == normalizedToken,
+            deletedAtUtc,
+            cancellationToken);
+    }
+
     private async Task<int> SoftDeleteWhereAsync(
         System.Linq.Expressions.Expression<Func<UserDevice, bool>> predicate,
         DateTime deletedAtUtc,
