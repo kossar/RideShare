@@ -706,6 +706,7 @@ public class PostCommitNotificationCancellationTests
         public Task<int> SoftDeleteByUserIdAsync(Guid userId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => Task.FromResult(0);
         public Task<int> SoftDeleteBySessionFamilyAsync(Guid userId, Guid sessionFamilyId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => Task.FromResult(0);
         public Task<int> SoftDeleteOtherSessionFamiliesAsync(Guid userId, Guid currentSessionFamilyId, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<int> SoftDeleteByPushTokenAsync(string pushToken, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => Task.FromResult(0);
         public UserDevice Add(UserDevice device) => device;
         public void Detach(UserDevice device) { }
     }

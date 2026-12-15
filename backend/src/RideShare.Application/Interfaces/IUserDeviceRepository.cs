@@ -57,4 +57,9 @@ public interface IUserDeviceRepository
         Guid currentSessionFamilyId,
         DateTime deletedAtUtc,
         CancellationToken cancellationToken = default);
+
+    Task<int> SoftDeleteByPushTokenAsync(
+        string pushToken,
+        DateTime deletedAtUtc,
+        CancellationToken cancellationToken = default);
 }

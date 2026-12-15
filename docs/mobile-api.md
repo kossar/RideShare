@@ -227,6 +227,52 @@ All `/api/v1/Devices` endpoints require `Authorization: Bearer <token>`.
 - `GET /api/v1/Notifications/preferences` returns `NotificationPreferencesResponse` with one item per `ENotificationType` (`emailEnabled`, `pushEnabled`, `inAppEnabled`).
 - `PUT /api/v1/Notifications/preferences` accepts `UpdateNotificationPreferencesRequest` to update per-type channel toggles (including `pushEnabled`).
 
+### Push Delivery & FCM HTTP v1 Payload Shape
+
+When `pushEnabled` is `true` for the notification type, the backend dispatches a push message to every active `UserDevice` registered for the recipient:
+
+- **FCM HTTP v1 Payload (`Provider: Fcm`):**
+  ```json
+  {
+    "message": {
+      "token": "<registered-fcm-token>",
+      "notification": {
+        "title": "Ride request accepted",
+        "body": "Driver accepted your seat request."
+      },
+      "data": {
+        "type": "MatchAccepted",
+        "linkUrl": "/transportoffers/22222222-2222-2222-2222-222222222222",
+        "relatedTransportId": "3f9a1b2c-1111-2222-3333-444455556666"
+      },
+      "android": {
+        "priority": "HIGH",
+        "notification": {
+          "channel_id": "rideshare_notifications"
+        }
+      },
+      "apns": {
+        "headers": {
+          "apns-priority": "10"
+        },
+        "payload": {
+          "aps": {
+            "sound": "default"
+          }
+        }
+      }
+    }
+  }
+  ```
+  - `data.type` contains the `ENotificationType` string; `data.linkUrl` and `data.relatedTransportId` (UUID string) are included when non-null.
+  - `android` (channel ID `rideshare_notifications`) is included for `"Android"` devices; `apns` (`apns-priority: 10`, default sound) is included for `"iOS"` devices (via FCM APNs bridge).
+  - **Stale-Token Pruning & Resilience:** Permanent FCM errors (`UNREGISTERED` / `INVALID_ARGUMENT`) automatically deactivate the stale `UserDevice` record on the server. Transient FCM/network errors are logged and never fail the calling API request.
+
+- **Server Configuration (`PushNotifications` section):**
+  - `PushNotifications:Provider` (`PUSH_NOTIFICATIONS_PROVIDER`): `"Logging"` (safe default for local dev/test; logs without external delivery) or `"Fcm"` (production FCM HTTP v1 delivery).
+  - `PushNotifications:Fcm:ProjectId` (`PUSH_NOTIFICATIONS_FCM_PROJECT_ID`): Firebase project ID (required when `Provider=Fcm`).
+  - `PushNotifications:Fcm:ServiceAccountJson` (`PUSH_NOTIFICATIONS_FCM_SERVICE_ACCOUNT_JSON`) or `PushNotifications:Fcm:CredentialsPath` (`PUSH_NOTIFICATIONS_FCM_CREDENTIALS_PATH`): Google service account JSON credentials (`client_email`, `private_key`) for OAuth 2.0 `firebase.messaging` access tokens (one is required when `Provider=Fcm`).
+
 ---
 
 ## 5. Pagination Conventions
@@ -267,7 +313,7 @@ All paginated list endpoints accept `page` and `pageSize` query parameters and r
 
 ## 6. Deep-Link Routes & Notification Navigation
 
-Notifications (both `NotificationModel.linkUrl` over REST/SignalR and `PushNotificationMessage.LinkUrl` in push payloads) emit relative app routes matching the web router in `web/src/App.tsx`. Mobile clients should map these paths (and Universal Links / App Links pointing to the same paths) to native screens:
+Notifications (both `NotificationModel.linkUrl` over REST/SignalR and `data.linkUrl` / `data.type` / `data.relatedTransportId` in FCM push payloads) emit relative app routes matching the web router in `web/src/App.tsx`. Mobile clients should map these paths (and Universal Links / App Links pointing to the same paths) to native screens:
 
 | Route Pattern | Source / Trigger | Mobile Destination |
 | --- | --- | --- |

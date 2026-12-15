@@ -659,6 +659,7 @@ public class AccountRefactoringTests
         public Task<IReadOnlyList<UserPushTarget>> GetPushTargetsForUsersAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public UserDevice Add(UserDevice device) => throw new NotSupportedException();
         public void Detach(UserDevice device) => throw new NotSupportedException();
+        public Task<int> SoftDeleteByPushTokenAsync(string pushToken, DateTime deletedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class RecordingTripShareRepository : ITripShareRepository
