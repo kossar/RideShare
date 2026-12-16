@@ -11,39 +11,80 @@ public class AdFilterParams
     public static readonly string[] AllowedSortByValues = ["newest", "startAtAsc", "priceAsc", "priceDesc"];
     public static readonly string[] AllowedMyAdStatusValues = ["active", "past", "all"];
 
+    [QueryParamName("originCity")]
     public string? OriginCity { get; set; }
+
+    [QueryParamName("destinationCity")]
     public string? DestinationCity { get; set; }
+
+    [QueryParamName("fromDate")]
     public ApiDateInput? FromDate { get; set; }
+
+    [QueryParamName("toDate")]
     public ApiDateInput? ToDate { get; set; }
+
+    [QueryParamName("maxPrice")]
     public decimal? MaxPrice { get; set; }
+
+    [QueryParamName("minSeats")]
     public int? MinSeats { get; set; }
 
+    [QueryParamName("sortBy")]
     [OpenApiStringEnum("newest", "startAtAsc", "priceAsc", "priceDesc")]
     public string? SortBy { get; set; }
 
+    [QueryParamName("originLat")]
     public double? OriginLat { get; set; }
+
+    [QueryParamName("originLng")]
     public double? OriginLng { get; set; }
+
+    [QueryParamName("destLat")]
     public double? DestLat { get; set; }
+
+    [QueryParamName("destLng")]
     public double? DestLng { get; set; }
+
+    [QueryParamName("maxDetourKm")]
     public double? MaxDetourKm { get; set; }
 
+    [QueryParamName("luggageSize")]
     [OpenApiStringEnum(typeof(ELuggageSize))]
     public string? LuggageSize { get; set; }
 
+    [QueryParamName("paymentMethod")]
     [OpenApiStringEnum(typeof(EPaymentMethod))]
     public string? PaymentMethod { get; set; }
+
+    [QueryParamName("petsAllowed")]
     public bool? PetsAllowed { get; set; }
+
+    [QueryParamName("smokingAllowed")]
     public bool? SmokingAllowed { get; set; }
+
+    [QueryParamName("flexiblePickup")]
     public bool? FlexiblePickup { get; set; }
+
+    [QueryParamName("instantBookOnly")]
     public bool? InstantBookOnly { get; set; }
+
+    [QueryParamName("includeFull")]
     public bool? IncludeFull { get; set; }
+
+    [QueryParamName("minRating")]
     public double? MinRating { get; set; }
+
+    [QueryParamName("verifiedEmailOnly")]
     public bool? VerifiedEmailOnly { get; set; }
+
+    [QueryParamName("verifiedOnly")]
     public bool? VerifiedOnly { get; set; }
 
+    [QueryParamName("departureWindows")]
     [OpenApiStringEnum(typeof(EDepartureTimeWindow))]
     public List<string>? DepartureWindows { get; set; }
 
+    [QueryParamName("utcOffsetMinutes")]
     [DefaultValue(0)]
     public int UtcOffsetMinutes { get; set; } = 0;
 

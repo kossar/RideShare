@@ -331,7 +331,7 @@ public class OfferPaymentMethodsIntegrationTests : IClassFixture<RideShareWebApp
         invalidResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         invalidResp.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
         var problem = await invalidResp.Content.ReadFromJsonAsync<ValidationProblemDetails>();
-        problem!.Errors.Should().ContainKey("PaymentMethod");
+        problem!.Errors.Should().ContainKey("paymentMethod");
 
         var numericResp = await driverClient.GetAsync($"api/v1/TransportOffers?originCity={originCity}&paymentMethod=1");
         numericResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);

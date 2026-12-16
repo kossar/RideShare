@@ -25,6 +25,7 @@ import type {
   SetSavedAlertActiveRequest,
   TransportMatchModel,
   TransportOfferModel,
+  TransportOfferQueryParams,
   UpdateNotificationPreferencesRequest,
   UpdateSavedAlertRequest,
   UpdateTransportNeedRequest,
@@ -404,5 +405,42 @@ describe("OpenAPI generated contract types", () => {
     expect(cloneReq.reverseRoute).toBe(true);
     expect(frequentRoute.tripCount).toBe(4);
     expect(updateTransportReq.personCount).toBe(2);
+  });
+
+  it("exposes camelCase AdFilterParams query keys on TransportOffers and TransportNeeds", () => {
+    const offerQuery: TransportOfferQueryParams = {
+      page: 1,
+      pageSize: 20,
+      originCity: "Tallinn",
+      destinationCity: "Tartu",
+      fromDate: "2026-12-16",
+      toDate: "2026-12-17",
+      maxPrice: 15,
+      minSeats: 2,
+      sortBy: "priceAsc",
+      originLat: 59.437,
+      originLng: 24.7536,
+      destLat: 58.378,
+      destLng: 26.729,
+      maxDetourKm: 25,
+      luggageSize: "Medium",
+      paymentMethod: "Cash",
+      petsAllowed: true,
+      smokingAllowed: false,
+      flexiblePickup: true,
+      instantBookOnly: false,
+      includeFull: false,
+      minRating: 4.5,
+      verifiedEmailOnly: true,
+      verifiedOnly: false,
+      departureWindows: ["Morning", "Evening"],
+      utcOffsetMinutes: 120,
+    };
+    const needQuery: NonNullable<ApiPaths["/api/v1/TransportNeeds"]["get"]["parameters"]["query"]> =
+      offerQuery;
+
+    expect(needQuery.originCity).toBe("Tallinn");
+    expect(needQuery.departureWindows).toEqual(["Morning", "Evening"]);
+    expect(needQuery.utcOffsetMinutes).toBe(120);
   });
 });

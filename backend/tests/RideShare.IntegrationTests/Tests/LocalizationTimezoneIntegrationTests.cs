@@ -393,16 +393,16 @@ public class LocalizationTimezoneIntegrationTests : IClassFixture<RideShareWebAp
             var getOp = doc.Paths[path].Operations[Microsoft.OpenApi.Models.OperationType.Get];
             var paramNames = getOp.Parameters.Select(p => p.Name).ToList();
 
-            paramNames.Should().Contain("FromDate");
-            paramNames.Should().Contain("ToDate");
-            paramNames.Should().NotContain(n => n.StartsWith("FromDate.", StringComparison.Ordinal));
-            paramNames.Should().NotContain(n => n.StartsWith("ToDate.", StringComparison.Ordinal));
+            paramNames.Should().Contain("fromDate");
+            paramNames.Should().Contain("toDate");
+            paramNames.Should().NotContain(n => n.StartsWith("fromDate.", StringComparison.OrdinalIgnoreCase));
+            paramNames.Should().NotContain(n => n.StartsWith("toDate.", StringComparison.OrdinalIgnoreCase));
 
-            var fromParam = getOp.Parameters.Single(p => p.Name == "FromDate");
+            var fromParam = getOp.Parameters.Single(p => p.Name == "fromDate");
             fromParam.Schema.Type.Should().Be("string");
             fromParam.Schema.Format.Should().Be("date-time");
 
-            var toParam = getOp.Parameters.Single(p => p.Name == "ToDate");
+            var toParam = getOp.Parameters.Single(p => p.Name == "toDate");
             toParam.Schema.Type.Should().Be("string");
             toParam.Schema.Format.Should().Be("date-time");
         }

@@ -284,9 +284,51 @@ public class OpenApiExportTests : IClassFixture<RideShareWebApplicationFactory>
 
         // Explicit chat read-receipt endpoint exists
         var paths = root.GetProperty("paths");
+        var expectedAdFilterQueryParams = new[]
+        {
+            "page",
+            "pageSize",
+            "originCity",
+            "destinationCity",
+            "fromDate",
+            "toDate",
+            "maxPrice",
+            "minSeats",
+            "sortBy",
+            "originLat",
+            "originLng",
+            "destLat",
+            "destLng",
+            "maxDetourKm",
+            "luggageSize",
+            "paymentMethod",
+            "petsAllowed",
+            "smokingAllowed",
+            "flexiblePickup",
+            "instantBookOnly",
+            "includeFull",
+            "minRating",
+            "verifiedEmailOnly",
+            "verifiedOnly",
+            "departureWindows",
+            "utcOffsetMinutes"
+        };
+
+        foreach (var listingPath in new[] { "/api/v1/TransportNeeds", "/api/v1/TransportOffers" })
+        {
+            var queryParamNames = paths.GetProperty(listingPath).GetProperty("get").GetProperty("parameters")
+                .EnumerateArray()
+                .Where(p => p.GetProperty("in").GetString() == "query")
+                .Select(p => p.GetProperty("name").GetString()!)
+                .ToArray();
+
+            queryParamNames.Should().BeEquivalentTo(expectedAdFilterQueryParams,
+                $"{listingPath} must expose all paging and AdFilterParams query parameters in camelCase");
+        }
+
         var offerListParams = paths.GetProperty("/api/v1/TransportOffers").GetProperty("get").GetProperty("parameters");
         var paymentMethodParam = offerListParams.EnumerateArray().Should().ContainSingle(p =>
-            p.GetProperty("name").GetString() == "PaymentMethod" && p.GetProperty("in").GetString() == "query").Subject;
+            p.GetProperty("name").GetString() == "paymentMethod" && p.GetProperty("in").GetString() == "query").Subject;
         paymentMethodParam.GetProperty("schema").GetProperty("type").GetString().Should().Be("string");
         paymentMethodParam.GetProperty("schema").GetProperty("enum").EnumerateArray().Select(e => e.GetString()).ToArray()
             .Should().BeEquivalentTo(["Cash", "BankTransfer"]);
