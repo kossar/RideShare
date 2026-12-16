@@ -1994,4 +1994,174 @@ describe("MySchedule page & UpcomingRidesSidebar", () => {
       });
     }
   });
+
+  it("shows an In progress indicator with inline Confirm Complete and Report No-Show for active post-departure rides in Upcoming", async () => {
+    const user = userEvent.setup();
+    const activeRide: ScheduleItemModel = {
+      ...sampleSchedule[0],
+      id: "match-active-1",
+      role: "Passenger",
+      status: "Accepted",
+      startAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+      canComplete: true,
+      canReportNoShow: true,
+    };
+    const futureRide: ScheduleItemModel = {
+      ...sampleSchedule[0],
+      id: "match-future-1",
+      originCity: "Narva",
+      startAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+    };
+
+    const pagedSpy = vi.spyOn(TransportService, "getSchedulePaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [activeRide, futureRide],
+        page: 1,
+        pageSize: 50,
+        totalCount: 2,
+        totalPages: 1,
+      },
+    });
+    const noShowSpy = vi.spyOn(TransportService, "reportNoShow").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/my-schedule"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Kati", lastname: "Kask" },
+            setState: vi.fn(),
+          }}
+        >
+          <MySchedule />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    // Desktop table + mobile card each render one indicator for the single active ride.
+    expect(await screen.findAllByText("Käimas")).toHaveLength(2);
+    expect(pagedSpy).toHaveBeenCalledWith("jwt-123", 1, 50, false, expect.any(AbortSignal), {
+      timeframe: "upcoming",
+    });
+    expect(screen.getAllByRole("button", { name: /^Kinnita sõit tehtuks$/i })).toHaveLength(2);
+    const inlineNoShow = screen.getAllByRole("button", { name: /^Teata mitteilmumisest$/i });
+    expect(inlineNoShow).toHaveLength(2);
+
+    await user.click(inlineNoShow[0]);
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: /^Esita mitteilmumise teade$/i }));
+
+    await waitFor(() => {
+      expect(noShowSpy).toHaveBeenCalledWith("match-active-1", "jwt-123");
+    });
+  });
+
+  it("does not show the In progress indicator for active rides outside the Upcoming tab", async () => {
+    const departedAccepted: ScheduleItemModel = {
+      ...sampleSchedule[0],
+      id: "match-past-accepted",
+      status: "Accepted",
+      startAt: new Date(Date.now() - 8 * 60 * 60 * 1000).toISOString(),
+      canComplete: true,
+      canReportNoShow: true,
+    };
+    vi.spyOn(TransportService, "getSchedulePaged").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: { items: [departedAccepted], page: 1, pageSize: 50, totalCount: 1, totalPages: 1 },
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/my-schedule?tab=past"]}>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Kati", lastname: "Kask" },
+            setState: vi.fn(),
+          }}
+        >
+          <MySchedule />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findAllByRole("button", { name: /^Kinnita sõit tehtuks$/i })).toHaveLength(
+      2
+    );
+    expect(screen.queryByText("Käimas")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^Teata mitteilmumisest$/i })
+    ).not.toBeInTheDocument();
+  });
+
+  it("prioritizes confirmed Accepted rides over earlier Open/Submitted items in UpcomingRidesSidebar", async () => {
+    const openEarlier: ScheduleItemModel = {
+      ...sampleSchedule[1],
+      id: "need-early",
+      originCity: "Haapsalu",
+      destinationCity: "Pärnu",
+      startAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    };
+    const submittedEarlier: ScheduleItemModel = {
+      ...sampleSchedule[0],
+      id: "match-submitted",
+      status: "Submitted",
+      originCity: "Narva",
+      destinationCity: "Rakvere",
+      startAt: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+    };
+    const activeAccepted: ScheduleItemModel = {
+      ...sampleSchedule[0],
+      id: "match-accepted",
+      status: "Accepted",
+      originCity: "Tallinn",
+      destinationCity: "Tartu",
+      startAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+    };
+    const laterAccepted: ScheduleItemModel = {
+      ...sampleSchedule[0],
+      id: "match-accepted-later",
+      status: "Accepted",
+      originCity: "Kuressaare",
+      destinationCity: "Tallinn",
+      startAt: new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString(),
+    };
+    vi.spyOn(TransportService, "getSchedule").mockResolvedValue({
+      ok: true,
+      statusCode: 200,
+      data: {
+        items: [activeAccepted, openEarlier, submittedEarlier, laterAccepted],
+        page: 1,
+        pageSize: 5,
+        totalCount: 4,
+        totalPages: 1,
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <AppContextProvider
+          value={{
+            auth: { token: "jwt-123", firstname: "Jaan", lastname: "Tamm" },
+            setState: vi.fn(),
+          }}
+        >
+          <UpcomingRidesSidebar />
+        </AppContextProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByText(/Tallinn → Tartu/);
+    const routes = screen.getAllByText(/ → /).map((el) => el.textContent);
+    expect(routes).toEqual([
+      "Tallinn → Tartu",
+      "Kuressaare → Tallinn",
+      "Haapsalu → Pärnu",
+      "Narva → Rakvere",
+    ]);
+    expect(screen.getAllByText("Käimas")).toHaveLength(1);
+  });
 });

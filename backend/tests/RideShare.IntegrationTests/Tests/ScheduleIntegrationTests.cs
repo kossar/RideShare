@@ -248,7 +248,8 @@ public class ScheduleIntegrationTests : IClassFixture<RideShareWebApplicationFac
             {
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                 var entity = await db.TransportNeed.SingleAsync(n => n.Id == need.Id);
-                entity.StartAt = DateTime.UtcNow.AddHours(-(i + 2));
+                // Beyond the 6h ride-completion grace period so the accepted ride is no longer active.
+                entity.StartAt = DateTime.UtcNow.AddHours(-(i + 7));
                 await db.SaveChangesAsync();
             }
             pastMatchIds.Add(match.Id);
@@ -737,5 +738,175 @@ public class ScheduleIntegrationTests : IClassFixture<RideShareWebApplicationFac
         using var anonClient = CreateClient();
         (await anonClient.GetAsync("api/v1/Transports/schedule/needs-action-count"))
             .StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    private async Task<Guid> CreateAcceptedRideAsync(
+        HttpClient passengerClient,
+        HttpClient driverClient,
+        string originCity,
+        TimeSpan startOffsetFromNow)
+    {
+        var need = await (await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = originCity, Address = "Pickup 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Raekoja 1" },
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(1)
+        })).Content.ReadFromJsonAsync<TransportNeedModel>();
+
+        var match = await (await driverClient.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need!.Id}", new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "123ABC" },
+            AvailableSeatCount = 2,
+            Price = 10m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        (await passengerClient.PostAsync($"api/v1/Transports/{match!.Id}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var entity = await db.TransportNeed.SingleAsync(n => n.Id == need.Id);
+        entity.StartAt = DateTime.UtcNow.Add(startOffsetFromNow);
+        await db.SaveChangesAsync();
+
+        return match.Id;
+    }
+
+    [Fact]
+    public async Task Schedule_ActiveAcceptedRideWithinGracePeriod_StaysInUpcomingWithoutDuplicatingInPastOrNeedsReview()
+    {
+        using var passengerClient = CreateClient();
+        using var driverClient = CreateClient();
+
+        var passengerToken = await RegisterAsync(passengerClient, $"sched-active-pas-{Guid.NewGuid():N}@rideshare.ee", "Kati", "Kask");
+        var driverToken = await RegisterAsync(driverClient, $"sched-active-drv-{Guid.NewGuid():N}@rideshare.ee", "Jaan", "Tamm");
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+
+        // Departed 2h ago: still within the 6h auto-completion grace period -> active / in progress.
+        var activeRideId = await CreateAcceptedRideAsync(passengerClient, driverClient, "ActiveCity", TimeSpan.FromHours(-2));
+        // Departed 7h ago: past the grace period -> belongs to Past (may already be auto-completed).
+        var overdueRideId = await CreateAcceptedRideAsync(passengerClient, driverClient, "OverdueCity", TimeSpan.FromHours(-7));
+        // Departs tomorrow.
+        var futureRideId = await CreateAcceptedRideAsync(passengerClient, driverClient, "FutureCity", TimeSpan.FromDays(1));
+
+        // Upcoming (timeframe=upcoming and legacy includePast=false) keeps the active ride first, then the future ride.
+        foreach (var url in new[]
+                 {
+                     "api/v1/Transports/schedule/paged?timeframe=upcoming",
+                     "api/v1/Transports/schedule/paged?includePast=false",
+                     "api/v1/Transports/schedule?includePast=false"
+                 })
+        {
+            var upcoming = await passengerClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(url);
+            upcoming!.TotalCount.Should().Be(2, url);
+            upcoming.Items.Select(i => i.Id).Should().Equal([activeRideId, futureRideId], url);
+            var active = upcoming.Items[0];
+            active.Status.Should().Be("Accepted");
+            active.CanComplete.Should().BeTrue();
+            active.CanReportNoShow.Should().BeTrue();
+            active.Vehicle.Should().NotBeNull();
+            active.OriginAddress.Should().Be("Pickup 1");
+        }
+
+        // Driver sees the active ride in Upcoming as well.
+        var driverUpcoming = await driverClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+            "api/v1/Transports/schedule/paged?timeframe=upcoming");
+        driverUpcoming!.Items.Select(i => i.Id).Should().Equal([activeRideId, futureRideId]);
+
+        // Past contains only the overdue ride, never the active one.
+        var past = await passengerClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+            "api/v1/Transports/schedule/paged?timeframe=past");
+        past!.TotalCount.Should().Be(1);
+        past.Items.Select(i => i.Id).Should().Equal([overdueRideId]);
+
+        // Needs-review excludes the still-active ride.
+        var needsReview = await passengerClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+            "api/v1/Transports/schedule/paged?timeframe=past&needsReview=true");
+        needsReview!.Items.Select(i => i.Id).Should().NotContain(activeRideId);
+
+        // Status-filtered views follow the same active-ride boundary.
+        var upcomingAccepted = await passengerClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+            "api/v1/Transports/schedule/paged?timeframe=upcoming&status=Accepted");
+        upcomingAccepted!.Items.Select(i => i.Id).Should().Equal([activeRideId, futureRideId]);
+        var pastAccepted = await passengerClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+            "api/v1/Transports/schedule/paged?timeframe=past&status=Accepted");
+        pastAccepted!.Items.Select(i => i.Id).Should().NotContain(activeRideId);
+
+        // Role filters respect the active window too.
+        var passengerRole = await passengerClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+            "api/v1/Transports/schedule/paged?timeframe=upcoming&role=Passenger");
+        passengerRole!.Items.Select(i => i.Id).Should().Equal([activeRideId, futureRideId]);
+        var driverRole = await passengerClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+            "api/v1/Transports/schedule/paged?timeframe=upcoming&role=Driver");
+        driverRole!.TotalCount.Should().Be(0);
+
+        // Full history paginates one row per page with zero duplicates.
+        var allIds = new List<Guid>();
+        for (var page = 1; page <= 3; page++)
+        {
+            var slice = await passengerClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+                $"api/v1/Transports/schedule/paged?timeframe=all&page={page}&pageSize=1");
+            slice!.TotalCount.Should().Be(3);
+            slice.Items.Should().ContainSingle();
+            allIds.Add(slice.Items[0].Id);
+        }
+        allIds.Should().OnlyHaveUniqueItems();
+        allIds.Should().BeEquivalentTo([activeRideId, futureRideId, overdueRideId]);
+
+        // Once confirmed complete, the ride moves from Upcoming to Past.
+        (await passengerClient.PostAsync($"api/v1/Transports/{activeRideId}/complete", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        var upcomingAfterComplete = await passengerClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+            "api/v1/Transports/schedule/paged?timeframe=upcoming");
+        upcomingAfterComplete!.Items.Select(i => i.Id).Should().Equal([futureRideId]);
+        var pastAfterComplete = await passengerClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+            "api/v1/Transports/schedule/paged?timeframe=past");
+        pastAfterComplete!.Items.Select(i => i.Id).Should().BeEquivalentTo([activeRideId, overdueRideId]);
+    }
+
+    [Fact]
+    public async Task Schedule_SubmittedMatchPastDeparture_IsNotKeptInUpcoming()
+    {
+        using var passengerClient = CreateClient();
+        using var driverClient = CreateClient();
+
+        var passengerToken = await RegisterAsync(passengerClient, $"sched-sub-pas-{Guid.NewGuid():N}@rideshare.ee", "Kati", "Kask");
+        var driverToken = await RegisterAsync(driverClient, $"sched-sub-drv-{Guid.NewGuid():N}@rideshare.ee", "Jaan", "Tamm");
+        passengerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", passengerToken);
+        driverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", driverToken);
+
+        var need = await (await passengerClient.PostAsJsonAsync("api/v1/TransportNeeds", new CreateUpdateTransportNeedModel
+        {
+            StartLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Viljandi", Address = "Lossi 1" },
+            DestinationLocation = new CreateUpdateLocationModel { Country = "Estonia", City = "Tartu", Address = "Turu 1" },
+            PersonCount = 1,
+            Price = 10m,
+            IsAd = true,
+            StartAt = DateTime.UtcNow.AddDays(1)
+        })).Content.ReadFromJsonAsync<TransportNeedModel>();
+        var match = await (await driverClient.PostAsJsonAsync($"api/v1/Transports/offer-for-need/{need!.Id}", new OfferForNeedRequest
+        {
+            Vehicle = new CreateUpdateVehicleModel { Make = "Skoda", Model = "Octavia", Number = "123ABC" },
+            AvailableSeatCount = 2,
+            Price = 10m
+        })).Content.ReadFromJsonAsync<TransportMatchModel>();
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var entity = await db.TransportNeed.SingleAsync(n => n.Id == need.Id);
+            entity.StartAt = DateTime.UtcNow.AddHours(-1);
+            await db.SaveChangesAsync();
+        }
+
+        var upcoming = await passengerClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+            "api/v1/Transports/schedule/paged?timeframe=upcoming");
+        upcoming!.Items.Select(i => i.Id).Should().NotContain(match!.Id);
+        var upcomingSubmitted = await passengerClient.GetFromJsonAsync<PagedResult<ScheduleItemModel>>(
+            "api/v1/Transports/schedule/paged?timeframe=upcoming&status=Submitted");
+        upcomingSubmitted!.Items.Select(i => i.Id).Should().NotContain(match.Id);
     }
 }
